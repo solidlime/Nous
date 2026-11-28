@@ -126,7 +126,10 @@ _TOMORROW_PROMPT = """以下はある人物の今日の日記です。この日�
 - 日記に書かれていないことを創作しない。感想の繰り返しや雑務の書き写しは選ばない。
 - 1 件も無ければ tasks は空配列。
 - when は 24 時間表記の "HH:MM"（09:00〜23:00）。prompt は 60 文字以内の日本語。
-{{"tasks": [{{"when": "09:30", "prompt": "..."}}]}}
+- sleep は明日の自分が眠る帯を一つだけ。日記の手がかり（昨夜何時に寝たか、起きるのが早い日か、
+  疲れているか）から本人らしく決める。創作しない。判断できなければ null。
+- sleep の from/to は 24 時間表記の "HH:MM"。to が from より小さいのは日跨ぎとして正しい。
+{{"tasks": [{{"when": "09:30", "prompt": "..."}}], "sleep": {{"from": "02:00", "to": "08:30"}}}}
 """
 
 
@@ -175,7 +178,7 @@ class JournalMixin:
         """
         if not self._cfg.journal_enabled:
             return []
-        day = now.date()
+        day = _journal_day(now, self._cfg.run_at_hour)
         start, end = self._journal_window(day, now.tzinfo, now)
         try:
             memories = self._journal_memories(ctx, start, end, now.tzinfo)
@@ -455,6 +458,7 @@ class JournalMixin:
                 logger.warning("WikiWorker: tomorrow tasks is not JSON")
                 self._record_event(ctx, persona, f"warning: tomorrow tasks is not JSON ({now.date()})", None)
                 return
+            self._apply_sleep(ctx, parsed.get("sleep"), persona)
             items = parsed.get("tasks")
             if not isinstance(items, list):
                 self._record_event(ctx, persona, f"warning: tomorrow tasks has no list ({now.date()})", None)
@@ -480,6 +484,25 @@ class JournalMixin:
             # "error:" を付けると cycle 失敗扱いで 30 分後の再試行を誘発する（日記は書けている）。
             logger.warning("WikiWorker: tomorrow tasks failed: %s", e)
             self._record_event(ctx, persona, f"warning: tomorrow {now.date()}: {e}", None)
+
+    def _apply_sleep(self, ctx, raw: object, persona: str) -> None:
+        """日記から決めた就寝/起床の帯を config.json に書き戻す（kanban #157）。
+
+        失敗しても日記・予定の登録は続ける（同じ LLM 応答の副産物でしかない）。
+        """
+        try:
+            window = _parse_sleep_window(raw)
+            if window is None:
+                return
+            from nous.config.settings import get_settings
+
+            value = _apply_quiet_hours(persona, window, get_settings().data_root)
+            if value is None:
+                return
+            logger.info("WikiWorker: quiet hours → %s (%s)", value, persona)
+            self._record_event(ctx, persona, f"quiet hours {value}", None)
+        except Exception as e:
+            logger.warning("WikiWorker: quiet hours update failed: %s", e)
 
     def _journal_window(self, day: date, tz: tzinfo | None, now: datetime) -> tuple[datetime, datetime]:
         """日記 1 日分の窓 ``[start, end)``。当日 00:00 から実行時刻まで（既定 23:00）。
@@ -656,6 +679,56 @@ class JournalMixin:
             memories="\n".join(memory_lines) or "(なし)",
             activity=activity or "(なし)",
         )
+
+
+def _journal_day(now: datetime, run_at_hour: int) -> date:
+    """日記の対象日。直近の定刻で閉じた日＝``now`` から ``run_at_hour`` 時間だけ戻した日付。
+
+    日記は定刻（既定 23:00）に「その日」を書く。サイクルが失敗して再試行が日付を跨ぐと
+    ``now.date()`` では翌日の空っぽい日記を作ってしまう（#158）。定刻ぶん戻して数えれば、
+    同じ夜の再試行は同じ日に行き着く。``run_at_hour < 0``（interval 方式）は暦日。
+    """
+    if run_at_hour < 0:
+        return now.date()
+    return (now - timedelta(hours=run_at_hour)).date()
+
+
+def _parse_sleep_window(raw: object) -> tuple[str, str] | None:
+    """LLM の sleep 候補を検証して ("HH:MM", "HH:MM") を返す。不正なら None。"""
+    if not isinstance(raw, dict):
+        return None
+    hhmm = re.compile(r"\d{1,2}:\d{2}")
+    parts = []
+    for key in ("from", "to"):
+        value = raw.get(key)
+        if not isinstance(value, str) or not hhmm.fullmatch(value):
+            return None
+        hour, minute = (int(x) for x in value.split(":"))
+        if hour > 23 or minute > 59:
+            return None
+        parts.append(f"{hour:02d}:{minute:02d}")
+    if parts[0] == parts[1]:
+        return None
+    from nous.domain.config.session_config import parse_quiet_hours
+
+    if parse_quiet_hours(f"{parts[0]}-{parts[1]}") is None:
+        return None
+    return parts[0], parts[1]
+
+
+def _apply_quiet_hours(persona: str, window: tuple[str, str], data_root: str) -> str | None:
+    """persona の config.json の autonomy_quiet_hours を更新する。変更したら新値を返す。"""
+    # chat_config は pydantic 一式を引くため、循環を避けて遅延 import（既存の流儀）。
+    from nous.domain.config.chat_config import ChatConfigFileRepository
+
+    value = f"{window[0]}-{window[1]}"
+    repo = ChatConfigFileRepository(data_root)
+    cfg = repo.get(persona)
+    if cfg.autonomy_quiet_hours == value:
+        return None
+    cfg.autonomy_quiet_hours = value
+    repo.save(cfg)
+    return value
 
 
 def _plan_tomorrow(items: object, existing: set[str], now: datetime, limit: int) -> list[tuple[datetime, str]]:
@@ -863,7 +936,10 @@ def _parse_json_object(text: str) -> dict:
     start, end = stripped.find("{"), stripped.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("no JSON object found in response")
-    data = json.loads(stripped[start : end + 1])
+    try:
+        data = json.loads(stripped[start : end + 1])
+    except ValueError as e:
+        raise ValueError(f"invalid JSON: {e}") from e
     if not isinstance(data, dict):
         raise ValueError("response is not a JSON object")
     return data
