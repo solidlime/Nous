@@ -45,12 +45,11 @@ logger = get_logger(__name__)
 SILENT_MARK = "<silent>"
 
 
-def idle_minutes(ctx: AppContext, now: datetime, threshold_minutes: int) -> float | None:
-    """最後のユーザー発話からの経過分数。``threshold_minutes`` 未満なら None。
+def last_idle_minutes(ctx: AppContext, now: datetime) -> float | None:
+    """最後のユーザー発話からの経過分数（生値）。一度も話していない persona は None。
 
     ``chat.message`` / ``turn.completed`` を数える（``chat.llm_response`` は自分の
-    発言で idle がリセットされる自己ループになるため数えない）。一度も話して
-    いない persona は None（相手が居ない）。
+    発言で idle がリセットされる自己ループになるため数えない）。
     """
     repo = SessionEventRepository(ctx.connection)
     last_user = repo.last_user_message_at(ctx.persona)
@@ -58,8 +57,13 @@ def idle_minutes(ctx: AppContext, now: datetime, threshold_minutes: int) -> floa
         return None
     if last_user.tzinfo is None:  # sqlite に naive で入った古い行を現地時刻とみなす
         last_user = last_user.replace(tzinfo=now.tzinfo)
-    idle = (now - last_user).total_seconds() / 60
-    return idle if idle >= threshold_minutes else None
+    return (now - last_user).total_seconds() / 60
+
+
+def idle_minutes(ctx: AppContext, now: datetime, threshold_minutes: int) -> float | None:
+    """最後のユーザー発話からの経過分数。``threshold_minutes`` 未満なら None。"""
+    idle = last_idle_minutes(ctx, now)
+    return idle if idle is not None and idle >= threshold_minutes else None
 
 
 class ProactiveWorker:
@@ -139,6 +143,14 @@ class ProactiveWorker:
 
         idle_minutes = self._idle_minutes(ctx, now)
         if idle_minutes is None:
+            # 黙る理由も残す。ここが無言だと「tick が来ていない」と区別できない。
+            raw = last_idle_minutes(ctx, now)
+            logger.info(
+                "proactive: skip — idle %.0f分 < %.0f分 (persona=%s)",
+                raw if raw is not None else -1.0,
+                ctx.config.session_config.proactive_idle_minutes,  # type: ignore[union-attr]
+                ctx.persona,
+            )
             return None
 
         text = await self._deliberate(ctx, idle_minutes, now)
@@ -147,6 +159,7 @@ class ProactiveWorker:
             return None
         self._last_check[ctx.persona] = now
         if SILENT_MARK in text:
+            logger.info("proactive: nothing (persona=%s)", ctx.persona)
             return None
         self._speak(ctx, text, config.max_stored_messages)
         return text

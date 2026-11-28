@@ -134,6 +134,13 @@ class TestGates:
         assert "prompt" not in chat
         assert published == []
 
+    def test_idle_skip_leaves_reason_in_log(self, sqlite_conn, chat, published, monkeypatch, caplog) -> None:
+        """黙った理由をログに残す（無言だと tick が来ていないのと区別できない）。"""
+        _insert(sqlite_conn, "chat.message", 10)
+        with caplog.at_level("INFO"):
+            _run(monkeypatch, _ctx(sqlite_conn, autonomy_enabled=True, proactive_idle_minutes=180))
+        assert "proactive: skip — idle" in caplog.text
+
     def test_no_user_message_ever_does_nothing(self, sqlite_conn, chat, published, monkeypatch) -> None:
         _run(monkeypatch, _ctx(sqlite_conn, autonomy_enabled=True))
         assert "prompt" not in chat

@@ -122,6 +122,13 @@ class TestGating:
         _run(monkeypatch, _ctx(sqlite_conn, autonomy_enabled=True))
         assert tools == []
 
+    def test_idle_skip_leaves_reason_in_log(self, sqlite_conn, chat, tools, monkeypatch, caplog) -> None:
+        """黙った理由をログに残す（無言だと tick が来ていないのと区別できない）。"""
+        _insert(sqlite_conn, "chat.message", 5)
+        with caplog.at_level("INFO"):
+            _run(monkeypatch, _ctx(sqlite_conn, autonomy_enabled=True))
+        assert "activity: skip — idle" in caplog.text
+
     def test_never_spoken_to_stays_quiet(self, sqlite_conn, chat, tools, monkeypatch) -> None:
         _run(monkeypatch, _ctx(sqlite_conn, autonomy_enabled=True))
         assert tools == []

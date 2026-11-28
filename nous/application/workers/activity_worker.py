@@ -31,7 +31,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from nous.application.chat.service import ChatService, get_turn_hub
-from nous.application.workers.proactive_worker import idle_minutes
+from nous.application.workers.proactive_worker import last_idle_minutes
 from nous.config.settings import get_settings
 from nous.domain.memory.session_event import SessionEvent
 from nous.domain.memory.session_ids import ACTIVITY_SESSION_PREFIX
@@ -123,10 +123,22 @@ class ActivityWorker:
             if (now - last_check).total_seconds() < self._interval():
                 return None
 
-        idle = idle_minutes(ctx, now, session_config.activity_idle_minutes)
-        if idle is None:
+        raw_idle = last_idle_minutes(ctx, now)
+        threshold = session_config.activity_idle_minutes
+        if raw_idle is None or raw_idle < threshold:
+            # 黙る理由も残す。ここが無言だと「tick が来ていない」と区別できない。
+            logger.info(
+                "activity: skip — idle %.0f分 < %.0f分 (persona=%s)",
+                raw_idle if raw_idle is not None else -1.0,
+                threshold,
+                ctx.persona,
+            )
             return None
+        idle = raw_idle
         if self._acted_today(ctx, now) >= session_config.activity_daily_limit:
+            logger.info(
+                "activity: skip — 今日の回数上限 %s (persona=%s)", session_config.activity_daily_limit, ctx.persona
+            )
             return None
 
         from nous.application.workers.autonomy import quiet_reason
@@ -138,7 +150,7 @@ class ActivityWorker:
 
         choice = await self._choose(ctx, config, idle, now)
         if choice is None:
-            # 判断できなかったので間隔を進めない (kanban #82 B6)。
+            # 判断できなかったので間隔を進めない (kanban #82 B6)。_choose が理由を warning で残す。
             return None
         self._last_check[ctx.persona] = now
         action = str(choice.get("action") or "")
@@ -146,6 +158,7 @@ class ActivityWorker:
             logger.info("ActivityWorker: persona=%s unknown action %r", ctx.persona, action)
             return None
         if action == "nothing":
+            logger.info("activity: nothing (%s) (persona=%s)", choice.get("reason") or "-", ctx.persona)
             return None
 
         result = await self._act(ctx, config, action, choice)
