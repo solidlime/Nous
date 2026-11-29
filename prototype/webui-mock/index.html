@@ -195,6 +195,12 @@ footer{color:var(--text-muted);font-size:11.5px;padding:14px 18px;border-top:1px
 .segbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .segbtn{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:var(--radius-sm);color:var(--text-secondary);padding:6px 14px;cursor:pointer;font-size:13px}
 .segbtn.active{background:rgba(0,122,255,.22);color:var(--text-primary);border-color:rgba(0,122,255,.4)}
+.term pre{background:#0b0e14;color:#cdd3e0;border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:12px 14px;font-size:12.5px;line-height:1.55;max-height:320px;overflow:auto;margin:0}
+.term-bar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);margin-bottom:10px;flex-wrap:wrap}
+.term-input{display:flex;gap:8px;align-items:center;margin-top:10px}
+.term-ps{color:#7ee787;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+#proj-sel{width:auto;padding:4px 10px;font-size:12.5px;flex:0 0 auto}
 .devview[hidden]{display:none}
 details.agentset{border-top:1px solid var(--glass-border);margin-top:8px;padding-top:8px}
 details.agentset summary{cursor:pointer;font-size:13px;color:var(--text-secondary);padding:4px 0}
@@ -222,12 +228,13 @@ select.txt{width:100%}
     <button class="tab-btn" data-tab="settings">設定</button>
   </nav>
   <div class="topstatus">
+    <span class="muted" style="font-size:11.5px">プロジェクト:</span><select id="proj-sel" class="txt" aria-label="アクティブプロジェクト"><option>nous</option><option>dotfiles</option><option>pi-subview</option><option>vrm-avatar</option></select>
     <span><span class="dot on"></span>SSE接続中</span>
     <span><span class="dot on"></span>Pi active 2/2</span>
     <span>VPN閉域網</span>
   </div>
 </header>
-<div class="banner">モック v2 — 計画書第8章の設計案を静的に再現。データは全て仮。Overview / 設定 / Wiki は新規設計で確定。凭依 / steer / follow-up の定義は仕様確定（計画書改訂4へ反映）。</div>
+<div class="banner">モック v3.1 — 計画書第8章の設計案を静的に再現。データは全て仮。プロジェクト切替・ターミナル対応（改訂6）。承認キューは「全プロジェクト」表示あり。エージェント一覧・住居・Wiki はプロジェクト無関係（ステーション全体のビュー）。</div>
 <main>
   <!-- ============ Overview ============ -->
   <section class="panel active" id="tab-overview">
@@ -475,7 +482,7 @@ select.txt{width:100%}
   </section>
   <!-- ============ セッション ============ -->
   <section class="panel" id="tab-sessions">
-    <h2>セッション <small>pi-web 方式 — 1タスク1セッション / 対話は resume 継続・圧縮しきい値で交代</small></h2>
+    <h2>セッション <small>pi-web 方式 — 1タスク1セッション / 対話は resume 継続・圧縮しきい値で交代</small> <span class="badge proj-badge">project: nous</span></h2>
     <div class="card" style="margin-bottom:12px">
       <span class="badge">プロジェクト: nous</span>
       <span class="sec">worktree: fix-alerts-011 に切替中</span>
@@ -559,10 +566,11 @@ select.txt{width:100%}
       <button class="segbtn" data-dev="activity" role="tab">活動</button>
       <button class="segbtn" data-dev="kanban" role="tab">カンバン</button>
       <button class="segbtn" data-dev="approval" role="tab">承認</button>
+      <button class="segbtn" data-dev="term" role="tab">ターミナル</button>
     </div>
     <div class="devview" id="dev-file">
     <div class="card" style="margin-bottom:12px">
-      <span class="badge">project: nous</span>
+      <span class="badge proj-badge">project: nous</span>
       <span class="sec">worktree: fix-alerts-011</span>
       <span class="badge g">自動更新</span>
       <span class="muted" style="font-size:11.5px">注記: ファイル・Git操作の強い権限は開発ワーカー向け（計画書第8章）。正本 projects/&lt;p&gt;（.git 含む）にワーカーは書けない（管理側のみRW・ワーカーはRO）。</span>
@@ -574,7 +582,7 @@ select.txt{width:100%}
           <div><b>workspace/</b></div>
           <ul>
             <li><b>nous/</b><ul><li>prototype/webui-mock/index.html</li><li>prototype/webui-mock/assets/</li></ul></li>
-            <li><b>projects/nous/</b> <span class="badge gray">.git 正本</span><ul><li>packages/db/src/repositories/alerts.ts</li><li>apps/web/src/app/accounts/page.tsx</li></ul></li>
+            <li><b class="proj-tree">projects/nous/</b> <span class="badge gray">.git 正本</span><ul><li>packages/db/src/repositories/alerts.ts</li><li>apps/web/src/app/accounts/page.tsx</li></ul></li>
             <li><b>worktrees/fix-alerts-011/</b> <span class="badge y">作業中</span></li>
           </ul>
         </div>
@@ -632,7 +640,7 @@ const isLowBalanceTarget = (row) =&gt; isBankRow(row)
     </div>
     <div class="devview" id="dev-kanban" hidden>
     <div class="card" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span class="badge">project: nous</span>
+      <span class="badge proj-badge">project: nous</span>
       <span class="sec">「次のカード」= Scheduler の起床判断に使う</span>
       <span class="badge y">次: S1 棚卸し（担当 ヘルタ人形#042 - 司書）</span>
       <span class="muted" style="font-size:11.5px">KANBAN_AUTH=on / VPN閉域網 / 配信はS4で接続</span>
@@ -660,7 +668,12 @@ const isLowBalanceTarget = (row) =&gt; isBankRow(row)
     </div>
     </div>
     <div class="devview" id="dev-approval" hidden>
-    <div class="card approval" id="approval-1">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
+      <span class="badge proj-badge">project: nous</span>
+      <label style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="all-projects">全プロジェクトを表示</label>
+      <span class="muted" style="font-size:11.5px">Orchestrator はキューを横断で持つ — 既定はアクティブプロジェクトで絞る</span>
+    </div>
+    <div class="card approval" id="approval-1" data-proj="nous">
       <div class="grid three">
         <div>
           <div class="agent-name" style="margin-bottom:6px">job j-207 — 低残高警告の修正</div>
@@ -678,7 +691,7 @@ const isLowBalanceTarget = (row) =&gt; isBankRow(row)
         </div>
       </div>
     </div>
-    <div class="card approval approved" style="margin-top:12px;opacity:.7">
+    <div class="card approval approved" data-proj="nous" style="margin-top:12px;opacity:.7">
       <div class="grid three">
         <div>
           <div class="agent-name" style="margin-bottom:6px">job j-206 — キャラカード整理スクリプト</div>
@@ -688,7 +701,34 @@ const isLowBalanceTarget = (row) =&gt; isBankRow(row)
         <div style="display:flex;align-items:center"><span class="badge g">approved</span><span class="muted">reviewer: らうらう / 21:58</span></div>
       </div>
     </div>
+    <div class="card approval" data-proj="dotfiles" style="margin-top:12px">
+      <div class="grid three">
+        <div>
+          <div class="agent-name" style="margin-bottom:6px">job j-208 — chezmoi 源の dotfile 整理</div>
+          <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#001 - 汎用雑務</dd><dt>worktree</dt><dd>/workspace/worktrees/dotfiles-tidy-001</dd><dt>base_commit</dt><dd>a3f2c10</dd><dt>diff_hash</dt><dd>4c19b7e</dd><dt>検証</dt><dd>chezmoi diff --dry-run 差分0</dd></dl>
+        </div>
+        <div class="muted" style="font-size:12px">変更 6ファイル / +58 −34（run_onchange スクリプトの統合）</div>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+          <div><span class="badge y">pending</span><span class="muted">reviewer: 未</span></div>
+          <button class="btn g">承認（→ manager が再検証して merge）</button>
+          <button class="btn danger">却下</button>
+        </div>
+      </div>
+    </div>
     <div class="muted" style="font-size:11.5px;margin-top:10px">開発ワーカーは正本 projects/&lt;p&gt;(.git 含む) に書けない（管理側のみ RW・ワーカーはRO）。add / commit / diff固定 / merge は manager 実行 — 承認キューの迂回は配置で防ぐ。</div>
+    </div>
+    <div class="devview" id="dev-term" hidden>
+      <div class="card term">
+        <div class="term-bar"><span class="dot on"></span><span>manager@nous — 対象: projects/<span data-proj-name>nous</span> の正本・worktree・共有sandbox（ヘッダーのセレクタに追従）</span></div>
+        <pre id="term-out" aria-label="ターミナル出力">manager@nous:~$ ls projects/
+dotfiles/  nous/  pi-subview/  vrm-avatar/
+manager@nous:~$ git -C projects/nous status
+On branch main
+nothing to commit, working tree clean
+</pre>
+        <div class="term-input"><span class="term-ps">manager@nous:~$</span><input id="term-in" class="txt mono" placeholder="ls / git status / npm test / help / clear — モック" aria-label="ターミナル入力" style="flex:1"></div>
+      </div>
+      <div class="muted" style="font-size:11.5px;margin-top:10px">強い権限は管理側・開発ワーカー向けの画面。会話・自律エージェントにはツールを絞る（第8章土台・第9章と同じ方針）。入力履歴は監査ログ（第16章）に残す。モックは定型コマンドのみ擬似応答。</div>
     </div>
   </section>
   <section class="panel" id="tab-wiki">
@@ -791,7 +831,7 @@ const isLowBalanceTarget = (row) =&gt; isBankRow(row)
   </section>
 </main>
 <footer>
-  モックが仮置きした仮定（v3で更新）: ①新タブ方式→Overview / 設定 / Wiki は新規設計で確定 ②憑依 / steer / follow-up の定義→仕様確定（計画書改訂4へ反映） ③雑談は住居右パネル同居→維持 ④関係値・所持品は記憶・状態ビューア集約→維持 ⑤エージェント別設定（モデル・プロンプト・ツール・スキル・ロール）はエージェント一覧のカードから開く→設定タブには置かない（改訂5反映） ⑥拡張管理は把握とトグルに限る→追加削除はCLI/設定ファイル（改訂5反映） ⑦セッション運用（resume継続・圧迫交代・1タスク1セッション）→14.7反映。外部非公開（VPN経由）。実装はフェーズ1〜9 / S5〜S7。
+  モックが仮置きした仮定（v3で更新）: ①新タブ方式→Overview / 設定 / Wiki は新規設計で確定 ②憑依 / steer / follow-up の定義→仕様確定（計画書改訂4へ反映） ③雑談は住居右パネル同居→維持 ④関係値・所持品は記憶・状態ビューア集約→維持 ⑤エージェント別設定（モデル・プロンプト・ツール・スキル・ロール）はエージェント一覧のカードから開く→設定タブには置かない（改訂5反映） ⑥拡張管理は把握とトグルに限る→追加削除はCLI/設定ファイル（改訂5反映） ⑦セッション運用（resume継続・圧迫交代・1タスク1セッション）→14.7反映 ⑧プロジェクト切替・添付・ターミナル→改訂6反映。外部非公開（VPN経由）。実装はフェーズ1〜9 / S5〜S7。
 </footer>
 <script>
 var AGENTS_DEFAULT = {
@@ -917,6 +957,45 @@ document.querySelectorAll(".ext-toggle").forEach(function(btn){
     btn.textContent = on ? "オフ" : "オン";
   });
 });
+var ACTIVE_PROJECT = "nous";
+function updateProject(){
+  var P = ACTIVE_PROJECT;
+  document.querySelectorAll(".proj-badge").forEach(function(el){ el.textContent = "project: " + P; });
+  document.querySelectorAll(".proj-tree").forEach(function(el){ el.textContent = "projects/" + P + "/"; });
+  document.querySelectorAll("[data-proj-name]").forEach(function(el){ el.textContent = P; });
+  updateApprovalScope();
+}
+function updateApprovalScope(){
+  var all = document.getElementById("all-projects").checked;
+  document.querySelectorAll("#dev-approval .card.approval").forEach(function(c){
+    c.style.display = (all || c.dataset.proj === ACTIVE_PROJECT) ? "" : "none";
+  });
+}
+document.getElementById("proj-sel").addEventListener("change", function(){ ACTIVE_PROJECT = this.value; updateProject(); });
+document.getElementById("all-projects").addEventListener("change", updateApprovalScope);
+document.querySelectorAll(".segbtn").forEach(function(b){
+  b.addEventListener("click", function(){
+    document.querySelectorAll(".segbtn").forEach(function(x){ x.classList.toggle("active", x === b); });
+    document.querySelectorAll(".devview").forEach(function(v){ v.hidden = v.id !== "dev-" + b.dataset.dev; });
+  });
+});
+var TERM_OUT = document.getElementById("term-out");
+var TERM_CANNED = {
+  "ls": "dotfiles/  nous/  pi-subview/  vrm-avatar/",
+  "git status": "On branch main\nnothing to commit, working tree clean",
+  "npm test": "PASS  2489 passed in 41.2s（モック出力）",
+  "help": "モックで応答するのは: ls / git status / npm test / clear — 他はechoのみ"
+};
+document.getElementById("term-in").addEventListener("keydown", function(e){
+  if(e.key !== "Enter") return;
+  var v = this.value.trim(); this.value = "";
+  if(!v) return;
+  if(v === "clear"){ TERM_OUT.textContent = ""; return; }
+  TERM_OUT.textContent += "manager@nous:~$ " + v + "\n";
+  TERM_OUT.textContent += (TERM_CANNED[v] || "[モック] '" + v + "' を実行 — 出力は省略。本実装では manager 権限で実行し監査ログに残る") + "\n";
+  TERM_OUT.scrollTop = TERM_OUT.scrollHeight;
+});
+updateApprovalScope();
 </script>
 </body>
 </html>
