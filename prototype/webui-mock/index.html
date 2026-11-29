@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nous WebUI モック v2 — マルチエージェント環境(計画書第8章)</title>
+<title>Nous WebUI v4</title>
 <style>
 :root{
   --bg-primary:#1c1c1e; --bg-secondary:#2c2c2e; --bg-tertiary:#3a3a3c;
@@ -32,28 +32,22 @@ img{max-width:100%}
   padding:6px 11px;cursor:pointer;font-size:13px;transition:background .15s,color .15s;white-space:nowrap}
 .tab-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
 .tab-btn.active{background:rgba(0,122,255,.22);color:var(--text-primary)}
-.tab-btn .tag{font-size:10px;margin-left:4px;padding:1px 5px;border-radius:6px;vertical-align:1px}
-.tag.new{background:rgba(48,209,88,.18);color:var(--accent-green)}
-.tag.keep{background:rgba(235,235,245,.10);color:var(--text-muted)}
 .topstatus{display:flex;gap:10px;align-items:center;color:var(--text-muted);font-size:12px;white-space:nowrap;flex-wrap:wrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
 .dot.on{background:var(--accent-green)}
 .dot.warn{background:var(--accent-yellow)}
-.banner{margin:12px 18px 0;padding:9px 14px;border-radius:var(--radius-sm);
-  background:rgba(255,214,10,.08);border:1px solid rgba(255,214,10,.25);color:rgba(235,235,245,.85);font-size:12.5px}
-main{padding:14px 18px 40px;max-width:1280px;margin:0 auto;min-width:0;overflow-x:clip}
+main{padding:14px 18px 40px;max-width:1440px;margin:0 auto;min-width:0;overflow-x:clip}
 .panel{display:none;min-width:0}
 .panel.active{display:block}
-.panel h2{font-size:17px;margin:6px 0 12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.panel h2 small{color:var(--text-muted);font-weight:400;font-size:12px}
+.panel h2{font-size:17px;margin:6px 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .panel h3{font-size:13.5px;margin:0 0 8px;color:var(--text-secondary)}
 .card{background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
   backdrop-filter:blur(20px) saturate(180%);padding:14px 16px;min-width:0}
-.grid{display:grid;gap:12px}
-.grid.agents{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
-.grid.two{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
-.grid.twoeq{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.grid{display:flex;flex-direction:column;gap:12px}
+.grid.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.grid.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
+.grid.twoeq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.grid.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .muted{color:var(--text-muted)}
 .sec{color:var(--text-secondary)}
 .badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:8px;
@@ -89,17 +83,17 @@ button.btn.ghost{background:var(--glass-subtle);border-color:var(--glass-border)
 button.btn.danger{background:rgba(255,69,58,.14);border-color:rgba(255,69,58,.4)}
 button.btn.g{background:rgba(48,209,88,.15);border-color:rgba(48,209,88,.4)}
 button.btn:disabled{opacity:.4;cursor:not-allowed}
-.chat-wrap{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr) minmax(0,260px);gap:12px}
-.persona-list{display:flex;flex-direction:column;gap:6px}
-.persona-item{display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:var(--radius-sm);cursor:pointer;
-  border:1px solid transparent;min-width:0}
+.chat-wrap{display:flex;flex-direction:column;gap:10px;min-width:0}
+.persona-list{display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto}
+.persona-item{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:var(--radius-sm);cursor:pointer;
+  border:1px solid transparent;min-width:0;font-size:12px;color:var(--text-secondary)}
 .persona-item:hover{background:var(--glass-hover)}
-.persona-item.sel{background:rgba(0,122,255,.14);border-color:rgba(0,122,255,.35)}
-.msgs{display:flex;flex-direction:column;gap:10px;max-height:520px;overflow-y:auto;padding:4px;min-width:0}
+.persona-item.sel{background:rgba(0,122,255,.14);border-color:rgba(0,122,255,.35);color:var(--text-primary)}
+.msgs{display:flex;flex-direction:column;gap:10px;max-height:420px;overflow-y:auto;padding:4px;min-width:0}
 .msg{display:flex;gap:8px;min-width:0}
 .msg .avatar{width:32px;height:32px;font-size:11px;border-radius:10px}
 .msg .body{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:12px;
-  padding:8px 12px;max-width:78%;min-width:0;overflow-wrap:anywhere}
+  padding:8px 12px;max-width:88%;min-width:0;overflow-wrap:anywhere}
 .msg.me .body{background:rgba(0,122,255,.16)}
 .msg .who{font-size:11px;color:var(--text-muted);margin-bottom:2px}
 .sysmsg{font-size:11.5px;color:var(--text-muted);border-left:2px solid rgba(0,122,255,.5);
@@ -110,10 +104,8 @@ button.btn:disabled{opacity:.4;cursor:not-allowed}
 .chat-input input[type=text]{flex:1;min-width:0;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);
   border-radius:var(--radius-sm);padding:9px 12px;color:var(--text-primary);font-size:13.5px;outline:none}
 .chat-input input[type=text]:focus{border-color:var(--accent-blue)}
-.possess{border-top:1px solid var(--glass-border);margin-top:8px;padding-top:8px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:12.5px}
-table.fixed{table-layout:fixed}
 th{color:var(--text-muted);font-weight:500;text-align:left;padding:6px 8px;border-bottom:1px solid var(--glass-border);white-space:nowrap}
 td{padding:6px 8px;border-bottom:1px solid rgba(235,235,245,.06);color:var(--text-secondary);overflow-wrap:anywhere}
 tr:hover td{background:rgba(235,235,245,.03)}
@@ -135,9 +127,8 @@ tr:hover td{background:rgba(235,235,245,.03)}
   background:rgba(0,122,255,.14);border:1px solid rgba(0,122,255,.3);font-size:12px;cursor:default}
 .tok .avatar{width:26px;height:26px;font-size:10px;border-radius:8px}
 .tok.sleep{opacity:.45;filter:saturate(.4)}
-.tok.moving{border-style:dashed;border-color:var(--accent-yellow)}
-.tok small{color:var(--text-muted);font-size:10.5px}
 .tok.ruan{background:rgba(191,90,242,.14);border-color:rgba(191,90,242,.35)}
+.tok small{color:var(--text-muted);font-size:10.5px}
 .kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .kcol h3{margin-bottom:8px}
 .kcard{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:10px;
@@ -157,8 +148,6 @@ pre.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5p
 .chip{display:flex;justify-content:space-between;font-size:12px;background:rgba(235,235,245,.05);
   border-radius:8px;padding:5px 10px}
 .chip b{font-weight:500}
-.placeholder{padding:40px 20px;text-align:center;color:var(--text-muted)}
-.placeholder .big{font-size:15px;margin-bottom:6px}
 .wiki-layout{display:grid;grid-template-columns:minmax(0,240px) minmax(0,1fr);gap:12px}
 .wiki-item{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;
   border:1px solid transparent;border-radius:var(--radius-sm);color:var(--text-secondary);padding:8px 10px;cursor:pointer;font-size:12.5px}
@@ -171,7 +160,7 @@ pre.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5p
 .wiki-body ul{margin:6px 0 6px 20px}
 .wiki-body li{margin:3px 0}
 .wiki-body code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;background:rgba(0,0,0,.35);border-radius:6px;padding:1px 6px}
-.file-layout{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:12px}
+.file-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .sess-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .ftree{font-size:12.5px;color:var(--text-secondary)}
 .ftree ul{list-style:none;padding-left:18px;border-left:1px solid rgba(235,235,245,.12);margin-left:6px}
@@ -187,10 +176,6 @@ select.txt{flex:1}
 .phase{background:rgba(235,235,245,.05);border:1px solid var(--glass-border);border-radius:8px;padding:6px 4px;text-align:center;font-size:11px}
 .phase.done{border-color:rgba(48,209,88,.4)}
 .phase.doing{border-color:rgba(255,214,10,.5)}
-footer{color:var(--text-muted);font-size:11.5px;padding:14px 18px;border-top:1px solid var(--glass-border)}
-@media(max-width:1000px){.chat-wrap{grid-template-columns:minmax(0,1fr)}.grid.two,.grid.twoeq,.kanban,.wiki-layout,.file-layout,.sess-layout{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(4,minmax(0,1fr))}.residence-bg{grid-template-columns:minmax(0,1fr)}.housing-layout{grid-template-columns:minmax(0,1fr)}}
-.agent-head .avatar-img{width:60px;height:60px;border-radius:12px}
-#overview-agents .avatar-img{width:40px;height:40px;border-radius:10px}
 .housing-layout{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:12px}
 .segbar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .segbtn{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:var(--radius-sm);color:var(--text-secondary);padding:6px 14px;cursor:pointer;font-size:13px}
@@ -202,58 +187,63 @@ footer{color:var(--text-muted);font-size:11.5px;padding:14px 18px;border-top:1px
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #proj-sel{width:auto;padding:4px 10px;font-size:12.5px;flex:0 0 auto}
 .devview[hidden]{display:none}
-details.agentset{border-top:1px solid var(--glass-border);margin-top:8px;padding-top:8px}
-details.agentset summary{cursor:pointer;font-size:13px;color:var(--text-secondary);padding:4px 0}
-textarea.txt{width:100%;min-height:76px;resize:vertical;font-family:inherit;font-size:12.5px;line-height:1.6}
-select.txt{width:100%}
+textarea.txt{width:100%;min-height:76px;resize:vertical;font-family:inherit;font-size:12.5px;line-height:1.6;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);outline:none}
+select.txt{width:100%;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);font-size:12.5px;outline:none}
+input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);font-size:12.5px;outline:none;min-width:0}
 .chk{display:inline-flex;gap:5px;align-items:center;font-size:12px;background:rgba(235,235,245,.05);border-radius:8px;padding:4px 10px;margin:2px 4px 2px 0;color:var(--text-secondary)}
 .skillrow{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;background:rgba(235,235,245,.05);border-radius:8px;padding:5px 10px;margin-bottom:6px}
 .ext-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(235,235,245,.06);font-size:12.5px;flex-wrap:wrap}
 .ext-row .ver{color:var(--text-muted);font-size:11.5px}
 .ext-row .desc{color:var(--text-muted);font-size:11.5px;flex:1;min-width:140px}
+.dev3{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.15fr) minmax(0,.95fr);gap:12px;margin-bottom:12px;align-items:start}
+.dev3 .card{min-height:420px}
+.settings-shell{padding:0;overflow:hidden}
+.settings-layout{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);min-height:440px}
+.setnav{border-right:1px solid var(--glass-border);padding:12px 10px;display:flex;flex-direction:column;gap:4px;background:rgba(0,0,0,.18)}
+.setnav button{background:transparent;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--text-secondary);padding:8px 12px;cursor:pointer;font-size:13px;text-align:left}
+.setnav button:hover{background:var(--glass-hover);color:var(--text-primary)}
+.setnav button.active{background:rgba(0,122,255,.16);border-color:rgba(0,122,255,.35);color:var(--text-primary)}
+.setbody{padding:16px 18px;min-width:0}
+.setpane{display:none}
+.setpane.active{display:block}
+.setbar{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--glass-border)}
+.frow{display:grid;grid-template-columns:180px minmax(0,1fr);gap:10px;align-items:center;margin-bottom:10px}
+.frow>label{color:var(--text-muted);font-size:12.5px}
+.frow .ctl{min-width:0}
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal-back.open{display:flex}
+.modal{background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
+  backdrop-filter:blur(20px) saturate(180%);max-width:720px;width:100%;max-height:84vh;display:flex;flex-direction:column}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--glass-border);font-weight:600}
+.modal-body{overflow:auto;padding:14px 16px;min-height:0}
+.avatar-big{width:120px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)}
+@media(max-width:1100px){.dev3{grid-template-columns:minmax(0,1fr)}.settings-layout{grid-template-columns:minmax(0,1fr)}.setnav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--glass-border)}.frow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1000px){.grid.two,.grid.twoeq,.kanban,.wiki-layout,.sess-layout{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(4,minmax(0,1fr))}.residence-bg{grid-template-columns:minmax(0,1fr)}.housing-layout{grid-template-columns:minmax(0,1fr)}}
+.agent-head .avatar-img{width:60px;height:60px;border-radius:12px}
 </style>
 </head>
 <body>
 <header class="topbar">
-  <div class="logo">Nous<small>マルチエージェント</small></div>
+  <div class="logo">Nous<small>v4</small></div>
   <nav class="tab-bar" id="tabs">
-    <button class="tab-btn active" data-tab="overview">概要</button>
-    <button class="tab-btn" data-tab="agents">エージェント</button>
-    <button class="tab-btn" data-tab="chat">チャット</button>
-    <button class="tab-btn" data-tab="sessions">セッション</button>
+    <button class="tab-btn active" data-tab="agents">エージェント</button>
     <button class="tab-btn" data-tab="dev">開発</button>
-    <button class="tab-btn" data-tab="memory">記憶・状態</button>
+    <button class="tab-btn" data-tab="housing">住居</button>
     <button class="tab-btn" data-tab="wiki">Wiki</button>
-    <button class="tab-btn" data-tab="housing">住居・雑談</button>
     <button class="tab-btn" data-tab="settings">設定</button>
   </nav>
   <div class="topstatus">
-    <span class="muted" style="font-size:11.5px">プロジェクト:</span><select id="proj-sel" class="txt" aria-label="アクティブプロジェクト"><option>nous</option><option>dotfiles</option><option>pi-subview</option><option>vrm-avatar</option></select>
+    <label for="proj-sel">プロジェクト:</label><select id="proj-sel" class="txt"><option>nous</option><option>dotfiles</option><option>pi-subview</option><option>vrm-avatar</option></select>
     <span><span class="dot on"></span>SSE接続中</span>
     <span><span class="dot on"></span>Pi active 2/2</span>
     <span>VPN閉域網</span>
   </div>
 </header>
-<div class="banner">モック v3.1 — 計画書第8章の設計案を静的に再現。データは全て仮。プロジェクト切替・ターミナル対応（改訂6）。承認キューは「全プロジェクト」表示あり。エージェント一覧・住居・Wiki はプロジェクト無関係（ステーション全体のビュー）。</div>
 <main>
-  <!-- ============ Overview ============ -->
-  <section class="panel active" id="tab-overview">
-    <h2>概要 <small>システム全体ダッシュボード — 開いた瞬間に全体状況が分かる第一画面</small></h2>
+  <!-- ============ エージェント ============ -->
+  <section class="panel active" id="tab-agents">
+    <h2>エージェント</h2>
     <div class="grid two">
-      <div class="card">
-        <h3>稼働エージェント一覧</h3>
-        <div id="overview-agents">
-          <div class="agent-head"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ"><div><div class="agent-name"><span data-name-for="herta">ヘルタ - オーケストレーター</span></div><div class="agent-role" data-role-for="herta">herta — persistent / 親なし <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ"><div><div class="agent-name"><span data-name-for="ruan">ルアン・メェイ - 相談役</span></div><div class="agent-role" data-role-for="ruan">ruan — persistent / 助言専任 <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-011.png" alt="#011"><div><div class="agent-name"><span data-name-for="doll011">ヘルタ人形#011 - 実装役</span></div><div class="agent-role" data-role-for="doll011">parent: herta / persistent <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-001.png" alt="#001"><div><div class="agent-name"><span data-name-for="doll001">ヘルタ人形#001 - 汎用雑務</span></div><div class="agent-role" data-role-for="doll001">parent: herta / persistent <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-009.png" alt="#009"><div><div class="agent-name"><span data-name-for="doll009">ヘルタ人形#009 - 探索</span></div><div class="agent-role" data-role-for="doll009">parent: herta / persistent <span class="badge y">quiet_hours</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-042.png" alt="#042"><div><div class="agent-name"><span data-name-for="doll042">ヘルタ人形#042 - 司書</span></div><div class="agent-role" data-role-for="doll042">parent: herta / persistent <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-057.png" alt="#057"><div><div class="agent-name"><span data-name-for="doll057">ヘルタ人形#057 - デザイナー</span></div><div class="agent-role" data-role-for="doll057">parent: herta / persistent <span class="badge g">active</span></div></div></div>
-          <div class="agent-head"><span class="avatar" style="background:rgba(235,235,245,.15)" aria-hidden="true">W</span><div><div class="agent-name">ephemeral-worker-a1f3 - 実装補助</div><div class="agent-role">ephemeral / 記憶なし <span class="badge gray">idle</span></div></div></div>
-        </div>
-        <div class="muted" style="font-size:11.5px;margin-top:8px">運用方針: 1タスク1セッション / 対話は resume 継続・圧縮しきい値で交代</div>
-      </div>
       <div class="card">
         <h3>予算・lease</h3>
         <dl class="kv">
@@ -262,7 +252,9 @@ select.txt{width:100%}
           <dt>相談枠</dt><dd>consults_sent 3/10行</dd>
         </dl>
         <div class="bar ok"><span style="width:62%"></span></div>
-        <h3 style="margin-top:12px">直近イベント抜粋</h3>
+      </div>
+      <div class="card">
+        <h3>直近イベント</h3>
         <div class="sysmsg">22:31 ヘルタ人形#011 → ヘルタ report「diff 確定、承認キューへ」</div>
         <div class="sysmsg">22:30 manager「diff 回収・hash 固定（base 5b51e95 / diff 906e8db）」承認待ち</div>
         <div class="sysmsg">22:14 ルアン・メェイ → ヘルタ reply「承認後の差分変更で失効を」</div>
@@ -281,48 +273,24 @@ select.txt{width:100%}
         <div class="phase">S8<br>定着</div>
       </div>
     </div>
-  </section>
-  <!-- ============ エージェント一覧 ============ -->
-  <section class="panel" id="tab-agents">
-    <h2>エージェント一覧 <small>agent.yaml + 台帳(実行状態) — 誰が今どこで何をしているか</small></h2>
-    <div class="grid agents">
+    <div class="grid agents" style="margin-top:12px">
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">
           <div><div class="agent-name"><span data-name-for="herta">ヘルタ - オーケストレーター</span> <span class="badge">本体</span></div><div class="agent-role" data-role-for="herta">herta — persistent / 親なし</div></div>
         </div>
-        <dl class="kv"><dt>場所</dt><dd>宇宙ステーション・談話室</dd><dt>活動</dt><dd>雑談中 <span class="badge y">turn 完遂待ち</span></dd><dt>感情</dt><dd>喜び 0.79（Nous の状態を表示 — set_emotion 申告）</dd><dt>直近報告</dt><dd>「ヘルタ人形#011 の diff を承認キューに積んだ」</dd></dl>
+        <dl class="kv"><dt>場所</dt><dd>宇宙ステーション・談話室</dd><dt>活動</dt><dd>雑談中 <span class="badge y">turn 完遂待ち</span></dd><dt>感情</dt><dd>喜び 0.79</dd><dt>直近報告</dt><dd>「ヘルタ人形#011 の diff を承認キューに積んだ」</dd></dl>
         <div class="bar ok"><span style="width:62%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 62% 残 / 起床 3/20 / lease: persona:herta 保持中</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="herta-name" value="ヘルタ - オーケストレーター" aria-label="ヘルタの名前とロール"><input type="text" class="txt" data-role-key="herta-role" value="herta — persistent / 親なし" aria-label="ヘルタのロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option selected>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">天才クラブ#83。ヌースの使令。オーケストレーターとして招集・承認・報告を裁く。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> edit</label><label class="chk"><input type="checkbox" checked> write</label><label class="chk"><input type="checkbox" checked> web_search</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">project-workflow<span class="badge g">有効</span></div><div class="skillrow">project-manage<span class="badge g">有効</span></div><div class="skillrow">session-start<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="herta">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="herta">記憶</button><button class="btn ghost" data-modal="state" data-agent="herta">状態</button><button class="btn ghost" data-modal="diary" data-agent="herta">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">
           <div><div class="agent-name"><span data-name-for="ruan">ルアン・メェイ - 相談役</span> <span class="badge p">アドバイザー</span></div><div class="agent-role" data-role-for="ruan">ruan — persistent / 助言専任</div></div>
         </div>
-        <dl class="kv"><dt>場所</dt><dd><span class="badge y">部屋未決定（S7）</span></dd><dt>活動</dt><dd>相談応答待ち（inbox: c-114 reply 受領済）</dd><dt>感情</dt><dd>—（Nous の状態を表示）</dd><dt>直近報告</dt><dd>「承認キューの差分固定は base+hash で十分」</dd></dl>
+        <dl class="kv"><dt>場所</dt><dd><span class="badge y">部屋未決定（S7）</span></dd><dt>活動</dt><dd>相談応答待ち（inbox: c-114 reply 受領済）</dd><dt>感情</dt><dd>—</dd><dt>直近報告</dt><dd>「承認キューの差分固定は base+hash で十分」</dd></dl>
         <div class="bar ok"><span style="width:84%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 84% 残 / 起床 1/8 / consults_sent 0/10</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">相談する</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">封印</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="ruan-name" value="ルアン・メェイ - 相談役" aria-label="ルアン・メェイの名前とロール"><input type="text" class="txt" data-role-key="ruan-role" value="ruan — persistent / 助言専任" aria-label="ルアン・メェイのロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option>gpt-5-mini</option><option selected>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">天才クラブ#81。模擬宇宙の共同製作者。設計とREVIEWの助言を担う。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> ls</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">project-workflow<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="ruan">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="ruan">記憶</button><button class="btn ghost" data-modal="state" data-agent="ruan">状態</button><button class="btn ghost" data-modal="diary" data-agent="ruan">日記</button><button class="btn ghost">相談する</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">封印</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">
@@ -331,17 +299,7 @@ select.txt{width:100%}
         <dl class="kv"><dt>場所</dt><dd>作業場（worktree: fix-alerts-011）</dd><dt>活動</dt><dd>開発依頼進行中 <span class="badge g">lease: worktree:fix-alerts-011</span></dd><dt>直近報告</dt><dd>「低残高警告の修正、diff 確定」→ 親へ report 済</dd></dl>
         <div class="bar warn"><span style="width:31%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 31% 残 / 起床 6/12 / 予算は親の枠から切出し</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="doll011-name" value="ヘルタ人形#011 - 実装役" aria-label="ヘルタ人形#011の名前とロール"><input type="text" class="txt" data-role-key="doll011-role" value="parent: herta / persistent" aria-label="ヘルタ人形#011のロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option selected>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">ヘルタの姿をした人形。実装タスクを完遂し、diff を確定して報告する。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> edit</label><label class="chk"><input type="checkbox" checked> write</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> ls</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">project-workflow<span class="badge g">有効</span></div><div class="skillrow">test-driven-development<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="doll011">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="doll011">記憶</button><button class="btn ghost" data-modal="state" data-agent="doll011">状態</button><button class="btn ghost" data-modal="diary" data-agent="doll011">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-doll-001.png" alt="ヘルタ人形#001 - 汎用雑務">
@@ -350,17 +308,7 @@ select.txt{width:100%}
         <dl class="kv"><dt>場所</dt><dd>居住区・休憩室</dd><dt>活動</dt><dd>保守作業待機中 <span class="badge g">待機</span></dd><dt>直近報告</dt><dd>「キャラカード整理スクリプト、準備OK」</dd></dl>
         <div class="bar ok"><span style="width:88%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 88% 残 / 起床 0/10</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="doll001-name" value="ヘルタ人形#001 - 汎用雑務" aria-label="ヘルタ人形#001の名前とロール"><input type="text" class="txt" data-role-key="doll001-role" value="parent: herta / persistent" aria-label="ヘルタ人形#001のロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option selected>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">ヘルタの姿をした人形。雑務全般を淡々とこなす。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> edit</label><label class="chk"><input type="checkbox" checked> write</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> ls</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">make-project<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="doll001">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="doll001">記憶</button><button class="btn ghost" data-modal="state" data-agent="doll001">状態</button><button class="btn ghost" data-modal="diary" data-agent="doll001">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">
@@ -369,36 +317,16 @@ select.txt{width:100%}
         <dl class="kv"><dt>場所</dt><dd>資料室 <span class="badge y">quiet_hours</span></dd><dt>活動</dt><dd>保守作業待機中（起こさない）</dd><dt>直近報告</dt><dd>「既存テストの当たり、予算済」</dd></dl>
         <div class="bar ok"><span style="width:79%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 79% 残 / 起床 1/10</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="doll009-name" value="ヘルタ人形#009 - 探索" aria-label="ヘルタ人形#009の名前とロール"><input type="text" class="txt" data-role-key="doll009-role" value="parent: herta / persistent" aria-label="ヘルタ人形#009のロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option selected>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">ヘルタの姿をした人形。コード探索と所在の報告を担う。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> ls</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow muted">（なし）</div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="doll009">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="doll009">記憶</button><button class="btn ghost" data-modal="state" data-agent="doll009">状態</button><button class="btn ghost" data-modal="diary" data-agent="doll009">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">
           <div><div class="agent-name"><span data-name-for="doll042">ヘルタ人形#042 - 司書</span> <span class="badge gray">人形</span></div><div class="agent-role" data-role-for="doll042">parent: herta / persistent</div></div>
         </div>
-        <dl class="kv"><dt>場所</dt><dd>資料室</dd><dt>活動</dt><dd>記憶の整理・共通Wiki編纂（低頻度の自由時間）</dd><dt>直近報告</dt><dd>「Wiki.js 3.6.1 PAT の統合確認 完了」</dd></dl>
+        <dl class="kv"><dt>場所</dt><dd>資料室</dd><dt>活動</dt><dd>記憶の整理・共通Wiki編纂</dd><dt>直近報告</dt><dd>「Wiki.js 3.6.1 PAT の統合確認 完了」</dd></dl>
         <div class="bar ok"><span style="width:71%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 71% 残 / 起床 2/10</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="doll042-name" value="ヘルタ人形#042 - 司書" aria-label="ヘルタ人形#042の名前とロール"><input type="text" class="txt" data-role-key="doll042-role" value="parent: herta / persistent" aria-label="ヘルタ人形#042のロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option selected>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">ヘルタの姿をした人形。外部ドキュメントの調査を担う。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> mcp-bridge/librarian_*</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">community-research<span class="badge g">有効</span></div><div class="skillrow">imozuru<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="doll042">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="doll042">記憶</button><button class="btn ghost" data-modal="state" data-agent="doll042">状態</button><button class="btn ghost" data-modal="diary" data-agent="doll042">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card">
         <div class="agent-head"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">
@@ -407,335 +335,285 @@ select.txt{width:100%}
         <dl class="kv"><dt>場所</dt><dd>談話室</dd><dt>活動</dt><dd>招集に応答準備中（correlation: c-116）</dd><dt>直近報告</dt><dd>「アバター差分は通常/喜び/考え中/作業中の4枚で開始」</dd></dl>
         <div class="bar ok"><span style="width:77%"></span></div>
         <div class="muted" style="font-size:11.5px">トークン本日 77% 残 / 起床 1/10</div>
-        <div class="actions"><button class="btn" data-goto="chat">チャット</button><button class="btn ghost">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
-      <details class="agentset"><summary>設定（モデル / プロンプト / ツール / スキル / ロール）</summary>
-        <dl class="kv"><dt>名前・ロール</dt><dd><input type="text" class="txt" data-role-key="doll057-name" value="ヘルタ人形#057 - デザイナー" aria-label="ヘルタ人形#057の名前とロール"><input type="text" class="txt" data-role-key="doll057-role" value="parent: herta / persistent" aria-label="ヘルタ人形#057のロール詳細"></dd>
-        <dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option selected>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></dd>
-        <dt>プロンプト</dt><dd><textarea class="txt" aria-label="プロンプト">ヘルタの姿をした人形。UIの設計と実装を担う。</textarea></dd>
-        <dt>使用可能ツール</dt><dd><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> edit</label><label class="chk"><input type="checkbox" checked> write</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> ls</label></dd>
-        <dt>スキル</dt><dd><div class="skillrow">claude-design<span class="badge g">有効</span></div><div class="skillrow">webapp-testing<span class="badge g">有効</span></div></dd></dl>
-        <div class="actions"><button class="btn g" data-cfg-save="doll057">保存（表示に即反映）</button></div>
-        <div class="muted" style="font-size:11.5px">注記: 正本は agent.yaml。UIとAPIは読み書きの導線（二重管理をしない）。書けるのは人間と管理側だけ。プロンプトは本人・人間・管理側だけが読める。<span class="cfg-note"></span></div>
-      </details>
-
+        <div class="actions"><button class="btn" data-goto="dev">チャット</button><button class="btn ghost" data-modal="mem" data-agent="doll057">記憶</button><button class="btn ghost" data-modal="state" data-agent="doll057">状態</button><button class="btn ghost" data-modal="diary" data-agent="doll057">日記</button><button class="btn ghost steer-btn">steer</button><button class="btn ghost possess-btn">憑依</button><button class="btn danger">休眠</button></div>
       </div>
       <div class="card" style="opacity:.55">
         <div class="agent-head"><span class="avatar" style="background:rgba(235,235,245,.15)" aria-hidden="true">W</span>
-          <div><div class="agent-name">ephemeral-worker-a1f3 - 実装補助</div><div class="agent-role">ephemeral / 記憶なし・DBマウントなし / プール最大1</div></div>
+          <div><div class="agent-name">ephemeral-worker-a1f3 - 実装補助</div><div class="agent-role">ephemeral / 記憶なし</div></div>
         </div>
-        <dl class="kv"><dt>場所</dt><dd>共有sandbox / worktree: fix-alerts-011</dd><dt>活動</dt><dd>編集のみ（git操作は manager 実行）</dd><dt>寿命</dt><dd>承認キューに diff を積んだら終了</dd></dl>
+        <dl class="kv"><dt>場所</dt><dd>共有sandbox / worktree: fix-alerts-011</dd><dt>活動</dt><dd>編集のみ</dd><dt>寿命</dt><dd>承認キューに diff を積んだら終了</dd></dl>
         <div class="actions"><button class="btn ghost" data-goto="dev" data-devgoto="approval">承認キューへ</button></div>
       </div>
     </div>
   </section>
-  <!-- ============ 個別チャット ============ -->
-  <section class="panel" id="tab-chat">
-    <h2>個別チャット <small>steer / follow-up / 憑依 — 1ペルソナ1プロセス（pi --mode rpc）</small></h2>
-    <div class="chat-wrap">
-      <div class="persona-list">
-        <div class="persona-item sel"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">ヘルタ - オーケストレーター<span class="muted" style="font-size:10px">active</span></div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">ルアン・メェイ - 相談役</div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">ヘルタ人形#011 - 実装役</div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">ヘルタ人形#042 - 司書</div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">ヘルタ人形#057 - デザイナー</div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-doll-001.png" alt="ヘルタ人形#001 - 汎用雑務">ヘルタ人形#001 - 汎用雑務</div>
-        <div class="persona-item"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">ヘルタ人形#009 - 探索</div>
-      </div>
-      <div class="card">
-        <div id="possess-banner" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(255,69,58,.14);border:1px solid rgba(255,69,58,.4);font-size:12.5px">
-          <img class="avatar-img xs" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター" style="vertical-align:-5px"> 憑依中 — あなたの次の発言は「ヘルタ - オーケストレーター」としてこのターンを直接代行します（ツールはヘルタの許可範囲）。<button class="btn danger" style="margin-left:8px" id="possess-end">解除</button>
-        </div>
-        <div class="msgs" id="chat-msgs">
-          <div class="sysmsg">[nous-events] before_agent_start → 私的記憶 3件 + 共有Wiki 1件を注入（context_with_system）</div>
-          <div class="msg"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">
-            <div class="body"><div class="who">ヘルタ - オーケストレーター</div>進んでるよ。全文は読み終えた——整合性は取れてるね。ルアン・メェイにも独立でもう一度通してる。指摘が出たら承認タブに反映するから、そこで待っててちょうだい。</div></div>
-          <div class="toolmsg">tool: memory_search("承認キュー 差分固定") → 2件</div>
-          <div class="msg"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">
-            <div class="body"><div class="who">ルアン・メェイ - 相談役</div>そういえばヘルタ人形#011 の修正、diff が固まったって報告が来てる。承認キューに積んであるから、あんたの番はあとでね。</div></div>
-          <div class="sysmsg">[turn.completed → /api/events/ingest] durable イベント保存 → 状態保守 job 投入 → 予算確定 → lease 解放</div>
-          <div class="toolmsg">tool: inbox.send(kind=consult, to=ruan, correlation_id=c-114)</div>
-        </div>
-        <div class="chat-input">
-          <input type="text" placeholder="follow-up を入力（セッションはRPCで一時常駐、無操作で終了）… #で他セッション参照" id="chatbox">
-          <button class="btn" id="send-btn">送信</button>
-          <button class="btn ghost" id="steer-btn" title="起動中プロセスへの割込み指示">steer</button>
-        </div>
-        <div class="muted" style="font-size:11px;margin-top:6px"># + 会話名で他セッションを参照として添付（pi-web 参照機能のモック）</div>
-      </div>
-      <div class="card">
-        <div class="avatar-stage">
-          <div><img src="assets/char-herta.png" alt="ヘルタ - オーケストレーター 現在のアバター" style="width:150px;height:150px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)"></div>
-          <div class="chips">
-            <div class="chip"><span>感情</span><b style="color:var(--accent-pink)">喜び 0.79</b></div>
-            <div class="chip"><span>活動</span><b style="color:var(--accent-teal)">発話中</b></div>
-            <div class="chip"><span>場所</span><b>談話室</b></div>
-            <div class="chip"><span>ターン</span><b>完遂待ち</b></div>
-          </div>
-          <div class="muted" style="font-size:11px;text-align:center">差分: 通常 / 喜び / 考え中 / 作業中<br>状態モデル: location / activity / emotion / speaking</div>
-        </div>
-        <div class="possess">
-          <h3>ターン実行</h3>
-          <dl class="kv"><dt>経路</dt><dd>Nous API → Orchestrator → pi rpc</dd><dt>lease</dt><dd>persona:herta（actor 確定済）</dd><dt>予算</dt><dd>本日 62% 残 / 起床 3/20</dd><dt>切断時</dt><dd>ターンはサーバー側で完遂し状態を残す（SSE再接続で表示を拾う）</dd></dl>
-        </div>
-      </div>
-    </div>
-  </section>
-  <!-- ============ セッション ============ -->
-  <section class="panel" id="tab-sessions">
-    <h2>セッション <small>pi-web 方式 — 1タスク1セッション / 対話は resume 継続・圧縮しきい値で交代</small> <span class="badge proj-badge">project: nous</span></h2>
-    <div class="card" style="margin-bottom:12px">
-      <span class="badge">プロジェクト: nous</span>
-      <span class="sec">worktree: fix-alerts-011 に切替中</span>
-      <span class="muted" style="font-size:11.5px">セッション一覧はエージェント別に grouped、running / idle・コンテキスト使用率・コスト・圧縮回数を表示</span>
-    </div>
-    <div class="sess-layout">
-      <div class="card">
-        <h3>セッション一覧（エージェント別）</h3>
-        <div class="sess-list">
-          <div class="agent-head"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター"><div><div class="agent-name">ヘルタ - オーケストレーター</div><div class="agent-role">sess-herta-01 <span class="badge g">running</span></div></div></div>
-          <dl class="kv"><dt>用途</dt><dd>計画書レビュー継続（resume）</dd><dt>使用率</dt><dd>62%（圧縮2回）</dd><dt>コスト</dt><dd>$0.42 / 3,210 tokens</dd></dl>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役"><div><div class="agent-name">ヘルタ人形#011 - 実装役</div><div class="agent-role">sess-011-job207 <span class="badge g">running</span></div></div></div>
-          <dl class="kv"><dt>用途</dt><dd>job j-207 低残高警告の修正（1タスク1セッション）</dd><dt>使用率</dt><dd>38%（圧縮1回）</dd><dt>コスト</dt><dd>$0.18 / 1,204 tokens</dd></dl>
-          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書"><div><div class="agent-name">ヘルタ人形#042 - 司書</div><div class="agent-role">sess-042-wiki <span class="badge gray">idle</span></div></div></div>
-          <dl class="kv"><dt>用途</dt><dd>Wiki.js 3.6.1 PAT 統合確認</dd><dt>使用率</dt><dd>21%（圧縮0回）</dd><dt>コスト</dt><dd>$0.05 / 402 tokens</dd></dl>
-          <div class="agent-head"><span class="avatar" style="background:rgba(235,235,245,.15)" aria-hidden="true">W</span><div><div class="agent-name">ephemeral-worker-a1f3 - 実装補助</div><div class="agent-role">sess-ephem-a1f3 <span class="badge y">終了予定</span></div></div></div>
-          <dl class="kv"><dt>用途</dt><dd>job j-207 編集のみ（diff確定で終了）</dd><dt>使用率</dt><dd>12%</dd><dt>コスト</dt><dd>$0.02 / 148 tokens</dd></dl>
-        </div>
-        <h3 style="margin-top:12px">親子ツリー（spawn / steer / 分岐）</h3>
-        <ul class="tree">
-          <li><div class="tnode"><span class="t">22:02</span> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→spawn</span> <b>ヘルタ人形#011 - 実装役</b> <span class="badge">sess-011-job207</span></div>
-            <ul>
-              <li><div class="tnode"><span class="t">22:18</span> <b>ヘルタ人形#011 - 実装役</b> <span class="arrow">→spawn</span> <b>ephemeral-worker-a1f3 - 実装補助</b> <span class="badge y">worktree分岐</span></div></li>
-              <li><div class="tnode"><span class="t">22:25</span> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→steer</span> <b>ヘルタ人形#011 - 実装役</b> <span class="badge p">割込み指示1件</span></div></li>
-            </ul>
-          </li>
-          <li><div class="tnode"><span class="t">22:05</span> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→分岐</span> <b>ヘルタ - オーケストレーター</b> <span class="badge gray">編集起点で分岐（Edit from here相当）</span></div></li>
-        </ul>
-      </div>
-      <div class="card">
-        <h3>セッションインフォ: sess-011-job207</h3>
-        <dl class="kv"><dt>モデル</dt><dd>claude-opus-4-6（テスト済）</dd><dt>許可ツール</dt><dd>read / write / bash（sandbox） / memory_search</dd><dt>worktree</dt><dd>/workspace/worktrees/fix-alerts-011</dd><dt>経過時間</dt><dd>42分（idle 3分）</dd><dt>トークン</dt><dd>入力 812 / 出力 392 / 合計 1,204</dd><dt>圧縮履歴</dt><dd>22:10 要約圧縮1回（tool結果→要点のみ保持）</dd><dt>分岐</dt><dd>新規セッション独立 / 編集起点分岐の2種に対応</dd></dl>
-        <div class="actions"><button class="btn">再開（resume）</button><button class="btn ghost">分岐（新規セッション）</button><button class="btn ghost">分岐（ここから編集）</button><button class="btn ghost">改名</button><button class="btn danger">削除</button></div>
-        <div class="muted" style="font-size:11.5px;margin-top:8px">ブラウザからは閲覧・再開・改名・エクスポート・削除が可能（pi-web セッション管理のモック）。運用方針: 1タスク1セッション / 対話は resume 継続・圧縮しきい値で交代。</div>
-      </div>
-    </div>
-  </section>
-  <!-- ============ 記憶・状態 ============ -->
-  <section class="panel" id="tab-memory">
-    <h2>記憶・状態ビューア <small>人間が直接見て直せる（記憶汚染への備え）— ペルソナ: ヘルタ - オーケストレーター</small></h2>
-    <div class="grid two">
-      <div class="card">
-        <h3>コア記憶（毎ターン注入）</h3>
-        <div class="scroll"><table>
-          <tr><th>内容</th><th></th></tr>
-          <tr><td>らうらうは写真の提示を保留している（goal, 4ヶ月前）</td><td style="white-space:nowrap"><button class="btn ghost">編集</button> <button class="btn danger">削除</button></td></tr>
-          <tr><td>退屈な雑務は人形に任せ、好奇心を最優先する（癖）</td><td style="white-space:nowrap"><button class="btn ghost">編集</button> <button class="btn danger">削除</button></td></tr>
-          <tr><td>deny-list は例外が素通りする。allow-list に寄せる（学び）</td><td style="white-space:nowrap"><button class="btn ghost">編集</button> <button class="btn danger">削除</button></td></tr>
-        </table></div>
-        <h3 style="margin-top:14px">エピソード（検索記憶は Nous が管理）</h3>
-        <div class="scroll"><table>
-          <tr><th>日時</th><th>出来事</th></tr>
-          <tr><td class="muted">22:31</td><td>ヘルタ人形#011 - 実装役の修正 diff を承認キューに積んだ（e-2214）</td></tr>
-          <tr><td class="muted">22:14</td><td>ルアン・メェイ - 相談役の助言を受けた（c-114, 根拠に指定可）</td></tr>
-        </table></div>
-      </div>
-      <div class="card">
-        <div class="agent-head"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター"><div><div class="agent-name">ヘルタ - オーケストレーター</div><div class="agent-role">現在の状態</div></div></div>
-        <dl class="kv"><dt>感情</dt><dd>喜び 0.79（時間減衰は Nous 側）</dd><dt>体調</dt><dd>疲労 6% / 心拍 50%</dd><dt>場所</dt><dd>談話室</dd><dt>予算</dt><dd>トークン 62% 残 / 起床 3/20</dd><dt>直近報告</dt><dd>#011 diff → 承認キュー</dd></dl>
-        <h3>所持品・装備</h3>
-        <dl class="kv"><dt>top</dt><dd>黒いシースルードットレース ベビードール</dd><dt>shoes</dt><dd>黒と白のハイヒールブーツ</dd><dt>accessory</dt><dd>黒の透けタイツ（手モチーフガーター風）／紫のネイル</dd></dl>
-        <div class="muted" style="font-size:11.5px">状態メタ: updated_at / last_checked_at / source_turn を分離 —「確認したが変化なし」と「実行していない」を区別（12.5.6）</div>
-      </div>
-    </div>
-    <div class="card" style="margin-top:12px">
-      <h3>関係値（有向・本人の私的データ。逆方向は自動 mirror しない）</h3>
-      <div class="scroll"><table>
-        <tr><th>相手</th><th>trust</th><th>affinity</th><th>status</th><th>根拠episode</th><th></th></tr>
-        <tr><td>ルアン・メェイ - 相談役</td><td>78</td><td>71</td><td>同格の相談相手</td><td class="muted">e-2214</td><td style="white-space:nowrap"><button class="btn ghost">編集</button></td></tr>
-        <tr><td>ヘルタ人形#011 - 実装役</td><td>66</td><td>58</td><td>仕事を任せる人形</td><td class="muted">e-2201</td><td style="white-space:nowrap"><button class="btn ghost">編集</button></td></tr>
-        <tr><td>ヘルタ人形#042 - 司書</td><td>60</td><td>52</td><td>調査を任せる人形</td><td class="muted">e-2190</td><td style="white-space:nowrap"><button class="btn ghost">編集</button></td></tr>
-      </table></div>
-      <div class="muted" style="font-size:11.5px;margin-top:8px">更新の契機は Inbox と雑談の確定イベントのみ（推測で書き換えない・冪等）。関係値で権限・予算・承認を変えない。ユーザーとの関係は既存 relationship_status を別枠で維持。</div>
-    </div>
-  </section>
   <!-- ============ 開発 ============ -->
   <section class="panel" id="tab-dev">
-    <h2>開発 <small>ファイル | 活動 | カンバン | 承認 — v3で集約</small></h2>
+    <h2>開発 <span class="badge proj-badge">project: nous</span></h2>
     <div class="segbar" role="tablist" aria-label="開発内切替">
-      <button class="segbtn active" data-dev="file" role="tab">ファイル</button>
-      <button class="segbtn" data-dev="activity" role="tab">活動</button>
+      <button class="segbtn active" data-dev="work" role="tab">作業</button>
       <button class="segbtn" data-dev="kanban" role="tab">カンバン</button>
       <button class="segbtn" data-dev="approval" role="tab">承認</button>
-      <button class="segbtn" data-dev="term" role="tab">ターミナル</button>
+      <button class="segbtn" data-dev="sessions" role="tab">セッション</button>
     </div>
-    <div class="devview" id="dev-file">
-    <div class="card" style="margin-bottom:12px">
-      <span class="badge proj-badge">project: nous</span>
-      <span class="sec">worktree: fix-alerts-011</span>
-      <span class="badge g">自動更新</span>
-      <span class="muted" style="font-size:11.5px">注記: ファイル・Git操作の強い権限は開発ワーカー向け（計画書第8章）。正本 projects/&lt;p&gt;（.git 含む）にワーカーは書けない（管理側のみRW・ワーカーはRO）。</span>
-    </div>
-    <div class="file-layout">
-      <div class="card">
-        <h3>ツリー</h3>
-        <div class="ftree">
-          <div><b>workspace/</b></div>
-          <ul>
-            <li><b>nous/</b><ul><li>prototype/webui-mock/index.html</li><li>prototype/webui-mock/assets/</li></ul></li>
-            <li><b class="proj-tree">projects/nous/</b> <span class="badge gray">.git 正本</span><ul><li>packages/db/src/repositories/alerts.ts</li><li>apps/web/src/app/accounts/page.tsx</li></ul></li>
-            <li><b>worktrees/fix-alerts-011/</b> <span class="badge y">作業中</span></li>
-          </ul>
+    <div class="devview" id="dev-work">
+      <div class="dev3">
+        <div class="card">
+          <h3>チャット</h3>
+          <div id="possess-banner" style="display:none;margin-bottom:10px;padding:8px 12px;border-radius:8px;background:rgba(255,69,58,.14);border:1px solid rgba(255,69,58,.4);font-size:12.5px">
+            <img class="avatar-img xs" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター" style="vertical-align:-5px"> 憑依中 — あなたの次の発言は「ヘルタ - オーケストレーター」としてこのターンを直接代行します。<button class="btn danger" style="margin-left:8px" id="possess-end">解除</button>
+          </div>
+          <div class="chat-wrap">
+            <div class="persona-list">
+              <div class="persona-item sel"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">ヘルタ - オーケストレーター</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">ルアン・メェイ - 相談役</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">ヘルタ人形#011 - 実装役</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">ヘルタ人形#042 - 司書</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">ヘルタ人形#057 - デザイナー</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-doll-001.png" alt="ヘルタ人形#001 - 汎用雑務">ヘルタ人形#001 - 汎用雑務</div>
+              <div class="persona-item"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">ヘルタ人形#009 - 探索</div>
+            </div>
+            <div class="msgs" id="chat-msgs">
+              <div class="sysmsg">[nous-events] before_agent_start → 私的記憶 3件 + 共有Wiki 1件を注入（context_with_system）</div>
+              <div class="msg"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">
+                <div class="body"><div class="who">ヘルタ - オーケストレーター</div>進んでるよ。全文は読み終えた——整合性は取れてるね。指摘が出たら承認タブに反映するから、そこで待っててちょうだい。</div></div>
+              <div class="toolmsg">tool: memory_search("承認キュー 差分固定") → 2件</div>
+              <div class="msg"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">
+                <div class="body"><div class="who">ルアン・メェイ - 相談役</div>そういえばヘルタ人形#011 の修正、diff が固まったって報告が来てる。承認キューに積んであるから、あんたの番はあとでね。</div></div>
+              <div class="sysmsg">[turn.completed → /api/events/ingest] durable イベント保存 → 状態保守 job 投入 → 予算確定 → lease 解放</div>
+              <div class="toolmsg">tool: inbox.send(kind=consult, to=ruan, correlation_id=c-114)</div>
+            </div>
+            <div class="chat-input">
+              <input type="text" placeholder="follow-up を入力…" id="chatbox">
+              <button class="btn" id="send-btn">送信</button>
+              <button class="btn ghost" title="起動中プロセスへの割込み指示">steer</button>
+            </div>
+            <div class="avatar-stage">
+              <div><img src="assets/char-herta.png" alt="ヘルタ - オーケストレーター 現在のアバター" style="width:120px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)"></div>
+              <div class="chips">
+                <div class="chip"><span>感情</span><b style="color:var(--accent-pink)">喜び 0.79</b></div>
+                <div class="chip"><span>活動</span><b style="color:var(--accent-teal)">発話中</b></div>
+                <div class="chip"><span>場所</span><b>談話室</b></div>
+                <div class="chip"><span>ターン</span><b>完遂待ち</b></div>
+              </div>
+            </div>
+            <dl class="kv"><dt>経路</dt><dd>Nous API → Orchestrator → pi rpc</dd><dt>lease</dt><dd>persona:herta（actor 確定済）</dd><dt>予算</dt><dd>本日 62% 残 / 起床 3/20</dd></dl>
+          </div>
         </div>
-        <div class="actions"><button class="btn ghost">アップロード（モック）</button></div>
-        <div class="muted" style="font-size:11.5px;margin-top:6px">サイドバーの worktree 切替で同リポジトリのセッションをまとめて表示（pi-web 方式）</div>
-      </div>
-      <div class="card">
-        <h3>プレビュー</h3>
-        <div class="badge">コード</div>
-        <pre class="code">// packages/db/src/repositories/alerts.ts（抜粋）
+        <div class="card">
+          <h3>ファイル <span class="badge proj-badge">project: nous</span> <span class="sec">worktree: fix-alerts-011</span> <span class="badge g">自動更新</span></h3>
+          <div class="file-layout">
+            <div>
+              <div class="ftree">
+                <div><b>workspace/</b></div>
+                <ul>
+                  <li><b>nous/</b><ul><li>prototype/webui-mock/index.html</li><li>prototype/webui-mock/assets/</li></ul></li>
+                  <li><b class="proj-tree">projects/nous/</b> <span class="badge gray">.git 正本</span><ul><li>packages/db/src/repositories/alerts.ts</li><li>apps/web/src/app/accounts/page.tsx</li></ul></li>
+                  <li><b>worktrees/fix-alerts-011/</b> <span class="badge y">作業中</span></li>
+                </ul>
+              </div>
+              <div class="actions"><button class="btn ghost">アップロード</button></div>
+            </div>
+            <div>
+              <div class="badge">コード</div>
+              <pre class="code">// packages/db/src/repositories/alerts.ts
 const isLowBalanceTarget = (row) =&gt; isBankRow(row)
   &amp;&amp; row.category !== "pension"
   &amp;&amp; row.category !== "securities";</pre>
-        <h3 style="margin-top:10px">Markdown</h3>
-        <div class="wiki-body"><h4>低残高警告の運用メモ</h4><p>銀行口座のみ対象。年金・証券は除外。根拠: c-114（ルアン・メェイ - 相談役の助言）。</p></div>
-        <h3 style="margin-top:10px">画像</h3>
-        <div><img src="assets/char-doll-057.png" alt="プレビュー画像サンプル（ヘルタ人形#057 - デザイナー）" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--glass-border)"></div>
-        <h3 style="margin-top:10px">Git差分（着色サンプル）</h3>
-        <div class="diffbox">packages/db/src/repositories/alerts.ts
+              <h3 style="margin-top:10px">Markdown</h3>
+              <div class="wiki-body"><h4>低残高警告の運用メモ</h4><p>銀行口座のみ対象。年金・証券は除外。根拠: c-114（ルアン・メェイの助言）。</p></div>
+              <h3 style="margin-top:10px">画像</h3>
+              <div><img src="assets/char-doll-057.png" alt="プレビュー画像（ヘルタ人形#057）" style="width:96px;height:96px;object-fit:cover;border-radius:10px;border:1px solid var(--glass-border)"></div>
+              <h3 style="margin-top:10px">Git差分</h3>
+              <div class="diffbox">packages/db/src/repositories/alerts.ts
 <span class="add">+ category !== "pension" &amp;&amp; category !== "securities"</span>
 <span class="del">- LOW_BALANCE_EXCLUDED_CATEGORIES = {card,…}</span></div>
-        <div class="actions"><button class="btn ghost" data-goto="dev" data-devgoto="approval">承認キューで確認</button></div>
-      </div>
-    </div>
-    </div>
-    <div class="devview" id="dev-activity" hidden>
-    <div class="card">
-      <ul class="tree">
-        <li><div class="tnode"><span class="t">22:02</span> <img class="avatar-img xs" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター"> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→</span> <img class="avatar-img xs" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役"> <b>ヘルタ人形#011 - 実装役</b> <span class="badge">task</span>「low_balance 修正を進めて」 <span class="badge g">acked</span></div>
-          <ul>
-            <li><div class="tnode"><span class="t">22:31</span> <b>ヘルタ人形#011 - 実装役</b> <span class="arrow">→</span> <b>ヘルタ - オーケストレーター</b> <span class="badge gray">report</span>「diff 確定、承認キューへ」 <span class="badge g">acked</span></div></li>
-            <li><div class="tnode"><span class="t">22:33</span> <b>ヘルタ人形#011 - 実装役</b> <span class="arrow">→</span> <b>ヘルタ人形#009 - 探索</b> <span class="badge p">consult</span> c-115（深さ2）「既存テストの当たり」 <span class="badge g">reply 受領</span></div></li>
-          </ul>
-        </li>
-        <li><div class="tnode"><span class="t">22:05</span> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→</span> <b>ルアン・メェイ - 相談役</b> <span class="badge p">consult</span> c-114「承認の差分固定は base+hash で十分か」</div>
-          <ul>
-            <li><div class="tnode"><span class="t">22:14</span> <b>ルアン・メェイ - 相談役</b> <span class="arrow">→</span> <b>ヘルタ - オーケストレーター</b> <span class="badge gray">reply</span>「十分。承認後の差分変更で失効を」 <span class="badge g">acked</span></div></li>
-          </ul>
-        </li>
-        <li><div class="tnode"><span class="t">22:12</span> <b>ヘルタ - オーケストレーター</b> <span class="arrow">→</span> <b>ヘルタ人形#042 - 司書・ヘルタ人形#057 - デザイナー・ヘルタ人形#009 - 探索</b> <span class="badge p">招集 consult</span> c-116（宛先3行分）「フェーズ0の棚卸し分担」</div>
-          <ul>
-            <li><div class="tnode"><span class="t">22:20</span> <b>ヘルタ人形#042 - 司書</b> <span class="badge gray">reply</span>「Wiki.js PAT の実測は私が」 <span class="badge g">acked</span></div></li>
-            <li><div class="tnode"><span class="t">—</span> <b>ヘルタ人形#009 - 探索</b> <span class="badge y">pending</span>（quiet_hours 優先、起こさない）</div></li>
-            <li><div class="tnode"><span class="t">22:12</span> <b>ヘルタ人形#057 - デザイナー</b> <span class="badge y">pending</span>（TTL後 expired なら依頼元は助言なしで進む）</div></li>
-          </ul>
-        </li>
-        <li><div class="tnode"><span class="t">22:18</span> <b>ヘルタ人形#011 - 実装役</b> <span class="badge">request_dev_task</span> job j-207 → worktree fix-alerts-011 → 開発ワーカー起動</div>
-          <ul>
-            <li><div class="tnode"><span class="t">22:30</span> <b>manager</b>「diff 回収・hash 固定（base 5b51e95 / diff 906e8db）」 <span class="badge y">承認待ち</span> <button class="btn ghost" style="margin-left:6px" data-goto="dev" data-devgoto="approval">承認画面へ</button></div></li>
-          </ul>
-        </li>
-      </ul>
-      <div class="muted" style="font-size:11.5px;margin-top:10px">連鎖の上限: 起点を深さ1とし3世代目の consult は Orchestrator が拒否 / 同一内容は digest で畳み込み / consults_sent は宛先行数で計上。断りや期限切れで依頼元のターンは止まらない。</div>
-    </div>
-    </div>
-    <div class="devview" id="dev-kanban" hidden>
-    <div class="card" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span class="badge proj-badge">project: nous</span>
-      <span class="sec">「次のカード」= Scheduler の起床判断に使う</span>
-      <span class="badge y">次: S1 棚卸し（担当 ヘルタ人形#042 - 司書）</span>
-      <span class="muted" style="font-size:11.5px">KANBAN_AUTH=on / VPN閉域網 / 配信はS4で接続</span>
-    </div>
-    <div class="kanban">
-      <div class="kcol">
-        <h3>TODO</h3>
-        <div class="kcard"><div class="title">S1: Nous棚卸し（MCPツール・REST・画面の一覧）</div><div class="meta"><span>担当: ヘルタ人形#042 - 司書</span><span>labels: plan,s1</span><span>!6</span></div></div>
-        <div class="kcard"><div class="title">G2: steel-browser 採否実測（amd64・非root）</div><div class="meta"><span>担当: ヘルタ - オーケストレーター</span><span>labels: gate</span></div></div>
-      </div>
-      <div class="kcol">
-        <h3>DOING</h3>
-        <div class="kcard"><div class="title">#164 計画書レビュー + WebUIモックv2</div><div class="meta"><span>担当: ヘルタ - オーケストレーター</span><span>labels: plan,nous</span><span>due: 11-29</span></div></div>
-      </div>
-      <div class="kcol">
-        <h3>DONE</h3>
-        <div class="kcard" style="opacity:.7"><div class="title">#160 計画書改訂3（第14〜17章追加）</div><div class="meta"><span>担当: ヘルタ - オーケストレーター</span><span>p6</span></div></div>
-        <div class="kcard" style="opacity:.7"><div class="title">#161 12.5章の完成</div><div class="meta"><span>担当: ヘルタ - オーケストレーター</span></div></div>
-      </div>
-    </div>
-    <div class="grid three" style="margin-top:12px">
-      <div class="card"><h3>Inbox と板の役割分担</h3><div class="muted" style="font-size:12px">Inbox=メッセージ、カンバン=仕事の状態。カードの「担当」にエージェントを割り当て、ループの出す「次のカード」で起床判断。</div></div>
-      <div class="card"><h3>ガント（読み取り専用）</h3><div class="muted" style="font-size:12px">期限・依存から導出。依存マップ・成果物の帯も既存機能をそのまま再利用。</div></div>
-      <div class="card"><h3>板の共有</h3><div class="muted" style="font-size:12px">Gitルート配下の別サブディレクトリでも project 引数で明示指定し、cwd 推論に依存させない。</div></div>
-    </div>
-    </div>
-    <div class="devview" id="dev-approval" hidden>
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
-      <span class="badge proj-badge">project: nous</span>
-      <label style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="all-projects">全プロジェクトを表示</label>
-      <span class="muted" style="font-size:11.5px">Orchestrator はキューを横断で持つ — 既定はアクティブプロジェクトで絞る</span>
-    </div>
-    <div class="card approval" id="approval-1" data-proj="nous">
-      <div class="grid three">
-        <div>
-          <div class="agent-name" style="margin-bottom:6px">job j-207 — 低残高警告の修正</div>
-          <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#011 - 実装役（親: ヘルタ - オーケストレーター）</dd><dt>worktree</dt><dd>/workspace/worktrees/fix-alerts-011</dd><dt>base_commit</dt><dd>5b51e95</dd><dt>diff_hash</dt><dd>906e8db</dd><dt>検証</dt><dd>pytest 2489 passed / ruff・mypy 差分0</dd></dl>
+              <div class="actions"><button class="btn ghost" id="goto-approval">承認キューで確認</button></div>
+            </div>
+          </div>
         </div>
-        <div>
-          <div class="diffbox">packages/db/src/repositories/alerts.ts<br><span class="add">+ isLowBalanceTarget(row) = isBankRow(row) &amp;&amp; …</span><br><span class="add">+ category !== "pension" &amp;&amp; category !== "securities"</span><br><span class="del">- LOW_BALANCE_EXCLUDED_CATEGORIES = {card,…}</span><br>apps/web/src/app/accounts/page.tsx<br><span class="add">+ 「残高が少ない口座」カード追加（内訳を表示）</span></div>
-          <div class="muted" style="font-size:11.5px">変更 4ファイル / +132 −18。承認後に差分が変われば承認失効（pending へ戻す）</div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
-          <div><span class="badge y">pending</span><span class="muted">reviewer: 未</span></div>
-          <button class="btn g" id="approve-btn">承認（→ manager が再検証して merge）</button>
-          <button class="btn danger">却下</button>
-          <button class="btn ghost">差分全文</button>
-        </div>
-      </div>
-    </div>
-    <div class="card approval approved" data-proj="nous" style="margin-top:12px;opacity:.7">
-      <div class="grid three">
-        <div>
-          <div class="agent-name" style="margin-bottom:6px">job j-206 — キャラカード整理スクリプト</div>
-          <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#057 - デザイナー</dd><dt>base_commit</dt><dd>ce595ec</dd><dt>diff_hash</dt><dd>23dd1ce</dd></dl>
-        </div>
-        <div class="muted" style="font-size:12px">変更 2ファイル / +41 −6</div>
-        <div style="display:flex;align-items:center"><span class="badge g">approved</span><span class="muted">reviewer: らうらう / 21:58</span></div>
-      </div>
-    </div>
-    <div class="card approval" data-proj="dotfiles" style="margin-top:12px">
-      <div class="grid three">
-        <div>
-          <div class="agent-name" style="margin-bottom:6px">job j-208 — chezmoi 源の dotfile 整理</div>
-          <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#001 - 汎用雑務</dd><dt>worktree</dt><dd>/workspace/worktrees/dotfiles-tidy-001</dd><dt>base_commit</dt><dd>a3f2c10</dd><dt>diff_hash</dt><dd>4c19b7e</dd><dt>検証</dt><dd>chezmoi diff --dry-run 差分0</dd></dl>
-        </div>
-        <div class="muted" style="font-size:12px">変更 6ファイル / +58 −34（run_onchange スクリプトの統合）</div>
-        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
-          <div><span class="badge y">pending</span><span class="muted">reviewer: 未</span></div>
-          <button class="btn g">承認（→ manager が再検証して merge）</button>
-          <button class="btn danger">却下</button>
-        </div>
-      </div>
-    </div>
-    <div class="muted" style="font-size:11.5px;margin-top:10px">開発ワーカーは正本 projects/&lt;p&gt;(.git 含む) に書けない（管理側のみ RW・ワーカーはRO）。add / commit / diff固定 / merge は manager 実行 — 承認キューの迂回は配置で防ぐ。</div>
-    </div>
-    <div class="devview" id="dev-term" hidden>
-      <div class="card term">
-        <div class="term-bar"><span class="dot on"></span><span>manager@nous — 対象: projects/<span data-proj-name>nous</span> の正本・worktree・共有sandbox（ヘッダーのセレクタに追従）</span></div>
-        <pre id="term-out" aria-label="ターミナル出力">manager@nous:~$ ls projects/
+        <div class="card term">
+          <h3>ターミナル</h3>
+          <div class="term-bar"><span class="dot on"></span><span>manager@nous — 対象: projects/<span data-proj-name>nous</span> の正本・worktree・共有sandbox</span></div>
+          <pre id="term-out">manager@nous:~$ ls projects/
 dotfiles/  nous/  pi-subview/  vrm-avatar/
 manager@nous:~$ git -C projects/nous status
 On branch main
 nothing to commit, working tree clean
 </pre>
-        <div class="term-input"><span class="term-ps">manager@nous:~$</span><input id="term-in" class="txt mono" placeholder="ls / git status / npm test / help / clear — モック" aria-label="ターミナル入力" style="flex:1"></div>
+          <div class="term-input"><span class="term-ps">manager@nous:~$</span><input id="term-in" class="txt mono" placeholder="ls / git status / npm test / help / clear" style="flex:1"></div>
+        </div>
       </div>
-      <div class="muted" style="font-size:11.5px;margin-top:10px">強い権限は管理側・開発ワーカー向けの画面。会話・自律エージェントにはツールを絞る（第8章土台・第9章と同じ方針）。入力履歴は監査ログ（第16章）に残す。モックは定型コマンドのみ擬似応答。</div>
+    </div>
+    <div class="devview" id="dev-kanban" hidden>
+      <div class="card" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <span class="badge proj-badge">project: nous</span>
+        <span class="sec">「次のカード」= Scheduler の起床判断に使う</span>
+        <span class="badge y">次: S1 棚卸し（担当 ヘルタ人形#042）</span>
+      </div>
+      <div class="kanban">
+        <div class="kcol">
+          <h3>TODO</h3>
+          <div class="kcard"><div class="title">S1: Nous棚卸し（MCPツール・REST・画面の一覧）</div><div class="meta"><span>担当: ヘルタ人形#042</span><span>labels: plan,s1</span><span>!6</span></div></div>
+          <div class="kcard"><div class="title">G2: steel-browser 採否実測（amd64・非root）</div><div class="meta"><span>担当: ヘルタ</span><span>labels: gate</span></div></div>
+        </div>
+        <div class="kcol">
+          <h3>DOING</h3>
+          <div class="kcard"><div class="title">#164 計画書レビュー + WebUIモックv2</div><div class="meta"><span>担当: ヘルタ</span><span>labels: plan,nous</span><span>due: 11-29</span></div></div>
+        </div>
+        <div class="kcol">
+          <h3>DONE</h3>
+          <div class="kcard" style="opacity:.7"><div class="title">#160 計画書改訂3（第14〜17章追加）</div><div class="meta"><span>担当: ヘルタ</span><span>p6</span></div></div>
+          <div class="kcard" style="opacity:.7"><div class="title">#161 12.5章の完成</div><div class="meta"><span>担当: ヘルタ</span></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="devview" id="dev-approval" hidden>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px;flex-wrap:wrap">
+        <span class="badge proj-badge">project: nous</span>
+        <label style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="all-projects">全プロジェクトを表示</label>
+      </div>
+      <div class="card approval" id="approval-1" data-proj="nous">
+        <div class="grid three">
+          <div>
+            <div class="agent-name" style="margin-bottom:6px">job j-207 — 低残高警告の修正</div>
+            <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#011（親: ヘルタ）</dd><dt>worktree</dt><dd>/workspace/worktrees/fix-alerts-011</dd><dt>base_commit</dt><dd>5b51e95</dd><dt>diff_hash</dt><dd>906e8db</dd><dt>検証</dt><dd>pytest 2489 passed / ruff・mypy 差分0</dd></dl>
+          </div>
+          <div>
+            <div class="diffbox">packages/db/src/repositories/alerts.ts<br><span class="add">+ isLowBalanceTarget(row) = isBankRow(row) &amp;&amp; …</span><br><span class="add">+ category !== "pension" &amp;&amp; category !== "securities"</span><br><span class="del">- LOW_BALANCE_EXCLUDED_CATEGORIES = {card,…}</span><br>apps/web/src/app/accounts/page.tsx<br><span class="add">+ 「残高が少ない口座」カード追加</span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+            <div><span class="badge y">pending</span><span class="muted">reviewer: 未</span></div>
+            <button class="btn g" id="approve-btn">承認（→ manager が再検証して merge）</button>
+            <button class="btn danger">却下</button>
+            <button class="btn ghost">差分全文</button>
+          </div>
+        </div>
+      </div>
+      <div class="card approval approved" data-proj="nous" style="margin-top:12px;opacity:.7">
+        <div class="grid three">
+          <div>
+            <div class="agent-name" style="margin-bottom:6px">job j-206 — キャラカード整理スクリプト</div>
+            <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#057</dd><dt>base_commit</dt><dd>ce595ec</dd><dt>diff_hash</dt><dd>23dd1ce</dd></dl>
+          </div>
+          <div class="muted" style="font-size:12px">変更 2ファイル / +41 −6</div>
+          <div style="display:flex;align-items:center"><span class="badge g">approved</span><span class="muted">reviewer: らうらう / 21:58</span></div>
+        </div>
+      </div>
+      <div class="card approval" data-proj="dotfiles" style="margin-top:12px">
+        <div class="grid three">
+          <div>
+            <div class="agent-name" style="margin-bottom:6px">job j-208 — chezmoi 源の dotfile 整理</div>
+            <dl class="kv"><dt>依頼元</dt><dd>ヘルタ人形#001</dd><dt>worktree</dt><dd>/workspace/worktrees/dotfiles-tidy-001</dd><dt>base_commit</dt><dd>a3f2c10</dd><dt>diff_hash</dt><dd>4c19b7e</dd><dt>検証</dt><dd>chezmoi diff --dry-run 差分0</dd></dl>
+          </div>
+          <div class="muted" style="font-size:12px">変更 6ファイル / +58 −34</div>
+          <div style="display:flex;flex-direction:column;gap:8px;justify-content:center">
+            <div><span class="badge y">pending</span><span class="muted">reviewer: 未</span></div>
+            <button class="btn g">承認（→ manager が再検証して merge）</button>
+            <button class="btn danger">却下</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="devview" id="dev-sessions" hidden>
+      <div class="card" style="margin-bottom:12px">
+        <span class="badge proj-badge">project: nous</span>
+        <span class="sec">worktree: fix-alerts-011 に切替中</span>
+      </div>
+      <div class="sess-layout">
+        <div class="card">
+          <h3>セッション一覧</h3>
+          <div class="agent-head"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ"><div><div class="agent-name">ヘルタ</div><div class="agent-role">sess-herta-01 <span class="badge g">running</span></div></div></div>
+          <dl class="kv"><dt>用途</dt><dd>計画書レビュー継続（resume）</dd><dt>使用率</dt><dd>62%（圧縮2回）</dd><dt>コスト</dt><dd>$0.42 / 3,210 tokens</dd></dl>
+          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-011.png" alt="#011"><div><div class="agent-name">ヘルタ人形#011</div><div class="agent-role">sess-011-job207 <span class="badge g">running</span></div></div></div>
+          <dl class="kv"><dt>用途</dt><dd>job j-207 低残高警告の修正</dd><dt>使用率</dt><dd>38%（圧縮1回）</dd><dt>コスト</dt><dd>$0.18 / 1,204 tokens</dd></dl>
+          <div class="agent-head"><img class="avatar-img" src="assets/char-doll-042.png" alt="#042"><div><div class="agent-name">ヘルタ人形#042</div><div class="agent-role">sess-042-wiki <span class="badge gray">idle</span></div></div></div>
+          <dl class="kv"><dt>用途</dt><dd>Wiki.js 3.6.1 PAT 統合確認</dd><dt>使用率</dt><dd>21%（圧縮0回）</dd><dt>コスト</dt><dd>$0.05 / 402 tokens</dd></dl>
+          <div class="agent-head"><span class="avatar" style="background:rgba(235,235,245,.15)">W</span><div><div class="agent-name">ephemeral-worker-a1f3</div><div class="agent-role">sess-ephem-a1f3 <span class="badge y">終了予定</span></div></div></div>
+          <dl class="kv"><dt>用途</dt><dd>job j-207 編集のみ（diff確定で終了）</dd><dt>使用率</dt><dd>12%</dd><dt>コスト</dt><dd>$0.02 / 148 tokens</dd></dl>
+          <h3 style="margin-top:12px">親子ツリー（spawn / steer / 分岐）</h3>
+          <ul class="tree">
+            <li><div class="tnode"><span class="t">22:02</span> <b>ヘルタ</b> <span class="arrow">→spawn</span> <b>#011</b> <span class="badge">sess-011-job207</span></div>
+              <ul>
+                <li><div class="tnode"><span class="t">22:18</span> <b>#011</b> <span class="arrow">→spawn</span> <b>ephemeral-worker-a1f3</b> <span class="badge y">worktree分岐</span></div></li>
+                <li><div class="tnode"><span class="t">22:25</span> <b>ヘルタ</b> <span class="arrow">→steer</span> <b>#011</b> <span class="badge p">割込み指示1件</span></div></li>
+              </ul>
+            </li>
+            <li><div class="tnode"><span class="t">22:05</span> <b>ヘルタ</b> <span class="arrow">→分岐</span> <b>ヘルタ</b> <span class="badge gray">編集起点で分岐</span></div></li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>セッションインフォ: sess-011-job207</h3>
+          <dl class="kv"><dt>モデル</dt><dd>claude-opus-4-6</dd><dt>許可ツール</dt><dd>read / write / bash（sandbox） / memory_search</dd><dt>worktree</dt><dd>/workspace/worktrees/fix-alerts-011</dd><dt>経過時間</dt><dd>42分（idle 3分）</dd><dt>トークン</dt><dd>入力 812 / 出力 392 / 合計 1,204</dd><dt>圧縮履歴</dt><dd>22:10 要約圧縮1回</dd><dt>分岐</dt><dd>新規セッション独立 / 編集起点分岐の2種に対応</dd></dl>
+          <div class="actions"><button class="btn">再開（resume）</button><button class="btn ghost">分岐（新規セッション）</button><button class="btn ghost">分岐（ここから編集）</button><button class="btn ghost">改名</button><button class="btn danger">削除</button></div>
+          <h3 style="margin-top:14px">活動（Inbox連鎖）</h3>
+          <ul class="tree">
+            <li><div class="tnode"><span class="t">22:02</span> <b>ヘルタ</b> <span class="arrow">→</span> <b>#011</b> <span class="badge">task</span>「low_balance 修正を進めて」 <span class="badge g">acked</span></div>
+              <ul>
+                <li><div class="tnode"><span class="t">22:31</span> <b>#011</b> <span class="arrow">→</span> <b>ヘルタ</b> <span class="badge gray">report</span>「diff 確定、承認キューへ」 <span class="badge g">acked</span></div></li>
+                <li><div class="tnode"><span class="t">22:33</span> <b>#011</b> <span class="arrow">→</span> <b>#009</b> <span class="badge p">consult</span> c-115（深さ2） <span class="badge g">reply 受領</span></div></li>
+              </ul>
+            </li>
+            <li><div class="tnode"><span class="t">22:05</span> <b>ヘルタ</b> <span class="arrow">→</span> <b>ルアン・メェイ</b> <span class="badge p">consult</span> c-114</div>
+              <ul>
+                <li><div class="tnode"><span class="t">22:14</span> <b>ルアン・メェイ</b> <span class="badge gray">reply</span>「十分。承認後の差分変更で失効を」 <span class="badge g">acked</span></div></li>
+              </ul>
+            </li>
+            <li><div class="tnode"><span class="t">22:18</span> <b>#011</b> <span class="badge">request_dev_task</span> job j-207 → worktree fix-alerts-011</div>
+              <ul>
+                <li><div class="tnode"><span class="t">22:30</span> <b>manager</b>「diff 回収・hash 固定（base 5b51e95 / diff 906e8db）」 <span class="badge y">承認待ち</span></div></li>
+              </ul>
+            </li>
+          </ul>
+        </div>
+      </div>
     </div>
   </section>
+  <!-- ============ 住居 ============ -->
+  <section class="panel" id="tab-housing">
+    <h2>住居</h2>
+    <div class="housing-layout">
+      <div>
+        <div class="residence-bg">
+          <div class="zone"><h4>談話室 — 雑談</h4>
+            <span class="tok"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">ヘルタ - オーケストレーター<small>発話中</small></span>
+            <span class="tok"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">ヘルタ人形#057 - デザイナー</span>
+          </div>
+          <div class="zone"><h4>資料室 — 記憶整理・編纂</h4>
+            <span class="tok"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">ヘルタ人形#042 - 司書</span>
+            <span class="tok sleep"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">ヘルタ人形#009 - 探索<small>quiet_hours</small></span>
+          </div>
+          <div class="zone"><h4>作業場 — 開発依頼の準備・進捗</h4>
+            <span class="tok"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">ヘルタ人形#011 - 実装役<small>worktree編集中</small></span>
+            <span class="tok"><span class="avatar" style="background:rgba(235,235,245,.15);width:20px;height:20px;font-size:10px">W</span>ephemeral-worker-a1f3 - 実装補助<small>ephemeral</small></span>
+          </div>
+          <div class="zone dashed"><h4>未割当 — ルアン・メェイ - 相談役の部屋</h4>
+            <span class="tok ruan"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">ルアン・メェイ - 相談役<small>位置未決定</small></span>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>談話室の雑談ログ</h3>
+        <div class="msgs" style="max-height:300px" id="lounge-msgs">
+          <div class="msg"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">
+            <div class="body"><div class="who">ヘルタ人形#057 - デザイナー</div>アバターの差分、通常・喜び・考え中・作業中の4枚から始めるって決まったんですね</div></div>
+          <div class="msg"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">
+            <div class="body"><div class="who">ヘルタ - オーケストレーター</div>そう。素材は後から差し込むから、表示基盤だけ作りなさい。手を抜いていいのは基盤の見た目だけだからね</div></div>
+          <div class="msg"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">
+            <div class="body"><div class="who">ヘルタ人形#042 - 司書</div>雑談ログは要約経由でエピソードに残る、でしたよね</div></div>
+        </div>
+        <div class="chat-input">
+          <input type="text" placeholder="この会話に差し込む…" id="loungebox">
+          <button class="btn" id="lounge-send">送信</button>
+        </div>
+        <dl class="kv" style="margin-top:10px"><dt>通信</dt><dd>Inbox 経由のみ</dd><dt>ターン</dt><dd>7/10</dd><dt>予算</dt><dd>自由時間枠 34% 残 / 1日 2回まで</dd><dt>定着</dt><dd>要約→各自のエピソード</dd></dl>
+      </div>
+    </div>
+  </section>
+  <!-- ============ Wiki ============ -->
   <section class="panel" id="tab-wiki">
-    <h2>Wiki <small>内蔵ビューア — Wiki.js GraphQL 連携で内蔵表示（本実装方針）。外部遷移なし</small></h2>
+    <h2>Wiki</h2>
     <div class="card" style="margin-bottom:12px">
-      <input type="text" class="txt" id="wiki-search" placeholder="ページ検索…（例: 招集）" style="width:100%" aria-label="Wikiページ検索">
-      <div class="muted" style="font-size:11.5px;margin-top:6px">注記: Wiki.js GraphQL 連携で内蔵表示（本実装方針）。ページ一覧＋タブ内で本文表示＋検索。私的 journal / persona は共有索引に出さない。</div>
+      <input type="text" class="txt" id="wiki-search" placeholder="ページ検索…（例: 招集）" style="width:100%">
     </div>
     <div class="wiki-layout">
       <div class="card">
@@ -754,85 +632,97 @@ nothing to commit, working tree clean
       </div>
     </div>
   </section>
-  <section class="panel" id="tab-housing">
-    <h2>住居ビュー <small>背景画像＋エリア割当 — location / activity はエージェントが更新、UIは受けて描くだけ</small></h2>
-    <div class="grid two">
-      <div>
-        <div class="residence-bg">
-          <div class="zone"><h4>談話室 — 雑談</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">ヘルタ - オーケストレーター<small>発話中</small></span>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">ヘルタ人形#057 - デザイナー</span>
-          </div>
-          <div class="zone"><h4>資料室 — 記憶整理・編纂</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">ヘルタ人形#042 - 司書</span>
-            <span class="tok sleep"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">ヘルタ人形#009 - 探索<small>quiet_hours</small></span>
-          </div>
-          <div class="zone"><h4>作業場 — 開発依頼の準備・進捗</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">ヘルタ人形#011 - 実装役<small>worktree編集中</small></span>
-            <span class="tok"><span class="avatar" style="background:rgba(235,235,245,.15);width:20px;height:20px;font-size:10px" aria-hidden="true">W</span>ephemeral-worker-a1f3 - 実装補助<small>ephemeral</small></span>
-          </div>
-          <div class="zone dashed"><h4>未割当 — ルアン・メェイ - 相談役の部屋</h4>
-            <span class="tok ruan"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">ルアン・メェイ - 相談役<small>位置未決定</small></span>
-            <div class="muted" style="font-size:11px;margin-top:6px">エリア割当: 画面で定義（本実装）。破線は割当可能エリアの目安。</div>
-          </div>
-        </div>
-        <div class="muted" style="font-size:11.5px;margin-top:8px">移動には所要時間とクールダウン（短時間往復防止・予算管理にも効く）。起床時に「いまいる場所」をコンテキストへ注入し、行動の一貫性に使う。</div>
-      </div>
-      <div class="card">
-        <h3>談話室の雑談ログ（人間が途中で差し込める）</h3>
-        <div class="msgs" style="max-height:300px" id="lounge-msgs">
-          <div class="msg"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">
-            <div class="body"><div class="who">ヘルタ人形#057 - デザイナー</div>アバターの差分、通常・喜び・考え中・作業中の4枚から始めるって決まったんですね</div></div>
-          <div class="msg"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">
-            <div class="body"><div class="who">ヘルタ - オーケストレーター</div>そう。素材は後から差し込むから、表示基盤だけ作りなさい。手を抜いていいのは基盤の見た目だけだからね</div></div>
-          <div class="msg"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">
-            <div class="body"><div class="who">ヘルタ人形#042 - 司書</div>雑談ログは要約経由でエピソードに残る、でしたよね。事実として直接定着させない</div></div>
-        </div>
-        <div class="chat-input">
-          <input type="text" placeholder="この会話に差し込む…" id="loungebox">
-          <button class="btn" id="lounge-send">送信</button>
-        </div>
-        <dl class="kv" style="margin-top:10px"><dt>通信</dt><dd>Inbox 経由のみ（直接呼び合わせない）</dd><dt>ターン</dt><dd>7/10（セッションごとの上限）</dd><dt>予算</dt><dd>自由時間枠 34% 残 / 1日 2回まで</dd><dt>定着</dt><dd>要約→各自のエピソード。確定した会話だけ関係値の根拠になる</dd></dl>
-      </div>
-    </div>
-  </section>
+  <!-- ============ 設定 ============ -->
   <section class="panel" id="tab-settings">
-    <h2>設定 <small>Pi設定＋拡張管理＋住居・表示 — エージェント別の設定（モデル・プロンプト・ツール・スキル・ロール）はエージェント一覧のカードから開く</small></h2>
-    <div class="grid two">
-      <div class="card">
-        <h3>Pi拡張管理（把握とトグルに限る）</h3>
-        <div class="ext-row"><b>kanban連携</b><span class="ver">v1.2.0</span><span class="desc">カードresume・成果物の帯表示</span><button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
-        <div class="ext-row"><b>SSE配信</b><span class="ver">v0.9.4</span><span class="desc">ターン実行のストリーム配信</span><button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
-        <div class="ext-row"><b>実験的ツール</b><span class="ver">v0.3.1</span><span class="desc">未整備のツール群（既定オフ）</span><button class="btn ghost ext-toggle" aria-pressed="false">オフ</button></div>
-        <div class="muted" style="font-size:11.5px;margin-top:6px">追加と削除は CLI / 設定ファイルから行う。UI は現状の把握と有効/無効トグルに限る（計画書第8章）。</div>
+    <h2>設定</h2>
+    <div class="card settings-shell">
+      <div class="settings-layout">
+        <div class="setnav" role="tablist" aria-label="設定カテゴリ">
+          <button class="active" data-set="general" role="tab">一般</button>
+          <button data-set="appearance" role="tab">外観</button>
+          <button data-set="model" role="tab">モデル</button>
+          <button data-set="skills" role="tab">スキル</button>
+          <button data-set="subagents" role="tab">サブエージェント</button>
+          <button data-set="plugins" role="tab">プラグイン</button>
+          <button data-set="system" role="tab">システム</button>
+        </div>
+        <div class="setbody">
+          <div class="setpane active" id="set-general">
+            <div class="frow"><label for="in-lang">言語</label><div class="ctl"><select class="txt" id="in-lang" data-setkey="lang"><option value="ja" selected>日本語</option><option value="en">English</option></select></div></div>
+            <div class="frow"><label for="in-sendkey">Send key</label><div class="ctl"><select class="txt" id="in-sendkey" data-setkey="sendkey"><option value="enter" selected>Enter で送信</option><option value="mod-enter">Cmd/Ctrl + Enter で送信</option></select></div></div>
+            <div class="frow"><label for="in-followup">Follow-up mode</label><div class="ctl"><select class="txt" id="in-followup" data-setkey="followup"><option value="auto" selected>自動</option><option value="confirm">確認あり</option><option value="manual">手動</option></select></div></div>
+            <div class="frow"><label for="in-width">コンテンツ幅</label><div class="ctl"><select class="txt" id="in-width" data-setkey="width"><option value="std" selected>標準</option><option value="wide">広い</option><option value="narrow">狭い</option></select></div></div>
+            <div class="frow"><label for="in-resbg">住居背景画像</label><div class="ctl"><input type="text" class="txt" id="in-resbg" data-setkey="resbg" value="assets/residence.jpg" style="width:100%"></div></div>
+            <div class="frow"><label for="in-reszone">エリア割当</label><div class="ctl"><select class="txt" id="in-reszone" data-setkey="reszone"><option value="auto" selected>画面で定義</option><option value="fixed">固定</option></select></div></div>
+            <div class="actions"><button class="btn ghost" data-goto="housing">住居ビューで確認</button></div>
+          </div>
+          <div class="setpane" id="set-appearance">
+            <div class="frow"><label for="in-theme">テーマ</label><div class="ctl"><select class="txt" id="in-theme" data-setkey="theme"><option value="glass-dark" selected>ガラス風ダーク</option><option value="glass-light">ガラス風ライト</option></select></div></div>
+            <div class="frow"><label for="in-density">密度</label><div class="ctl"><select class="txt" id="in-density" data-setkey="density"><option value="std" selected>標準</option><option value="compact">コンパクト</option></select></div></div>
+          </div>
+          <div class="setpane" id="set-model">
+            <div class="frow"><label for="in-defmodel">デフォルトモデル</label><div class="ctl"><select class="txt" id="in-defmodel" data-setkey="defmodel"><option selected>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></div></div>
+            <div class="frow"><label for="in-fbmodel">フォールバック</label><div class="ctl"><select class="txt" id="in-fbmodel" data-setkey="fbmodel"><option>claude-opus-4-6</option><option selected>claude-sonnet-4-6</option><option>gpt-5-mini</option></select></div></div>
+            <div class="role-row"><input type="text" class="txt" value="anthropic（環境変数で設定済）"><span class="badge g">接続OK</span></div>
+            <div class="role-row"><input type="password" class="txt" value="sk-ant-xxxx" aria-label="APIキー"><button class="btn ghost" id="key-show">表示</button></div>
+            <div class="actions"><button class="btn" id="model-test">モデルテスト実行</button></div>
+          </div>
+          <div class="setpane" id="set-skills">
+            <div class="skillrow">webapp-testing<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">claude-design<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">project-workflow<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">project-manage<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">session-start<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">test-driven-development<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">community-research<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">imozuru<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="skillrow">make-project<button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+          </div>
+          <div class="setpane" id="set-subagents">
+            <div class="frow"><label for="sub-agent">対象エージェント</label><div class="ctl"><select class="txt" id="sub-agent">
+              <option value="herta">ヘルタ - オーケストレーター</option>
+              <option value="ruan">ルアン・メェイ - 相談役</option>
+              <option value="doll011">ヘルタ人形#011 - 実装役</option>
+              <option value="doll001">ヘルタ人形#001 - 汎用雑務</option>
+              <option value="doll009">ヘルタ人形#009 - 探索</option>
+              <option value="doll042">ヘルタ人形#042 - 司書</option>
+              <option value="doll057">ヘルタ人形#057 - デザイナー</option>
+            </select></div></div>
+            <div class="frow"><label for="sub-name">名前・ロール</label><div class="ctl"><input type="text" class="txt" id="sub-name" value="ヘルタ - オーケストレーター" style="width:100%;margin-bottom:6px"><input type="text" class="txt" id="sub-role" value="herta — persistent / 親なし" style="width:100%"></div></div>
+            <div class="frow"><label for="sub-model">モデル</label><div class="ctl"><select class="txt" id="sub-model"><option selected>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option>gpt-5-mini</option><option>advisor-max</option><option>deepseek-v4-flash</option></select></div></div>
+            <div class="frow"><label for="sub-prompt">プロンプト</label><div class="ctl"><textarea class="txt" id="sub-prompt">天才クラブ#83。ヌースの使令。オーケストレーターとして招集・承認・報告を裁く。</textarea></div></div>
+            <div class="frow"><span>使用可能ツール</span><div class="ctl" id="sub-tools"><label class="chk"><input type="checkbox" checked> read</label><label class="chk"><input type="checkbox" checked> bash</label><label class="chk"><input type="checkbox" checked> edit</label><label class="chk"><input type="checkbox" checked> write</label><label class="chk"><input type="checkbox" checked> web_search</label><label class="chk"><input type="checkbox" checked> grep</label><label class="chk"><input type="checkbox" checked> find</label><label class="chk"><input type="checkbox" checked> ls</label></div></div>
+            <div class="frow"><label for="sub-skills">スキル</label><div class="ctl"><input type="text" class="txt" id="sub-skills" value="project-workflow, project-manage, session-start" style="width:100%"></div></div>
+            <div class="actions"><button class="btn g" id="sub-save">保存（表示に即反映）</button></div>
+          </div>
+          <div class="setpane" id="set-plugins">
+            <div class="ext-row"><b>kanban連携</b><span class="ver">v1.2.0</span><span class="desc">カードresume・成果物の帯表示</span><button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="ext-row"><b>SSE配信</b><span class="ver">v0.9.4</span><span class="desc">ターン実行のストリーム配信</span><button class="btn ghost ext-toggle" aria-pressed="true">オン</button></div>
+            <div class="ext-row"><b>実験的ツール</b><span class="ver">v0.3.1</span><span class="desc">未整備のツール群</span><button class="btn ghost ext-toggle" aria-pressed="false">オフ</button></div>
+          </div>
+          <div class="setpane" id="set-system">
+            <div class="frow"><label for="in-boxttl">Inbox TTL</label><div class="ctl"><select class="txt" id="in-boxttl" data-setkey="boxttl"><option selected>24時間</option><option>12時間</option><option>72時間</option></select></div></div>
+            <div class="frow"><label for="in-depth">招集の深さ上限</label><div class="ctl"><select class="txt" id="in-depth" data-setkey="depth"><option selected>3世代で拒否</option><option>2世代で拒否</option><option>4世代で拒否</option></select></div></div>
+            <div class="frow"><label for="in-compress">圧縮しきい値</label><div class="ctl"><select class="txt" id="in-compress" data-setkey="compress"><option selected>使用率 80%</option><option>使用率 70%</option><option>使用率 90%</option></select></div></div>
+            <div class="frow"><label for="in-wake">起床上限（親）</label><div class="ctl"><select class="txt" id="in-wake" data-setkey="wake"><option selected>20回/日</option><option>10回/日</option><option>30回/日</option></select></div></div>
+            <div class="frow"><label for="in-turn">ターン上限</label><div class="ctl"><select class="txt" id="in-turn" data-setkey="turn"><option selected>10/セッション</option><option>5/セッション</option><option>20/セッション</option></select></div></div>
+          </div>
+        </div>
       </div>
-      <div class="card">
-        <h3>住居設定</h3>
-        <dl class="kv"><dt>背景画像</dt><dd>assets/residence.jpg を適用中（宇宙ステーション）</dd><dt>エリア割当</dt><dd>画面で定義（本実装）。ルアン・メェイ - 相談役の部屋は未割当表示。</dd></dl>
-        <div class="actions"><button class="btn ghost">背景画像をアップロード（モック）</button><button class="btn ghost" data-goto="housing">住居ビューで確認</button></div>
-        <h3 style="margin-top:12px">表示設定</h3>
-        <dl class="kv"><dt>言語</dt><dd>日本語（固定・モック）</dd><dt>テーマ</dt><dd>ガラス風ダーク（固定・モック）</dd><dt>密度</dt><dd>標準</dd></dl>
-      </div>
-    </div>
-    <div class="grid twoeq" style="margin-top:12px">
-      <div class="card">
-        <h3>Pi設定: プロバイダ / APIキー</h3>
-        <div class="role-row"><input type="text" value="anthropic（環境変数で設定済）" aria-label="プロバイダ1"><span class="badge g">接続OK</span></div>
-        <div class="role-row"><input type="password" value="sk-ant-xxxx" aria-label="APIキー"><button class="btn ghost">表示</button></div>
-        <div class="actions"><button class="btn">モデルテスト実行（モック）</button></div>
-        <div class="muted" style="font-size:11.5px;margin-top:6px">テスト結果: claude-opus-4-6 応答OK（812ms・モック）</div>
-      </div>
-      <div class="card">
-        <h3>Pi設定: モデル / プラグイン・スキル / 拡張</h3>
-        <dl class="kv"><dt>モデル</dt><dd><select class="txt" aria-label="モデル選択"><option>claude-opus-4-6</option><option>claude-sonnet-4-6</option><option>gpt-5-mini</option></select></dd><dt>スキル</dt><dd>webapp-testing <span class="badge g">有効</span> / claude-design <span class="badge g">有効</span></dd><dt>拡張</dt><dd>kanban連携 <span class="badge g">オン</span> / SSE配信 <span class="badge g">オン</span> / 実験的ツール <span class="badge gray">オフ</span></dd></dl>
-        <div class="actions"><button class="btn ghost">プラグイン管理（モック）</button><button class="btn ghost">オン・オフ切替（モック）</button></div>
+      <div class="setbar">
+        <button class="btn ghost" id="set-cancel">キャンセル</button>
+        <button class="btn" id="set-save">保存</button>
       </div>
     </div>
   </section>
 </main>
-<footer>
-  モックが仮置きした仮定（v3で更新）: ①新タブ方式→Overview / 設定 / Wiki は新規設計で確定 ②憑依 / steer / follow-up の定義→仕様確定（計画書改訂4へ反映） ③雑談は住居右パネル同居→維持 ④関係値・所持品は記憶・状態ビューア集約→維持 ⑤エージェント別設定（モデル・プロンプト・ツール・スキル・ロール）はエージェント一覧のカードから開く→設定タブには置かない（改訂5反映） ⑥拡張管理は把握とトグルに限る→追加削除はCLI/設定ファイル（改訂5反映） ⑦セッション運用（resume継続・圧迫交代・1タスク1セッション）→14.7反映 ⑧プロジェクト切替・添付・ターミナル→改訂6反映。外部非公開（VPN経由）。実装はフェーズ1〜9 / S5〜S7。
-</footer>
+<!-- ============ モーダル ============ -->
+<div class="modal-back" id="modal-back">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-head"><span id="modal-title">記憶</span><button class="btn ghost" id="modal-close">閉じる</button></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
 <script>
 var AGENTS_DEFAULT = {
   herta:   {name: "ヘルタ - オーケストレーター", role: "herta — persistent / 親なし"},
@@ -843,13 +733,28 @@ var AGENTS_DEFAULT = {
   doll042: {name: "ヘルタ人形#042 - 司書", role: "parent: herta / persistent"},
   doll057: {name: "ヘルタ人形#057 - デザイナー", role: "parent: herta / persistent"}
 };
+var SUB_CFG = {
+  herta:   {name: "ヘルタ - オーケストレーター", role: "herta — persistent / 親なし", model: "claude-opus-4-6", prompt: "天才クラブ#83。ヌースの使令。オーケストレーターとして招集・承認・報告を裁く。", skills: "project-workflow, project-manage, session-start"},
+  ruan:    {name: "ルアン・メェイ - 相談役", role: "ruan — persistent / 助言専任", model: "advisor-max", prompt: "天才クラブ#81。模擬宇宙の共同製作者。設計とREVIEWの助言を担う。", skills: "project-workflow"},
+  doll011: {name: "ヘルタ人形#011 - 実装役", role: "parent: herta / persistent", model: "claude-sonnet-4-6", prompt: "ヘルタの姿をした人形。実装タスクを完遂し、diff を確定して報告する。", skills: "project-workflow, test-driven-development"},
+  doll001: {name: "ヘルタ人形#001 - 汎用雑務", role: "parent: herta / persistent", model: "gpt-5-mini", prompt: "ヘルタの姿をした人形。雑務全般を淡々とこなす。", skills: "make-project"},
+  doll009: {name: "ヘルタ人形#009 - 探索", role: "parent: herta / persistent", model: "claude-sonnet-4-6", prompt: "ヘルタの姿をした人形。コード探索と所在の報告を担う。", skills: ""},
+  doll042: {name: "ヘルタ人形#042 - 司書", role: "parent: herta / persistent", model: "gpt-5-mini", prompt: "ヘルタの姿をした人形。外部ドキュメントの調査を担う。", skills: "community-research, imozuru"},
+  doll057: {name: "ヘルタ人形#057 - デザイナー", role: "parent: herta / persistent", model: "claude-sonnet-4-6", prompt: "ヘルタの姿をした人形。UIの設計と実装を担う。", skills: "claude-design, webapp-testing"}
+};
 function switchTab(id){
   document.querySelectorAll(".tab-btn").forEach(function(b){b.classList.toggle("active",b.dataset.tab===id)});
   document.querySelectorAll(".panel").forEach(function(p){p.classList.toggle("active",p.id==="tab-"+id)});
   window.scrollTo(0,0);
 }
+function gotoDev(sub){
+  switchTab("dev");
+  if(!sub) return;
+  document.querySelectorAll(".segbtn").forEach(function(x){x.classList.toggle("active",x.dataset.dev===sub)});
+  document.querySelectorAll(".devview").forEach(function(v){v.hidden=v.id!=="dev-"+sub});
+}
 document.querySelectorAll(".tab-btn").forEach(function(b){b.addEventListener("click",function(){switchTab(b.dataset.tab)})});
-document.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(){switchTab(b.dataset.goto)})});
+document.querySelectorAll("[data-goto]").forEach(function(b){b.addEventListener("click",function(){gotoDev(b.dataset.devgoto||null);if(b.dataset.goto!=="dev")switchTab(b.dataset.goto)})});
 function addMsg(containerId, whoText, bodyText, withAvatar){
   var wrap = document.getElementById(containerId);
   var d = document.createElement("div"); d.className = "msg";
@@ -886,7 +791,7 @@ document.getElementById("lounge-send").addEventListener("click", sendLounge);
 document.getElementById("loungebox").addEventListener("keydown", function(e){ if(e.key === "Enter") sendLounge(); });
 document.querySelectorAll(".possess-btn").forEach(function(b){
   b.addEventListener("click", function(){
-    switchTab("chat");
+    gotoDev("work");
     document.getElementById("possess-banner").style.display = "block";
   });
 });
@@ -900,6 +805,7 @@ document.getElementById("approve-btn").addEventListener("click", function(){
   if(b){ b.className = "badge g"; b.textContent = "approved"; }
   this.disabled = true; this.textContent = "承認済（manager が merge 実行へ）";
 });
+document.getElementById("goto-approval").addEventListener("click", function(){ gotoDev("approval"); });
 document.querySelectorAll(".persona-item").forEach(function(p){
   p.addEventListener("click", function(){
     document.querySelectorAll(".persona-item").forEach(function(q){q.classList.remove("sel")});
@@ -910,7 +816,7 @@ var WIKI_PAGES = {
   ops: {title: "エージェント運用規約", blocks: [["h","1タスク1セッション"],["p","エージェントごとに1タスク1セッション。対話は resume で継続し、圧縮しきい値で交代する。"],["h","予算と起床"],["p","予算は親の枠から切出し。quiet_hours の人形は起こさない。"]]},
   devflow: {title: "開発ワークフロー", blocks: [["h","request_dev_task → worktree"],["p","job ごとに worktree を切る。編集はワーカー、add / commit / diff固定 / merge は manager が実行する。"],["h","承認"],["p","承認後に差分が変われば承認失効（pending へ戻す）。"]]},
   depth: {title: "招集と深さの規則", blocks: [["h","深さの上限"],["p","起点を深さ1とし、3世代目の consult は Orchestrator が拒否する。"],["h","宛先行数"],["p","consults_sent は宛先行数で計上。断りや期限切れで依頼元のターンは止まらない。"]]},
-  residence: {title: "住居と雑談", blocks: [["h","エリア割当"],["p","背景は assets/residence.jpg。エリア割当は画面で定義（本実装）。ルアン・メェイの部屋は未割当。"],["h","雑談"],["p","住居右パネルに同居。Inbox 経由のみで直接呼び合わせない。要約→各自のエピソードに定着。"]]},
+  residence: {title: "住居と雑談", blocks: [["h","エリア割当"],["p","背景は assets/residence.jpg。エリア割当は画面で定義。ルアン・メェイの部屋は未割当。"],["h","雑談"],["p","住居右パネルに同居。Inbox 経由のみで直接呼び合わせない。要約→各自のエピソードに定着。"]]},
   memory: {title: "記憶・関係値の運用", blocks: [["h","更新の契機"],["p","Inbox と雑談の確定イベントのみ（推測で書き換えない・冪等）。"],["h","関係値"],["p","有向・本人の私的データ。関係値で権限・予算・承認を変えない。"]]}
 };
 function renderWiki(key){
@@ -925,6 +831,13 @@ function renderWiki(key){
     body.appendChild(el);
   });
 }
+document.querySelectorAll(".wiki-item").forEach(function(b){
+  b.addEventListener("click", function(){
+    document.querySelectorAll(".wiki-item").forEach(function(x){x.classList.remove("sel")});
+    b.classList.add("sel");
+    renderWiki(b.dataset.wiki);
+  });
+});
 renderWiki("ops");
 document.getElementById("wiki-search").addEventListener("input", function(){
   var q = this.value.trim();
@@ -936,20 +849,6 @@ function applyRoles(names, roles){
   document.querySelectorAll("[data-name-for]").forEach(function(el){ if(names[el.dataset.nameFor]) el.textContent = names[el.dataset.nameFor]; });
   document.querySelectorAll("[data-role-for]").forEach(function(el){ if(roles[el.dataset.roleFor]) el.textContent = roles[el.dataset.roleFor]; });
 }
-document.querySelectorAll("[data-cfg-save]").forEach(function(btn){
-  btn.addEventListener("click", function(){
-    var box = btn.closest("details.agentset");
-    var names = {}, roles = {};
-    box.querySelectorAll("input[data-role-key]").forEach(function(inp){
-      var k = inp.dataset.roleKey;
-      if(k.slice(-5) === "-name") names[k.slice(0,-5)] = inp.value;
-      else if(k.slice(-5) === "-role") roles[k.slice(0,-5)] = inp.value;
-    });
-    applyRoles(names, roles);
-    var note = box.querySelector(".cfg-note");
-    if(note) note.textContent = " 保存しました（" + new Date().toLocaleTimeString("ja-JP") + "）。一覧と概要の表示を更新。";
-  });
-});
 document.querySelectorAll(".ext-toggle").forEach(function(btn){
   btn.addEventListener("click", function(){
     var on = btn.getAttribute("aria-pressed") === "true";
@@ -983,8 +882,8 @@ var TERM_OUT = document.getElementById("term-out");
 var TERM_CANNED = {
   "ls": "dotfiles/  nous/  pi-subview/  vrm-avatar/",
   "git status": "On branch main\nnothing to commit, working tree clean",
-  "npm test": "PASS  2489 passed in 41.2s（モック出力）",
-  "help": "モックで応答するのは: ls / git status / npm test / clear — 他はechoのみ"
+  "npm test": "PASS  2489 passed in 41.2s",
+  "help": "応答: ls / git status / npm test / clear — 他はechoのみ"
 };
 document.getElementById("term-in").addEventListener("keydown", function(e){
   if(e.key !== "Enter") return;
@@ -992,8 +891,192 @@ document.getElementById("term-in").addEventListener("keydown", function(e){
   if(!v) return;
   if(v === "clear"){ TERM_OUT.textContent = ""; return; }
   TERM_OUT.textContent += "manager@nous:~$ " + v + "\n";
-  TERM_OUT.textContent += (TERM_CANNED[v] || "[モック] '" + v + "' を実行 — 出力は省略。本実装では manager 権限で実行し監査ログに残る") + "\n";
+  TERM_OUT.textContent += (TERM_CANNED[v] || "[echo] '" + v + "'") + "\n";
   TERM_OUT.scrollTop = TERM_OUT.scrollHeight;
+});
+document.querySelectorAll(".setnav button").forEach(function(b){
+  b.addEventListener("click", function(){
+    document.querySelectorAll(".setnav button").forEach(function(x){x.classList.toggle("active", x===b)});
+    document.querySelectorAll(".setpane").forEach(function(p){p.classList.toggle("active", p.id==="set-"+b.dataset.set)});
+  });
+});
+function collectSettings(){
+  var o = {};
+  document.querySelectorAll("[data-setkey]").forEach(function(el){ o[el.dataset.setkey] = el.value; });
+  return o;
+}
+document.getElementById("set-save").addEventListener("click", function(){
+  var o = collectSettings();
+  this.textContent = "保存しました";
+  var self = this;
+  setTimeout(function(){ self.textContent = "保存"; }, 1500);
+});
+document.getElementById("set-cancel").addEventListener("click", function(){
+  document.querySelectorAll(".setnav button").forEach(function(x){x.classList.toggle("active", x.dataset.set==="general")});
+  document.querySelectorAll(".setpane").forEach(function(p){p.classList.toggle("active", p.id==="set-general")});
+});
+document.getElementById("key-show").addEventListener("click", function(){
+  var inp = this.previousElementSibling;
+  inp.type = inp.type === "password" ? "text" : "password";
+});
+document.getElementById("model-test").addEventListener("click", function(){
+  this.textContent = "応答OK（812ms）";
+  var self = this;
+  setTimeout(function(){ self.textContent = "モデルテスト実行"; }, 2000);
+});
+var SUB_AVATAR = {
+  herta: "assets/char-herta.png", ruan: "assets/char-ruan-mei.png",
+  doll011: "assets/char-doll-011.png", doll001: "assets/char-doll-001.png",
+  doll009: "assets/char-doll-009.png", doll042: "assets/char-doll-042.png",
+  doll057: "assets/char-doll-057.png"
+};
+function loadSubAgent(key){
+  var c = SUB_CFG[key]; if(!c) return;
+  document.getElementById("sub-name").value = c.name;
+  document.getElementById("sub-role").value = c.role;
+  document.getElementById("sub-model").value = c.model;
+  document.getElementById("sub-prompt").value = c.prompt;
+  document.getElementById("sub-skills").value = c.skills;
+}
+document.getElementById("sub-agent").addEventListener("change", function(){ loadSubAgent(this.value); });
+document.getElementById("sub-save").addEventListener("click", function(){
+  var key = document.getElementById("sub-agent").value;
+  var c = SUB_CFG[key]; if(!c) return;
+  c.name = document.getElementById("sub-name").value;
+  c.role = document.getElementById("sub-role").value;
+  c.model = document.getElementById("sub-model").value;
+  c.prompt = document.getElementById("sub-prompt").value;
+  c.skills = document.getElementById("sub-skills").value;
+  var n = {}, r = {}; n[key] = c.name; r[key] = c.role;
+  applyRoles(n, r);
+  this.textContent = "保存しました";
+  var self = this;
+  setTimeout(function(){ self.textContent = "保存（表示に即反映）"; }, 1500);
+});
+function esc(s){ return String(s); }
+function openModal(kind, agentKey){
+  var a = AGENTS_DEFAULT[agentKey] || {name: agentKey, role: ""};
+  var title = document.getElementById("modal-title");
+  var body = document.getElementById("modal-body");
+  while(body.firstChild) body.removeChild(body.firstChild);
+  var av = SUB_AVATAR[agentKey] || "";
+  var head = document.createElement("div");
+  head.className = "agent-head";
+  if(av){
+    var im = document.createElement("img");
+    im.className = "avatar-img"; im.src = av; im.alt = a.name;
+    head.appendChild(im);
+  }
+  var hd = document.createElement("div");
+  var hn = document.createElement("div"); hn.className = "agent-name"; hn.textContent = a.name;
+  var hr = document.createElement("div"); hr.className = "agent-role"; hr.textContent = a.role;
+  hd.appendChild(hn); hd.appendChild(hr); head.appendChild(hd);
+  body.appendChild(head);
+  if(kind === "mem"){
+    title.textContent = "記憶 — " + a.name;
+    var srch = document.createElement("input");
+    srch.className = "txt"; srch.id = "mem-search"; srch.placeholder = "記憶を検索…";
+    srch.style.cssText = "width:100%;margin-bottom:10px";
+    srch.setAttribute("aria-label", "記憶を検索");
+    body.appendChild(srch);
+    var h1 = document.createElement("h3"); h1.textContent = "コア記憶（毎ターン注入）"; body.appendChild(h1);
+    var rows = [
+      "らうらうは写真の提示を保留している（goal, 4ヶ月前）",
+      "退屈な雑務は人形に任せ、好奇心を最優先する（癖）",
+      "deny-list は例外が素通りする。allow-list に寄せる（学び）"
+    ];
+    var t1 = document.createElement("table");
+    rows.forEach(function(txt){
+      var tr = document.createElement("tr");
+      var td = document.createElement("td"); td.textContent = txt;
+      var td2 = document.createElement("td"); td2.style.whiteSpace = "nowrap";
+      var be = document.createElement("button"); be.className = "btn ghost"; be.textContent = "編集";
+      var bd = document.createElement("button"); bd.className = "btn danger"; bd.textContent = "削除";
+      td2.appendChild(be); td2.appendChild(document.createTextNode(" ")); td2.appendChild(bd);
+      tr.appendChild(td); tr.appendChild(td2); t1.appendChild(tr);
+    });
+    var sc1 = document.createElement("div"); sc1.className = "scroll"; sc1.appendChild(t1); body.appendChild(sc1);
+    var h2 = document.createElement("h3"); h2.textContent = "エピソード"; h2.style.marginTop = "14px"; body.appendChild(h2);
+    var eps = [["22:31","ヘルタ人形#011 の修正 diff を承認キューに積んだ（e-2214）"],["22:14","ルアン・メェイ の助言を受けた（c-114, 根拠に指定可）"]];
+    var t2 = document.createElement("table");
+    eps.forEach(function(e){
+      var tr = document.createElement("tr");
+      var td0 = document.createElement("td"); td0.className = "muted"; td0.textContent = e[0];
+      var td1 = document.createElement("td"); td1.textContent = e[1];
+      tr.appendChild(td0); tr.appendChild(td1); t2.appendChild(tr);
+    });
+    var sc2 = document.createElement("div"); sc2.className = "scroll"; sc2.appendChild(t2); body.appendChild(sc2);
+    srch.addEventListener("input", function(){
+      var q = srch.value.trim();
+      [t1, t2].forEach(function(t){
+        Array.prototype.forEach.call(t.rows, function(tr){
+          tr.style.display = (!q || tr.textContent.includes(q)) ? "" : "none";
+        });
+      });
+    });
+  } else if(kind === "state"){
+    title.textContent = "状態 — " + a.name;
+    var dl = document.createElement("dl"); dl.className = "kv";
+    [["感情","喜び 0.79"],["体調","疲労 6% / 心拍 50%"],["場所","談話室"],["予算","トークン 62% 残 / 起床 3/20"],["直近報告","#011 diff → 承認キュー"]].forEach(function(kv){
+      var dt = document.createElement("dt"); dt.textContent = kv[0];
+      var dd = document.createElement("dd"); dd.textContent = kv[1];
+      dl.appendChild(dt); dl.appendChild(dd);
+    });
+    body.appendChild(dl);
+    var h3 = document.createElement("h3"); h3.textContent = "所持品・装備"; body.appendChild(h3);
+    var dl2 = document.createElement("dl"); dl2.className = "kv";
+    [["top","黒いシースルードットレース ベビードール"],["shoes","黒と白のハイヒールブーツ"],["accessory","黒の透けタイツ（手モチーフガーター風）／紫のネイル"]].forEach(function(kv){
+      var dt = document.createElement("dt"); dt.textContent = kv[0];
+      var dd = document.createElement("dd"); dd.textContent = kv[1];
+      dl2.appendChild(dt); dl2.appendChild(dd);
+    });
+    body.appendChild(dl2);
+    var h4 = document.createElement("h3"); h4.textContent = "関係値"; h4.style.marginTop = "14px"; body.appendChild(h4);
+    var t3 = document.createElement("table");
+    var rels = [["ルアン・メェイ","78","71","同格の相談相手","e-2214"],["ヘルタ人形#011","66","58","仕事を任せる人形","e-2201"],["ヘルタ人形#042","60","52","調査を任せる人形","e-2190"]];
+    var trh = document.createElement("tr");
+    ["相手","trust","affinity","status","根拠episode",""].forEach(function(h){
+      var th = document.createElement("th"); th.textContent = h; trh.appendChild(th);
+    });
+    t3.appendChild(trh);
+    rels.forEach(function(r){
+      var tr = document.createElement("tr");
+      r.forEach(function(cell){
+        var td = document.createElement("td"); td.textContent = cell; tr.appendChild(td);
+      });
+      var tdE = document.createElement("td"); tdE.style.whiteSpace = "nowrap";
+      var be = document.createElement("button"); be.className = "btn ghost"; be.textContent = "編集";
+      tdE.appendChild(be); tr.appendChild(tdE); t3.appendChild(tr);
+    });
+    var sc3 = document.createElement("div"); sc3.className = "scroll"; sc3.appendChild(t3); body.appendChild(sc3);
+  } else {
+    title.textContent = "日記 — " + a.name;
+    var entries = [
+      ["11-28", "承認キューの差分固定は base+hash で十分、という結論に落ち着いた。失効条件だけは忘れずに。"],
+      ["11-27", "アバター差分は4枚から始める。素材は後から差し込む。"],
+      ["11-26", "雑談ログは要約経由でエピソードに残す。事実として直接定着させない。"]
+    ];
+    entries.forEach(function(e){
+      var card = document.createElement("div");
+      card.className = "kcard";
+      var tt = document.createElement("div"); tt.className = "title"; tt.textContent = e[0];
+      var pp = document.createElement("div"); pp.className = "sec"; pp.style.cssText = "font-size:12.5px;margin-top:4px"; pp.textContent = e[1];
+      card.appendChild(tt); card.appendChild(pp); body.appendChild(card);
+    });
+  }
+  document.getElementById("modal-back").classList.add("open");
+}
+document.querySelectorAll("[data-modal]").forEach(function(b){
+  b.addEventListener("click", function(){ openModal(b.dataset.modal, b.dataset.agent); });
+});
+document.getElementById("modal-close").addEventListener("click", function(){
+  document.getElementById("modal-back").classList.remove("open");
+});
+document.getElementById("modal-back").addEventListener("click", function(e){
+  if(e.target === this) this.classList.remove("open");
+});
+document.addEventListener("keydown", function(e){
+  if(e.key === "Escape") document.getElementById("modal-back").classList.remove("open");
 });
 updateApprovalScope();
 </script>
