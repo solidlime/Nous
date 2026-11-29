@@ -175,11 +175,15 @@ class SessionEventRepository:
     def last_user_message_at(self, persona: str) -> datetime | None:
         """ユーザー自身の発言の最終時刻（``chat.message`` または ``turn.completed``）。
 
-        ``turn.completed`` は pi 由来で内部接頭辞を持たないため除外不要。
+        数えないもの: 内部接頭辞セッションの ``chat.message``、人形（サブエージェント）
+        のターン、kanban ループが注入したカードのターン（summary が ``turn: [kanban ``）。
+        これらを数えると idle がリセットされ、自立発火が実感より遅れる（kanban #158）。
         """
         prefixes = " AND ".join("session_id NOT LIKE ?" for _ in _INTERNAL_SESSION_PREFIXES)
         return self._max_timestamp(
-            f"persona = ? AND ((event_type = 'chat.message' AND {prefixes}) OR event_type = 'turn.completed')",
+            f"persona = ? AND ((event_type = 'chat.message' AND {prefixes})"
+            " OR (event_type = 'turn.completed'"
+            " AND COALESCE(summary, '') NOT LIKE 'turn: [kanban %'))",
             (persona, *(f"{p}%" for p in _INTERNAL_SESSION_PREFIXES)),
         )
 

@@ -23,14 +23,14 @@ from nous.infrastructure.sqlite.session_event_repo import SessionEventRepository
 PERSONA = "test"
 
 
-def _insert(conn, event_type: str, minutes_ago: float, session_id: str = "main") -> None:
+def _insert(conn, event_type: str, minutes_ago: float, session_id: str = "main", summary: str = "x") -> None:
     SessionEventRepository(conn).insert(
         SessionEvent(
             session_id=session_id,
             persona=PERSONA,
             event_type=event_type,
             timestamp=get_now() - timedelta(minutes=minutes_ago),
-            summary="x",
+            summary=summary,
         )
     )
 
@@ -113,6 +113,14 @@ class TestLastUserMessageAt:
         # idle タイマーをリセットしていた。
         _insert(sqlite_conn, "chat.message", 300)
         _insert(sqlite_conn, "chat.message", 1, session_id="activity:2026-01-01")
+        last = SessionEventRepository(sqlite_conn).last_user_message_at(PERSONA)
+        assert last is not None
+        assert (get_now() - last) > timedelta(minutes=200)
+
+    def test_ignores_kanban_injected_turn(self, sqlite_conn) -> None:
+        # kanban #158: ループが注入したカードのターンは「ユーザーが喋った」ではない
+        _insert(sqlite_conn, "turn.completed", 300, summary="turn: こんにちは")
+        _insert(sqlite_conn, "turn.completed", 5, summary="turn: [kanban nous#1] x")
         last = SessionEventRepository(sqlite_conn).last_user_message_at(PERSONA)
         assert last is not None
         assert (get_now() - last) > timedelta(minutes=200)

@@ -43,6 +43,7 @@ const {
   parseInjection,
   buildRecallQuery,
   normalizeProjectSlug,
+  isInjectedTurn,
 } = mod;
 
 let fail = 0;
@@ -163,6 +164,16 @@ for (const [input, expect] of [["Nous", "nous"], ["my_project", "my-project"], [
   if (withInjection(msgs, "") !== msgs) { console.error("FAIL withInjection empty passthrough"); fail++; }
   const noUser = withInjection([{ role: "assistant", content: "x" }], "BLOCK");
   if (noUser.length !== 2 || noUser[1]?.content?.[0]?.text !== "BLOCK") { console.error("FAIL withInjection append"); fail++; }
+}
+
+// kanban #158: ループが注入したカード（"[kanban nous#157] ..."）はユーザーの発言ではない。
+for (const [head, expect] of [
+  ["[kanban nous#157] まず kanban ツールで…", true],
+  ["普通の質問", false],
+  ["  [kanban x] 先頭空白", true],
+]) {
+  const got = isInjectedTurn(head);
+  if (got !== expect) { console.error(`FAIL isInjectedTurn ${JSON.stringify(head)} got=${got}`); fail++; }
 }
 
 console.log(fail === 0 ? "SELF-CHECK OK" : `SELF-CHECK FAILED ${fail}`);

@@ -318,6 +318,12 @@ export function isSubagentSession(ctx: any): boolean {
   }
 }
 
+// kanban #158: ループが注入したカード（"[kanban nous#157] ..."）はユーザーの発言ではない。
+// これを turn.completed として数えると idle がリセットされ、自立発火が遅れる。
+export function isInjectedTurn(head: string): boolean {
+  return head.trimStart().startsWith("[kanban ");
+}
+
 // ---------------------------------------------------------------------------
 // 拡張本体（状態はセッションごとにこの関数スコープへ閉じる）
 // ---------------------------------------------------------------------------
@@ -349,6 +355,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
   // 直近ターンの注入ブロック。before_agent_start で作り、context フックで 1 リクエストにだけ載せる
   // （履歴には残さない＝コンテキストに積み上がらない）。
   let pendingInjection = "";
+  let isChild = false; // 人形（サブエージェント）のセッションか。turn.completed の数え方を分ける
   let lastCwd = "";
   let tools: ToolLog[] = [];
   const pendingTools = new Map<string, { tool: string; args_summary: string; arg_keys: string[] }>();
@@ -426,6 +433,8 @@ export default function nousEvents(pi: ExtensionAPI): void {
     pendingTools.clear();
 
     const head = user.replace(/\s+/g, " ").trim();
+    if (isChild) return; // 人形のターンは「ユーザーが喋った」ではない
+    if (isInjectedTurn(head)) return; // ループが注入したカードも同じ（kanban #158）
     post([
       makeEvent("turn.completed", `turn: ${ellipsize(head, 40) || "(assistant only)"}`, {
         user_text: ellipsize(user),
@@ -441,8 +450,9 @@ export default function nousEvents(pi: ExtensionAPI): void {
     async (event: any, ctx: any) => {
       const setStatus = (text: string) => ctx?.ui?.setStatus?.("nous", text);
       try {
+        isChild = isSubagentSession(ctx);
         pendingInjection = "";
-        if (isSubagentSession(ctx)) return; // 人形には本体の記憶を注入しない
+        if (isChild) return; // 人形には本体の記憶を注入しない
         refreshProject(ctx?.sessionManager?.getCwd?.() ?? "");
         if (!config.recall?.enabled || !config.searchApiKey) return;
         if (event?.messageType !== "user") return; // custom 起点の run には差し込まない
