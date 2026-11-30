@@ -76,6 +76,10 @@ RUN find /usr/local/lib/python3.12/site-packages \
 COPY nous/ ${APP_HOME}/nous/
 COPY pyproject.toml ${APP_HOME}/
 
+# デプロイ検証スクリプト(kanban #181)。HTTP 200 は「拡張が読まれた」ことを意味しないので、
+# 実機で道具呼び出しまで確かめる手段をイメージに同梱する(stdlib のみ)。
+COPY scripts/verify_deploy.py ${APP_HOME}/scripts/
+
 # Copy global skill definitions (all skill dirs under data/skills/)
 COPY data/skills/ /data/skills/
 COPY data/skills/ /opt/nous/default-skills/

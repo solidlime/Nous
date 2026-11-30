@@ -1,4 +1,4 @@
-.PHONY: lint test test-all contract typecheck coverage coverage-fail bandit ci docs-sync docs-drift search-quality-smoke
+.PHONY: lint test test-all contract typecheck coverage coverage-fail bandit ci docs-sync docs-drift search-quality-smoke verify-deploy
 
 lint:
 	uv run ruff check . && uv run ruff format --check .
@@ -20,6 +20,11 @@ docs-drift:
 
 search-quality-smoke:
 	uv run python scripts/search_quality_smoke.py --out output/search_quality_smoke
+
+# デプロイ後に実行する。拡張が agentDir に居るか + 実際に nous の道具が
+# モデルへ渡ったかを見る（HTTP 200 では「読まれた」ことを意味しない）。
+verify-deploy:
+	uv run python scripts/verify_deploy.py
 
 typecheck:
 	f=$$(mktemp); uv run mypy nous/ > $$f 2>&1; rc=$$?; \

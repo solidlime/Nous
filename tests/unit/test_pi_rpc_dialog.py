@@ -247,6 +247,76 @@ class TestPersonaAgentDir:
         assert pi_rpc_bridge._plugin_api_key() == ""
         assert pi_rpc_bridge._general_api_key() == ""
 
+    def test_seeds_baked_extensions_into_mounted_dir(self, tmp_path, monkeypatch) -> None:
+        """イメージの拡張は agentDir と別の場所に焼かれる(既定 /home/nous/.pi/agent)。
+        NOUS_PI_AGENT_DIR がホストマウントだとそのままでは読まれないので、起動時に同期する。"""
+        seed = tmp_path / "seed"
+        (seed / "extensions").mkdir(parents=True)
+        (seed / "extensions" / "nous-events.ts").write_text("// v1")
+        base = tmp_path / "agent"
+        base.mkdir()
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge.SEED_AGENT_DIR", str(seed))
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(base)))
+
+        bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        seeded = base / "extensions" / "nous-events.ts"
+        assert seeded.read_text() == "// v1"
+
+        # イメージ更新 = 拡張更新。凍結させない(「拡張が読まれない」と同じ無言の乖離になる)
+        (seed / "extensions" / "nous-events.ts").write_text("// v2")
+        bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert seeded.read_text() == "// v2"
+
+        # 同内容なら書き直さない(mtime 不変・冪等)
+        stamp = seeded.stat().st_mtime_ns
+        bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert seeded.stat().st_mtime_ns == stamp
+
+    def test_seed_ignores_non_extension_files(self, tmp_path, monkeypatch) -> None:
+        """pi の isExtensionFile は .ts/.js のみ。ずらすと読まれない死にファイルが残る。"""
+        seed = tmp_path / "seed"
+        (seed / "extensions").mkdir(parents=True)
+        (seed / "extensions" / "nous-events.ts").write_text("// ok")
+        (seed / "extensions" / "_selfcheck.mjs").write_text("// dev only")
+        (seed / "extensions" / "README.md").write_text("// docs")
+        base = tmp_path / "agent"
+        base.mkdir()
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge.SEED_AGENT_DIR", str(seed))
+        PiRpcBridge(PiRpcConfig(agent_dir=str(base)))._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert sorted(p.name for p in (base / "extensions").iterdir()) == ["nous-events.ts"]
+
+    def test_seed_repairs_corrupt_copy(self, tmp_path, monkeypatch) -> None:
+        seed = tmp_path / "seed"
+        (seed / "extensions").mkdir(parents=True)
+        (seed / "extensions" / "nous-events.ts").write_text("// good")
+        base = tmp_path / "agent"
+        (base / "extensions").mkdir(parents=True)
+        (base / "extensions" / "nous-events.ts").write_text("// trunc")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge.SEED_AGENT_DIR", str(seed))
+        PiRpcBridge(PiRpcConfig(agent_dir=str(base)))._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert (base / "extensions" / "nous-events.ts").read_text() == "// good"
+        assert not (base / "extensions" / "nous-events.ts.tmp").exists()
+
+    def test_seed_missing_source_warns(self, tmp_path, monkeypatch, caplog) -> None:
+        """ソース欠落は無言で返さない(「拡張が無い」が見えないのが今回の事故)。"""
+        import logging
+
+        base = tmp_path / "agent"
+        base.mkdir()
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge.SEED_AGENT_DIR", str(tmp_path / "nope"))
+        with caplog.at_level(logging.WARNING, logger="nous.application.chat.pi_rpc_bridge"):
+            PiRpcBridge(PiRpcConfig(agent_dir=str(base)))._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert any("pi seed source missing" in r.getMessage() for r in caplog.records)
+
+    def test_seed_skipped_when_agent_dir_is_the_seed(self, tmp_path, monkeypatch) -> None:
+        seed = tmp_path / "seed"
+        (seed / "extensions").mkdir(parents=True)
+        (seed / "extensions" / "nous-events.ts").write_text("// baked")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge.SEED_AGENT_DIR", str(seed))
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(seed)))
+        bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        assert (seed / "extensions" / "nous-events.ts").read_text() == "// baked"
+
     def test_extensions_and_nous_json_are_shared(self, tmp_path) -> None:
         import os
 

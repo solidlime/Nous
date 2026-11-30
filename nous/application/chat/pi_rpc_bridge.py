@@ -49,6 +49,10 @@ SUBPROCESS_LINE_LIMIT = 16 * 1024 * 1024
 # ペルソナ別エージェントディレクトリで共有するもの(計画書 17.7)。
 # extensions はディレクトリごと辿らせる。nous.json(ペルソナと鍵)もここ。
 SHARED_AGENT_FILES = ("settings.json", "models.json", "auth.json", "nous.json", "extensions")
+# イメージに焼いたグローバル拡張の置き場(Dockerfile の COPY 先)。
+# agent_dir がホストマウント(NOUS_PI_AGENT_DIR=/data/pi/agent)だとイメージ側の
+# /home/nous/.pi/agent は見えないので、起動時にここから種を蒐く。
+SEED_AGENT_DIR = os.environ.get("NOUS_PI_SEED_AGENT_DIR") or "/home/nous/.pi/agent"
 
 
 class DialogResponse:
@@ -231,6 +235,7 @@ class PiRpcBridge:
         assert base is not None
         per_persona = os.path.join(base, persona)
         try:
+            self._seed_base_dir(base)
             os.makedirs(os.path.join(per_persona, "sessions"), exist_ok=True)
             for name in SHARED_AGENT_FILES:
                 src = os.path.join(base, name)
@@ -241,6 +246,55 @@ class PiRpcBridge:
             logger.warning("pi agent dir not creatable, falling back persona=%s", persona)
             return base
         return per_persona
+
+    def _seed_base_dir(self, base: str) -> None:
+        """イメージに焼いた拡張をマウント先の agentDir へ同期する。
+
+        Dockerfile は `/home/nous/.pi/agent/extensions/` に拡張を置くが、実効の
+        agentDir は `NOUS_PI_AGENT_DIR`(ホストマウントの `/data/pi/agent`)なので
+        そのままでは読まれない。**正本はイメージ**とし、内容が違うときだけ書く:
+        一度きりの複製にすると、イメージを更新しても古いコピーが永久に残り、
+        「拡張が読まれていない」のと同じ種類の無言の乖離になる。
+
+        書き込みは `.tmp` + `os.replace` で原子的に行う(途中で落ちても次回直る。
+        拡張子が `.ts`/`.js` でない `.tmp` は pi のローダーに読まれない)。失敗は
+        ここで握る — ペルソナディレクトリの設定まで巻き添えにしない。
+        """
+        try:
+            if os.path.realpath(base) == os.path.realpath(SEED_AGENT_DIR):
+                return
+            src_dir = os.path.join(SEED_AGENT_DIR, "extensions")
+            dst_dir = os.path.join(base, "extensions")
+            if not os.path.isdir(src_dir):
+                # 静かに何もしないと「拡張が無い」が誰にも見えない(今回の事故の形)。
+                logger.warning("pi seed source missing: %s", src_dir)
+                return
+            os.makedirs(dst_dir, exist_ok=True)
+            for name in sorted(os.listdir(src_dir)):
+                # pi の isExtensionFile と同じ規則(.ts/.js のみ)。ずらすと片方だけ
+                # 静かにずれる — それが今回の事故の形なので合わせておく。
+                if not name.endswith((".ts", ".js")):
+                    continue
+                src = os.path.join(src_dir, name)
+                dst = os.path.join(dst_dir, name)
+                if not os.path.isfile(src):
+                    continue  # 名前に .ts を持つディレクトリ等は対象外
+                with open(src, "rb") as fh:
+                    data = fh.read()
+                try:
+                    with open(dst, "rb") as fh:
+                        unchanged = fh.read() == data
+                except OSError:
+                    unchanged = False  # 欠損・破損・壊れた symlink は書き直す
+                if unchanged:
+                    continue
+                tmp = dst + ".tmp"
+                with open(tmp, "wb") as fh:
+                    fh.write(data)
+                os.replace(tmp, dst)
+                logger.info("pi extension seeded: %s", dst)
+        except OSError:
+            logger.warning("pi extension seed failed (dir=%s)", SEED_AGENT_DIR, exc_info=True)
 
     async def _ensure_session(self, persona: str) -> _Session:
         async with self._lock:
