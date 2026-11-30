@@ -602,9 +602,9 @@ nothing to commit, working tree clean
       <div>
         <div class="residence-bg" id="housing-map">
           <span class="area" data-area="lounge" style="left:5%;top:10%;width:36%;height:34%"><i>談話室</i></span>
-          <span class="area" data-area="archive" style="left:56%;top:6%;width:38%;height:30%"><i>資料室</i></span>
-          <span class="area" data-area="work" style="left:8%;top:56%;width:40%;height:34%"><i>作業場</i></span>
-          <span class="area dashed" data-area="unassigned" style="left:58%;top:52%;width:34%;height:36%"><i>未割当</i></span>
+          <span class="area" data-area="archive" style="left:56%;top:6%;width:38%;height:30%"><i>研究区画</i></span>
+          <span class="area" data-area="work" style="left:8%;top:56%;width:40%;height:34%"><i>格納庫</i></span>
+          <span class="area" data-area="unassigned" style="left:58%;top:52%;width:34%;height:36%"><i>観測デッキ</i></span>
           <div class="actors" id="housing-actors"></div>
         </div>
         <div class="card" style="margin-top:12px">
@@ -1288,7 +1288,7 @@ ftreeRender();
 /* ===== 住居ビュー(ライブ) — 状態配列から描画する =====
    状態は1つの配列が正。ここを将来 /api/agents の応答に差し替えれば動く。
    emotion: joy | calm | thinking | tired / zone: lounge | archive | work | unassigned */
-var HROOMS = { lounge: "談話室", archive: "資料室", work: "作業場", unassigned: "未割当" };
+var HROOMS = { lounge: "談話室", archive: "研究区画", work: "格納庫", unassigned: "観測デッキ" };
 /* 箱庭の座標(%). エリア内の基準点を持ち、人が増えたら周囲に散らす */
 var HAREA = {
   lounge:     { x: 23, y: 27, r: 11 },
@@ -1297,7 +1297,7 @@ var HAREA = {
   unassigned: { x: 75, y: 70, r: 9 }
 };
 var HZONE_ACT = {
-  lounge: "雑談中", archive: "記憶整理", work: "開発準備", unassigned: "待機"
+  lounge: "雑談中", archive: "記憶整理", work: "開発準備", unassigned: "助言待ち"
 };
 var HOUSING = [
   { id: "herta",   file: "herta",   zone: "lounge",  emotion: "joy",      speaking: "" },
