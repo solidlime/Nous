@@ -129,6 +129,38 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .tok.sleep{opacity:.45;filter:saturate(.4)}
 .tok.ruan{background:rgba(191,90,242,.14);border-color:rgba(191,90,242,.35)}
 .tok small{color:var(--text-muted);font-size:10.5px}
+/* housing live: data-driven map (tokens only, no new palette) */
+.zone .zbody{display:flex;flex-wrap:wrap;gap:2px;min-height:44px;min-width:0}
+.tok{position:relative;max-width:100%;transition:transform .8s ease,background-color .3s,border-color .3s;will-change:transform}
+.tok .hname{min-width:0;overflow-wrap:anywhere}
+.tok .hact{color:var(--text-muted);font-size:10.5px}
+.tok .edot{width:8px;height:8px;border-radius:50%;flex:none}
+.tok.emo-joy{border-color:rgba(255,214,10,.55)}
+.tok.emo-joy .edot{background:var(--accent-yellow)}
+.tok.emo-calm{border-color:rgba(48,209,88,.5)}
+.tok.emo-calm .edot{background:var(--accent-green)}
+.tok.emo-thinking{border-color:rgba(100,210,255,.55)}
+.tok.emo-thinking .edot{background:var(--accent-teal)}
+.tok.emo-tired{border-color:rgba(235,235,245,.25);opacity:.8}
+.tok.emo-tired .edot{background:var(--text-muted)}
+.tok.emo-joy .avatar-img{animation:h-joy 1.6s ease-in-out infinite}
+.tok.emo-calm .avatar-img{animation:h-calm 3.4s ease-in-out infinite}
+.tok.emo-thinking .avatar-img{animation:h-think 4.2s ease-in-out infinite}
+.tok.emo-tired .avatar-img{animation:none}
+@keyframes h-joy{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes h-calm{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes h-think{0%,100%{transform:rotate(0)}50%{transform:rotate(2.5deg)}}
+.hbub{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(190px,60vw);background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-primary);z-index:6;pointer-events:none;overflow-wrap:anywhere}
+.hbub::after{content:"";position:absolute;top:100%;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--glass-border)}
+.htosts{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:3px;align-items:center;z-index:6;pointer-events:none}
+.htost{font-size:11px;color:var(--text-secondary);background:rgba(0,0,0,.55);border:1px solid var(--glass-border);border-radius:8px;padding:2px 8px;white-space:nowrap;animation:h-fade 2.2s ease forwards}
+@keyframes h-fade{0%{opacity:0;transform:translateY(-3px)}10%{opacity:1;transform:translateY(0)}80%{opacity:1}100%{opacity:0}}
+.hnow{font-size:12.5px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;min-width:0}
+.hnow li{overflow-wrap:anywhere}
+.hdemo{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.hdemo .muted{font-size:12px}
+#housing-sel{width:auto;max-width:230px;flex:0 0 auto}
+@media (prefers-reduced-motion: reduce){.tok,.tok .avatar-img,.htost{animation:none!important;transition:none!important}}
 .kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .kcol h3{margin-bottom:8px}
 .kcard{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:10px;
@@ -527,21 +559,26 @@ nothing to commit, working tree clean
     <h2>住居</h2>
     <div class="housing-layout">
       <div>
-        <div class="residence-bg">
-          <div class="zone"><h4>談話室 — 雑談</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-herta.png" alt="ヘルタ - オーケストレーター">ヘルタ - オーケストレーター<small>発話中</small></span>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-057.png" alt="ヘルタ人形#057 - デザイナー">ヘルタ人形#057 - デザイナー</span>
-          </div>
-          <div class="zone"><h4>資料室 — 記憶整理・編纂</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-042.png" alt="ヘルタ人形#042 - 司書">ヘルタ人形#042 - 司書</span>
-            <span class="tok sleep"><img class="avatar-img" src="assets/char-doll-009.png" alt="ヘルタ人形#009 - 探索">ヘルタ人形#009 - 探索<small>quiet_hours</small></span>
-          </div>
-          <div class="zone"><h4>作業場 — 開発依頼の準備・進捗</h4>
-            <span class="tok"><img class="avatar-img" src="assets/char-doll-011.png" alt="ヘルタ人形#011 - 実装役">ヘルタ人形#011 - 実装役<small>worktree編集中</small></span>
-            <span class="tok"><span class="avatar" style="background:rgba(235,235,245,.15);width:20px;height:20px;font-size:10px">W</span>ephemeral-worker-a1f3 - 実装補助<small>ephemeral</small></span>
-          </div>
-          <div class="zone dashed"><h4>未割当 — ルアン・メェイ - 相談役の部屋</h4>
-            <span class="tok ruan"><img class="avatar-img" src="assets/char-ruan-mei.png" alt="ルアン・メェイ - 相談役">ルアン・メェイ - 相談役<small>位置未決定</small></span>
+        <div class="residence-bg" id="housing-map">
+          <div class="zone" data-zone="lounge"><h4>談話室 — 雑談</h4><div class="zbody" data-zbody="lounge"></div></div>
+          <div class="zone" data-zone="archive"><h4>資料室 — 記憶整理・編纂</h4><div class="zbody" data-zbody="archive"></div></div>
+          <div class="zone" data-zone="work"><h4>作業場 — 開発依頼の準備・進捗</h4><div class="zbody" data-zbody="work"></div></div>
+          <div class="zone dashed" data-zone="unassigned"><h4>未割当 — ルアン・メェイ - 相談役の部屋</h4><div class="zbody" data-zbody="unassigned"></div></div>
+        </div>
+        <div class="card" style="margin-top:12px">
+          <h3>いま起きてること</h3>
+          <ul class="hnow" id="housing-now" aria-live="polite"></ul>
+          <div class="hdemo">
+            <label class="muted" for="housing-sel">デモ操作:</label>
+            <select class="txt" id="housing-sel"></select>
+            <button class="btn ghost" data-demo-emo="joy">joy</button>
+            <button class="btn ghost" data-demo-emo="calm">calm</button>
+            <button class="btn ghost" data-demo-emo="thinking">thinking</button>
+            <button class="btn ghost" data-demo-emo="tired">tired</button>
+            <button class="btn ghost" data-demo-room="lounge">談話室</button>
+            <button class="btn ghost" data-demo-room="archive">資料室</button>
+            <button class="btn ghost" data-demo-room="work">作業場</button>
+            <button class="btn ghost" data-demo-room="unassigned">未割当</button>
           </div>
         </div>
       </div>
@@ -1218,6 +1255,247 @@ ftreeRender();
   walk(FTREE_DATA);
   if(f){ FTREE_SEL = f; ftreeRender(); previewNode(f); }
 })();
+/* ===== 住居ビュー(ライブ) — 状態配列から描画する =====
+   状態は1つの配列が正。ここを将来 /api/agents の応答に差し替えれば動く。
+   emotion: joy | calm | thinking | tired / zone: lounge | archive | work | unassigned */
+var HROOMS = { lounge: "談話室", archive: "資料室", work: "作業場", unassigned: "未割当" };
+var HZONE_ACT = {
+  lounge: "雑談中", archive: "記憶整理", work: "開発準備", unassigned: "待機"
+};
+var HOUSING = [
+  { id: "herta",   file: "herta",   zone: "lounge",  emotion: "joy",      speaking: "" },
+  { id: "ruan",    file: "ruan-mei",zone: "unassigned", emotion: "calm",  speaking: "" },
+  { id: "doll011", file: "doll-011",zone: "work",    emotion: "thinking", speaking: "" },
+  { id: "doll001", file: "doll-001",zone: "lounge",  emotion: "calm",     speaking: "" },
+  { id: "doll009", file: "doll-009",zone: "archive", emotion: "tired",    speaking: "" },
+  { id: "doll042", file: "doll-042",zone: "archive", emotion: "calm",     speaking: "" },
+  { id: "doll057", file: "doll-057",zone: "work",    emotion: "joy",      speaking: "" }
+];
+
+/* 台詞: 人格の口調を守る。ヘルタは尊大、人形は番号で呼ばれる、ルアンは相談役 */
+var HLINES = {
+  herta: ["退屈しのぎにはちょうどいいね", "その設計、私が認めたわけじゃないよ", "面白い。続けなさい", "ふぅん、まだ足りないね"],
+  ruan:  ["急ぐ必要はないよ", "一度、俯瞰してごらん", "私は助言しかしないよ", "悪くない線だね"],
+  doll011: ["実装に入ります", "diff を固定しますね", "テストが通ったので報告します", "そのファイルは触っていません"],
+  doll001: ["雑務を片付けます", "ついでに直しておきました", "差し込みは受け付けますよ", "片付け終わりました"],
+  doll009: ["探索を再開します", "資料を当たってきます", "見つかりませんでした", "もう少し掘ります"],
+  doll042: ["記録しました", "要約経由で残しますね", "索引を更新します", "その出典は怪しいですよ"],
+  doll057: ["差分の素材、まだありません", "表示基盤だけ作りました", "色は既存のものを使っています", "動きを確認してください"]
+};
+
+/* 表情差分: 1段フォールバック。素材が無ければ基本画像、それも無ければイニシャル */
+var H_MISSING = {};   /* 存在しない差分パスを覚えて404を繰り返さない */
+function hAvatar(item){
+  var img = document.createElement("img");
+  img.className = "avatar-img";
+  img.alt = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
+  img.width = 26; img.height = 26;
+  var base = "assets/char-" + item.file + ".png";
+  var diff = "assets/char-" + item.file + "-" + item.emotion + ".png";
+  var tried = false;
+  img.src = H_MISSING[diff] ? base : diff;
+  img.addEventListener("error", function(){
+    if(tried){ img.removeAttribute("src"); return; }   /* 2段目も無い: 無限ループにしない */
+    tried = true;
+    H_MISSING[diff] = true;   /* 差分が無かったことを覚え、次回から404を出さない */
+    img.src = base;
+  });
+  return img;
+}
+
+var H_NOW = [];        /* ティッカー(状態変化から生成) */
+var H_TIMER = null;
+
+function hPushNow(text){
+  H_NOW.unshift(text);
+  if(H_NOW.length > 3) H_NOW.length = 3;
+  hRenderNow();
+}
+function hRenderNow(){
+  var ul = document.getElementById("housing-now");
+  if(!ul) return;
+  ul.textContent = "";
+  H_NOW.forEach(function(t){
+    var li = document.createElement("li"); li.textContent = t; ul.appendChild(li);
+  });
+}
+
+function hToast(tok, text){
+  var box = tok.querySelector(".htosts");
+  if(!box){
+    box = document.createElement("span"); box.className = "htosts"; tok.appendChild(box);
+  }
+  var t = document.createElement("span"); t.className = "htost"; t.textContent = text;
+  box.appendChild(t);
+  setTimeout(function(){ if(t.parentNode) t.parentNode.removeChild(t); }, 2300);
+  /* 積みすぎない */
+  while(box.children.length > 3) box.removeChild(box.firstChild);
+}
+
+/* 1体ぶんのチップを作る。既存チップがあれば使い回して差分だけ当てる(FLIPのため) */
+function hRenderMap(){
+  var made = 0;
+  Object.keys(HROOMS).forEach(function(z){
+    var body = document.querySelector('[data-zbody="' + z + '"]');
+    if(!body) return;
+    HOUSING.forEach(function(item){
+      if(item.zone !== z) return;
+      var tok = document.getElementById("htok-" + item.id);
+      if(!tok){
+        tok = document.createElement("span");
+        tok.className = "tok";
+        tok.id = "htok-" + item.id;
+        tok.appendChild(hAvatar(item));
+      }
+      /* 移動: 別ゾーンへ移す(要素の追加削除ではなく移動なので transition が効く) */
+      if(tok.parentNode !== body) body.appendChild(tok);
+      made++;
+    });
+  });
+  /* 状態を反映 */
+  HOUSING.forEach(function(item){
+    var tok = document.getElementById("htok-" + item.id);
+    if(!tok) return;
+    tok.className = "tok" + (item.zone === "unassigned" ? " ruan" : "") +
+      (item.emotion === "tired" ? " sleep" : "") + " emo-" + item.emotion;
+
+    /* 名前 + 活動 + 感情ドット */
+    var name = tok.querySelector(".hname");
+    if(!name){
+      name = document.createElement("span"); name.className = "hname"; tok.appendChild(name);
+    }
+    name.textContent = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
+
+    var dot = tok.querySelector(".edot");
+    if(!dot){ dot = document.createElement("span"); dot.className = "edot"; tok.appendChild(dot); }
+    dot.title = "emotion: " + item.emotion;
+
+    var act = tok.querySelector(".hact");
+    if(!act){ act = document.createElement("span"); act.className = "hact"; tok.appendChild(act); }
+    act.textContent = HZONE_ACT[item.zone];
+
+    /* 吹き出し */
+    var oldBub = tok.querySelector(".hbub");
+    if(item.speaking){
+      if(!oldBub){
+        oldBub = document.createElement("span"); oldBub.className = "hbub"; tok.appendChild(oldBub);
+      }
+      oldBub.textContent = item.speaking;
+    } else if(oldBub){
+      oldBub.parentNode.removeChild(oldBub);
+    }
+  });
+  hRenderNow();
+}
+
+/* 状態変化を起こす。変化したものだけ通知を出す */
+function hChange(id, patch, opts){
+  var item = HOUSING.find(function(x){ return x.id === id; });
+  if(!item) return;
+  var tok = document.getElementById("htok-" + id);
+  var before = { zone: item.zone, emotion: item.emotion, speaking: item.speaking };
+
+  Object.keys(patch).forEach(function(k){ item[k] = patch[k]; });
+
+  if(tok){
+    if(patch.emotion && patch.emotion !== before.emotion) hToast(tok, "→ " + patch.emotion);
+    if(patch.zone && patch.zone !== before.zone) hToast(tok, "→ " + HROOMS[patch.zone]);
+    if(patch.speaking) hToast(tok, "発話中");
+  }
+  if(patch.zone && patch.zone !== before.zone){
+    hPushNow((AGENTS_DEFAULT[id] || {}).name + " が " + HROOMS[patch.zone] + " へ移動");
+  } else if(patch.speaking){
+    hPushNow((AGENTS_DEFAULT[id] || {}).name + "「" + patch.speaking + "」");
+  } else if(patch.emotion && patch.emotion !== before.emotion){
+    hPushNow((AGENTS_DEFAULT[id] || {}).name + " の感情が " + patch.emotion + " に");
+  }
+  hRenderMap();
+  if(opts !== "quiet") hScheduleSpeak(id);
+}
+
+/* 発話は数秒で消す */
+var H_SPEAK_TIMERS = {};
+function hScheduleSpeak(id){
+  if(H_SPEAK_TIMERS[id]) clearTimeout(H_SPEAK_TIMERS[id]);
+  H_SPEAK_TIMERS[id] = setTimeout(function(){
+    var item = HOUSING.find(function(x){ return x.id === id; });
+    if(item && item.speaking){ item.speaking = ""; hRenderMap(); }
+  }, 4200);
+}
+
+var H_EMOS = ["joy", "calm", "thinking", "tired"];
+var H_ZONES = ["lounge", "archive", "work", "unassigned"];
+
+/* 6秒ごとに誰かが動く。ランダムすぎないよう、状態に応じて重みを変える */
+function hTick(){
+  /* 必ず1つは変わるまで試す(退屈な「何も起きない6秒」を作らない) */
+  for(var attempt = 0; attempt < 3; attempt++){
+    if(hTickOnce()) return;
+  }
+}
+function hTickOnce(){
+  var r = Math.random();
+  if(r < 0.45){
+    /* 移動 */
+    var item = HOUSING[Math.floor(Math.random() * HOUSING.length)];
+    /* 未割当(ルアンの部屋)へは滅多に動かさない */
+    var pool = H_ZONES.filter(function(z){ return z !== "unassigned" || item.id === "ruan"; });
+    var z = pool[Math.floor(Math.random() * pool.length)];
+    if(z !== item.zone){ hChange(item.id, { zone: z, speaking: "" }, "quiet"); return true; }
+    return false;
+  } else if(r < 0.72){
+    /* 感情変化。tired は出にくい */
+    var it2 = HOUSING[Math.floor(Math.random() * HOUSING.length)];
+    var e = H_EMOS[Math.floor(Math.random() * H_EMOS.length)];
+    if(e !== it2.emotion){ hChange(it2.id, { emotion: e }, "quiet"); return true; }
+    return false;
+  } else {
+    /* 発話 */
+    var it3 = HOUSING[Math.floor(Math.random() * HOUSING.length)];
+    var lines = HLINES[it3.id] || ["……"];
+    var line = lines[Math.floor(Math.random() * lines.length)];
+    hChange(it3.id, { speaking: line });
+    return true;
+  }
+}
+
+/* デモ操作: 手で状態を変えられる */
+function hInitDemo(){
+  var sel = document.getElementById("housing-sel");
+  if(!sel) return;
+  Object.keys(AGENTS_DEFAULT).forEach(function(k){
+    var o = document.createElement("option");
+    o.value = k; o.textContent = AGENTS_DEFAULT[k].name;
+    sel.appendChild(o);
+  });
+  function target(){ return sel.value || "herta"; }
+  document.querySelectorAll("[data-demo-emo]").forEach(function(b){
+    b.addEventListener("click", function(){
+      hChange(target(), { emotion: b.dataset.demoEmo });
+    });
+  });
+  document.querySelectorAll("[data-demo-room]").forEach(function(b){
+    b.addEventListener("click", function(){
+      hChange(target(), { zone: b.dataset.demoRoom, speaking: "" });
+    });
+  });
+  sel.addEventListener("change", function(){
+    var it = HOUSING.find(function(x){ return x.id === target(); });
+    if(it) hPushNow((AGENTS_DEFAULT[it.id] || {}).name + " を選択(" + HROOMS[it.zone] + " / " + it.emotion + ")");
+  });
+}
+
+function hStart(){
+  hRenderMap();
+  hPushNow("7体が住居に入室");
+  hInitDemo();
+  if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
+    if(H_TIMER) clearInterval(H_TIMER);
+    H_TIMER = setInterval(hTick, 6000);
+  }
+}
+hStart();
+
 updateApprovalScope();
 </script>
 </body>
