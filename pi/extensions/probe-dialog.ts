@@ -9,10 +9,14 @@
 //   - 例外を投げない（全ハンドラ try/catch）。
 //   - 本番の会話で呼ばれても困らないよう、ツール名に probe_ を付け description で検証用と明示する。
 //   - 使い終わったらこのファイルを消せば自動探索されない（他への依存なし）。
+//   - 既定では**何も登録しない**。NOUS_PROBE_DIALOG=1 のときだけ道具を出す。
+//     イメージには焼かれるが、モデルの道具一覧には env を入れない限り現れない。
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 export default function (pi: ExtensionAPI) {
+  if (process.env.NOUS_PROBE_DIALOG !== "1") return;
+
   pi.registerTool({
     name: "probe_dialog",
     label: "Probe Dialog",
