@@ -129,13 +129,15 @@ tr:hover td{background:rgba(235,235,245,.03)}
 /* 不在トグル(ヘッダー右上) */
 .absent-wrap{display:inline-flex;align-items:center;gap:7px}
 .absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary)}
+.absent-wrap.is-absent .lbl{color:var(--accent-yellow)}
 .absent-toggle{position:relative;width:38px;height:21px;padding:0;border-radius:999px;flex:none;
   border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);cursor:pointer;
   transition:background-color .18s ease,border-color .18s ease}
 .absent-toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
   background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease}
-.absent-toggle[aria-pressed="true"]{background:var(--accent-yellow);border-color:var(--accent-yellow)}
-.absent-toggle[aria-pressed="true"]::after{transform:translateX(17px)}
+.absent-toggle[aria-checked="true"]{background:var(--accent-green);border-color:var(--accent-green)}
+.absent-toggle[aria-checked="false"]{background:rgba(235,235,245,.16);border-color:rgba(235,235,245,.22)}
+.absent-toggle[aria-checked="true"]::after{transform:translateX(17px)}
 .absent-toggle:focus-visible{outline:2px solid var(--accent-blue);outline-offset:2px}
 /* 拡張UIダイアログ: ターンを止めている間だけ出す */
 .dlg{margin:10px 0;border:1px solid rgba(100,210,255,.45);border-radius:12px;
@@ -379,8 +381,8 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
     <span>VPN閉域網</span>
     <span class="absent-wrap">
       <span class="lbl" id="absent-label">在席</span>
-      <button class="absent-toggle" id="absent-toggle" role="switch" aria-checked="false"
-              aria-pressed="false" aria-label="在席/不在の切り替え"
+      <button class="absent-toggle" id="absent-toggle" role="switch" aria-checked="true"
+              aria-label="在席/不在の切り替え"
               title="不在にすると、応答を待っている質問を取り消します"></button>
     </span>
   </div>
@@ -1735,11 +1737,13 @@ function dlgInit(){
   var tgl = document.getElementById("absent-toggle");
   if(tgl){
     tgl.addEventListener("click", function(){
-      var on = tgl.getAttribute("aria-checked") === "true";
-      tgl.setAttribute("aria-checked", on ? "false" : "true");
-      tgl.setAttribute("aria-pressed", on ? "false" : "true");
-      document.getElementById("absent-label").textContent = on ? "在席" : "不在";
-      if(!on){
+      var present = tgl.getAttribute("aria-checked") === "true";   // 現在の状態(在席か)
+      var next = !present;                                          // 切り替え後
+      tgl.setAttribute("aria-checked", next ? "true" : "false");
+      document.getElementById("absent-label").textContent = next ? "在席" : "不在";
+      var wrap = tgl.closest(".absent-wrap");
+      if(wrap) wrap.classList.toggle("is-absent", !next);
+      if(!next){
         // 不在にした → 応答待ちを取り消す
         dlgSetOff(true);
       } else {
