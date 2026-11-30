@@ -163,9 +163,11 @@ def main() -> int:
     agent_dir = Path(args.agent_dir)
     print(f"agentDir: {agent_dir}")
 
-    files = check_extensions(agent_dir)
-    print(f"OK 拡張 {len(files)} 件: {', '.join(files)}")
-
+    # 拡張はターン spawn 時にイメージから seed される。--url モードでは順序を守るため
+    # ここでは判定せず、ターンの後に見る（先に見ると初回デプロイで必ず偽 FAIL になる）。
+    if not args.url:
+        files = check_extensions(agent_dir)
+        print(f"OK 拡張 {len(files)} 件: {', '.join(files)}")
     if not args.url:
         # 拡張の存在だけ確認するモード（ターンを回さない）。履歴は参考として出すだけで、
         # 合否には使わない — 過去の成功や他人のセッションで緑になってはいけない。
@@ -205,6 +207,9 @@ def main() -> int:
             count, calls = check_session_tools(session, offset)
             if count:
                 print(f"OK {session.name} に nous 道具 {count} 件: {', '.join(sorted(set(calls)))}")
+                # ターンが走った = 拡張が seed され pi に読まれた、をここで確かめる。
+                seeded = check_extensions(agent_dir)
+                print(f"OK 拡張 {len(seeded)} 件: {', '.join(seeded)}")
                 return 0
         time.sleep(2.0)
     return _fail(
