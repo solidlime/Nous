@@ -129,19 +129,35 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .tok.sleep{opacity:.45;filter:saturate(.4)}
 .tok.ruan{background:rgba(191,90,242,.14);border-color:rgba(191,90,242,.35)}
 .tok small{color:var(--text-muted);font-size:10.5px}
-/* housing live: data-driven map (tokens only, no new palette) */
-.zone .zbody{display:flex;flex-wrap:wrap;gap:2px;min-height:44px;min-width:0}
-.tok{position:relative;max-width:100%;transition:transform .8s ease,background-color .3s,border-color .3s;will-change:transform}
-.tok .hname{min-width:0;overflow-wrap:anywhere}
-.tok .hact{color:var(--text-muted);font-size:10.5px}
-.tok .edot{width:8px;height:8px;border-radius:50%;flex:none}
-.tok.emo-joy{border-color:rgba(255,214,10,.55)}
+/* housing 箱庭: 背景の上にチップが立つ。ゾーンの箱は薄い面とラベルだけ */
+.residence-bg{position:relative;border-radius:var(--radius-md);overflow:hidden;
+  background:url(assets/residence.jpg) center/cover;min-height:560px;padding:0}
+/* 箱庭: 背景の上にチップだけ。エリアは薄いラベルだけ残す(箱は描かない) */
+.area{position:absolute;pointer-events:none}
+.area i{position:absolute;left:0;top:0;font-size:11px;font-style:normal;
+  color:rgba(235,235,245,.42);letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+.area.dashed i{color:rgba(255,214,10,.55)}
+.actors{position:absolute;inset:0}
+.tok{position:absolute;display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;
+  border-radius:12px;background:rgba(16,16,20,.88);border:1px solid rgba(0,122,255,.4);
+  font-size:11.5px;white-space:nowrap;cursor:pointer;
+  transition:left 1.1s cubic-bezier(.4,0,.2,1),top 1.1s cubic-bezier(.4,0,.2,1),
+    background-color .3s,border-color .3s,box-shadow .2s;
+  will-change:left,top;transform:translate(-50%,-50%);max-width:170px}
+.tok:hover{box-shadow:0 4px 18px rgba(0,0,0,.5);z-index:9}
+.tok .avatar-img{width:26px;height:26px;border-radius:50%;flex:none;object-fit:cover}
+.tok .hmeta{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.25}
+.tok .hname{font-size:11.5px;color:var(--text-primary)}
+.tok .hact{font-size:10px;color:var(--text-muted)}
+.tok .edot{width:7px;height:7px;border-radius:50%;flex:none}
+.tok.ruan{background:rgba(40,20,46,.85);border-color:rgba(191,90,242,.5)}
+.tok.emo-joy{border-color:rgba(255,214,10,.6)}
 .tok.emo-joy .edot{background:var(--accent-yellow)}
-.tok.emo-calm{border-color:rgba(48,209,88,.5)}
+.tok.emo-calm{border-color:rgba(48,209,88,.55)}
 .tok.emo-calm .edot{background:var(--accent-green)}
-.tok.emo-thinking{border-color:rgba(100,210,255,.55)}
+.tok.emo-thinking{border-color:rgba(100,210,255,.6)}
 .tok.emo-thinking .edot{background:var(--accent-teal)}
-.tok.emo-tired{border-color:rgba(235,235,245,.25);opacity:.8}
+.tok.emo-tired{border-color:rgba(235,235,245,.28);opacity:.78}
 .tok.emo-tired .edot{background:var(--text-muted)}
 .tok.emo-joy .avatar-img{animation:h-joy 1.6s ease-in-out infinite}
 .tok.emo-calm .avatar-img{animation:h-calm 3.4s ease-in-out infinite}
@@ -150,17 +166,33 @@ tr:hover td{background:rgba(235,235,245,.03)}
 @keyframes h-joy{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 @keyframes h-calm{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
 @keyframes h-think{0%,100%{transform:rotate(0)}50%{transform:rotate(2.5deg)}}
-.hbub{position:absolute;bottom:calc(100% + 6px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(190px,60vw);background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-primary);z-index:6;pointer-events:none;overflow-wrap:anywhere}
-.hbub::after{content:"";position:absolute;top:100%;left:50%;margin-left:-5px;border:5px solid transparent;border-top-color:var(--glass-border)}
-.htosts{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:3px;align-items:center;z-index:6;pointer-events:none}
-.htost{font-size:11px;color:var(--text-secondary);background:rgba(0,0,0,.55);border:1px solid var(--glass-border);border-radius:8px;padding:2px 8px;white-space:nowrap;animation:h-fade 2.2s ease forwards}
+/* 詳細: ホバーで出る小さなパネル */
+.hpanel{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
+  width:190px;background:rgba(12,12,16,.96);border:1px solid var(--glass-border);border-radius:10px;
+  padding:8px 10px;font-size:11.5px;line-height:1.5;color:var(--text-secondary);
+  display:none;z-index:12;pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.6)}
+.tok:hover .hpanel,.tok.pinned .hpanel{display:block}
+.tok.low .hpanel{top:calc(100% + 8px);bottom:auto}
+.hpanel b{display:block;color:var(--text-primary);font-size:12px;margin-bottom:3px;font-weight:600}
+.hpanel .hr{display:flex;justify-content:space-between;gap:8px}
+.hpanel .hr span:last-child{color:var(--text-primary)}
+.hbub{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);
+  width:max-content;max-width:190px;background:var(--glass-bg);border:1px solid var(--glass-border);
+  border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-primary);z-index:11;
+  pointer-events:none;overflow-wrap:anywhere}
+.tok:hover .hbub,.tok.pinned .hbub{display:none}
+.htosts{position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:2px;align-items:center;z-index:10;pointer-events:none}
+.htost{font-size:10.5px;color:var(--text-secondary);background:rgba(0,0,0,.7);
+  border:1px solid var(--glass-border);border-radius:7px;padding:1px 7px;white-space:nowrap;
+  animation:h-fade 2.2s ease forwards}
 @keyframes h-fade{0%{opacity:0;transform:translateY(-3px)}10%{opacity:1;transform:translateY(0)}80%{opacity:1}100%{opacity:0}}
 .hnow{font-size:12.5px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;min-width:0}
 .hnow li{overflow-wrap:anywhere}
 .hdemo{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
 .hdemo .muted{font-size:12px}
 #housing-sel{width:auto;max-width:230px;flex:0 0 auto}
-@media (prefers-reduced-motion: reduce){.tok,.tok .avatar-img,.htost{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion: reduce){.tok,.tok .avatar-img,.htost{animation:none!important;transition:none!important}.tok{transition:none!important}}
 .kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .kcol h3{margin-bottom:8px}
 .kcard{background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:10px;
@@ -560,10 +592,11 @@ nothing to commit, working tree clean
     <div class="housing-layout">
       <div>
         <div class="residence-bg" id="housing-map">
-          <div class="zone" data-zone="lounge"><h4>談話室 — 雑談</h4><div class="zbody" data-zbody="lounge"></div></div>
-          <div class="zone" data-zone="archive"><h4>資料室 — 記憶整理・編纂</h4><div class="zbody" data-zbody="archive"></div></div>
-          <div class="zone" data-zone="work"><h4>作業場 — 開発依頼の準備・進捗</h4><div class="zbody" data-zbody="work"></div></div>
-          <div class="zone dashed" data-zone="unassigned"><h4>未割当 — ルアン・メェイ - 相談役の部屋</h4><div class="zbody" data-zbody="unassigned"></div></div>
+          <span class="area" data-area="lounge" style="left:5%;top:10%;width:36%;height:34%"><i>談話室</i></span>
+          <span class="area" data-area="archive" style="left:56%;top:6%;width:38%;height:30%"><i>資料室</i></span>
+          <span class="area" data-area="work" style="left:8%;top:56%;width:40%;height:34%"><i>作業場</i></span>
+          <span class="area dashed" data-area="unassigned" style="left:58%;top:52%;width:34%;height:36%"><i>未割当</i></span>
+          <div class="actors" id="housing-actors"></div>
         </div>
         <div class="card" style="margin-top:12px">
           <h3>いま起きてること</h3>
@@ -1259,6 +1292,13 @@ ftreeRender();
    状態は1つの配列が正。ここを将来 /api/agents の応答に差し替えれば動く。
    emotion: joy | calm | thinking | tired / zone: lounge | archive | work | unassigned */
 var HROOMS = { lounge: "談話室", archive: "資料室", work: "作業場", unassigned: "未割当" };
+/* 箱庭の座標(%). エリア内の基準点を持ち、人が増えたら周囲に散らす */
+var HAREA = {
+  lounge:     { x: 23, y: 27, r: 11 },
+  archive:    { x: 75, y: 21, r: 10 },
+  work:       { x: 28, y: 73, r: 11 },
+  unassigned: { x: 75, y: 70, r: 9 }
+};
 var HZONE_ACT = {
   lounge: "雑談中", archive: "記憶整理", work: "開発準備", unassigned: "待機"
 };
@@ -1333,57 +1373,99 @@ function hToast(tok, text){
 }
 
 /* 1体ぶんのチップを作る。既存チップがあれば使い回して差分だけ当てる(FLIPのため) */
+/* 箱庭のチップは短く。「ヘルタ - オーケストレーター」ではなく「ヘルタ」と「#011 実装役」 */
+var HSHORT = {
+  herta: "ヘルタ", ruan: "ルアン・メェイ",
+  doll001: "#001 汎用", doll009: "#009 探索", doll011: "#011 実装",
+  doll042: "#042 司書", doll057: "#057 デザイン"
+};
+function hShortName(id){ return HSHORT[id] || (AGENTS_DEFAULT[id] || {}).name || id; }
+
+/* 同じエリアの人数から、重ならない位置を決める(螺旋状に散らす) */
+function hSlot(area, idx, total){
+  var base = HAREA[area] || HAREA.lounge;
+  if(total <= 1) return { x: base.x, y: base.y };
+  var ang = -Math.PI / 2 + (idx / total) * Math.PI * 2;
+  var rad = base.r * (0.55 + 0.45 * Math.min(total, 5) / 5);
+  return {
+    x: Math.max(6, Math.min(94, base.x + Math.cos(ang) * rad * 1.5)),
+    y: Math.max(8, Math.min(92, base.y + Math.sin(ang) * rad * 0.75))
+  };
+}
+
 function hRenderMap(){
-  var made = 0;
-  Object.keys(HROOMS).forEach(function(z){
-    var body = document.querySelector('[data-zbody="' + z + '"]');
-    if(!body) return;
-    HOUSING.forEach(function(item){
-      if(item.zone !== z) return;
-      var tok = document.getElementById("htok-" + item.id);
-      if(!tok){
-        tok = document.createElement("span");
-        tok.className = "tok";
-        tok.id = "htok-" + item.id;
-        tok.appendChild(hAvatar(item));
-      }
-      /* 移動: 別ゾーンへ移す(要素の追加削除ではなく移動なので transition が効く) */
-      if(tok.parentNode !== body) body.appendChild(tok);
-      made++;
-    });
-  });
-  /* 状態を反映 */
+  var layer = document.getElementById("housing-actors");
+  if(!layer) return;
+
+  /* エリアごとの人数を数えて、位置の重なりを避ける */
+  var counts = {};
+  HOUSING.forEach(function(it){ counts[it.zone] = (counts[it.zone] || 0) + 1; });
+  var seen = {};
+
   HOUSING.forEach(function(item){
+    var idx = seen[item.zone] || 0;
+    seen[item.zone] = idx + 1;
+    var p = hSlot(item.zone, idx, counts[item.zone]);
+
     var tok = document.getElementById("htok-" + item.id);
-    if(!tok) return;
-    tok.className = "tok" + (item.zone === "unassigned" ? " ruan" : "") +
-      (item.emotion === "tired" ? " sleep" : "") + " emo-" + item.emotion;
-
-    /* 名前 + 活動 + 感情ドット */
-    var name = tok.querySelector(".hname");
-    if(!name){
-      name = document.createElement("span"); name.className = "hname"; tok.appendChild(name);
+    if(!tok){
+      tok = document.createElement("span");
+      tok.id = "htok-" + item.id;
+      tok.className = "tok";
+      tok.appendChild(hAvatar(item));
+      var meta = document.createElement("span"); meta.className = "hmeta";
+      var nm = document.createElement("span"); nm.className = "hname"; meta.appendChild(nm);
+      var ac = document.createElement("span"); ac.className = "hact"; meta.appendChild(ac);
+      tok.appendChild(meta);
+      var dot = document.createElement("span"); dot.className = "edot"; tok.appendChild(dot);
+      /* 詳細パネル(ホバー/クリック) */
+      var pan = document.createElement("span"); pan.className = "hpanel"; tok.appendChild(pan);
+      /* クリックで固定表示 */
+      tok.addEventListener("click", function(ev){
+        ev.stopPropagation();
+        var was = tok.classList.contains("pinned");
+        document.querySelectorAll(".tok.pinned").forEach(function(x){ x.classList.remove("pinned"); });
+        if(!was) tok.classList.add("pinned");
+      });
+      layer.appendChild(tok);
     }
-    name.textContent = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
 
-    var dot = tok.querySelector(".edot");
-    if(!dot){ dot = document.createElement("span"); dot.className = "edot"; tok.appendChild(dot); }
-    dot.title = "emotion: " + item.emotion;
+    /* 箱庭の座標へ移動(transition で歩いて見える) */
+    tok.style.left = p.x + "%";
+    tok.style.top = p.y + "%";
 
-    var act = tok.querySelector(".hact");
-    if(!act){ act = document.createElement("span"); act.className = "hact"; tok.appendChild(act); }
-    act.textContent = HZONE_ACT[item.zone];
+    var pinned = tok.classList.contains("pinned");
+    tok.className = "tok" + (item.zone === "unassigned" ? " ruan" : "") +
+      (item.emotion === "tired" ? " sleep" : "") + " emo-" + item.emotion +
+      (p.y < 45 ? " low" : "") + (pinned ? " pinned" : "");
+
+    tok.querySelector(".hname").textContent = hShortName(item.id);
+    tok.querySelector(".hact").textContent = HZONE_ACT[item.zone];
+    tok.querySelector(".edot").title = item.emotion;
+
+    /* 詳細パネルの中身 */
+    var pan = tok.querySelector(".hpanel");
+    pan.textContent = "";
+    var b = document.createElement("b"); b.textContent = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
+    pan.appendChild(b);
+    [["場所", HROOMS[item.zone]], ["活動", HZONE_ACT[item.zone]], ["感情", item.emotion]].forEach(function(row){
+      var r = document.createElement("span"); r.className = "hr";
+      var k = document.createElement("span"); k.textContent = row[0];
+      var v = document.createElement("span"); v.textContent = row[1];
+      r.appendChild(k); r.appendChild(v); pan.appendChild(r);
+    });
+    var role = (AGENTS_DEFAULT[item.id] || {}).role || "";
+    if(role){ var rr = document.createElement("span"); rr.className = "hr";
+      var rk = document.createElement("span"); rk.textContent = "属性";
+      var rv = document.createElement("span"); rv.textContent = role;
+      rr.appendChild(rk); rr.appendChild(rv); pan.appendChild(rr); }
 
     /* 吹き出し */
     var oldBub = tok.querySelector(".hbub");
     if(item.speaking){
-      if(!oldBub){
-        oldBub = document.createElement("span"); oldBub.className = "hbub"; tok.appendChild(oldBub);
-      }
+      if(!oldBub){ oldBub = document.createElement("span"); oldBub.className = "hbub"; tok.appendChild(oldBub); }
       oldBub.textContent = item.speaking;
-    } else if(oldBub){
-      oldBub.parentNode.removeChild(oldBub);
-    }
+    } else if(oldBub){ oldBub.parentNode.removeChild(oldBub); }
   });
   hRenderNow();
 }
