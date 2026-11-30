@@ -160,26 +160,39 @@ class MemoryFastMCP(MCPServer):
 
 
 def _mount_static_files(mcp: MemoryFastMCP) -> None:
-    """Mount /static/ route for dashboard CSS/JS assets."""
+    """Mount /static/ と /static-next/ を配信する（改訂21）。
+
+    /static-next/ は作り直し中の新画面。旧 /static/ は S8 まで並走させる。
+    """
     import mimetypes
 
     from starlette.responses import FileResponse, Response
 
-    static_dir = Path(__file__).resolve().parent / "api" / "http" / "static"
+    roots = {
+        "/static": Path(__file__).resolve().parent / "api" / "http" / "static",
+        "/static-next": Path(__file__).resolve().parent / "api" / "http" / "static-next",
+    }
 
-    @mcp.custom_route("/static/{filepath:path}", methods=["GET", "HEAD"])
-    async def serve_static(request: Request):  # noqa: F821
-        filepath = request.path_params.get("filepath", "").lstrip("/")
-        safe_path = Path(filepath).as_posix().lstrip("/")
+    def _serve(prefix: str):
+        static_dir = roots[prefix]
 
-        full_path = (static_dir / safe_path).resolve()
-        if not full_path.is_relative_to(static_dir.resolve()):
-            return Response("Not Found", status_code=404)
-        if not full_path.is_file():
-            return Response("Not Found", status_code=404)
+        async def serve_static(request: Request):  # noqa: F821
+            filepath = request.path_params.get("filepath", "").lstrip("/")
+            safe_path = Path(filepath).as_posix().lstrip("/")
 
-        mime_type, _ = mimetypes.guess_type(str(full_path))
-        return FileResponse(str(full_path), media_type=mime_type or "application/octet-stream")
+            full_path = (static_dir / safe_path).resolve()
+            if not full_path.is_relative_to(static_dir.resolve()):
+                return Response("Not Found", status_code=404)
+            if not full_path.is_file():
+                return Response("Not Found", status_code=404)
+
+            mime_type, _ = mimetypes.guess_type(str(full_path))
+            return FileResponse(str(full_path), media_type=mime_type or "application/octet-stream")
+
+        return serve_static
+
+    for prefix in roots:
+        mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
 def create_app() -> MemoryFastMCP:

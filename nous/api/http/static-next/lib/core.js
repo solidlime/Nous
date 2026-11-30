@@ -1,0 +1,77 @@
+/* Nous WebUI next — 改訂21。器と5タブ。
+ *
+ * 旧 `static/`（28,443行）は S8 まで並走させる。こちらは /next で配信し、
+ * 画面の状態は state オブジェクト1つに閉じる。フレームワークは使わない:
+ * DOM をそのまま組むほうが、既存の DOM 直書き API と噛み合う。
+ */
+export const state = {
+  persona: null,
+  personas: [],
+  tab: "agents",
+  project: null,
+  dialogs: new Map(),
+};
+
+// ---- 通信。失敗は例外にせず {ok:false} を返し、画面側で出す ----
+async function api(path, init) {
+  try {
+    const res = await fetch(path, {
+      ...init,
+      headers: {
+        Accept: "application/json",
+        ...(init?.body && { "Content-Type": "application/json" }),
+        ...init?.headers,
+      },
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) return { ok: false, status: res.status, error: data?.detail || data?.error || res.statusText };
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, status: 0, error: err.message };
+  }
+}
+
+export const get = (path) => api(path);
+export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+
+// ---- DOM ----
+export function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return n;
+}
+
+export const frag = (...kids) => {
+  const f = document.createDocumentFragment();
+  for (const kid of kids.flat()) if (kid != null && kid !== false) f.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return f;
+};
+
+export function skeleton(rows = 3) {
+  return el("div", { class: "glass" }, Array.from({ length: rows }, () => el("div", { class: "sk" })));
+}
+
+export function empty(text) {
+  return el("div", { class: "empty" }, text);
+}
+
+// 画面全体を差し替える唯一の関数。各タブは root を丸ごと置き換えてよい。
+export function render(root, ...kids) {
+  root.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
+}
+
+// タブ内で state を変えたときの再描画要求。hash が変わらない遷移（同じタブ内の
+// ペルソナ切替など）では hashchange が飛ばないので、明示的に知らせる。
+export function refresh() {
+  window.dispatchEvent(new Event("nous:refresh"));
+}

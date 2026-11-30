@@ -1,0 +1,315 @@
+:root {
+  --bg: #0b0d12;
+  --fg: #e7eaf2;
+  --muted: #8b93a7;
+  --line: #232838;
+  --accent: #7aa2ff;
+  --glass: #12151f;
+  --ok: #63d29b;
+  --warn: #e6c05a;
+  --bad: #ff8f8f;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.6 system-ui, "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif;
+}
+
+[hidden] { display: none !important; }
+
+nav[role="tablist"] {
+  display: flex;
+  gap: 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bg);
+}
+
+nav [role="tab"] {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+nav [role="tab"]:hover { color: var(--fg); }
+
+nav [role="tab"][aria-selected="true"] {
+  color: var(--fg);
+  background: var(--glass);
+  border-color: var(--line);
+}
+
+main { padding: 18px; }
+
+h2 { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
+h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
+
+.muted { color: var(--muted); }
+.err { color: var(--bad); }
+.empty { padding: 32px; text-align: center; color: var(--muted); }
+
+.glass {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.sk {
+  height: 12px;
+  margin: 8px 0;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--line), #2c3245, var(--line));
+  background-size: 200% 100%;
+  animation: sk 1.2s linear infinite;
+}
+
+@keyframes sk { to { background-position: -200% 0; } }
+
+/* ---- カード ---- */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.cards.tight { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass);
+  padding: 14px;
+}
+
+.card h3, .card strong { font-size: 14px; color: var(--fg); }
+.card p { margin: 6px 0 0; }
+
+.agent-head { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.agent-name { font-weight: 600; }
+.agent-role { font-size: 12px; }
+
+.avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #1c2233;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.kv { display: grid; grid-template-columns: 76px 1fr; gap: 4px 10px; margin: 0; font-size: 13px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+
+.actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+
+.btn {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #08101f;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn.ghost { background: none; color: var(--fg); border-color: var(--line); }
+.btn.small { padding: 3px 9px; font-size: 12px; }
+.btn:hover { filter: brightness(1.1); }
+
+.badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.badge.g { color: var(--ok); border-color: #2b5c46; }
+
+/* ---- 開発ドック ---- */
+.dev-dock {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr) 280px;
+  gap: 12px;
+  height: calc(100vh - 96px);
+}
+
+.pane {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--glass);
+  padding: 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.session-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+
+.sess {
+  text-align: left;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sess.active, .sess:hover { background: #1a2030; color: var(--fg); }
+
+.chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.status { font-size: 12px; }
+
+.msgs { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
+
+.msg { display: flex; flex-direction: column; gap: 2px; }
+.msg-role { font-size: 11px; color: var(--muted); }
+.msg-body { white-space: pre-wrap; word-break: break-word; padding: 8px 12px; border-radius: 10px; background: #171c28; }
+.msg.user .msg-body { background: #1d2740; }
+.msg.err .msg-body { background: #2a1618; color: var(--bad); }
+
+.composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
+.composer-input {
+  flex: 1;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0e1119;
+  color: var(--fg);
+  font: inherit;
+}
+
+.dlg { margin-top: 10px; border-color: var(--accent); }
+.dlg-head { font-weight: 600; margin-bottom: 6px; }
+.dlg-msg { color: var(--muted); margin-bottom: 10px; white-space: pre-wrap; }
+.dlg-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.dlg-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.dlg-row input, .dlg textarea {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0e1119;
+  color: var(--fg);
+  font: inherit;
+}
+
+/* ---- 住居 ---- */
+.housing { display: grid; grid-template-columns: 1fr; gap: 12px; }
+
+.residence {
+  position: relative;
+  min-height: 62vh;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0e1119 radial-gradient(circle at 30% 20%, #161d2c, #0b0d12 70%);
+  overflow: hidden;
+}
+
+.area {
+  position: absolute;
+  border: 1px dashed #35405c;
+  border-radius: 10px;
+  background: rgba(122, 162, 255, 0.05);
+}
+
+.area-name {
+  position: absolute;
+  inset: 6px auto auto 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.actors { position: absolute; inset: 0; pointer-events: none; }
+
+.actor {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1a2338;
+  border: 1px solid #2c3654;
+}
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+/* ---- Wiki ---- */
+.wiki-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; }
+.wiki-list { display: flex; flex-direction: column; gap: 4px; }
+
+.wiki-item {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.wiki-item:hover, .wiki-item.sel { background: #1a2030; color: var(--fg); }
+.wiki-body { white-space: pre-wrap; max-height: 70vh; overflow: auto; }
+
+/* ---- 設定 ---- */
+.settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
+.setnav { display: flex; flex-direction: column; gap: 4px; align-content: start; }
+
+.setnav button {
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.setnav button.active, .setnav button:hover { background: #1a2030; color: var(--fg); }
+
+.setbody { display: flex; flex-direction: column; gap: 10px; }
+
+.frow { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px; align-items: center; }
+.frow label { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.ctl { display: flex; gap: 6px; align-items: center; }
+
+.ctl input[type="text"], .ctl input[type="number"], .ctl textarea, .ctl select {
+  flex: 1;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0e1119;
+  color: var(--fg);
+  font: inherit;
+}
+
+.src { font-size: 11px; color: var(--muted); }
+.src.env { color: var(--warn); }
+.src.override { color: var(--ok); }
+
+@media (max-width: 1100px) {
+  .dev-dock { grid-template-columns: 1fr; height: auto; }
+  .wiki-layout, .settings-layout { grid-template-columns: 1fr; }
+}

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import html
 import json
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, JSONResponse
 
 from nous.api.http.deps import _memory_to_dict, _resolve_persona_from_request
@@ -79,6 +81,36 @@ async def dashboard_page_persona(request: Request) -> HTMLResponse:
     """GET /dashboard/{persona} — persona-specific dashboard."""
     persona = _resolve_persona_from_request(request)
     return HTMLResponse(await _do_dashboard_page(persona))
+
+
+def _render_next_page(persona: str | None) -> str:
+    """作り直し中の新画面（改訂21）。旧 /dashboard は無傷のまま並走させる。"""
+    who = html.escape(persona or "")
+    return f"""<!DOCTYPE html>
+<html lang="ja"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nous</title>
+<link rel="stylesheet" href="/static-next/next.css">
+</head><body>
+<div id="app" data-persona="{who}"></div>
+<script type="module" src="/static-next/app.js"></script>
+</body></html>"""
+
+
+async def next_dashboard_page(request: Request) -> HTMLResponse:
+    """GET /next — 新画面の器（改訂21）。persona 無しでも開く（/ と同じ扱い）。"""
+    try:
+        persona = _resolve_persona_from_request(request)
+    except HTTPException:
+        persona = None
+    return HTMLResponse(_render_next_page(persona))
+
+
+async def next_dashboard_page_persona(request: Request) -> HTMLResponse:
+    """GET /next/{persona} — 新画面の器（persona 付き）。"""
+    persona = _resolve_persona_from_request(request)
+    return HTMLResponse(_render_next_page(persona))
 
 
 def _build_stats_context(persona: str, ctx) -> tuple[dict, dict]:

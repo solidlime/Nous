@@ -258,7 +258,7 @@ class PersonaMiddleware:
             # 鍵を設定した瞬間に JS が 401 JSON になり dashboard が起動できなくなる。
             # 静的画面に秘密は無い（秘密は $DATA_ROOT 側）。
             path = str(scope.get("path", ""))
-            if path.startswith("/static/"):
+            if path.startswith(("/static/", "/static-next/")):
                 await self.app(scope, receive, send)
                 return
             # 自己認証ルート: 鍵も persona も検査・解決しない（両方ルートが所有する）。

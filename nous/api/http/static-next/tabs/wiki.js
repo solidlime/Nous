@@ -1,0 +1,53 @@
+/* Wiki タブ。共有 Wiki の閲覧のみ（編集は Wiki.js 側）。API は既存の /api/wiki/{persona}。
+ * ペルソナの私的Wikiはサーバー側で混ざらない前提なので、ここでは共有分だけ出す。
+ */
+import { el, get, render, state } from "../lib/core.js";
+
+async function page(persona, slug) {
+  return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
+}
+
+export async function loadWiki(root) {
+  const persona = state.persona;
+  if (!persona) {
+    render(root, el("p", { class: "muted" }, "先にエージェントタブで相手を選ぶ。"));
+    return;
+  }
+
+  render(root, el("div", { class: "sk" }));
+  const res = await get(`/api/wiki/${encodeURIComponent(persona)}`);
+  if (!res.ok) return render(root, el("p", { class: "err" }, `Wiki の取得に失敗した: ${res.error}`));
+
+  const pages = res.data.pages || [];
+  const list = el("div", { class: "wiki-list" });
+  const body = el("div", { class: "wiki-body glass" });
+  const title = el("h3", {}, "ページを選ぶ");
+
+  const open = async (slug) => {
+    title.textContent = slug;
+    body.textContent = "読み込み中…";
+    const one = await page(persona, slug);
+    if (!one.ok) {
+      body.textContent = `取得に失敗した: ${one.error}`;
+      return;
+    }
+    body.textContent = one.data.content ?? one.data.body ?? JSON.stringify(one.data, null, 2);
+    for (const b of list.querySelectorAll(".wiki-item")) b.classList.toggle("sel", b.dataset.slug === slug);
+  };
+
+  for (const p of pages) {
+    list.append(
+      el(
+        "button",
+        { class: "wiki-item", type: "button", "data-slug": p.slug, onclick: () => open(p.slug) },
+        p.title || p.slug,
+      ),
+    );
+  }
+
+  render(
+    root,
+    el("h2", {}, "Wiki"),
+    pages.length ? el("div", { class: "wiki-layout" }, list, el("div", {}, title, body)) : el("p", { class: "muted" }, "ページがまだ無い。"),
+  );
+}
