@@ -11,6 +11,7 @@ from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request, 
 from nous.application.chat.service import get_turn_hub
 from nous.application.use_cases import AppContextRegistry
 from nous.config.settings import get_settings
+from nous.domain.config.agent_yaml import create_agent_yaml
 from nous.domain.shared.errors import PersonaBusyError
 from nous.infrastructure.logging.structured import get_logger
 
@@ -48,6 +49,11 @@ async def _do_create_persona(persona_name: str) -> dict:
                     "error": f"Persona '{persona_name}' initialization failed",
                     "status_code": 500,
                 }
+            # agent.yaml は初回作成時だけ置く（既存なら触らない）。失敗しても生成自体は成功扱い。
+            try:
+                create_agent_yaml(settings.data_root, persona_name)
+            except OSError:
+                logger.warning("create_persona: agent.yaml seed failed for %s", persona_name, exc_info=True)
     except PersonaBusyError as err:
         return {"error": str(err), "status_code": 409}
     return {

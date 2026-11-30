@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from nous.domain.config.agent_yaml import load_agent_yaml, migrate_system_prompt
 from nous.domain.config.compression_config import CompressionConfig
 
 # Sub-config imports
@@ -78,6 +79,8 @@ class ChatConfig(BaseModel):
 
     persona: str | None = None
     updated_at: str | None = None
+    # 表示用メタデータ（第8章のロール表示）。正本は agent.yaml。
+    role: str = Field(default="", description="このエージェントの立ち位置（例: 観測者）。正本は agent.yaml。")
     emotion_hint_low: float = Field(
         default=0.35, ge=0.0, le=1.0, description="感情 if-then の下側境界。これ未満が弱い。"
     )
@@ -331,7 +334,22 @@ class ChatConfigFileRepository:
             return None
 
     def get(self, persona: str) -> ChatConfig:
-        """config.json を読む。不在ならSQLiteから移行、それもなければデフォルト値。"""
+        """config.json を読んで agent.yaml を重ねる。不在ならSQLiteから移行、それもなければデフォルト値。"""
+        # 旧形式の system_prompt は初回に agent.yaml へ畳む（二重正本を作らない）
+        migrate_system_prompt(self._data_root, persona)
+        return self._apply_agent_yaml(persona, self._load(persona))
+
+    def _apply_agent_yaml(self, persona: str, config: ChatConfig) -> ChatConfig:
+        """agent.yaml に書かれているキーだけ上書きする（YAML が正本）。"""
+        agent = load_agent_yaml(self._data_root, persona)
+        if agent is None:
+            return config
+        for field in ("role", "system_prompt", "enabled_skills", "disabled_tools"):
+            if field in agent.model_fields_set:
+                setattr(config, field, getattr(agent, field))
+        return config
+
+    def _load(self, persona: str) -> ChatConfig:
         path = self._config_path(persona)
         if os.path.exists(path):
             try:
@@ -365,6 +383,12 @@ class ChatConfigFileRepository:
         # 書込失敗は呼び出し側が扱う契約。ここで握ると設定が消えたのに成功扱いになる
         os.makedirs(os.path.dirname(path), exist_ok=True)  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python
         data = config.model_dump(mode="json")
+        # agent.yaml が持つキーは config.json に書かない。get() は YAML を重ねるので、
+        # 書き戻すと次回の get() で古い config.json の値が…ではなく、YAML を消した瞬間に
+        # 幽霊値が復活する（二重正本の再発）。ここで落として正本を1つに保つ。
+        agent = load_agent_yaml(self._data_root, config.persona)
+        for field in agent.model_fields_set if agent else ():
+            data.pop(field, None)
         data["updated_at"] = format_iso(get_now())
         tmp_path = path + ".tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python

@@ -252,15 +252,36 @@ def test_dashboard_nav_wiring_is_complete():
     html = render_dashboard("herta")
     nav_tabs = re.findall(r'class="tab-btn[^"]*"[^>]*data-tab="([^"]+)"', html)
     assert nav_tabs, "nav buttons not rendered"
-    for btn in re.findall(r'<button class="tab-btn[^"]*?"[^>]*>', html):
-        assert "data-loader=" in btn, f"nav button without loader: {btn}"
+    # S5 (#184): 5 top-level tabs, two of them parents owning sub-tabs. A parent
+    # has no panel of its own, so "every button loads itself" became
+    # "every *leaf* button has a loader; every parent names its first child".
+    top_btns = re.findall(r'<button class="tab-btn[^"]*"[^>]*data-tab="[^"]+"[^>]*>', html)
+    parents = [b for b in top_btns if "data-subtab" not in b and "data-first-child" in b]
+    leaves = [b for b in top_btns if "data-subtab" in b]
+    assert len(parents) == 2, f"expected 2 parent tabs, got {len(parents)}"
+    assert len(leaves) == 8, f"expected 8 sub-tabs, got {len(leaves)}"
+    for btn in parents:
+        m = re.search(r'data-first-child="([^"]+)"', btn)
+        assert m is not None, f"parent without first-child: {btn}"
+        first = m.group(1)
+        assert f'data-tab="{first}"' in html, f"parent points at missing child: {first}"
+    for btn in leaves:
+        assert "data-loader=" in btn, f"leaf button without loader: {btn}"
     panel_ids = set(re.findall(r'id="tab-([^"]+)"', html))
-    assert set(nav_tabs) == panel_ids, f"nav/panel drift: nav={sorted(nav_tabs)} panels={sorted(panel_ids)}"
-    # SSR 'active' is authored in two places (nav first tab / overview.py
-    # panel) — keep them pointing at the same tab.
+    assert panel_ids == set(nav_tabs), f"nav/panel drift: nav={sorted(nav_tabs)} panels={sorted(panel_ids)}"
+    # SSR 'active' is authored in two places (nav first tab / its first child
+    # panel) — keep both pointing at the same view.
+    m0 = re.search(r'data-first-child="([^"]+)"', parents[0])
+    assert m0 is not None, "first parent has no data-first-child"
+    first_child = m0.group(1)
     active_nav = re.findall(r'class="tab-btn active"[^>]*data-tab="([^"]+)"', html)
-    active_panel = re.findall(r'id="tab-([^"]+)" class="tab-panel active"', html)
-    assert active_nav == active_panel, f"active tab drift: nav={active_nav} panel={active_panel}"
+    active_panel = re.findall(r'id="tab-([^"]+)" class="sub-panel active"', html)
+    # Two buttons are active by design: the parent tab and its first child.
+    # switchTab() re-applies exactly this pair, so SSR and runtime agree.
+    assert set(active_nav) == {parents[0].split('data-tab="')[1].split('"')[0], first_child}, (
+        f"active nav drift: {active_nav} vs parent+{first_child}"
+    )
+    assert active_panel == [first_child], f"active panel drift: {active_panel} vs {first_child}"
     # #93: attributes the JS side reads must survive render — self-managed
     # markers and loader args come from the same dashboard.py source.
     sm_tabs = re.findall(r'data-tab="([^"]+)"[^>]*data-self-managed', html)

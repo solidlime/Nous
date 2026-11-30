@@ -393,6 +393,47 @@ html.light .tab-bar { background: rgba(255, 255, 255, 0.7); }
     will-change: transform, opacity;
 }
 .tab-panel.active.no-first-anim { animation: none; }
+/* S5 (#184) — parent tab + sub-tabs. A parent panel is only a container: it
+   is always display:block when active, and the child below decides what shows.
+   The parent must NOT animate, or every sub-tab switch replays fadeInUp. */
+.parent-panel.active { animation: none; }
+.parent-panel > .tab-head { display: none; }
+.subtab-bar {
+    display: flex; gap: 2px; align-items: center;
+    margin: 0 0 14px;
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    background: var(--glass-bg-subtle);
+    border: 0.5px solid var(--separator-non-opaque);
+    overflow-x: auto;
+    scrollbar-width: none;
+    width: fit-content;
+    max-width: 100%;
+}
+.subtab-bar::-webkit-scrollbar { display: none; }
+.subtab-bar .tab-btn {
+    padding: 6px 16px;
+    /* the wide-viewport rule pins .tab-btn to 44px for the vertical rail; a
+       sub-tab lives in a horizontal strip and needs its label back. */
+    width: auto;
+    height: auto;
+    min-width: 0;
+    font-size: 0.9rem;
+    font-weight: 500;
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    background: transparent;
+}
+.subtab-bar .tab-btn.active {
+    color: var(--text-primary);
+    background: var(--glass-bg);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+.sub-panel { display: none; }
+.sub-panel.active {
+    display: block;
+    animation: fadeInUp 0.25s var(--ease-apple);
+}
 
 /* ============================================================
    HEADING HIERARCHY — Apple HIG

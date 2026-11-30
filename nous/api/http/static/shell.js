@@ -1011,16 +1011,35 @@ function showSkeleton(tabId) {
 function switchTab(tab) {
   /* #93: tabs live on the nav — anything else (stale localStorage id,
    deleted tab) falls back to overview instead of a blank main area. */
-  if (!Array.from(document.querySelectorAll(".tab-btn")).some((b) => b.dataset.tab === tab)) tab = "overview";
+  var allBtns = Array.from(document.querySelectorAll(".tab-btn"));
+  var target = allBtns.find(function (b) { return b.dataset.tab === tab; });
+  if (!target) {
+    tab = "overview";
+    target = allBtns.find(function (b) { return b.dataset.tab === tab; });
+  }
+  /* S5 (#184): a parent tab owns no panel — its first child stands in. The
+     loop (not one hop) because nesting is data, not a fixed depth. */
+  var hops = 0;
+  while (target && target.dataset.firstChild && hops++ < 8) {
+    tab = target.dataset.firstChild;
+    target = allBtns.find(function (b) { return b.dataset.tab === tab; });
+  }
+  /* The panel that turns on is the top-level one; the child only picks the
+     `.sub-panel` inside it. A sub-tab button knows its owner via DOM. */
+  var ownerPanel = target ? target.closest(".parent-panel") : null;
+  var ownerId = ownerPanel ? ownerPanel.id.replace(/^tab-/, "") : tab;
   S.tab = tab;
+  S.tabOwner = ownerId;
   localStorage.setItem("mmcp-tab", tab);
-  document.querySelectorAll(".tab-btn").forEach((b) => {
-    const isActive = b.dataset.tab === tab;
+  /* Two buttons stay lit: the leaf the user picked and the parent tab that
+     owns it. Both are rendered "active" server-side, so this mirrors SSR. */
+  allBtns.forEach((b) => {
+    const isActive = b.dataset.tab === tab || b.dataset.tab === ownerId;
     b.classList.toggle("active", isActive);
     b.setAttribute("aria-selected", isActive);
   });
   document.querySelectorAll(".tab-panel").forEach((p) => {
-    const isTarget = p.id === "tab-" + tab;
+    const isTarget = p.id === "tab-" + ownerId;
     p.classList.toggle("active", isTarget);
     // Skip animation on subsequent tab switches
     if (isTarget && S._tabSwitchCount > 0) {
@@ -1029,6 +1048,14 @@ function switchTab(tab) {
       p.classList.remove("no-first-anim");
     }
   });
+  document.querySelectorAll(".sub-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === "tab-" + tab);
+  });
+  /* S5 (#184): sub-tabs share one scroll container. Without this the pane
+     keeps the previous view's scrollTop and the new view opens halfway down
+     (a parent tab inherits that from whichever child was showing). */
+  var scroller = document.querySelector(".main-content");
+  if (scroller) scroller.scrollTop = 0;
   S._tabSwitchCount = (S._tabSwitchCount || 0) + 1;
   showSkeleton(tab);
   loadTab(tab);

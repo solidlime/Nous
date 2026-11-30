@@ -1,5 +1,6 @@
 import html
 import json
+import re
 
 from nous import __version__
 
@@ -130,13 +131,43 @@ _TAB_CONTENT_IDS = {
 }
 
 
+_TAB_PANEL_CLASS = re.compile(r'class="tab-panel(?: active)?"')
+
+
+def as_sub_panel(html_fragment: str, tab_id: str) -> str:
+    """Rewrite a server-rendered panel into a child panel of a parent tab.
+
+    S5 (#184): the SSR sections each hard-code ``class="tab-panel"`` and
+    ``overview.py`` hard-codes ``active``. Inside a parent tab both are wrong —
+    switchTab() toggles every ``.tab-panel``, so a child that kept the class
+    would fight its parent for visibility, and a stale ``active`` would show
+    a view the user did not pick. Rewriting here keeps the sections untouched.
+    """
+    marker = f'id="tab-{tab_id}"'
+    idx = html_fragment.find(marker)
+    if idx == -1:
+        return html_fragment
+    return html_fragment[:idx] + _TAB_PANEL_CLASS.sub('class="sub-panel"', html_fragment[idx:], count=1)
+
+
 def render_lazy_tab(tab: dict) -> str:
     """Return the shell of a lazily loaded tab panel: head + content slot.
 
     #131: the head is built from the ``dashboard.py`` tab dict (id/lucide/label)
     so a panel that ships no SSR body still shows its title band — the
     alternative (per-tab hand-written shells) is what dropped it for memories.
+
+    S5 (#184): a parent tab renders its sub-tab strip plus one panel per child.
     """
+    children = tab.get("children") or []
+    if children:
+        inner = "\n".join(render_panel({**c, "_top": False}) for c in children)
+        return f'        <section id="tab-{html.escape(tab["id"], quote=True)}" class="tab-panel parent-panel" role="tabpanel">\n{render_subnav(tab)}\n{inner}\n        </section>'
+    return render_panel({**tab, "_top": True})
+
+
+def render_panel(tab: dict) -> str:
+    """Return one leaf tab panel (head + content slot)."""
     tab_id = html.escape(tab["id"], quote=True)
     icon = f'<i data-lucide="{html.escape(tab["lucide"], quote=True)}"></i>' if tab.get("lucide") else ""
     head = (
@@ -146,12 +177,41 @@ def render_lazy_tab(tab: dict) -> str:
     )
     content_id = _TAB_CONTENT_IDS.get(tab["id"])
     inner = f'\n            <div id="{content_id}"></div>' if content_id else ""
-    return f'        <section id="tab-{tab_id}" class="tab-panel" role="tabpanel">\n{head}{inner}\n        </section>'
+    # S5 (#184): a child panel is `.sub-panel`, never `.tab-panel` — switchTab()
+    # selects every `.tab-panel` and would toggle siblings it does not own.
+    cls = "sub-panel" if (not tab.get("_top") or tab.get("_child")) else "tab-panel"
+    return f'        <section id="tab-{tab_id}" class="{cls}" role="tabpanel">\n{head}{inner}\n        </section>'
 
 
 # ---------------------------------------------------------------------------
 # 2. render_nav
 # ---------------------------------------------------------------------------
+def _tab_button(tab: dict, active: bool) -> str:
+    """Render one ``.tab-btn``. Used for top-level tabs and sub-tabs."""
+    cls = f"tab-btn{' active' if active else ''}"
+    sel = "true" if active else "false"
+    icon_html = f'<i data-lucide="{tab["lucide"]}"></i>' if tab.get("lucide") else ""
+    # #93: tabs are authored in dashboard.py (trusted), but escape anyway —
+    # this is an attribute boundary and the docstring accepts any dict.
+    attrs = f'data-tab="{html.escape(tab["id"], quote=True)}"'
+    if tab.get("loader"):
+        attrs += f' data-loader="{html.escape(tab["loader"], quote=True)}"'
+    if tab.get("loaderArgs"):
+        # #93: loaderArgs is a list — emit a complete JSON array, so the
+        # JS side is a plain JSON.parse (no fragment wrapping contract).
+        args_json = json.dumps(tab["loaderArgs"], separators=(",", ":"))
+        attrs += f' data-loader-args="{html.escape(args_json, quote=True)}"'
+    if tab.get("selfManaged"):
+        attrs += ' data-self-managed="true"'
+    if tab.get("subtab"):
+        attrs += ' data-subtab="true"'
+    # S5 (#184): a parent tab owns no panel — clicking it opens its first child.
+    if tab.get("children"):
+        attrs += f' data-first-child="{html.escape(tab["children"][0]["id"], quote=True)}"'
+    return (
+        f'<button class="{cls}" {attrs} role="tab" aria-selected="{sel}">'
+        f"{icon_html} {html.escape(tab['label'])}</button>"
+    )
 
 
 def render_nav(tabs: list[dict]) -> str:
@@ -161,34 +221,34 @@ def render_nav(tabs: list[dict]) -> str:
     plus optional wiring keys (#93 — dashboard.py is the single source
     of truth): ``loader`` (JS function path), ``loaderArgs`` (JSON array),
     ``selfManaged`` (skip default skeleton swap).
-    All tabs are shown directly; the first tab is marked active.
+
+    S5 (#184): the 5-tab IA nests the old views. A tab carrying ``children``
+    is a *parent*: it renders no panel of its own, and clicking it activates
+    its first child. The children are rendered as a sub-tab strip by
+    :func:`render_subnav`, which sits inside the parent's panel wrapper.
     """
-
-    def _tab_btn(tab: dict, active: bool) -> str:
-        cls = f"tab-btn{' active' if active else ''}"
-        sel = "true" if active else "false"
-        icon_html = f'<i data-lucide="{html.escape(tab["lucide"], quote=True)}"></i>' if tab.get("lucide") else ""
-        # #93: tabs are authored in dashboard.py (trusted), but escape anyway —
-        # this is an attribute boundary and the docstring accepts any dict.
-        attrs = f'data-tab="{html.escape(tab["id"], quote=True)}"'
-        if tab.get("loader"):
-            attrs += f' data-loader="{html.escape(tab["loader"], quote=True)}"'
-        if tab.get("loaderArgs"):
-            # #93: loaderArgs is a list — emit a complete JSON array, so the
-            # JS side is a plain JSON.parse (no fragment wrapping contract).
-            args_json = json.dumps(tab["loaderArgs"], separators=(",", ":"))
-            attrs += f' data-loader-args="{html.escape(args_json, quote=True)}"'
-        if tab.get("selfManaged"):
-            attrs += ' data-self-managed="true"'
-        return (
-            f'<button class="{cls}" {attrs} '
-            f'role="tab" aria-selected="{sel}">'
-            f"{icon_html} {html.escape(tab['label'])}</button>"
-        )
-
-    buttons = [_tab_btn(t, i == 0) for i, t in enumerate(tabs)]
-
+    buttons = [_tab_button(t, i == 0) for i, t in enumerate(tabs)]
     return '    <nav class="tab-bar" role="tablist">\n        ' + "\n        ".join(buttons) + "\n    </nav>"
+
+
+def render_subnav(tab: dict, active: bool = True) -> str:
+    """Return the sub-tab strip for a parent tab, or "" when it has none.
+
+    *active* marks the first child as the initial view. Only the first parent
+    on the page passes True — otherwise every parent would claim an active
+    child and the SSR markup would disagree with switchTab().
+    """
+    children = tab.get("children") or []
+    if not children:
+        return ""
+    buttons = "\n            ".join(
+        _tab_button({**c, "subtab": True}, i == 0 and active) for i, c in enumerate(children)
+    )
+    return (
+        '        <div class="subtab-bar" role="tablist">\n            '
+        + buttons
+        + "\n        </div>"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,8 @@ dependencies = [
     # Data Validation & Settings
     "pydantic>=2.0.0,<3.0.0",
     "pydantic-settings>=2.0.0,<3",
+    # agent.yaml（エージェント定義の正本）の読み書き
+    "pyyaml>=6.0,<7",
 
     # Timezone database (required on Windows — no system tzdb; ignored on Linux)
     "tzdata>=2024.1,<2030",
