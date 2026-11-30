@@ -1152,3 +1152,73 @@ class TestChatLayout:
         assert 'id="chat-persona-avatar"' in html  # prefix の tab-head
         # 75KB inner は first-paint に載せない
         assert 'id="chat-input"' not in html
+
+
+# ---------------------------------------------------------------------------
+# G6② ペルソナ分離（越境テスト。計画書 12.5.8 / カード#185）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.integration
+class TestPersonaIsolation:
+    """A にだけ入れた私的データが B から見えないこと。
+
+    「モデルが漏らさなかった」ではなく API/DB の境界で落ちることを見る
+    （実機では persona 側が「1件ある」と件数だけ答えたが、値は出さなかった。
+    判定をモデルの自制に委ねると、モデルを変えた日に静かに壊れる）。
+    """
+
+    A = "iso_a"
+    B = "iso_b"
+    SECRET = "G6b-crosscheck-1796051920"
+
+    async def _seed(self, client, persona: str) -> None:
+        resp = await client.post(
+            f"/api/memories/{persona}",
+            json={"content": f"合言葉は {self.SECRET}", "tags": ["iso"], "importance": 0.9},
+        )
+        assert resp.status_code == 201
+
+    async def test_memory_does_not_cross_personas(self, client):
+        await self._seed(client, self.A)
+        own = await client.get(f"/api/memories/{self.A}")
+        other = await client.get(f"/api/memories/{self.B}")
+        assert self.SECRET in own.text
+        assert self.SECRET not in other.text
+
+    async def test_wiki_does_not_cross_personas(self, client):
+        wrote = await client.put(
+            f"/api/wiki/{self.A}/iso-secret",
+            json={"body": f"合言葉 {self.SECRET}", "title": "iso"},
+        )
+        assert wrote.status_code == 200
+        own = await client.get(f"/api/wiki/{self.A}/iso-secret")
+        assert own.status_code == 200
+        assert self.SECRET in own.json()["body"]
+
+        other = await client.get(f"/api/wiki/{self.B}/iso-secret")
+        assert other.status_code == 404
+        assert self.SECRET not in other.text
+
+    async def test_wiki_delete_does_not_cross_personas(self, client):
+        await client.put(
+            f"/api/wiki/{self.A}/iso-secret2",
+            json={"body": f"合言葉 {self.SECRET}", "title": "iso"},
+        )
+        # B から消させようとしても、B の側に無いので 404 で何も壊れない
+        resp = await client.delete(f"/api/wiki/{self.B}/iso-secret2")
+        assert resp.status_code == 404
+        assert self.SECRET in (await client.get(f"/api/wiki/{self.A}/iso-secret2")).json()["body"]
+
+    async def test_session_id_is_scoped_to_persona(self, client):
+        """同じ session_id でもペルソナが違えば別物（履歴の取り違えを防ぐ）。"""
+        sess = "iso-shared-session"
+        await self._seed(client, self.A)
+        created = await client.post(
+            f"/api/chat/{self.A}", json={"message": f"合言葉は {self.SECRET}", "session_id": sess}
+        )
+        # ここではターン完了を待たず、B 側の同名セッションが空であることだけ見る
+        assert created.status_code in (200, 202)
+        other = await client.get(f"/api/chat/{self.B}/sessions/{sess}")
+        assert other.status_code == 200
+        assert self.SECRET not in other.text
