@@ -123,67 +123,84 @@ tr:hover td{background:rgba(235,235,245,.03)}
   border-radius:12px;padding:10px;min-width:0}
 .zone.dashed{border-style:dashed;border-color:rgba(255,214,10,.55)}
 .zone h4{font-size:12.5px;color:var(--text-secondary);margin-bottom:8px}
-.tok{display:inline-flex;align-items:center;gap:6px;margin:3px;padding:4px 9px;border-radius:16px;
-  background:rgba(0,122,255,.14);border:1px solid rgba(0,122,255,.3);font-size:12px;cursor:default}
-.tok .avatar{width:26px;height:26px;font-size:10px;border-radius:8px}
-.tok.sleep{opacity:.45;filter:saturate(.4)}
-.tok.ruan{background:rgba(191,90,242,.14);border-color:rgba(191,90,242,.35)}
 .tok small{color:var(--text-muted);font-size:10.5px}
-/* housing 箱庭: 背景の上にチップが立つ。ゾーンの箱は薄い面とラベルだけ */
+/* housing 箱庭: 背景の上にチップ。名前とロールは頭上のネームプレート */
 .residence-bg{position:relative;border-radius:var(--radius-md);overflow:hidden;
   background:url(assets/residence.jpg) center/cover;min-height:560px;padding:0}
-/* 箱庭: 背景の上にチップだけ。エリアは薄いラベルだけ残す(箱は描かない) */
 .area{position:absolute;pointer-events:none}
 .area i{position:absolute;left:0;top:0;font-size:11px;font-style:normal;
-  color:rgba(235,235,245,.42);letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.9)}
-.area.dashed i{color:rgba(255,214,10,.55)}
+  color:rgba(235,235,245,.38);letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.9)}
+.area.dashed i{color:rgba(255,214,10,.5)}
 .actors{position:absolute;inset:0}
-.tok{position:absolute;display:flex;align-items:center;gap:6px;padding:3px 9px 3px 3px;
-  border-radius:12px;background:rgba(16,16,20,.88);border:1px solid rgba(0,122,255,.4);
-  font-size:11.5px;white-space:nowrap;cursor:pointer;
-  transition:left 1.1s cubic-bezier(.4,0,.2,1),top 1.1s cubic-bezier(.4,0,.2,1),
-    background-color .3s,border-color .3s,box-shadow .2s;
-  will-change:left,top;transform:translate(-50%,-50%);max-width:170px}
-.tok:hover{box-shadow:0 4px 18px rgba(0,0,0,.5);z-index:9}
-.tok .avatar-img{width:26px;height:26px;border-radius:50%;flex:none;object-fit:cover}
-.tok .hmeta{display:flex;flex-direction:column;gap:1px;min-width:0;line-height:1.25}
-.tok .hname{font-size:11.5px;color:var(--text-primary)}
-.tok .hact{font-size:10px;color:var(--text-muted)}
-.tok .edot{width:7px;height:7px;border-radius:50%;flex:none}
-.tok.ruan{background:rgba(40,20,46,.85);border-color:rgba(191,90,242,.5)}
-.tok.emo-joy{border-color:rgba(255,214,10,.6)}
-.tok.emo-joy .edot{background:var(--accent-yellow)}
-.tok.emo-calm{border-color:rgba(48,209,88,.55)}
-.tok.emo-calm .edot{background:var(--accent-green)}
-.tok.emo-thinking{border-color:rgba(100,210,255,.6)}
-.tok.emo-thinking .edot{background:var(--accent-teal)}
-.tok.emo-tired{border-color:rgba(235,235,245,.28);opacity:.78}
-.tok.emo-tired .edot{background:var(--text-muted)}
-.tok.emo-joy .avatar-img{animation:h-joy 1.6s ease-in-out infinite}
-.tok.emo-calm .avatar-img{animation:h-calm 3.4s ease-in-out infinite}
-.tok.emo-thinking .avatar-img{animation:h-think 4.2s ease-in-out infinite}
-.tok.emo-tired .avatar-img{animation:none}
+
+.tok{position:absolute;display:flex;flex-direction:column;align-items:center;gap:0;
+  transform:translate(-50%,-50%);cursor:pointer;z-index:5;
+  transition:left 1.1s cubic-bezier(.4,0,.2,1),top 1.1s cubic-bezier(.4,0,.2,1);will-change:left,top}
+.tok:hover,.tok.pinned{z-index:14}
+
+/* ネームプレート: 称号と名前を1行に */
+.hplate{display:flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border-radius:8px;
+  background:rgba(8,8,11,.86);border:1px solid rgba(235,235,245,.16);white-space:nowrap;
+  font-size:11px;line-height:1.5;color:rgba(235,235,245,.94);max-width:180px}
+.hplate .hname{overflow:hidden;text-overflow:ellipsis}
+.tok.ruan .hplate{border-color:rgba(191,90,242,.5)}
+.tok.emo-joy .hplate{border-color:rgba(255,214,10,.5)}
+.tok.emo-calm .hplate{border-color:rgba(48,209,88,.42)}
+.tok.emo-thinking .hplate{border-color:rgba(100,210,255,.5)}
+.tok.emo-tired .hplate{border-color:rgba(235,235,245,.16);color:rgba(235,235,245,.6)}
+
+/* ロールアイコン(単色マスク。色は currentColor で継承) */
+.rico{width:13px;height:13px;flex:none;background:currentColor;opacity:.9;
+  -webkit-mask-position:center;mask-position:center;-webkit-mask-size:contain;mask-size:contain;
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+.rico-crown{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 12.2h13l1-8.4-4.1 2.9L8 2.2 4.6 6.7l-4.1-2.9z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 12.2h13l1-8.4-4.1 2.9L8 2.2 4.6 6.7l-4.1-2.9z'/%3E%3C/svg%3E")}
+.rico-advice{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.6 3.2h12.8v7.6H7l-3.6 3v-3H1.6z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.6 3.2h12.8v7.6H7l-3.6 3v-3H1.6z'/%3E%3C/svg%3E")}
+.rico-build{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M10.6 1.4a4 4 0 0 0-3.2 6.1L1.6 13.3 2.9 14.6l5.8-5.8a4 4 0 0 0 4.9-5.5l-2.3 2.3-1.9-1.9 2.3-2.3z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M10.6 1.4a4 4 0 0 0-3.2 6.1L1.6 13.3 2.9 14.6l5.8-5.8a4 4 0 0 0 4.9-5.5l-2.3 2.3-1.9-1.9 2.3-2.3z'/%3E%3C/svg%3E")}
+.rico-chore{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.2 14.4 4v8L8 14.8 1.6 12V4zm0 1.7L3.5 5 8 7.1 12.5 5zM3.1 6.4v4.8L7.3 13V8.2zm5.6 6.6 4.2-1.8V6.4L8.7 8.2z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1.2 14.4 4v8L8 14.8 1.6 12V4zm0 1.7L3.5 5 8 7.1 12.5 5zM3.1 6.4v4.8L7.3 13V8.2zm5.6 6.6 4.2-1.8V6.4L8.7 8.2z'/%3E%3C/svg%3E")}
+.rico-scout{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 1.4a5.2 5.2 0 1 0 0 10.4A5.2 5.2 0 0 0 6.6 1.4zm0 1.9a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6zm4.1 8 4 4-1.5 1.5-4-4z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6.6 1.4a5.2 5.2 0 1 0 0 10.4A5.2 5.2 0 0 0 6.6 1.4zm0 1.9a3.3 3.3 0 1 1 0 6.6 3.3 3.3 0 0 1 0-6.6zm4.1 8 4 4-1.5 1.5-4-4z'/%3E%3C/svg%3E")}
+.rico-book{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.2 2.4h4.6c.7 0 1.2.5 1.2 1.2v9.2c0-.5-.5-.9-1-.9H2.2zm11.6 0H9.2c-.7 0-1.2.5-1.2 1.2v9.2c0-.5.5-.9 1-.9h4.8z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.2 2.4h4.6c.7 0 1.2.5 1.2 1.2v9.2c0-.5-.5-.9-1-.9H2.2zm11.6 0H9.2c-.7 0-1.2.5-1.2 1.2v9.2c0-.5.5-.9 1-.9h4.8z'/%3E%3C/svg%3E")}
+.rico-design{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.4 13.6 3.6 9.9 10.8 2.7l2.5 2.5-7.2 7.2zM11.6 1.9l1.3-1.3 2.5 2.5-1.3 1.3z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.4 13.6 3.6 9.9 10.8 2.7l2.5 2.5-7.2 7.2zM11.6 1.9l1.3-1.3 2.5 2.5-1.3 1.3z'/%3E%3C/svg%3E")}
+
+/* アバター本体 */
+.hface{position:relative;width:42px;height:42px;border-radius:50%;overflow:hidden;
+  background:rgba(8,8,11,.9);border:2px solid rgba(235,235,245,.24);
+  box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5)}
+.hface img{width:100%;height:100%;object-fit:cover;display:block}
+.tok.ruan .hface{border-color:rgba(191,90,242,.6)}
+.tok.emo-joy .hface{border-color:rgba(255,214,10,.7);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 10px rgba(255,214,10,.35)}
+.tok.emo-calm .hface{border-color:rgba(48,209,88,.6);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 9px rgba(48,209,88,.28)}
+.tok.emo-thinking .hface{border-color:rgba(100,210,255,.65);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 10px rgba(100,210,255,.32)}
+.tok.emo-tired .hface{opacity:.7;border-color:rgba(235,235,245,.2)}
+
+/* 感情で動く(アバターだけが揺れる) */
+.tok.emo-joy .hface{animation:h-joy 1.6s ease-in-out infinite}
+.tok.emo-calm .hface{animation:h-calm 3.4s ease-in-out infinite}
+.tok.emo-thinking .hface{animation:h-think 4.2s ease-in-out infinite}
+.tok.emo-tired .hface{animation:none}
 @keyframes h-joy{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
 @keyframes h-calm{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
 @keyframes h-think{0%,100%{transform:rotate(0)}50%{transform:rotate(2.5deg)}}
-/* 詳細: ホバーで出る小さなパネル */
-.hpanel{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);
-  width:190px;background:rgba(12,12,16,.96);border:1px solid var(--glass-border);border-radius:10px;
+
+/* 詳細: ホバー/クリック */
+.hpanel{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);
+  width:196px;background:rgba(10,10,14,.97);border:1px solid var(--glass-border);border-radius:10px;
   padding:8px 10px;font-size:11.5px;line-height:1.5;color:var(--text-secondary);
-  display:none;z-index:12;pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.6)}
+  display:none;z-index:16;pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.6)}
 .tok:hover .hpanel,.tok.pinned .hpanel{display:block}
-.tok.low .hpanel{top:calc(100% + 8px);bottom:auto}
+.tok.low .hpanel{top:calc(100% + 6px);bottom:auto}
 .hpanel b{display:block;color:var(--text-primary);font-size:12px;margin-bottom:3px;font-weight:600}
 .hpanel .hr{display:flex;justify-content:space-between;gap:8px}
 .hpanel .hr span:last-child{color:var(--text-primary)}
+
+/* 吹き出し */
 .hbub{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);
   width:max-content;max-width:190px;background:var(--glass-bg);border:1px solid var(--glass-border);
-  border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-primary);z-index:11;
+  border-radius:10px;padding:5px 9px;font-size:11.5px;color:var(--text-primary);z-index:15;
   pointer-events:none;overflow-wrap:anywhere}
 .tok:hover .hbub,.tok.pinned .hbub{display:none}
-.htosts{position:absolute;left:50%;top:calc(100% + 4px);transform:translateX(-50%);
-  display:flex;flex-direction:column;gap:2px;align-items:center;z-index:10;pointer-events:none}
-.htost{font-size:10.5px;color:var(--text-secondary);background:rgba(0,0,0,.7);
+.htosts{position:absolute;left:50%;top:100%;transform:translateX(-50%);
+  display:flex;flex-direction:column;gap:2px;align-items:center;z-index:13;pointer-events:none}
+.htost{font-size:10.5px;color:var(--text-secondary);background:rgba(0,0,0,.72);
   border:1px solid var(--glass-border);border-radius:7px;padding:1px 7px;white-space:nowrap;
   animation:h-fade 2.2s ease forwards}
 @keyframes h-fade{0%{opacity:0;transform:translateY(-3px)}10%{opacity:1;transform:translateY(0)}80%{opacity:1}100%{opacity:0}}
@@ -1329,7 +1346,7 @@ function hAvatar(item){
   var img = document.createElement("img");
   img.className = "avatar-img";
   img.alt = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
-  img.width = 26; img.height = 26;
+  img.width = 42; img.height = 42;
   var base = "assets/char-" + item.file + ".png";
   var diff = "assets/char-" + item.file + "-" + item.emotion + ".png";
   var tried = false;
@@ -1373,13 +1390,17 @@ function hToast(tok, text){
 }
 
 /* 1体ぶんのチップを作る。既存チップがあれば使い回して差分だけ当てる(FLIPのため) */
-/* 箱庭のチップは短く。「ヘルタ - オーケストレーター」ではなく「ヘルタ」と「#011 実装役」 */
-var HSHORT = {
-  herta: "ヘルタ", ruan: "ルアン・メェイ",
-  doll001: "#001 汎用", doll009: "#009 探索", doll011: "#011 実装",
-  doll042: "#042 司書", doll057: "#057 デザイン"
+/* ネームプレートに出す短い名前と、ロールのアイコン種別 */
+var HPLATE = {
+  herta:   { name: "ヘルタ",        icon: "crown"  },
+  ruan:    { name: "ルアン・メェイ", icon: "advice" },
+  doll001: { name: "人形#001",      icon: "chore"  },
+  doll009: { name: "人形#009",      icon: "scout"  },
+  doll011: { name: "人形#011",      icon: "build"  },
+  doll042: { name: "人形#042",      icon: "book"   },
+  doll057: { name: "人形#057",      icon: "design" }
 };
-function hShortName(id){ return HSHORT[id] || (AGENTS_DEFAULT[id] || {}).name || id; }
+function hPlate(id){ return HPLATE[id] || { name: (AGENTS_DEFAULT[id] || {}).name || id, icon: "chore" }; }
 
 /* 同じエリアの人数から、重ならない位置を決める(螺旋状に散らす) */
 function hSlot(area, idx, total){
@@ -1412,12 +1433,15 @@ function hRenderMap(){
       tok = document.createElement("span");
       tok.id = "htok-" + item.id;
       tok.className = "tok";
-      tok.appendChild(hAvatar(item));
-      var meta = document.createElement("span"); meta.className = "hmeta";
-      var nm = document.createElement("span"); nm.className = "hname"; meta.appendChild(nm);
-      var ac = document.createElement("span"); ac.className = "hact"; meta.appendChild(ac);
-      tok.appendChild(meta);
-      var dot = document.createElement("span"); dot.className = "edot"; tok.appendChild(dot);
+      /* 頭上のネームプレート(称号アイコン + 名前) */
+      var plate = document.createElement("span"); plate.className = "hplate";
+      var ico = document.createElement("i"); ico.className = "rico"; plate.appendChild(ico);
+      var nm = document.createElement("span"); nm.className = "hname"; plate.appendChild(nm);
+      tok.appendChild(plate);
+      /* アバター本体 */
+      var face = document.createElement("span"); face.className = "hface";
+      face.appendChild(hAvatar(item));
+      tok.appendChild(face);
       /* 詳細パネル(ホバー/クリック) */
       var pan = document.createElement("span"); pan.className = "hpanel"; tok.appendChild(pan);
       /* クリックで固定表示 */
@@ -1439,9 +1463,10 @@ function hRenderMap(){
       (item.emotion === "tired" ? " sleep" : "") + " emo-" + item.emotion +
       (p.y < 45 ? " low" : "") + (pinned ? " pinned" : "");
 
-    tok.querySelector(".hname").textContent = hShortName(item.id);
-    tok.querySelector(".hact").textContent = HZONE_ACT[item.zone];
-    tok.querySelector(".edot").title = item.emotion;
+    var pl = hPlate(item.id);
+    tok.querySelector(".hname").textContent = pl.name;
+    tok.querySelector(".rico").className = "rico rico-" + pl.icon;
+    tok.querySelector(".hface").title = item.emotion;
 
     /* 詳細パネルの中身 */
     var pan = tok.querySelector(".hpanel");
