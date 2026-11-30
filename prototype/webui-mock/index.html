@@ -1296,17 +1296,16 @@ var HAREA = {
   work:       { x: 28, y: 73, r: 11 },
   unassigned: { x: 75, y: 70, r: 9 }
 };
-var HZONE_ACT = {
-  lounge: "雑談中", archive: "記憶整理", work: "開発準備", unassigned: "助言待ち"
-};
+/* 部屋と活動は独立。場所から活動を決め打ちしない(改訂16)。
+   activity は Pi のイベントから導く想定で、ここでは各エージェントが自前で持つ。 */
 var HOUSING = [
-  { id: "herta",   file: "herta",   zone: "lounge",  emotion: "joy",      speaking: "" },
-  { id: "ruan",    file: "ruan-mei",zone: "unassigned", emotion: "calm",  speaking: "" },
-  { id: "doll011", file: "doll-011",zone: "work",    emotion: "thinking", speaking: "" },
-  { id: "doll001", file: "doll-001",zone: "lounge",  emotion: "calm",     speaking: "" },
-  { id: "doll009", file: "doll-009",zone: "archive", emotion: "tired",    speaking: "" },
-  { id: "doll042", file: "doll-042",zone: "archive", emotion: "calm",     speaking: "" },
-  { id: "doll057", file: "doll-057",zone: "work",    emotion: "joy",      speaking: "" }
+  { id: "herta",   file: "herta",    zone: "lounge",     emotion: "joy",      activity: "雑談中",   speaking: "" },
+  { id: "ruan",    file: "ruan-mei", zone: "unassigned", emotion: "calm",     activity: "助言待ち", speaking: "" },
+  { id: "doll011", file: "doll-011", zone: "work",       emotion: "thinking", activity: "開発準備", speaking: "" },
+  { id: "doll001", file: "doll-001", zone: "lounge",     emotion: "calm",     activity: "雑務整理", speaking: "" },
+  { id: "doll009", file: "doll-009", zone: "archive",    emotion: "tired",    activity: "探索中",   speaking: "" },
+  { id: "doll042", file: "doll-042", zone: "archive",    emotion: "calm",     activity: "記憶整理", speaking: "" },
+  { id: "doll057", file: "doll-057", zone: "work",       emotion: "joy",      activity: "差分作成", speaking: "" }
 ];
 
 /* 台詞: 人格の口調を守る。ヘルタは尊大、人形は番号で呼ばれる、ルアンは相談役 */
@@ -1453,7 +1452,7 @@ function hRenderMap(){
     pan.textContent = "";
     var b = document.createElement("b"); b.textContent = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
     pan.appendChild(b);
-    [["場所", HROOMS[item.zone]], ["活動", HZONE_ACT[item.zone]], ["感情", item.emotion]].forEach(function(row){
+    [["場所", HROOMS[item.zone]], ["活動", item.activity], ["感情", item.emotion]].forEach(function(row){
       var r = document.createElement("span"); r.className = "hr";
       var k = document.createElement("span"); k.textContent = row[0];
       var v = document.createElement("span"); v.textContent = row[1];
