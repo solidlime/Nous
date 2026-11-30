@@ -162,23 +162,18 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .rico-design{-webkit-mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.4 13.6 3.6 9.9 10.8 2.7l2.5 2.5-7.2 7.2zM11.6 1.9l1.3-1.3 2.5 2.5-1.3 1.3z'/%3E%3C/svg%3E");mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.4 13.6 3.6 9.9 10.8 2.7l2.5 2.5-7.2 7.2zM11.6 1.9l1.3-1.3 2.5 2.5-1.3 1.3z'/%3E%3C/svg%3E")}
 
 /* アバター本体 */
-.hface{position:relative;width:42px;height:42px;border-radius:50%;overflow:hidden;
-  background:rgba(8,8,11,.9);border:2px solid rgba(235,235,245,.24);
-  box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.5)}
-.hface img{width:100%;height:100%;object-fit:cover;display:block}
-.tok.ruan .hface{border-color:rgba(191,90,242,.6)}
-.tok.emo-joy .hface{border-color:rgba(255,214,10,.7);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 10px rgba(255,214,10,.35)}
-.tok.emo-calm .hface{border-color:rgba(48,209,88,.6);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 9px rgba(48,209,88,.28)}
-.tok.emo-thinking .hface{border-color:rgba(100,210,255,.65);box-shadow:0 3px 14px rgba(0,0,0,.6),0 0 10px rgba(100,210,255,.32)}
-.tok.emo-tired .hface{opacity:.7;border-color:rgba(235,235,245,.2)}
+/* アバター: 枠も背景も無し。透過PNGをそのまま置く */
+.hface{position:relative;width:76px;height:76px;display:block;margin-top:1px}
+.hface .himg{width:100%;height:100%;object-fit:contain;display:block;
+  filter:drop-shadow(0 3px 6px rgba(0,0,0,.75))}
 
-/* 感情で動く(アバターだけが揺れる) */
+/* 感情で動く(画像だけが揺れる) */
 .tok.emo-joy .hface{animation:h-joy 1.6s ease-in-out infinite}
 .tok.emo-calm .hface{animation:h-calm 3.4s ease-in-out infinite}
 .tok.emo-thinking .hface{animation:h-think 4.2s ease-in-out infinite}
-.tok.emo-tired .hface{animation:none}
+.tok.emo-tired .hface{animation:none;opacity:.72}
 @keyframes h-joy{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
-@keyframes h-calm{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
+@keyframes h-calm{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
 @keyframes h-think{0%,100%{transform:rotate(0)}50%{transform:rotate(2.5deg)}}
 
 /* 詳細: ホバー/クリック */
@@ -1344,9 +1339,9 @@ var HLINES = {
 var H_MISSING = {};   /* 存在しない差分パスを覚えて404を繰り返さない */
 function hAvatar(item){
   var img = document.createElement("img");
-  img.className = "avatar-img";
+  img.className = "himg";
   img.alt = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
-  img.width = 42; img.height = 42;
+  img.width = 76; img.height = 76;
   var base = "assets/char-" + item.file + ".png";
   var diff = "assets/char-" + item.file + "-" + item.emotion + ".png";
   var tried = false;
