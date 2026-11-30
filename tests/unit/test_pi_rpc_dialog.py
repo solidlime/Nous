@@ -174,3 +174,19 @@ class TestPersonaAgentDir:
         env = bridge._child_env("herta")  # type: ignore[attr-defined]
         assert env["NOUS_PERSONA"] == "herta"
         assert env["PI_CODING_AGENT_DIR"] == str(tmp_path / "herta")
+
+    def test_extensions_and_nous_json_are_shared(self, tmp_path) -> None:
+        import os
+
+        base = tmp_path / "agent"
+        (base / "extensions").mkdir(parents=True)
+        (base / "extensions" / "nous-events.ts").write_text("// stub")
+        (base / "nous.json").write_text("{}")
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(base)))
+
+        persona_dir = bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+
+        ext = os.path.join(persona_dir, "extensions")
+        assert os.path.islink(ext) and os.path.isdir(ext)
+        assert os.path.exists(os.path.join(ext, "nous-events.ts"))
+        assert os.path.islink(os.path.join(persona_dir, "nous.json"))

@@ -46,8 +46,9 @@ DEFAULT_DIALOG_TIMEOUT = 120.0
 DEFAULT_TURN_TIMEOUT = 600.0
 # 子プロセスの 1 行上限。64KiB 既定だと大きい JSONL 行で reader が落ちる(実測)。
 SUBPROCESS_LINE_LIMIT = 16 * 1024 * 1024
-# ペルソナ別エージェントディレクトリで共有する設定ファイル(計画書 17.7)。
-SHARED_AGENT_FILES = ("settings.json", "models.json", "auth.json")
+# ペルソナ別エージェントディレクトリで共有するもの(計画書 17.7)。
+# extensions はディレクトリごと辿らせる。nous.json(ペルソナと鍵)もここ。
+SHARED_AGENT_FILES = ("settings.json", "models.json", "auth.json", "nous.json", "extensions")
 
 
 class DialogResponse:
@@ -181,7 +182,7 @@ class PiRpcBridge:
                 src = os.path.join(base, name)
                 dst = os.path.join(per_persona, name)
                 if os.path.exists(src) and not os.path.lexists(dst):
-                    os.symlink(src, dst)
+                    os.symlink(src, dst, target_is_directory=os.path.isdir(src))
         except OSError:
             logger.warning("pi agent dir not creatable, falling back persona=%s", persona)
             return base
