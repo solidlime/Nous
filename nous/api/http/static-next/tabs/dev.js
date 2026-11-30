@@ -1,10 +1,14 @@
 /* 開発タブ。3列ドック: 左=セッション、中=チャット（+承認/ダイアログ）、右=カンバン枠。
  * 送信は POST /api/chat/{persona} で 202 を受け、本文は SSE で流れてくる（E3 チャット分離）。
  */
-import { el, get, post, refresh, render, state } from "../lib/core.js";
+import { el, ensurePersona, get, post, refresh, render, state } from "../lib/core.js";
 import { subscribeEvents } from "../lib/events.js";
 
 const METHOD_LABEL = { select: "選択", confirm: "確認", input: "入力", editor: "編集" };
+
+// 改訂18: statusText には ANSI が混ざる。表示前に剥がす。
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+const stripAnsi = (t) => String(t ?? "").replace(ANSI, "");
 
 function sessionId() {
   return state.session || "main";
@@ -24,8 +28,10 @@ async function loadHistory(persona) {
   return res.ok ? res.data.messages || [] : [];
 }
 
+let livePending = null; // このモジュールが開いている購読（再入時に自分で閉じる）
+
 export async function loadDev(root, ctx) {
-  const persona = state.persona;
+  const persona = await ensurePersona();
   if (!persona) {
     render(root, el("p", { class: "muted" }, "先にエージェントタブで相手を選ぶ。"));
     return;
@@ -38,7 +44,7 @@ export async function loadDev(root, ctx) {
   const dlgHost = el("div", { class: "dlg-host" });
 
   let streaming = null;
-  let pending = null;
+  const answered = new Set(); // 応答済みダイアログ id（epoch 全量再生で蘇るのを弾く）
 
   // ---- 受信。1イベント = 1 DOM 更新。 ----
   const onEvent = (evt) => {
@@ -65,6 +71,10 @@ export async function loadDev(root, ctx) {
         streaming = null;
         status.textContent = "待機";
         break;
+      case "turn_status":
+        // setStatus（応答不要）。ANSI を剥がして出すだけ。
+        status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
+        break;
       case "error":
         streaming = null;
         status.textContent = "エラー";
@@ -76,12 +86,29 @@ export async function loadDev(root, ctx) {
     log.scrollTop = log.scrollHeight;
   };
 
-  // ---- 応答必須ダイアログ（改訂18/19）。必ず答える。 ----
+  // ---- 応答必須ダイアログ（改訂18/19）。必ず答える。同時に2件来たらキューに積む
+  // （前を上書きすると、応答しないままターンが 120 秒止まる）。
+  const dlgQueue = [];
+
   function showDialog(evt) {
+    // 応答済みの再送（epoch 切替時の全量再生）は出さない。
+    if (answered.has(String(evt.id))) return;
+    dlgQueue.push(evt);
+    if (dlgQueue.length === 1) renderDialog();
+  }
+
+  function renderDialog() {
+    const evt = dlgQueue[0];
+    if (!evt) {
+      dlgHost.replaceChildren();
+      return;
+    }
     const opts = Array.isArray(evt.options) ? evt.options : [];
     const answer = (body) => {
+      answered.add(String(evt.id));
       post(`/api/chat/${encodeURIComponent(persona)}/dialog`, { id: evt.id, ...body });
-      dlgHost.replaceChildren();
+      dlgQueue.shift();
+      renderDialog();
     };
 
     let field;
@@ -118,7 +145,11 @@ export async function loadDev(root, ctx) {
       el(
         "div",
         { class: "dlg glass" },
-        el("div", { class: "dlg-head" }, `${METHOD_LABEL[evt.method] || evt.method} — ${evt.title || ""}`),
+        el(
+          "div",
+          { class: "dlg-head" },
+          `${METHOD_LABEL[evt.method] || evt.method} — ${evt.title || ""}${dlgQueue.length > 1 ? `（他 ${dlgQueue.length - 1} 件待ち）` : ""}`,
+        ),
         evt.message ? el("div", { class: "dlg-msg" }, evt.message) : null,
         field,
         el("button", { class: "btn ghost small", type: "button", onclick: () => answer({ cancelled: true }) }, "キャンセル"),
@@ -180,9 +211,12 @@ export async function loadDev(root, ctx) {
   log.scrollTop = log.scrollHeight;
   status.textContent = "待機";
 
-  pending = subscribeEvents(persona, onEvent, (s) => {
+  // 再入（タブ往復で前回の loadDev が fetch 待ちのまま残る）で購読が漏れるので、
+  // leave フックに頼らずここでも前回分を閉じる。
+  livePending?.close();
+  const sub = subscribeEvents(persona, onEvent, (s) => {
     if (s === "open") status.textContent = "待機";
   });
+  livePending = sub;
   // タブを離れたら購読を止める（重複接続を防ぐ）。
-  ctx?.onLeave?.(() => pending?.close());
-}
+  ctx?.onLeave?.(() => sub.close());}

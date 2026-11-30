@@ -22,7 +22,7 @@ services:
       start_period: 30s
 
   nous:
-    image: ghcr.io/solidlime/nous:latest
+    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
     container_name: nous
     ports:
       - "26262:26262"
@@ -81,7 +81,7 @@ services:
   # sandbox コンテナの Manager。docker.sock を持つのはこのプロセスだけ。
   # ペルソナは DB で増減するのでサービスに固定せず、docker run で動的生成する。
   sandbox-manager:
-    image: ghcr.io/solidlime/nous:latest
+    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
     container_name: nous-sandbox-manager
     command: ["python", "-m", "nous.services.sandbox_manager"]
     volumes:

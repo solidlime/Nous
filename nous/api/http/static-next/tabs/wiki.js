@@ -1,14 +1,14 @@
 /* Wiki タブ。共有 Wiki の閲覧のみ（編集は Wiki.js 側）。API は既存の /api/wiki/{persona}。
  * ペルソナの私的Wikiはサーバー側で混ざらない前提なので、ここでは共有分だけ出す。
  */
-import { el, get, render, state } from "../lib/core.js";
+import { el, ensurePersona, get, render } from "../lib/core.js";
 
 async function page(persona, slug) {
   return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
 }
 
 export async function loadWiki(root) {
-  const persona = state.persona;
+  const persona = await ensurePersona();
   if (!persona) {
     render(root, el("p", { class: "muted" }, "先にエージェントタブで相手を選ぶ。"));
     return;

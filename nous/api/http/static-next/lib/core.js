@@ -13,13 +13,41 @@ export const state = {
 };
 
 // ---- 通信。失敗は例外にせず {ok:false} を返し、画面側で出す ----
+// strict モード（general.api_key 設定時）では Authorization が要る。鍵は
+// localStorage → URL の ?token= の順で取る（旧 static/core/auth.js と同じ）。
+const KEY = "nousApiKey";
+
+export function apiToken() {
+  try {
+    const saved = (localStorage.getItem(KEY) || "").trim();
+    if (saved) return saved;
+  } catch {}
+  try {
+    const m = /[?&]token=([^&#]+)/.exec(location.search || "");
+    if (!m) return "";
+    const t = decodeURIComponent(m[1]).trim();
+    // 保存できたら URL からは外す（履歴・Referer に残さない）。
+    try {
+      localStorage.setItem(KEY, t);
+      const u = new URL(location.href);
+      u.searchParams.delete("token");
+      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    } catch {}
+    return t;
+  } catch {
+    return "";
+  }
+}
+
 async function api(path, init) {
   try {
+    const token = apiToken();
     const res = await fetch(path, {
       ...init,
       headers: {
         Accept: "application/json",
         ...(init?.body && { "Content-Type": "application/json" }),
+        ...(token && { Authorization: `Bearer ${token}` }),
         ...init?.headers,
       },
     });
@@ -34,6 +62,18 @@ async function api(path, init) {
 
 export const get = (path) => api(path);
 export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+
+// タブを直接開くと state.persona/personas が空（エージェントタブ経由でしか埋まらない）。
+// 先頭のペルソナにフォールバックする。無ければ null。
+export async function ensurePersona() {
+  if (state.persona) return state.persona;
+  if (!state.personas.length) {
+    const list = await get("/api/personas");
+    if (list.ok) state.personas = list.data.personas || [];
+  }
+  state.persona = state.personas[0] || null;
+  return state.persona;
+}
 
 // ---- DOM ----
 export function el(tag, attrs, ...kids) {

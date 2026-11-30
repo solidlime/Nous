@@ -1,17 +1,21 @@
-/* 住居タブ。背景画像にエリア矩形を重ね、エージェントを今いる場所へ置く。
- * 場所の語彙は `nous/domain/persona/places.py` が正本（改訂16）。
- * エリア割当はこの画面で定義し、保存はブラウザ側（サーバー契約は S6 で決める）。
+/* 住居タブ。背景にエリア矩形を重ね、エージェントを今いる場所へ置く。
+ * 場所の語彙は `nous/domain/persona/places.py` の DEFAULT_PLACES が正本（改訂16）。
+ * ここに名前を書き写しているのは、画面側でサーバー定数を引く口がまだ無いため。
+ * 増減したら places.py と両方直す。
  */
-import { el, get, render, state } from "../lib/core.js";
+import { el, ensurePersona, get, render, state } from "../lib/core.js";
 
 const AREAS_KEY = "nous.housing.areas";
 
-// 既定の割当。places.py の語彙に合わせてある（自由に動かしてよい）。
+// places.py の DEFAULT_PLACES と同じ7箇所。座標はこの画面の初期値で、動かしてよい。
 const DEFAULT_AREAS = [
-  { name: "談話室", left: 5, top: 10, width: 36, height: 34 },
-  { name: "研究区画", left: 56, top: 6, width: 38, height: 30 },
-  { name: "格納庫", left: 8, top: 56, width: 40, height: 34 },
-  { name: "観測デッキ", left: 58, top: 52, width: 34, height: 36 },
+  { name: "自室", left: 4, top: 8, width: 22, height: 34 },
+  { name: "ラウンジ", left: 28, top: 8, width: 30, height: 34 },
+  { name: "食堂", left: 60, top: 8, width: 34, height: 34 },
+  { name: "観測デッキ", left: 4, top: 46, width: 28, height: 30 },
+  { name: "研究区画", left: 34, top: 46, width: 28, height: 30 },
+  { name: "格納庫", left: 64, top: 46, width: 30, height: 30 },
+  { name: "ドック", left: 4, top: 79, width: 90, height: 16 },
 ];
 
 function loadAreas() {
@@ -23,52 +27,68 @@ function loadAreas() {
   }
 }
 
-// 場所名は「宇宙ステーション・談話室」のように接頭辞が付くので末尾で照合する。
+// environment は自由記述（「自室。部屋も外も冷えている。」）。名前を含むかで照合する。
 function areaFor(place, areas) {
   if (!place) return null;
   return areas.find((a) => place.includes(a.name)) || null;
 }
 
 export async function loadHousing(root) {
+  // 直接開いても一覧と選択が埋まるようにする（先頭のペルソナを選ばせる）。
+  await ensurePersona();
+  if (!state.personas.length) return render(root, el("p", { class: "muted" }, "ペルソナがまだ無い。"));
+
   const areas = loadAreas();
   const bg = el("div", { class: "residence" });
   const actors = el("div", { class: "actors" });
   bg.append(actors);
 
-  for (const a of areas) {
+  for (const [i, a] of areas.entries()) {
     bg.append(
       el(
         "div",
-        { class: "area", style: `left:${a.left}%;top:${a.top}%;width:${a.width}%;height:${a.height}%` },
+        { class: "area", "data-area": i, style: `left:${a.left}%;top:${a.top}%;width:${a.width}%;height:${a.height}%` },
         el("span", { class: "area-name" }, a.name),
       ),
     );
   }
 
+  const unplaced = el("ul", { class: "unplaced" });
+
   render(
     root,
     el("h2", {}, "住居"),
     el("div", { class: "housing" }, bg),
-    el("p", { class: "muted" }, "エリアの割当はこの画面で保持する。背景画像は設定タブで差し替える。"),
+    unplaced,
   );
 
   const ids = state.personas;
   const res = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
+  let placed = 0;
   ids.forEach((id, i) => {
     const place = res[i].ok ? res[i].data?.context?.environment : null;
     const area = areaFor(place, areas);
-    if (!area) return;
+    if (!area) {
+      unplaced.append(el("li", {}, `${id} — ${place || "場所未設定"}`));
+      return;
+    }
+    placed += 1;
+    // 同じエリアに複数居ると重なるので、縦に少しずつずらす。
+    const offset = actors.querySelectorAll(`[data-in="${area.name}"]`).length;
     actors.append(
       el(
         "div",
-        { class: "actor", style: `left:${area.left + 4}%;top:${area.top + 6}%`, title: `${id} — ${place}` },
+        {
+          class: "actor",
+          "data-in": area.name,
+          style: `left:${area.left + 3}%;top:${area.top + 6 + offset * 7}%`,
+          title: `${id} — ${place}`,
+        },
         el("span", { class: "dot", "aria-hidden": "true" }),
         el("span", {}, id),
       ),
     );
   });
 
-  if (!actors.childElementCount) {
-    root.append(el("p", { class: "muted" }, "今どこにも居ない（場所未設定）。"));
-  }
+  if (!placed) unplaced.prepend(el("li", { class: "muted" }, "誰もエリアに居ない。"));
 }

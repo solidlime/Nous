@@ -313,3 +313,5 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   .dev-dock { grid-template-columns: 1fr; height: auto; }
   .wiki-layout, .settings-layout { grid-template-columns: 1fr; }
 }
+
+.unplaced { margin: 10px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }

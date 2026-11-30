@@ -56,3 +56,11 @@ def test_static_next_dir_exists():
     root = Path(__file__).resolve().parents[2] / "nous" / "api" / "http" / "static-next"
     assert (root / "app.js").is_file()
     assert (root / "next.css").is_file()
+
+
+def test_next_page_with_persona_path():
+    # /next/{persona} は persona を HTML 属性に載せる。名前は解決済みのものだけ。
+    res = _client().get("/next/herta")
+    assert res.status_code == 200
+    assert 'data-persona="herta"' in res.text
+    assert "/static-next/app.js" in res.text
