@@ -1,0 +1,424 @@
+"""Pi RPC ブリッジ — `pi --mode rpc` を子プロセスで起こし、SSE イベントに変換する。
+
+設計の根拠は計画書 17 章「RPC ブリッジの実機検証」と「拡張UIの扱い」。
+実測で確認した事実だけを前提にしている:
+
+- `{"id","type":"prompt","message":…}` を stdin に書くと `message_update` の
+  `assistantMessageEvent.text_delta` がトークン差分で流れる(19/21件)。
+- `agent_settled` でターン終端が取れる。
+- **stdin を閉じると Pi は exit 0 で自分から落ちる**。だから生死は stdout EOF で判定する。
+- `extension_ui_request` には応答不要(`setStatus`/`setWidget`/`notify`)と
+  **応答必須**(`select`/`confirm`/`input`/`editor`)がある。応答しないとターンが止まる。
+  実測では `ask_user_question` で `timeout=None`、30秒放置しても `agent_settled` が来なかった。
+
+不変条件:
+- 例外を外へ投げない。失敗は ErrorSSE にしてターンを終わらせる(止まったままにしない)。
+- ダイアログは必ず解決する。応答・timeout・abort のどれかで必ず返す。
+- 子プロセスは必ず回収する。残すと孤児になる(計画書 14.8)。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import signal
+import uuid
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from nous.infrastructure.logging.structured import get_logger
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+logger = get_logger(__name__)
+
+# 応答必須のダイアログ method。これ以外は投げっぱなしとして扱う。
+DIALOG_METHODS = frozenset({"select", "confirm", "input", "editor"})
+# 応答不要と実測で確認した method(それ以外も「応答不要」として扱うが、
+# 未知の method が来たらログに残す。無言で捨てない)。
+FIRE_AND_FORGET_METHODS = frozenset({"setStatus", "setWidget", "notify"})
+
+DEFAULT_DIALOG_TIMEOUT = 120.0
+DEFAULT_TURN_TIMEOUT = 600.0
+
+
+class DialogResponse:
+    """ダイアログへの応答。"""
+
+    __slots__ = ("value", "confirmed", "cancelled")
+
+    def __init__(
+        self,
+        value: Any = None,
+        confirmed: bool = False,
+        cancelled: bool = False,
+    ) -> None:
+        self.value = value
+        self.confirmed = confirmed
+        self.cancelled = cancelled
+
+    def to_payload(self, req_id: str, method: str) -> dict[str, Any]:
+        """`extension_ui_response` のペイロードを組み立てる。
+
+        `confirm` だけは `confirmed` を返す。実装がそう解釈するためで、
+        `cancelled` を返すと「いいえ」と区別できない(計画書 19 章)。
+        """
+        if method == "confirm":
+            return {"type": "extension_ui_response", "id": req_id, "confirmed": bool(self.confirmed)}
+        if self.cancelled:
+            return {"type": "extension_ui_response", "id": req_id, "cancelled": True}
+        return {"type": "extension_ui_response", "id": req_id, "value": self.value}
+
+    @classmethod
+    def cancel(cls) -> DialogResponse:
+        return cls(cancelled=True)
+
+
+@dataclass
+class PiRpcConfig:
+    """ブリッジの設定。値は環境変数から注入する(コードに埋めない)。"""
+
+    command: tuple[str, ...] = ("pi", "--mode", "rpc", "--print")
+    agent_dir: str | None = None
+    cwd: str | None = None
+    dialog_timeout: float = DEFAULT_DIALOG_TIMEOUT
+    turn_timeout: float = DEFAULT_TURN_TIMEOUT
+    # ダイアログの既定挙動。wait なら人間の応答を待つ。cancel なら即取消。
+    dialog_default: str = "wait"
+
+    @classmethod
+    def from_env(cls) -> PiRpcConfig:
+        raw = os.environ.get("NOUS_PI_RPC_COMMAND")
+        command = tuple(raw.split()) if raw else ("pi", "--mode", "rpc", "--print")
+        return cls(
+            command=command,
+            agent_dir=os.environ.get("NOUS_PI_AGENT_DIR"),
+            cwd=os.environ.get("NOUS_PI_CWD"),
+            dialog_timeout=_float_env("NOUS_PI_DIALOG_TIMEOUT", DEFAULT_DIALOG_TIMEOUT),
+            turn_timeout=_float_env("NOUS_PI_TURN_TIMEOUT", DEFAULT_TURN_TIMEOUT),
+            dialog_default=os.environ.get("NOUS_PI_DIALOG_DEFAULT", "wait"),
+        )
+
+
+def _float_env(name: str, default: float) -> float:
+    try:
+        return float(os.environ[name])
+    except (KeyError, TypeError, ValueError):
+        return default
+
+
+@dataclass
+class _Session:
+    """1 プロセス分の状態。"""
+
+    proc: asyncio.subprocess.Process
+    stderr_task: asyncio.Task | None = None
+    reader_task: asyncio.Task | None = None
+    # 保留ダイアログ: req_id -> Future[DialogResponse]
+    dialogs: dict[str, asyncio.Future] = field(default_factory=dict)
+    settled: asyncio.Event = field(default_factory=asyncio.Event)
+    exited: bool = False
+
+
+class PiRpcBridge:
+    """1 ペルソナ 1 プロセスの Pi RPC クライアント。
+
+    会話の 1 ターンを `stream_turn()` で回し、SSE 文字列を yield する。
+    """
+
+    def __init__(self, config: PiRpcConfig | None = None) -> None:
+        self._config = config or PiRpcConfig.from_env()
+        self._sessions: dict[str, _Session] = {}
+        self._lock = asyncio.Lock()
+
+    # ── プロセス管理 ────────────────────────────────────────────────
+
+    async def _ensure_session(self, persona: str) -> _Session:
+        async with self._lock:
+            sess = self._sessions.get(persona)
+            if sess is not None and not sess.exited:
+                return sess
+            env = dict(os.environ)
+            if self._config.agent_dir:
+                # 17.7: ペルソナごとに agentDir を分ける唯一の方法。
+                # settings.json では変えられない(実装確認済み)。
+                env["PI_CODING_AGENT_DIR"] = self._config.agent_dir
+            proc = await asyncio.create_subprocess_exec(
+                *self._config.command,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+                cwd=self._config.cwd,
+                # 新しいプロセスグループで起こす。停止時に子孫ごと殺すため。
+                start_new_session=True,
+            )
+            sess = _Session(proc=proc)
+            sess.stderr_task = asyncio.create_task(self._drain_stderr(persona, sess))
+            self._sessions[persona] = sess
+            logger.info("pi rpc started persona=%s pid=%s", persona, proc.pid)
+            return sess
+
+    async def _drain_stderr(self, persona: str, sess: _Session) -> None:
+        """stderr を読み続ける。読まないとパイプが詰まって Pi が止まる。"""
+        assert sess.proc.stderr is not None
+        try:
+            while True:
+                line = await sess.proc.stderr.readline()
+                if not line:
+                    break
+                text = line.decode("utf-8", "replace").rstrip()
+                if text:
+                    logger.debug("pi rpc stderr persona=%s: %s", persona, text)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("pi rpc stderr drain failed persona=%s", persona)
+
+    async def _write(self, sess: _Session, payload: dict[str, Any]) -> None:
+        if sess.proc.stdin is None or sess.exited:
+            raise RuntimeError("pi rpc stdin is closed")
+        sess.proc.stdin.write((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+        await sess.proc.stdin.drain()
+
+    async def stop(self, persona: str) -> None:
+        """プロセスを止める。SIGTERM → 10秒 → SIGKILL。
+
+        Pi は stdin EOF で自分から落ちる(実測)ので、まず stdin を閉じる。
+        """
+        async with self._lock:
+            sess = self._sessions.pop(persona, None)
+        if sess is None:
+            return
+        await self._terminate(sess, persona)
+
+    async def _terminate(self, sess: _Session, persona: str) -> None:
+        if sess.exited:
+            return
+        proc = sess.proc
+        with contextlib.suppress(Exception):
+            if proc.stdin is not None and not proc.stdin.is_closing():
+                proc.stdin.close()
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=10.0)
+        except TimeoutError:
+            # 1回で降りないのは異常ではない(実行中ターンの完了を待つ設計)。
+            # ただし待ち続けない。グループごと落とす。
+            logger.warning("pi rpc did not exit on EOF, killing persona=%s pid=%s", persona, proc.pid)
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            with contextlib.suppress(asyncio.TimeoutError, Exception):
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+        sess.exited = True
+        for fut in list(sess.dialogs.values()):
+            if not fut.done():
+                fut.set_result(DialogResponse.cancel())
+        sess.dialogs.clear()
+        for task in (sess.reader_task, sess.stderr_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+        logger.info("pi rpc stopped persona=%s code=%s", persona, proc.returncode)
+
+    async def shutdown(self) -> None:
+        """全プロセスを止める。Orchestrator の終了時に呼ぶ。"""
+        for persona in list(self._sessions.keys()):
+            await self.stop(persona)
+
+    # ── ターン ────────────────────────────────────────────────────
+
+    async def stream_turn(
+        self,
+        persona: str,
+        message: str,
+        on_dialog: Callable[[str, dict[str, Any]], Any] | None = None,
+    ):
+        """1 ターンを回し、SSE 文字列を yield する。
+
+        `on_dialog(persona, request)` は応答必須のダイアログが来たときに呼ばれ、
+        `DialogResponse` か `awaitable` を返す。None なら timeout 後にキャンセルする。
+        """
+        from nous.application.chat.events import (
+            DoneSSE,
+            ErrorSSE,
+        )
+
+        try:
+            sess = await self._ensure_session(persona)
+        except Exception as exc:
+            logger.exception("pi rpc spawn failed persona=%s", persona)
+            yield ErrorSSE(message=f"Pi の起動に失敗しました: {exc}").to_sse()
+            return
+
+        sess.settled.clear()
+        req_id = uuid.uuid4().hex
+        try:
+            await self._write(sess, {"id": req_id, "type": "prompt", "message": message})
+        except Exception as exc:
+            logger.exception("pi rpc write failed persona=%s", persona)
+            yield ErrorSSE(message=f"Pi への送信に失敗しました: {exc}").to_sse()
+            await self.stop(persona)
+            return
+
+        stdout = sess.proc.stdout
+        if stdout is None:
+            yield ErrorSSE(message="Pi の stdout が取れません").to_sse()
+            return
+
+        async def read_events() -> None:
+            """stdout を読み続け、SSE に変換してキューへ入れる。"""
+            try:
+                while True:
+                    line = await stdout.readline()
+                    if not line:
+                        break  # EOF = Pi 死亡(実測: stdin を閉じると exit 0 で落ちる)
+                    text = line.decode("utf-8", "replace").strip()
+                    if not text:
+                        continue
+                    try:
+                        evt = json.loads(text)
+                    except json.JSONDecodeError:
+                        logger.debug("pi rpc non-json line: %s", text[:200])
+                        continue
+                    handled = await self._handle_event(persona, sess, evt, on_dialog)
+                    for sse in handled:
+                        await queue.put(sse)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("pi rpc reader failed persona=%s", persona)
+            finally:
+                sess.settled.set()
+                await queue.put(None)
+
+        queue: asyncio.Queue = asyncio.Queue()
+        sess.reader_task = asyncio.create_task(read_events())
+
+        try:
+            while True:
+                try:
+                    sse = await asyncio.wait_for(queue.get(), timeout=self._config.turn_timeout)
+                except TimeoutError:
+                    logger.warning("pi rpc turn timeout persona=%s", persona)
+                    yield ErrorSSE(message="Pi の応答がタイムアウトしました").to_sse()
+                    await self.stop(persona)
+                    return
+                if sse is None:
+                    break
+                yield sse
+        finally:
+            task = sess.reader_task
+            sess.reader_task = None
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+
+        yield DoneSSE().to_sse()
+
+    async def _handle_event(
+        self,
+        persona: str,
+        sess: _Session,
+        evt: dict[str, Any],
+        on_dialog: Callable[[str, dict[str, Any]], Any] | None,
+    ) -> list[str]:
+        """1 イベントを SSE 文字列のリストへ変換する(副作用: ダイアログを起動する)。"""
+        from nous.application.chat.events import TextDeltaSSE, ThinkingDeltaSSE
+
+        etype = evt.get("type")
+
+        if etype == "message_update":
+            inner = evt.get("assistantMessageEvent") or {}
+            itype = inner.get("type")
+            if itype == "text_delta":
+                delta = inner.get("delta") or ""
+                return [TextDeltaSSE(content=delta).to_sse()] if delta else []
+            if itype == "thinking_delta":
+                delta = inner.get("delta") or ""
+                return [ThinkingDeltaSSE(content=delta).to_sse()] if delta else []
+            return []
+
+        if etype == "extension_ui_request":
+            method = evt.get("method") or ""
+            if method in DIALOG_METHODS:
+                # 応答するまでターンが止まる。必ず解決する。
+                asyncio.create_task(self._run_dialog(persona, sess, evt, on_dialog))
+                return []
+            if method not in FIRE_AND_FORGET_METHODS:
+                logger.info("pi rpc unknown fire-and-forget ui method=%s persona=%s", method, persona)
+            # setStatus の statusText には ANSI が混ざる(実測)。表示側で剥がす前提だが、
+            # ブリッジでは捨てる(UI の状態表示は別経路で持つ)。
+            return []
+
+        if etype == "extension_error":
+            logger.warning(
+                "pi rpc extension error persona=%s path=%s event=%s error=%s",
+                persona,
+                evt.get("extensionPath"),
+                evt.get("event"),
+                str(evt.get("error"))[:300],
+            )
+            return []
+
+        return []
+
+    async def _run_dialog(
+        self,
+        persona: str,
+        sess: _Session,
+        evt: dict[str, Any],
+        on_dialog: Callable[[str, dict[str, Any]], Any] | None,
+    ) -> None:
+        """ダイアログを 1 つ処理する。必ず応答を返す。"""
+        req_id = evt.get("id") or ""
+        method = evt.get("method") or ""
+        if not req_id:
+            return
+        try:
+            response = DialogResponse.cancel()
+            if self._config.dialog_default == "cancel":
+                # 不在モード: 人間の応答を待たずに取り消す。
+                logger.info("pi rpc dialog auto-cancelled (default=cancel) persona=%s", persona)
+            elif on_dialog is not None:
+                try:
+                    answer = on_dialog(persona, evt)
+                    if asyncio.iscoroutine(answer) or isinstance(answer, asyncio.Future):
+                        answer = await asyncio.wait_for(answer, timeout=self._config.dialog_timeout)
+                    response = answer if isinstance(answer, DialogResponse) else DialogResponse(value=answer)
+                except TimeoutError:
+                    logger.warning("pi rpc dialog timeout persona=%s method=%s", persona, method)
+                    response = DialogResponse.cancel()
+            else:
+                # 応答経路が無い -> 待たずにキャンセル。止まったままにしない。
+                logger.warning("pi rpc dialog with no handler, cancelling persona=%s", persona)
+                response = DialogResponse.cancel()
+
+            await self._write(sess, response.to_payload(req_id, method))
+            logger.info("pi rpc dialog answered persona=%s method=%s cancelled=%s", persona, method, response.cancelled)
+        except Exception:
+            logger.exception("pi rpc dialog handling failed persona=%s", persona)
+            # 最後の砦: キャンセルででも返す。
+            with contextlib.suppress(Exception):
+                await self._write(sess, DialogResponse.cancel().to_payload(req_id, method))
+
+
+_bridge: PiRpcBridge | None = None
+
+
+def get_bridge() -> PiRpcBridge:
+    global _bridge
+    if _bridge is None:
+        _bridge = PiRpcBridge()
+    return _bridge
+
+
+async def shutdown_bridge() -> None:
+    global _bridge
+    if _bridge is not None:
+        await _bridge.shutdown()
+        _bridge = None
