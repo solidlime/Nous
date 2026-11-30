@@ -89,6 +89,10 @@ RUN useradd --create-home --shell /bin/bash nous
 # ここを忘れると、初回起動時に Pi が書こうとして権限で落ちる。
 RUN mkdir -p /home/nous/.pi/agent && chown -R nous:nous /home/nous/.pi
 
+# Nous 拡張(nous-events.ts)。Pi のグローバル拡張として置くと自動で読まれる。
+# 設定(~/.pi/agent/nous.json)はここに焼かない。ペルソナと鍵は運用側で置く。
+COPY pi/extensions/ /home/nous/.pi/agent/extensions/
+
 # Expose FastMCP HTTP port
 EXPOSE 26262
 
