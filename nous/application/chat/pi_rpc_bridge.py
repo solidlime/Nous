@@ -46,6 +46,8 @@ DEFAULT_DIALOG_TIMEOUT = 120.0
 DEFAULT_TURN_TIMEOUT = 600.0
 # 子プロセスの 1 行上限。64KiB 既定だと大きい JSONL 行で reader が落ちる(実測)。
 SUBPROCESS_LINE_LIMIT = 16 * 1024 * 1024
+# ペルソナ別エージェントディレクトリで共有する設定ファイル(計画書 17.7)。
+SHARED_AGENT_FILES = ("settings.json", "models.json", "auth.json")
 
 
 class DialogResponse:
@@ -160,16 +162,37 @@ class PiRpcBridge:
 
     # ── プロセス管理 ────────────────────────────────────────────────
 
+    def _child_env(self, persona: str) -> dict[str, str]:
+        """子プロセスの環境。1ペルソナ1プロセスなので env で分離できる(14.1)。"""
+        env = dict(os.environ)
+        env["NOUS_PERSONA"] = persona
+        if self._config.agent_dir:
+            env["PI_CODING_AGENT_DIR"] = self._persona_agent_dir(persona)
+        return env
+
+    def _persona_agent_dir(self, persona: str) -> str:
+        """ペルソナ別 agentDir。設定は共通を symlink し、sessions だけ分ける(17.7)。"""
+        base = self._config.agent_dir
+        assert base is not None
+        per_persona = os.path.join(base, persona)
+        try:
+            os.makedirs(os.path.join(per_persona, "sessions"), exist_ok=True)
+            for name in SHARED_AGENT_FILES:
+                src = os.path.join(base, name)
+                dst = os.path.join(per_persona, name)
+                if os.path.exists(src) and not os.path.lexists(dst):
+                    os.symlink(src, dst)
+        except OSError:
+            logger.warning("pi agent dir not creatable, falling back persona=%s", persona)
+            return base
+        return per_persona
+
     async def _ensure_session(self, persona: str) -> _Session:
         async with self._lock:
             sess = self._sessions.get(persona)
             if sess is not None and not sess.exited:
                 return sess
-            env = dict(os.environ)
-            if self._config.agent_dir:
-                # 17.7: ペルソナごとに agentDir を分ける唯一の方法。
-                # settings.json では変えられない(実装確認済み)。
-                env["PI_CODING_AGENT_DIR"] = self._config.agent_dir
+            env = self._child_env(persona)
             proc = await asyncio.create_subprocess_exec(
                 *self._config.command,
                 stdin=asyncio.subprocess.PIPE,

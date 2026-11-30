@@ -145,3 +145,32 @@ class TestStreamTurnTerminator:
         # ターン終端はエラーでもタイムアウトでもない
         assert not any('"type": "error"' in s for s in sse)
         assert sess.exited is False
+
+
+class TestPersonaAgentDir:
+    """17.7: ペルソナごとに agentDir を分け、sessions だけを分ける。"""
+
+    def test_per_persona_dir_gets_shared_symlinks(self, tmp_path) -> None:
+        import os
+
+        base = tmp_path / "agent"
+        base.mkdir()
+        (base / "settings.json").write_text("{}")
+        (base / "models.json").write_text("{}")
+        (base / "auth.json").write_text("{}")
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(base)))
+
+        first = bridge._persona_agent_dir("herta")  # type: ignore[attr-defined]
+        second = bridge._persona_agent_dir("nous")  # type: ignore[attr-defined]
+
+        assert first == str(base / "herta") and second == str(base / "nous")
+        assert (base / "herta" / "sessions").is_dir()
+        # 設定は共有(symlink)、sessions は別ディレクトリ
+        assert os.path.islink(base / "herta" / "settings.json")
+        assert os.path.realpath(base / "herta" / "sessions") != os.path.realpath(base / "nous" / "sessions")
+
+    def test_child_env_carries_persona(self, tmp_path) -> None:
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(tmp_path)))
+        env = bridge._child_env("herta")  # type: ignore[attr-defined]
+        assert env["NOUS_PERSONA"] == "herta"
+        assert env["PI_CODING_AGENT_DIR"] == str(tmp_path / "herta")
