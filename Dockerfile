@@ -41,11 +41,12 @@ RUN apt-get update && \
 # Pi を動かすための Node。pi-coding-agent の engines は >=22.19.0。
 # 本番イメージは python:3.12-slim ベースなので、Node は公式 tarball を展開する
 # （nodesource の apt リポジトリを足すと Debian の版と衝突しやすい）。
+# .tar.xz は xz-utils の入っていない slim で tar が落ちる(CI 実測: "xz: Cannot exec")ので .tar.gz を使う。
 ARG NODE_VERSION=24.11.0
 # pipefail: curl が落ちても tar が空を展開して「成功」するのを防ぐ。
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN curl -fsSL https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz \
-    | tar -xJ --strip-components=1 -C /usr/local \
+RUN curl -fsSL https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz \
+    | tar -xz --strip-components=1 -C /usr/local \
     && node --version && npm --version
 SHELL ["/bin/sh", "-c"]
 
