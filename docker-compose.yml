@@ -51,6 +51,9 @@ services:
       NOUS_SANDBOX_MANAGER_URL: http://nous-sandbox-manager:8080
       NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
       NOUS_TIMEZONE: ${NOUS_TIMEZONE:-Asia/Tokyo}
+      # 検証用プローブ(pi/extensions/probe-dialog.ts)。既定は空 = 道具を出さない。
+      # 実機で拡張UI往復を確かめるときだけ 1 にする。
+      NOUS_PROBE_DIALOG: ${NOUS_PROBE_DIALOG:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:26262/health"]
       interval: 30s
