@@ -203,6 +203,18 @@ class PiRpcBridge:
         fut.set_result(response)
         return True
 
+    def is_dialog_pending(self, persona: str, req_id: str) -> bool:
+        """まだ答えていないダイアログか（SSE リプレイの選別用）。
+
+        回答済み・タイムアウト済みの ``dialog_request`` を再生すると、
+        再読込のたびに「応答待ち」が積まれて解決不能な幽霊になる。
+        """
+        sess = self._sessions.get(persona)
+        if sess is None or sess.exited or not req_id:
+            return False
+        fut = sess.dialogs.get(req_id)
+        return fut is not None and not fut.done()
+
     # ── プロセス管理 ────────────────────────────────────────────────
 
     def _child_env(self, persona: str) -> dict[str, str]:

@@ -245,3 +245,50 @@ class TestEpochBaseline:
         assert _parse_last_seq("not-a-number", get_turn_hub()) == 0
         assert _parse_last_seq("", get_turn_hub()) == 0
         assert _parse_last_seq(None, get_turn_hub()) == 0
+
+
+class TestDialogReplayFilter:
+    """回答済み・タイムアウト済みの dialog_request を再生しない。
+
+    実機(2026-12-01)で発現: 再読込すると、もう答えたダイアログが
+    「応答待ち」として全部積まれ、押しても 404 になり解決不能になった。
+    UI 側の answered 集合はページ内でしか効かないので、サーバーが落とす。
+    """
+
+    @pytest.mark.asyncio
+    async def test_pending_dialog_is_replayed(self):
+        hub = get_turn_hub()
+        hub.publish_synthetic("test_persona", {"type": "dialog_request", "id": "d1", "method": "select"})
+        q = hub.subscribe("test_persona")
+        bridge = MagicMock()
+        bridge.is_dialog_pending.return_value = True
+        try:
+            with patch("nous.application.chat.pi_rpc_bridge.get_bridge", return_value=bridge):
+                req = MagicMock()
+                req.is_disconnected = AsyncMock(return_value=False)
+                gen = chat_event_stream(req, "test_persona", last_seq=0)
+                item = await asyncio.wait_for(gen.__anext__(), timeout=2)
+                assert "dialog_request" in item
+                await gen.aclose()
+        finally:
+            hub.unsubscribe("test_persona", q)
+
+    @pytest.mark.asyncio
+    async def test_answered_dialog_is_not_replayed(self):
+        hub = get_turn_hub()
+        hub.publish_synthetic("test_persona", {"type": "dialog_request", "id": "d1", "method": "select"})
+        hub.publish("test_persona", 'data: {"type": "done"}\n\n')
+        q = hub.subscribe("test_persona")
+        bridge = MagicMock()
+        bridge.is_dialog_pending.return_value = False
+        try:
+            with patch("nous.application.chat.pi_rpc_bridge.get_bridge", return_value=bridge):
+                req = MagicMock()
+                req.is_disconnected = AsyncMock(return_value=False)
+                gen = chat_event_stream(req, "test_persona", last_seq=0)
+                item = await asyncio.wait_for(gen.__anext__(), timeout=2)
+                assert "dialog_request" not in item
+                assert '"done"' in item
+                await gen.aclose()
+        finally:
+            hub.unsubscribe("test_persona", q)

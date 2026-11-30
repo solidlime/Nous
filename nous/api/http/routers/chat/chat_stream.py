@@ -125,10 +125,29 @@ async def chat_event_stream(request: Request, persona: str, last_seq: int = 0):
 
     hub = get_turn_hub()
     queue = hub.subscribe(persona)
+
+    def _replayable(sse: str) -> bool:
+        """再生してよいイベントか。
+
+        ``dialog_request`` は保留中のものだけ流す。回答済み・タイムアウト済み
+        を再生すると、再読込のたびに解決不能な「応答待ち」が積まれる。
+        """
+        if '"dialog_request"' not in sse:
+            return True
+        try:
+            payload = json.loads(sse.split("data:", 1)[1])
+        except (IndexError, json.JSONDecodeError):
+            return True
+        from nous.application.chat.pi_rpc_bridge import get_bridge
+
+        return get_bridge().is_dialog_pending(persona, str(payload.get("id") or ""))
+
     try:
         last = last_seq
         for seq, sse in hub.snapshot_after(persona, last_seq):
             last = seq
+            if not _replayable(sse):
+                continue
             yield f"id: {hub.epoch}:{seq}\n{sse}"
         while True:
             if await request.is_disconnected():
