@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import json
 import os
 import signal
@@ -43,6 +44,8 @@ FIRE_AND_FORGET_METHODS = frozenset({"setStatus", "setWidget", "notify"})
 
 DEFAULT_DIALOG_TIMEOUT = 120.0
 DEFAULT_TURN_TIMEOUT = 600.0
+# 子プロセスの 1 行上限。64KiB 既定だと大きい JSONL 行で reader が落ちる(実測)。
+SUBPROCESS_LINE_LIMIT = 16 * 1024 * 1024
 
 
 class DialogResponse:
@@ -134,6 +137,27 @@ class PiRpcBridge:
         self._sessions: dict[str, _Session] = {}
         self._lock = asyncio.Lock()
 
+    # ── ダイアログ応答(WebUI から呼ばれる) ────────────────────────
+
+    @property
+    def dialog_timeout(self) -> float:
+        """UI 側のダイアログ watchdog に渡す待ち時間。"""
+        return self._config.dialog_timeout
+
+    async def submit_dialog(self, persona: str, req_id: str, response: DialogResponse) -> bool:
+        """WebUI からの応答で保留中の Future を解決する。
+
+        宛先のプロセスが無い・落ちている・該当が無い・解決済みなら False。
+        """
+        sess = self._sessions.get(persona)
+        if sess is None or sess.exited:
+            return False
+        fut = sess.dialogs.get(req_id)
+        if fut is None or fut.done():
+            return False
+        fut.set_result(response)
+        return True
+
     # ── プロセス管理 ────────────────────────────────────────────────
 
     async def _ensure_session(self, persona: str) -> _Session:
@@ -155,6 +179,8 @@ class PiRpcBridge:
                 cwd=self._config.cwd,
                 # 新しいプロセスグループで起こす。停止時に子孫ごと殺すため。
                 start_new_session=True,
+                # 64KiB 既定だと大きい JSONL 行で LimitOverrunError になり reader が死ぬ。
+                limit=SUBPROCESS_LINE_LIMIT,
             )
             sess = _Session(proc=proc)
             sess.stderr_task = asyncio.create_task(self._drain_stderr(persona, sess))
@@ -236,16 +262,16 @@ class PiRpcBridge:
         persona: str,
         message: str,
         on_dialog: Callable[[str, dict[str, Any]], Any] | None = None,
+        text_sink: list[str] | None = None,
     ):
         """1 ターンを回し、SSE 文字列を yield する。
 
         `on_dialog(persona, request)` は応答必須のダイアログが来たときに呼ばれ、
         `DialogResponse` か `awaitable` を返す。None なら timeout 後にキャンセルする。
+        `text_sink` を渡すと text_delta を蓄積する（呼び出し側が done を出すため）。
+        終端の done はここでは出さない（永続化した id は呼び出し側しか知らない）。
         """
-        from nous.application.chat.events import (
-            DoneSSE,
-            ErrorSSE,
-        )
+        from nous.application.chat.events import ErrorSSE
 
         try:
             sess = await self._ensure_session(persona)
@@ -271,10 +297,12 @@ class PiRpcBridge:
 
         async def read_events() -> None:
             """stdout を読み続け、SSE に変換してキューへ入れる。"""
+            ended_by_eof = False
             try:
                 while True:
                     line = await stdout.readline()
                     if not line:
+                        ended_by_eof = True
                         break  # EOF = Pi 死亡(実測: stdin を閉じると exit 0 で落ちる)
                     text = line.decode("utf-8", "replace").strip()
                     if not text:
@@ -284,9 +312,21 @@ class PiRpcBridge:
                     except json.JSONDecodeError:
                         logger.debug("pi rpc non-json line: %s", text[:200])
                         continue
-                    handled = await self._handle_event(persona, sess, evt, on_dialog)
+                    handled = await self._handle_event(persona, sess, evt, on_dialog, text_sink)
                     for sse in handled:
                         await queue.put(sse)
+                    if evt.get("type") == "agent_settled":
+                        # ターン終端(計画書 17.2)。これを待たないと EOF まで
+                        # 戻らず、毎ターン turn_timeout まで吊る。
+                        break
+                if ended_by_eof:
+                    # 死んだセッションを次ターンに使い回さない。保留中の
+                    # ダイアログも timeout まで待たせず即座に解放する。
+                    sess.exited = True
+                    for fut in list(sess.dialogs.values()):
+                        if not fut.done():
+                            fut.set_result(DialogResponse.cancel())
+                    sess.dialogs.clear()
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -318,14 +358,13 @@ class PiRpcBridge:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
 
-        yield DoneSSE().to_sse()
-
     async def _handle_event(
         self,
         persona: str,
         sess: _Session,
         evt: dict[str, Any],
         on_dialog: Callable[[str, dict[str, Any]], Any] | None,
+        text_sink: list[str] | None = None,
     ) -> list[str]:
         """1 イベントを SSE 文字列のリストへ変換する(副作用: ダイアログを起動する)。"""
         from nous.application.chat.events import TextDeltaSSE, ThinkingDeltaSSE
@@ -337,7 +376,11 @@ class PiRpcBridge:
             itype = inner.get("type")
             if itype == "text_delta":
                 delta = inner.get("delta") or ""
-                return [TextDeltaSSE(content=delta).to_sse()] if delta else []
+                if not delta:
+                    return []
+                if text_sink is not None:
+                    text_sink.append(delta)
+                return [TextDeltaSSE(content=delta).to_sse()]
             if itype == "thinking_delta":
                 delta = inner.get("delta") or ""
                 return [ThinkingDeltaSSE(content=delta).to_sse()] if delta else []
@@ -374,35 +417,55 @@ class PiRpcBridge:
         evt: dict[str, Any],
         on_dialog: Callable[[str, dict[str, Any]], Any] | None,
     ) -> None:
-        """ダイアログを 1 つ処理する。必ず応答を返す。"""
+        """ダイアログを 1 つ処理する。**必ず**応答を返す。
+
+        応答の優先順:
+        1. `dialog_default == "cancel"`(不在モード) -> 即キャンセル
+        2. `on_dialog` が無い -> キャンセル
+        3. `on_dialog` が DialogResponse / awaitable を返す -> その値
+        4. `on_dialog` が通知のみ(None) -> `submit_dialog()` を timeout(既定120秒)まで待つ
+        """
         req_id = evt.get("id") or ""
         method = evt.get("method") or ""
         if not req_id:
             return
         try:
-            response = DialogResponse.cancel()
             if self._config.dialog_default == "cancel":
-                # 不在モード: 人間の応答を待たずに取り消す。
                 logger.info("pi rpc dialog auto-cancelled (default=cancel) persona=%s", persona)
-            elif on_dialog is not None:
-                try:
-                    answer = on_dialog(persona, evt)
-                    if asyncio.iscoroutine(answer) or isinstance(answer, asyncio.Future):
-                        answer = await asyncio.wait_for(answer, timeout=self._config.dialog_timeout)
-                    response = answer if isinstance(answer, DialogResponse) else DialogResponse(value=answer)
-                except TimeoutError:
-                    logger.warning("pi rpc dialog timeout persona=%s method=%s", persona, method)
+                await self._write(sess, DialogResponse.cancel().to_payload(req_id, method))
+                return
+
+            # WebUI が答えるための Future を登録する。
+            fut: asyncio.Future = asyncio.get_running_loop().create_future()
+            sess.dialogs[req_id] = fut
+            try:
+                if on_dialog is None:
+                    # 応答経路が無い。待たずにキャンセルする。
                     response = DialogResponse.cancel()
-            else:
-                # 応答経路が無い -> 待たずにキャンセル。止まったままにしない。
-                logger.warning("pi rpc dialog with no handler, cancelling persona=%s", persona)
-                response = DialogResponse.cancel()
+                else:
+                    answer = on_dialog(persona, evt)
+                    if inspect.isawaitable(answer):
+                        answer = await answer
+                    if answer is not None:
+                        response = answer
+                    else:
+                        try:
+                            response = await asyncio.wait_for(fut, timeout=self._config.dialog_timeout)
+                        except TimeoutError:
+                            logger.warning("pi rpc dialog timeout persona=%s method=%s", persona, method)
+                            response = DialogResponse.cancel()
+            finally:
+                sess.dialogs.pop(req_id, None)
 
             await self._write(sess, response.to_payload(req_id, method))
-            logger.info("pi rpc dialog answered persona=%s method=%s cancelled=%s", persona, method, response.cancelled)
+            logger.info(
+                "pi rpc dialog answered persona=%s method=%s cancelled=%s",
+                persona,
+                method,
+                response.cancelled,
+            )
         except Exception:
             logger.exception("pi rpc dialog handling failed persona=%s", persona)
-            # 最後の砦: キャンセルででも返す。
             with contextlib.suppress(Exception):
                 await self._write(sess, DialogResponse.cancel().to_payload(req_id, method))
 

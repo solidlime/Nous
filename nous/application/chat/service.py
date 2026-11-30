@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import uuid
 from typing import TYPE_CHECKING
 
@@ -53,6 +54,11 @@ def get_session_manager() -> SessionManager:
     片方の履歴が消える（kanban #66）。
     """
     return _session_manager
+
+
+def _chat_backend() -> str:
+    """チャットのバックエンド。`pi` なら Pi RPC、それ以外はレガシーパイプライン。"""
+    return os.environ.get("NOUS_CHAT_BACKEND", "legacy").strip().lower()
 
 
 class TurnBusyError(Exception):
@@ -248,9 +254,12 @@ class ChatService:
 
         async def _consume() -> None:
             try:
-                async for evt in self.chat(
-                    ctx, config, session_id, message, debug=debug, images=images or [], turn_id=turn_id
-                ):
+                events = (
+                    self._pi_turn_events(ctx, config, session_id, message, turn_id, images or [])
+                    if _chat_backend() == "pi"
+                    else self.chat(ctx, config, session_id, message, debug=debug, images=images or [], turn_id=turn_id)
+                )
+                async for evt in events:
                     _turn_hub.publish(ctx.persona, evt)
             except Exception:
                 _turn_hub.publish_synthetic(ctx.persona, {"type": "error", "message": "internal error"})
@@ -265,6 +274,93 @@ class ChatService:
             _turn_hub.end_turn(ctx.persona)
             raise
         return turn_id
+
+    async def _pi_turn_events(
+        self,
+        ctx: AppContext,
+        config: ChatConfig,
+        session_id: str,
+        user_message: str,
+        turn_id: str,
+        images: list[dict],
+    ) -> AsyncIterator[str]:
+        """Pi RPC バックエンドの1ターン。SSE 文字列を yield する。
+
+        永続化は既存の SessionManager 経路のまま（Pi の JSONL を正本にするのは S6 以降）。
+        後処理（MemoryLLM）は旧パイプライン専用なので回さない。
+        """
+        from nous.application.chat.events import DoneSSE, TextDeltaSSE
+        from nous.application.chat.pi_rpc_bridge import get_bridge
+
+        persona = ctx.persona
+        if images:
+            logger.warning("pi backend ignores %d attachment(s) persona=%s turn=%s", len(images), persona, turn_id)
+
+        session = _session_manager.get_or_create(
+            persona, session_id, max_messages=config.max_stored_messages, db=ctx.connection.get_memory_db()
+        )
+        ctx.session_id = session_id
+
+        await ctx.event_bus.publish(
+            CHAT_MESSAGE,
+            {
+                "persona": persona,
+                "session_id": session_id,
+                "content": user_message,
+                "timestamp": get_now().isoformat(),
+            },
+        )
+
+        yield ": heartbeat\n\n"
+
+        user_msg_id = session.add("user", user_message, get_now())
+        session.flush()
+
+        bridge = get_bridge()
+        text: list[str] = []
+        dialog_timeout = bridge.dialog_timeout
+
+        def on_dialog(owner: str, evt: dict) -> None:
+            """UI へ通知するだけ。応答は POST /api/chat/{persona}/dialog -> submit_dialog。"""
+            _turn_hub.publish_synthetic(
+                owner,
+                {
+                    "type": "dialog_request",
+                    "id": evt.get("id") or "",
+                    "method": evt.get("method") or "",
+                    "title": evt.get("title") or "",
+                    "message": evt.get("message") or "",
+                    "options": evt.get("options") or [],
+                    "placeholder": evt.get("placeholder") or "",
+                    "prefill": evt.get("prefill") or "",
+                    "timeout": dialog_timeout,
+                },
+            )
+            return None
+
+        async for sse in bridge.stream_turn(persona, user_message, on_dialog=on_dialog, text_sink=text):
+            yield sse
+
+        full_response = "".join(text)
+        if not full_response:
+            full_response = _empty_turn_text("")
+            yield TextDeltaSSE(content=full_response).to_sse()
+
+        assistant_msg_id = session.add("assistant", full_response, get_now())
+        session.flush()
+
+        await ctx.event_bus.publish(
+            CHAT_LLM_RESPONSE,
+            {
+                "persona": persona,
+                "session_id": session_id,
+                "content": full_response,
+                "timestamp": get_now().isoformat(),
+            },
+        )
+
+        # 終端 done は id を持つここが出す（ブリッジは出さない）。
+        yield DoneSSE(usage=None, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id).to_sse()
 
     async def chat(
         self,

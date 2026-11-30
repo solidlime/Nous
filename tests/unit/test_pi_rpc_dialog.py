@@ -1,0 +1,147 @@
+"""Pi RPC ブリッジのダイアログ応答 / バックエンド分岐のテスト（実プロセスは起こさない）。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+
+from nous.application.chat.pi_rpc_bridge import DialogResponse, PiRpcBridge, PiRpcConfig, _Session
+from nous.application.chat.service import _chat_backend
+
+
+def _fake_session(dialogs: dict, exited: bool = False) -> _Session:
+    """proc を持たない _Session。プロセス系の属性は使わないテスト専用の足場。"""
+    sess = object.__new__(_Session)
+    sess.dialogs = dialogs
+    sess.settled = asyncio.Event()
+    sess.exited = exited
+    return sess
+
+
+class TestDialogResponsePayload:
+    def test_select_returns_value(self):
+        payload = DialogResponse(value="yes").to_payload("r1", "select")
+        assert payload == {"type": "extension_ui_response", "id": "r1", "value": "yes"}
+
+    def test_input_and_editor_return_value(self):
+        for method in ("input", "editor"):
+            assert DialogResponse(value="txt").to_payload("r1", method)["value"] == "txt"
+
+    def test_confirm_returns_only_confirmed(self):
+        payload = DialogResponse(confirmed=True).to_payload("r1", "confirm")
+        assert payload == {"type": "extension_ui_response", "id": "r1", "confirmed": True}
+        assert "cancelled" not in payload
+
+    def test_cancelled_returns_cancelled(self):
+        payload = DialogResponse.cancel().to_payload("r1", "select")
+        assert payload == {"type": "extension_ui_response", "id": "r1", "cancelled": True}
+
+
+class TestSubmitDialog:
+    @pytest.mark.asyncio
+    async def test_no_session_returns_false(self):
+        bridge = PiRpcBridge()
+        assert await bridge.submit_dialog("ghost", "r1", DialogResponse.cancel()) is False
+
+    @pytest.mark.asyncio
+    async def test_exited_session_returns_false(self):
+        fut = asyncio.get_running_loop().create_future()
+        bridge = PiRpcBridge()
+        bridge._sessions["p1"] = _fake_session({"r1": fut}, exited=True)
+        assert await bridge.submit_dialog("p1", "r1", DialogResponse.cancel()) is False
+        assert not fut.done()
+
+    @pytest.mark.asyncio
+    async def test_resolves_pending_future(self):
+        fut = asyncio.get_running_loop().create_future()
+        bridge = PiRpcBridge()
+        bridge._sessions["p1"] = _fake_session({"r1": fut})
+        response = DialogResponse(value="ok")
+        assert await bridge.submit_dialog("p1", "r1", response) is True
+        assert fut.done()
+        assert fut.result() is response
+
+    @pytest.mark.asyncio
+    async def test_done_future_returns_false(self):
+        fut = asyncio.get_running_loop().create_future()
+        fut.set_result(DialogResponse.cancel())
+        bridge = PiRpcBridge()
+        bridge._sessions["p1"] = _fake_session({"r1": fut})
+        assert await bridge.submit_dialog("p1", "r1", DialogResponse(value="late")) is False
+        assert fut.result().cancelled is True
+
+
+class TestChatBackend:
+    def test_default_is_legacy(self, monkeypatch):
+        monkeypatch.delenv("NOUS_CHAT_BACKEND", raising=False)
+        assert _chat_backend() == "legacy"
+
+    def test_env_selects_pi(self, monkeypatch):
+        monkeypatch.setenv("NOUS_CHAT_BACKEND", "pi")
+        assert _chat_backend() == "pi"
+
+
+class _FakeProc:
+    """stdout に固定の JSONL を流し、stdin への書き込みを記録する足場。
+
+    本物の StreamReader は使わない（EOF を流さずに「agent_settled で終わる」を
+    検証したいので、readline が最後に無限ブロックする挙動を再現する）。
+    """
+
+    def __init__(self, lines: list[dict]) -> None:
+        self._lines = [json.dumps(x).encode() + b"\n" for x in lines]
+        self.stdin = self
+        self.stdout = self
+        self.written: list[dict] = []
+        self.returncode = None
+
+    def write(self, data: bytes) -> None:
+        self.written.append(json.loads(data))
+
+    async def drain(self) -> None:
+        return None
+
+    async def readline(self) -> bytes:
+        if self._lines:
+            return self._lines.pop(0)
+        # EOF を返さない = プロセスは生きている。終端を取りこぼすとここで止まる。
+        await asyncio.Event().wait()
+        return b""
+
+
+def _bridge_with(lines: list[dict]) -> tuple[PiRpcBridge, _Session]:
+    bridge = PiRpcBridge(PiRpcConfig(command=("pi",), turn_timeout=5.0))
+    sess = object.__new__(_Session)
+    sess.proc = _FakeProc(lines)  # type: ignore[assignment]
+    sess.dialogs = {}
+    sess.settled = asyncio.Event()
+    sess.exited = False
+    bridge._sessions["p1"] = sess
+    return bridge, sess
+
+
+class TestStreamTurnTerminator:
+    @pytest.mark.asyncio
+    async def test_agent_settled_ends_turn_without_eof(self):
+        """agent_settled が来たら EOF を待たずにターンが終わる（無いと turn_timeout まで吊る）。"""
+        bridge, sess = _bridge_with(
+            [
+                {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "OK"}},
+                {"type": "agent_settled"},
+            ]
+        )
+        text: list[str] = []
+        sse: list[str] = []
+
+        async def _run() -> None:
+            async for chunk in bridge.stream_turn("p1", "hi", text_sink=text):
+                sse.append(chunk)
+
+        await asyncio.wait_for(_run(), timeout=2.0)
+        assert "".join(text) == "OK"
+        assert any('"type": "text_delta"' in s for s in sse)
+        # ターン終端はエラーでもタイムアウトでもない
+        assert not any('"type": "error"' in s for s in sse)
+        assert sess.exited is False

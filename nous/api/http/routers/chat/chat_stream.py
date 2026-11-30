@@ -220,3 +220,33 @@ async def chat_approval(request: Request) -> JSONResponse:
     decision = str(body.get("decision") or "deny")
     resolved = get_turn_hub().resolve_approval(persona, approval_id, decision)
     return JSONResponse({"resolved": resolved}, status_code=200 if resolved else 404)
+
+
+async def chat_dialog(request: Request) -> JSONResponse:
+    """POST /api/chat/{persona}/dialog — Pi の応答必須ダイアログへ答える。
+
+    body: ``{"id": str, "value"?: any, "confirmed"?: bool, "cancelled"?: bool}``。
+    該当が無ければ 404（timeout 後に届いた返答など）。
+    """
+    persona, ctx = _resolve_request(request)
+    if not ctx:
+        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, TypeError):
+        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+
+    req_id = str(body.get("id") or "")
+    if not req_id:
+        return JSONResponse({"detail": "id is required"}, status_code=400)
+
+    from nous.application.chat.pi_rpc_bridge import DialogResponse, get_bridge
+
+    if body.get("cancelled"):
+        response = DialogResponse(cancelled=True)
+    elif "confirmed" in body:
+        response = DialogResponse(confirmed=bool(body.get("confirmed")))
+    else:
+        response = DialogResponse(value=body.get("value"))
+    resolved = await get_bridge().submit_dialog(persona, req_id, response)
+    return JSONResponse({"resolved": resolved}, status_code=200 if resolved else 404)

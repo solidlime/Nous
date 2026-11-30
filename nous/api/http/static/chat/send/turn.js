@@ -47,6 +47,19 @@ function _isNewApprovalId(id) {
   return true;
 }
 
+// ダイアログ（extension_ui_request）ID の重複排除。承認と同じ再生/再送
+// 問題を同じ形で塞ぐ。
+var _seenDialogIds = new Set();
+
+function _isNewDialogId(id) {
+  if (!id || _seenDialogIds.has(id)) return false;
+  _seenDialogIds.add(id);
+  if (_seenDialogIds.size > 32) {
+    _seenDialogIds.delete(_seenDialogIds.values().next().value);
+  }
+  return true;
+}
+
 function _els() {
   return {
     sendBtn: document.getElementById("chat-send-btn"),
@@ -191,6 +204,47 @@ function _askApproval(evt) {
   });
 }
 
+// extension_ui_request — Pi が select/confirm/input/editor を要求する。
+// ターンは最大 evt.timeout 秒この返答を待つ（他のイベントは来ない）ので、
+// 待っている間は無進捗 watchdog を止め、答えたら張り直す。
+function _askDialog(evt) {
+  var persona = _chatEventsPersona || (window.S && window.S.persona);
+  if (!persona || !evt.id) return;
+  if (!_isNewDialogId(evt.id)) return; // replay/retransmit
+  var method = evt.method;
+  if (method !== "confirm" && method !== "input" && method !== "editor") method = "select";
+  _stopWatchdog();
+  Promise.resolve(N.Core.showDialog({
+    method: method,
+    title: evt.title,
+    message: evt.message,
+    options: evt.options,
+    placeholder: evt.placeholder,
+    prefill: evt.prefill,
+  })).then(function (res) {
+    if (_turn) _startWatchdog();
+    res = res || {};
+    var body = { id: evt.id };
+    if (res.cancelled) body.cancelled = true;
+    else if (method === "confirm") body.confirmed = res.confirmed === true;
+    else body.value = res.value == null ? "" : String(res.value);
+    return api("/api/chat/" + encodeURIComponent(persona) + "/dialog", {
+      method: "POST",
+      body: JSON.stringify(body),
+      // 404（期限切れ）は想定内 — 汎用の api:error トーストは出さない
+      suppressErrorToast: true,
+    });
+  }).catch(function (err) {
+    if (_turn) _startWatchdog();
+    if (!toast) return;
+    if (err && err.status === 404) {
+      toast("質問の期限が切れました", "error");
+      return;
+    }
+    toast("回答の送信に失敗: " + ((err && err.message) || err), "error");
+  });
+}
+
 function _handleHubMessage(e) {
   // id 形式は2種類: "<epoch>:<seq>"（現行）と bare "<seq>"（旧形式）。
   var _parts = String(e.lastEventId || "").split(":");
@@ -243,6 +297,12 @@ function _handleHubMessage(e) {
     // リプレイ分も出す（既に答えた ID は _askApproval が弾く）。期限切れの
     // 古い ID を踏んだら POST が 404 になり「期限切れ」で閉じる。
     _askApproval(evt);
+    return;
+  }
+
+  if (evt.type === "dialog_request") {
+    // リプレイ分も出す（既に答えた ID は _askDialog が弾く）。
+    _askDialog(evt);
     return;
   }
 
