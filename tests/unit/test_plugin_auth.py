@@ -206,3 +206,78 @@ class TestPluginAuthSettings:
         s = Settings(_env_file=None)
         assert s.plugin.enabled is False
         assert s.plugin.api_key == ""
+
+
+class TestSelfAuthRoutesUnderStrictMode:
+    """kanban #182: strict モード(general.api_key 非空)で plugin 平面が死なないこと。
+
+    Authorization は1本しかなく、middleware は general 鍵を、route は plugin 鍵を
+    検査する。両方を直列にすると plugin 経路が構造的に 401 になるため、
+    自己認証ルートは middleware の鍵検査から外してある。
+    """
+
+    PLUGIN_KEY = "p" * 32
+    GENERAL_KEY = "g" * 32
+
+    def _client(self, monkeypatch):
+        # strict 化: middleware が解決する general 鍵を非空にする。
+        # `resolve_persona` は同一モジュール内で `_resolve_api_key` を呼ぶので、
+        # モジュール属性を差し替えれば効く（RCM ごと差し替えると実体化で落ちる）。
+        general_key = self.GENERAL_KEY
+        monkeypatch.setattr(
+            "nous.api.mcp.middleware._resolve_api_key",
+            lambda _explicit=None: general_key,
+        )
+        settings = _make_settings(plugin=PluginConfig(enabled=True, api_key=self.PLUGIN_KEY))
+        return _make_app(settings), settings
+
+    def _post(self, client, settings, headers):
+        with patch(
+            "nous.api.http.routers.chat.events._safe_get_context",
+            return_value=_mock_context("herta-test", settings),
+        ):
+            return client.post("/api/events/ingest", json=_valid_body(), headers=headers)
+
+    def test_plugin_key_accepted_for_self_auth_route(self, monkeypatch):
+        """strict + plugin 鍵 → 200（middleware が general 鍵を要求しない）。"""
+        client, settings = self._client(monkeypatch)
+        resp = self._post(client, settings, {"Authorization": f"Bearer {self.PLUGIN_KEY}"})
+        assert resp.status_code == 200
+
+    def test_general_key_does_not_open_plugin_plane(self, monkeypatch):
+        """strict + general 鍵 → 401。平面が溶けていないことの証明（選択肢 B の拒否）。"""
+        client, settings = self._client(monkeypatch)
+        resp = self._post(client, settings, {"Authorization": f"Bearer {self.GENERAL_KEY}"})
+        assert resp.status_code == 401
+        assert "invalid" in resp.json().get("error", "").lower()
+
+    def test_missing_key_still_401(self, monkeypatch):
+        client, settings = self._client(monkeypatch)
+        assert self._post(client, settings, {}).status_code == 401
+
+    def test_non_self_auth_path_still_requires_general_key(self, monkeypatch):
+        """除外していないパスでは従来通り general 鍵が必要（除外が広がっていない）。"""
+        client, _settings = self._client(monkeypatch)
+        resp = client.get("/api/events/herta-test", headers={"Authorization": f"Bearer {self.PLUGIN_KEY}"})
+        assert resp.status_code == 401
+
+
+class TestSelfAuthPathMatcher:
+    """除外リストの形。前方一致にすると配下の無ゲートルートが無言で除外される。"""
+
+    def test_exact_ingest_only(self):
+        from nous.api.mcp.middleware import is_self_authenticated
+
+        assert is_self_authenticated("/api/events/ingest")
+        # 同じ prefix でも SSE は除外しない（?token= 認証・ルート側ゲート無し）
+        assert not is_self_authenticated("/api/events/herta")
+        assert not is_self_authenticated("/api/events/ingest/extra")
+
+    def test_wiki_run_matches_persona_only(self):
+        from nous.api.mcp.middleware import is_self_authenticated
+
+        assert is_self_authenticated("/api/wiki/run/herta")
+        assert is_self_authenticated("/api/wiki/run/herta-test")
+        assert not is_self_authenticated("/api/wiki/run/")
+        assert not is_self_authenticated("/api/wiki/run/herta/extra")
+        assert not is_self_authenticated("/api/wiki/herta")

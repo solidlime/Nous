@@ -17,6 +17,23 @@ _persona_var: contextvars.ContextVar[str | None] = contextvars.ContextVar("_pers
 
 _PERSONA_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
+# ルート内で自前の資格情報検査（plugin API key）を行うパス。ここでは general 鍵の
+# 検査をしない — 両平面の鍵は別物で、Authorization ヘッダは1本しかないため、
+# middleware が検査すると strict モードで plugin 平面が構造的に全滅する
+# (pi_rpc_bridge.py の「plugin 鍵と general 鍵は別ゲート」という前提に違反する)。
+#
+# 不変条件: ここに入れたパスは、必ずルート側で plugin 鍵を検査すること。
+# 追加時は tests/unit/test_plugin_auth.py のペアリングテストに1行足す。
+_SELF_AUTH_EXACT = frozenset({"/api/events/ingest"})
+# persona を path に持つ自己認証ルート。**前方一致にしない** — 将来この配下に
+# ゲート無しのルートが増えたとき、無言で除外される穴になる。
+_SELF_AUTH_RE = re.compile(r"^/api/wiki/run/[a-zA-Z0-9_-]{1,64}$")
+
+
+def is_self_authenticated(path: str) -> bool:
+    """そのパスが自前の資格情報検査を持つか（middleware は鍵を検査しない）。"""
+    return path in _SELF_AUTH_EXACT or _SELF_AUTH_RE.match(path) is not None
+
 
 def _env_persona() -> str | None:
     """Resolve persona from environment variables."""
@@ -240,7 +257,13 @@ class PersonaMiddleware:
             # 静的画面（JS/CSS）は鍵を要求しない。<script src> はヘッダを送れないので、
             # 鍵を設定した瞬間に JS が 401 JSON になり dashboard が起動できなくなる。
             # 静的画面に秘密は無い（秘密は $DATA_ROOT 側）。
-            if str(scope.get("path", "")).startswith("/static/"):
+            path = str(scope.get("path", ""))
+            if path.startswith("/static/"):
+                await self.app(scope, receive, send)
+                return
+            # 自己認証ルート: 鍵も persona も検査・解決しない（両方ルートが所有する）。
+            # ここで persona を解決すると、plugin 鍵がペルソナ名として解釈される。
+            if is_self_authenticated(path):
                 await self.app(scope, receive, send)
                 return
             authorization: str | None = None
