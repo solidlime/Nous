@@ -201,9 +201,6 @@ tr:hover td{background:rgba(235,235,245,.03)}
 @keyframes h-fade{0%{opacity:0;transform:translateY(-3px)}10%{opacity:1;transform:translateY(0)}80%{opacity:1}100%{opacity:0}}
 .hnow{font-size:12.5px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none;min-width:0}
 .hnow li{overflow-wrap:anywhere}
-.hdemo{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
-.hdemo .muted{font-size:12px}
-#housing-sel{width:auto;max-width:230px;flex:0 0 auto}
 @media (prefers-reduced-motion: reduce){.tok,.tok .avatar-img,.htost{animation:none!important;transition:none!important}.tok{transition:none!important}}
 .kanban{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .kcol h3{margin-bottom:8px}
@@ -613,18 +610,6 @@ nothing to commit, working tree clean
         <div class="card" style="margin-top:12px">
           <h3>いま起きてること</h3>
           <ul class="hnow" id="housing-now" aria-live="polite"></ul>
-          <div class="hdemo">
-            <label class="muted" for="housing-sel">デモ操作:</label>
-            <select class="txt" id="housing-sel"></select>
-            <button class="btn ghost" data-demo-emo="joy">joy</button>
-            <button class="btn ghost" data-demo-emo="calm">calm</button>
-            <button class="btn ghost" data-demo-emo="thinking">thinking</button>
-            <button class="btn ghost" data-demo-emo="tired">tired</button>
-            <button class="btn ghost" data-demo-room="lounge">談話室</button>
-            <button class="btn ghost" data-demo-room="archive">資料室</button>
-            <button class="btn ghost" data-demo-room="work">作業場</button>
-            <button class="btn ghost" data-demo-room="unassigned">未割当</button>
-          </div>
         </div>
       </div>
       <div class="card">
@@ -1561,36 +1546,9 @@ function hTickOnce(){
   }
 }
 
-/* デモ操作: 手で状態を変えられる */
-function hInitDemo(){
-  var sel = document.getElementById("housing-sel");
-  if(!sel) return;
-  Object.keys(AGENTS_DEFAULT).forEach(function(k){
-    var o = document.createElement("option");
-    o.value = k; o.textContent = AGENTS_DEFAULT[k].name;
-    sel.appendChild(o);
-  });
-  function target(){ return sel.value || "herta"; }
-  document.querySelectorAll("[data-demo-emo]").forEach(function(b){
-    b.addEventListener("click", function(){
-      hChange(target(), { emotion: b.dataset.demoEmo });
-    });
-  });
-  document.querySelectorAll("[data-demo-room]").forEach(function(b){
-    b.addEventListener("click", function(){
-      hChange(target(), { zone: b.dataset.demoRoom, speaking: "" });
-    });
-  });
-  sel.addEventListener("change", function(){
-    var it = HOUSING.find(function(x){ return x.id === target(); });
-    if(it) hPushNow((AGENTS_DEFAULT[it.id] || {}).name + " を選択(" + HROOMS[it.zone] + " / " + it.emotion + ")");
-  });
-}
-
 function hStart(){
   hRenderMap();
   hPushNow("7体が住居に入室");
-  hInitDemo();
   if(!window.matchMedia || !window.matchMedia("(prefers-reduced-motion: reduce)").matches){
     if(H_TIMER) clearInterval(H_TIMER);
     H_TIMER = setInterval(hTick, 6000);
