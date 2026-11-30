@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable  # noqa: TC003  (実行時に型注釈で使う)
+from contextlib import contextmanager
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -13,7 +16,8 @@ class _FakeMcp:
     """path × method で handler を記録する（同一 path に GET と PUT が同居するため）。"""
 
     def __init__(self) -> None:
-        self.routes: dict[tuple[str, str], object] = {}
+        # handler は async/sync の両方があるので Any で持つ（呼び出し側が await する）
+        self.routes: dict[tuple[str, str], Callable[..., Any]] = {}
 
     def custom_route(self, path, methods=None):
         methods = [m.upper() for m in (methods or ["GET"])]
@@ -36,12 +40,33 @@ def route():
     return mcp.route("/api/wiki/run/{persona}", "POST")
 
 
+def _settings(plugin_enabled=True, api_key="k"):
+    """ctx が取れないときゲートが読むプロセス設定（create_app が焼くのと同じ値）。"""
+    settings = MagicMock()
+    settings.plugin.enabled = plugin_enabled
+    settings.plugin.api_key = api_key
+    return settings
+
+
 def _ctx(plugin_enabled=True, api_key="k", wiki_enabled=True):
     ctx = MagicMock()
     ctx.settings.plugin.enabled = plugin_enabled
     ctx.settings.plugin.api_key = api_key
     ctx.settings.wiki.enabled = wiki_enabled
     return ctx
+
+
+@contextmanager
+def _ctx_patches(ctx):
+    """ctx とゲート設定を同時に差し替える（ゲートは persona 非依存で get_settings を読む）。"""
+    settings = MagicMock()
+    settings.plugin.enabled = ctx.settings.plugin.enabled
+    settings.plugin.api_key = ctx.settings.plugin.api_key
+    with (
+        patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+        patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=ctx),
+    ):
+        yield
 
 
 def _request(persona="herta", auth="Bearer k"):
@@ -53,32 +78,46 @@ def _request(persona="herta", auth="Bearer k"):
 
 class TestWikiRunAuth:
     @pytest.mark.asyncio
-    async def test_missing_context_404(self, route):
-        with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=None):
+    async def test_missing_context_404_after_auth(self, route):
+        """鍵が通った後で persona 不在なら 404（順序: 認証 → persona 解決）。"""
+        with (
+            patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=None),
+            patch("nous.api.http.plugin_auth.get_settings", return_value=_settings()),
+        ):
             resp = await route(_request())
         assert resp.status_code == 404
 
     @pytest.mark.asyncio
+    async def test_missing_context_without_key_is_401_not_404(self, route):
+        """資格情報なしでは persona の有無を漏らさない（404 オラクル封じ）。"""
+        with (
+            patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=None),
+            patch("nous.api.http.plugin_auth.get_settings", return_value=_settings()),
+        ):
+            resp = await route(_request(auth=""))
+        assert resp.status_code == 401
+
+    @pytest.mark.asyncio
     async def test_plugin_disabled_403(self, route):
-        with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=_ctx(plugin_enabled=False)):
+        with _ctx_patches(_ctx(plugin_enabled=False)):
             resp = await route(_request())
         assert resp.status_code == 403
 
     @pytest.mark.asyncio
     async def test_missing_key_401(self, route):
-        with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=_ctx()):
+        with _ctx_patches(_ctx()):
             resp = await route(_request(auth=""))
         assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_wrong_key_401(self, route):
-        with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=_ctx()):
+        with _ctx_patches(_ctx()):
             resp = await route(_request(auth="Bearer wrong"))
         assert resp.status_code == 401
 
     @pytest.mark.asyncio
     async def test_wiki_disabled_409(self, route):
-        with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=_ctx(wiki_enabled=False)):
+        with _ctx_patches(_ctx(wiki_enabled=False)):
             resp = await route(_request())
         assert resp.status_code == 409
 
@@ -87,7 +126,7 @@ class TestWikiRunAuth:
         ctx = _ctx()
         thread = MagicMock()
         with (
-            patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=ctx),
+            _ctx_patches(ctx),
             patch("nous.api.http.routers.memory.wiki.threading.Thread", return_value=thread) as thr,
         ):
             resp = await route(_request())

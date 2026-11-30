@@ -10,6 +10,7 @@ the ``PluginConfig`` security policy:
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -29,7 +30,9 @@ pytestmark = pytest.mark.unit
 def _make_settings(plugin: PluginConfig | None = None) -> Settings:
     """Create Settings with the given PluginConfig (or default)."""
     s = Settings(plugin=plugin or PluginConfig())
-    s.cors.allowed_origins = ["*"]
+    # TestClient は Origin を付けないので CORS は実質使われないが、
+    # 既定の allowlist がテストの Origin を弾くのを避けるため広げる（テスト専用）。
+    s.cors.allowed_origins = ["http://127.0.0.1:26262", "http://localhost:26262"]
     return s
 
 
@@ -48,7 +51,7 @@ def _make_app(settings: Settings | None = None) -> TestClient:
     import nous.main as main_mod
 
     original_getter = main_mod.get_settings
-    main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
+    main_mod.get_settings = lambda: settings  # type: ignore[assignment]
     try:
         app = mcp.streamable_http_app()
         return TestClient(app)
@@ -80,32 +83,6 @@ def _valid_body(persona: str = "herta-test") -> dict:
 # ---------------------------------------------------------------------------
 
 
-class TestPluginAuthCommon:
-    """Shared fixture: mock _safe_get_context to return a context with
-    the given PluginConfig so we can test auth logic without needing
-    the full AppContextRegistry."""
-
-    @pytest.fixture
-    def settings(self) -> Settings:
-        """Override in subclasses with desired PluginConfig."""
-        return _make_settings()
-
-    @pytest.fixture
-    def client(self, settings: Settings) -> TestClient:
-        return _make_app(settings)
-
-    def _post(self, client: TestClient, headers: dict | None = None):
-        with patch(
-            "nous.api.http.routers.chat.events._safe_get_context",
-            return_value=_mock_context("herta-test", client._settings),  # noqa
-        ):
-            return client.post(
-                "/api/events/ingest",
-                json=_valid_body(),
-                headers=headers or {},
-            )
-
-
 class TestPluginAuthDisabled:
     """Plugin API disabled by default — all requests rejected."""
 
@@ -114,9 +91,12 @@ class TestPluginAuthDisabled:
         # Use a mock context with default (disabled) settings
         settings = _make_settings()
         client = _make_app(settings)
-        with patch(
-            "nous.api.http.routers.chat.events._safe_get_context",
-            return_value=_mock_context("herta-test", settings),
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch(
+                "nous.api.http.routers.chat.events._safe_get_context",
+                return_value=_mock_context("herta-test", settings),
+            ),
         ):
             resp = client.post("/api/events/ingest", json=_valid_body())
         assert resp.status_code == 403
@@ -133,9 +113,12 @@ class TestPluginAuthEnabledNoKey:
         """PluginConfig(enabled=True, api_key="") → 500."""
         settings = _make_settings(plugin=self.PLUGIN)
         client = _make_app(settings)
-        with patch(
-            "nous.api.http.routers.chat.events._safe_get_context",
-            return_value=_mock_context("herta-test", settings),
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch(
+                "nous.api.http.routers.chat.events._safe_get_context",
+                return_value=_mock_context("herta-test", settings),
+            ),
         ):
             resp = client.post("/api/events/ingest", json=_valid_body())
         assert resp.status_code == 500
@@ -155,9 +138,12 @@ class TestPluginAuthValidKey:
     def _do_request(self, headers: dict | None = None):
         settings = _make_settings(plugin=self.PLUGIN)
         client = _make_app(settings)
-        with patch(
-            "nous.api.http.routers.chat.events._safe_get_context",
-            return_value=_mock_context("herta-test", settings),
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch(
+                "nous.api.http.routers.chat.events._safe_get_context",
+                return_value=_mock_context("herta-test", settings),
+            ),
         ):
             return client.post("/api/events/ingest", json=_valid_body(), headers=headers or {})
 
@@ -203,7 +189,8 @@ class TestPluginAuthSettings:
         cwd/.env の有無に依存させない (_env_file=None) — repo .env に NOUS_PLUGIN__API_KEY が
         あっても (pi nous-events 用)、コード既定は無効のまま。
         """
-        s = Settings(_env_file=None)
+        # _env_file は pydantic-settings の実行時 KW（生成型に無い）ので型検査だけ黙らせる
+        s = Settings(_env_file=None)  # pyright: ignore[reportCallIssue]
         assert s.plugin.enabled is False
         assert s.plugin.api_key == ""
 
@@ -232,9 +219,12 @@ class TestSelfAuthRoutesUnderStrictMode:
         return _make_app(settings), settings
 
     def _post(self, client, settings, headers):
-        with patch(
-            "nous.api.http.routers.chat.events._safe_get_context",
-            return_value=_mock_context("herta-test", settings),
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch(
+                "nous.api.http.routers.chat.events._safe_get_context",
+                return_value=_mock_context("herta-test", settings),
+            ),
         ):
             return client.post("/api/events/ingest", json=_valid_body(), headers=headers)
 
@@ -281,3 +271,144 @@ class TestSelfAuthPathMatcher:
         assert not is_self_authenticated("/api/wiki/run/")
         assert not is_self_authenticated("/api/wiki/run/herta/extra")
         assert not is_self_authenticated("/api/wiki/herta")
+
+
+class TestNoPersonaOracle:
+    """kanban #183: 資格情報なしで persona の存在を判定できないこと。
+
+    以前は persona 解決(404)が認証より先だったため、無資格の呼び出しが
+    404 / 401 / 403 / 500 の差で「そのペルソナが居るか」「plugin が有効か」を
+    読み取れた。順序を 認証 → persona 解決 に固定する。
+    """
+
+    PLUGIN = PluginConfig(enabled=True, api_key="k" * 32)
+
+    def _client(self):
+        return _make_app(_make_settings(plugin=self.PLUGIN)), _make_settings(plugin=self.PLUGIN)
+
+    def test_missing_persona_without_key_is_401(self):
+        """persona 不在 + 鍵なし → 401（404 を返して存在を漏らさない）。"""
+        client, settings = self._client()
+        with (
+            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+        ):
+            resp = client.post("/api/events/ingest", json=_valid_body("ghost"), headers={})
+        assert resp.status_code == 401
+
+    def test_missing_persona_with_wrong_key_is_401(self):
+        client, settings = self._client()
+        with (
+            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+        ):
+            resp = client.post(
+                "/api/events/ingest", json=_valid_body("ghost"), headers={"Authorization": "Bearer wrong"}
+            )
+        assert resp.status_code == 401
+
+    def test_missing_persona_with_valid_key_is_404(self):
+        """鍵が正しければ 404（順序が 認証 → persona 解決 になっている証拠）。"""
+        client, settings = self._client()
+        with (
+            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+        ):
+            resp = client.post(
+                "/api/events/ingest",
+                json=_valid_body("ghost"),
+                headers={"Authorization": f"Bearer {'k' * 32}"},
+            )
+        assert resp.status_code == 404
+
+    def test_plugin_disabled_leaks_nothing_about_persona(self):
+        """plugin 無効なら、persona が居ても居なくても同じ 403。"""
+        disabled = PluginConfig(enabled=False, api_key="")
+        settings = _make_settings(plugin=disabled)
+        client = _make_app(settings)
+        codes = []
+        for ctx in (None, _mock_context("herta-test", settings)):
+            with (
+                patch("nous.api.http.routers.chat.events._safe_get_context", return_value=ctx),
+                patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            ):
+                codes.append(client.post("/api/events/ingest", json=_valid_body(), headers={}).status_code)
+        assert codes == [403, 403]
+
+
+class TestGateRunsBeforeAnyPersonaWork:
+    """kanban #183 / レビュー🔴: 無認証の呼び出しは persona に一切触れない。
+
+    `_safe_get_context` は AppContext の遅延構築（DB 接続）と、404 時の
+    スタックトレース付き警告を伴う。ゲートが後だと、鍵を持たない呼び出しが
+    応答時間とログからペルソナの存在を読める（タイミング/ログのオラクル）。
+    """
+
+    PLUGIN = PluginConfig(enabled=True, api_key="k" * 32)
+
+    @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}], ids=["no-key", "wrong-key"])
+    def test_unauthorized_never_resolves_persona(self, headers):
+        settings = _make_settings(plugin=self.PLUGIN)
+        client = _make_app(settings)
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch("nous.api.http.routers.chat.events._safe_get_context") as resolver,
+        ):
+            resp = client.post("/api/events/ingest", json=_valid_body("herta-test"), headers=headers)
+        assert resp.status_code == 401
+        resolver.assert_not_called()
+
+    def test_unauthorized_body_is_not_parsed(self):
+        """body を読む前に弾く（無認証で任意サイズの JSON をパースさせない）。"""
+        settings = _make_settings(plugin=self.PLUGIN)
+        client = _make_app(settings)
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch("nous.api.http.routers.chat.events._safe_get_context") as resolver,
+        ):
+            resp = client.post(
+                "/api/events/ingest",
+                content=b"{not json at all" * 100,
+                headers={"content-type": "application/json"},
+            )
+        # 401（400 = body を読んだ証拠、にならないこと）
+        assert resp.status_code == 401
+        resolver.assert_not_called()
+
+    def test_authorized_still_resolves_persona(self):
+        """正しい鍵なら従来どおり persona を解決する（ゲートが素通りさせる）。"""
+        settings = _make_settings(plugin=self.PLUGIN)
+        client = _make_app(settings)
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None) as resolver,
+        ):
+            resp = client.post(
+                "/api/events/ingest",
+                json=_valid_body("herta-test"),
+                headers={"Authorization": f"Bearer {'k' * 32}"},
+            )
+        assert resp.status_code == 404
+        resolver.assert_called_once()
+
+
+class TestWikiGateRunsBeforePersona:
+    """wiki 側も同じ不変条件（ゲートがハンドラ先頭）。"""
+
+    PLUGIN = PluginConfig(enabled=True, api_key="k" * 32)
+
+    def test_unauthorized_wiki_run_does_not_touch_persona(self):
+        from nous.api.http.routers.memory.wiki import register_wiki_routes
+        from tests.unit.test_wiki_router import _FakeMcp, _request
+
+        mcp = _FakeMcp()
+        register_wiki_routes(mcp)
+        route = mcp.route("/api/wiki/run/{persona}", "POST")
+        settings = _make_settings(plugin=self.PLUGIN)
+        with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
+            patch("nous.api.http.routers.memory.wiki._safe_get_context") as resolver,
+        ):
+            resp = asyncio.run(route(_request(auth="Bearer wrong")))
+        assert resp.status_code == 401
+        resolver.assert_not_called()

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -29,7 +30,7 @@ def _make_app(settings: Settings) -> TestClient:
     import nous.main as main_mod
 
     original = main_mod.get_settings
-    main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
+    main_mod.get_settings = lambda: settings  # type: ignore[assignment]
     try:
         return TestClient(mcp.streamable_http_app())
     finally:
@@ -81,6 +82,7 @@ class TestSummarizeSessionEnd:
             await _summarize_session_end(ctx, "herta", "sess_sum_1")
 
         assert mock_sum.await_count == 1
+        assert mock_sum.await_args is not None
         turns = mock_sum.await_args.args[2]
         assert turns == [
             {"role": "user", "content": "hello"},
@@ -139,9 +141,10 @@ class TestSummarizeSessionEnd:
 class TestIngestSessionStopHook:
     SETTINGS = Settings(plugin=PluginConfig(enabled=True, api_key="secr3t"))
 
-    def _post(self, body: dict) -> tuple[object, AsyncMock]:
+    def _post(self, body: dict) -> tuple[Any, AsyncMock]:
         client = _make_app(self.SETTINGS)
         with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=self.SETTINGS),
             patch(
                 "nous.api.http.routers.chat.events._safe_get_context",
                 return_value=_mock_ctx(self.SETTINGS),
@@ -158,7 +161,9 @@ class TestIngestSessionStopHook:
                 headers={"Authorization": "Bearer secr3t"},
             )
             # fire-and-forget タスクをアプリのループで処理させる
-            client.portal.call(asyncio.sleep, 0.05)
+            portal = client.portal
+            assert portal is not None  # with client: 中は常に有効
+            portal.call(asyncio.sleep, 0.05)
         return resp, mock_hook
 
     def test_session_stopped_triggers_hook(self):

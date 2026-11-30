@@ -3,13 +3,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import secrets
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse, StreamingResponse
 
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
+from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.event_bus import (
     EVENT_BODY_STATE_CHANGED,
     EVENT_CONTEXT_UPDATED,
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
 logger = get_logger(__name__)
+
 
 _ALL_EVENT_TYPES = frozenset(
     {
@@ -177,6 +178,13 @@ def register_events_routes(mcp) -> None:
             ]
         }
         """
+        # 0. Plugin API authentication — 何よりも先に通す。body をパースする前に
+        #    弾くことで、無認証の呼び出しに (a) 任意サイズの JSON を読ませず、
+        #    (b) persona の存在やホット状態を応答時間・ログから読ませない。
+        rejected = plugin_key_gate(request)
+        if rejected is not None:
+            return rejected
+
         # 1. Parse JSON body
         try:
             body: dict[str, Any] = await request.json()
@@ -195,25 +203,12 @@ def register_events_routes(mcp) -> None:
         if not isinstance(raw_events, list):
             return JSONResponse({"error": "Missing or invalid 'events' (expected list)"}, status_code=400)
 
-        # 3. Get AppContext for the persona
+        # 2. Get AppContext for the persona（認証済みの呼び出しだけがここに来る）
         ctx = _safe_get_context(persona)
         if not ctx:
             return JSONResponse({"error": "Persona not found"}, status_code=404)
 
-        # 4. Plugin API authentication
-        plugin_cfg = ctx.settings.plugin
-        if not plugin_cfg.enabled:
-            return JSONResponse({"error": "Plugin API is disabled"}, status_code=403)
-        if not plugin_cfg.api_key:
-            return JSONResponse({"error": "Plugin API misconfigured: api_key not set"}, status_code=500)
-        auth_header = request.headers.get("authorization", "")
-        if not auth_header.startswith("Bearer "):
-            return JSONResponse({"error": "Missing or invalid Authorization header"}, status_code=401)
-        token = auth_header.removeprefix("Bearer ").strip()
-        if not secrets.compare_digest(token, plugin_cfg.api_key):
-            return JSONResponse({"error": "Invalid API key"}, status_code=401)
-
-        # 5. Ensure database schema exists (session_events table)
+        # 3. Ensure database schema exists (session_events table)
         db = ctx.connection.get_memory_db()
         db.execute("""
             CREATE TABLE IF NOT EXISTS session_events (
@@ -255,7 +250,7 @@ def register_events_routes(mcp) -> None:
             except Exception as e:
                 logger.warning("events_ingest: decay pass failed: %s", e)
 
-        # 6. Process events
+        # 4. Process events
         repo = SessionEventRepository(ctx.connection)
         inserted = 0
         skipped = 0
@@ -308,7 +303,7 @@ def register_events_routes(mcp) -> None:
                 logger.exception("Failed to insert session event for persona '%s'", persona)
                 skipped += 1
 
-        # 7. Publish event via EventBus
+        # 5. Publish event via EventBus
         try:
             await ctx.event_bus.publish(
                 EVENT_EVENTS_INGESTED,
@@ -323,7 +318,7 @@ def register_events_routes(mcp) -> None:
         except Exception:
             logger.exception("Failed to publish events.ingested event for persona '%s'", persona)
 
-        # 7.5 turn.completed は「対話」なので最終会話時刻を更新する（pi 経由の対話が
+        # 5.5 turn.completed は「対話」なので最終会話時刻を更新する（pi 経由の対話が
         #     proactive の idle 判定に「放置」と誤認されないように）。
         if has_turn_completed:
             try:
@@ -331,13 +326,13 @@ def register_events_routes(mcp) -> None:
             except Exception as e:
                 logger.warning("events_ingest: record_conversation_time failed: %s", e)
 
-        # 8. Session stop hook（R1/R2）: session.stopped 受信時のみ
+        # 6. Session stop hook（R1/R2）: session.stopped 受信時のみ
         #    fire-and-forget で終了サマリを生成（evict 未発生の短いセッション対策）
         if any(isinstance(ev, dict) and ev.get("type") == "session.stopped" for ev in raw_events):
             task = asyncio.create_task(_summarize_session_end(ctx, persona, session_id))
             task.add_done_callback(_on_session_summary_done)
 
-        # 8.5 turn.completed hook extraction（Task B）: pi 対話ターンの記憶化。
+        # 6.5 turn.completed hook extraction（Task B）: pi 対話ターンの記憶化。
         #     認証ガードを通過した後段でのみ発火する。session.stopped は既存 path 専用（二重保存防止）。
         #     循環 import を避けるため関数内 import（_summarize_session_end と同パターン）
         from nous.application.hooks.memory_extraction import (
@@ -350,5 +345,5 @@ def register_events_routes(mcp) -> None:
             if isinstance(ev, dict) and ev.get("type") in HOOK_EXTRACTION_EVENT_TYPES:
                 _track_background_task(run_hook_extraction(ctx, persona, ev, session_id))
 
-        # 9. Return success response
+        # 7. Return success response
         return JSONResponse({"status": "ok", "count": inserted, "skipped": skipped})

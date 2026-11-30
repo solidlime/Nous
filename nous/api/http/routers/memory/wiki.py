@@ -9,13 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import re
-import secrets
 import threading
 from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _safe_get_context
+from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.wiki.categories import categorize
 from nous.application.wiki.vector_index import async_drop_page, async_sync_page
 from nous.domain.shared.result import Failure, Success
@@ -54,22 +54,6 @@ def _audit(ctx, persona: str, summary: str, detail: dict, *, event_type: str = "
         )
     except Exception:
         logger.warning("wiki audit event failed: %s", summary, exc_info=True)
-
-
-def _plugin_key_gate(request: Request, ctx) -> JSONResponse | None:
-    """plugin API key を検査する（events/ingest と同じ規則）。"""
-    plugin_cfg = ctx.settings.plugin
-    if not plugin_cfg.enabled:
-        return JSONResponse({"error": "Plugin API is disabled"}, status_code=403)
-    if not plugin_cfg.api_key:
-        return JSONResponse({"error": "Plugin API misconfigured: api_key not set"}, status_code=500)
-    auth_header = request.headers.get("authorization", "")
-    if not auth_header.startswith("Bearer "):
-        return JSONResponse({"error": "Missing or invalid Authorization header"}, status_code=401)
-    token = auth_header.removeprefix("Bearer ").strip()
-    if not secrets.compare_digest(token, plugin_cfg.api_key):
-        return JSONResponse({"error": "Invalid API key"}, status_code=401)
-    return None
 
 
 def _match_lines(body: str, query: str, limit: int = 50) -> list[dict]:
@@ -421,14 +405,16 @@ def register_wiki_routes(mcp) -> None:
     @mcp.custom_route("/api/wiki/run/{persona}", methods=["POST"])
     async def wiki_run(request: Request) -> JSONResponse:
         """1 cycle を即時実行する（非同期・202 で受付だけ返す）。"""
+        # 鍵を何よりも先に検査する。persona の解決(_safe_get_context)は DB 接続や
+        # 遅延構築を伴うので、無認証の呼び出しに触らせると応答時間とログから
+        # ペルソナの存在・ホット状態が読める（404 の差だけでなくタイミングでも漏れる）。
+        rejected = plugin_key_gate(request)
+        if rejected is not None:
+            return rejected
         persona = request.path_params["persona"]
         ctx = _safe_get_context(persona)
         if ctx is None:
             return JSONResponse({"error": "Persona not found"}, status_code=404)
-
-        rejected = _plugin_key_gate(request, ctx)
-        if rejected is not None:
-            return rejected
         if not ctx.settings.wiki.enabled:
             return JSONResponse({"error": "wiki worker is disabled (NOUS_WIKI__ENABLED=false)"}, status_code=409)
 

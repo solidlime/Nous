@@ -34,7 +34,8 @@ def _settings(plugin: PluginConfig | None = None) -> Settings:
         plugin=plugin or PluginConfig(enabled=True, api_key="secr3t"),
         memory_enrichment=LLMConfig(api_key="test-key", model="test-model"),
     )
-    s.cors.allowed_origins = ["*"]
+    # テスト専用: TestClient は Origin を付けないが、既定 allowlist で弾かれないようにする
+    s.cors.allowed_origins = ["http://127.0.0.1:26262", "http://localhost:26262"]
     return s
 
 
@@ -73,7 +74,7 @@ def _turn_event(user: str = "紅茶が好き", assistant: str = "覚えておく
 
 
 def _llm_result(**overrides) -> dict:
-    base = {"facts": [], "goals": [], "promises": [], "context_update": {}}
+    base: dict = {"facts": [], "goals": [], "promises": [], "context_update": {}}
     base.update(overrides)
     return base
 
@@ -182,7 +183,7 @@ def _make_client(settings: Settings) -> TestClient:
     import nous.main as main_mod
 
     original = main_mod.get_settings
-    main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
+    main_mod.get_settings = lambda: settings  # type: ignore[assignment]
     try:
         return TestClient(mcp.streamable_http_app())
     finally:
@@ -195,6 +196,7 @@ class TestIngestTurnCompletedHook:
         client = _make_client(settings)
         ctx = _mock_ctx(settings)
         with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch("nous.api.http.routers.chat.events._safe_get_context", return_value=ctx),
             patch(
                 "nous.application.hooks.memory_extraction.run_hook_extraction",

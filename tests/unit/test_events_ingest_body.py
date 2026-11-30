@@ -41,6 +41,7 @@ def _post_events(env: SimpleNamespace, events: list[dict]) -> tuple[int, dict, S
     main_mod.get_settings = lambda: env.settings  # type: ignore[assignment]
     try:
         with (
+            patch("nous.api.http.plugin_auth.get_settings", return_value=env.settings),
             patch(
                 "nous.api.http.routers.chat.events._safe_get_context",
                 return_value=env.ctx,
@@ -202,6 +203,7 @@ class TestIngestDecayPass:
         main_mod.get_settings = lambda: env.settings  # type: ignore[assignment]
         try:
             with (
+                patch("nous.api.http.plugin_auth.get_settings", return_value=env.settings),
                 patch("nous.api.http.routers.chat.events._safe_get_context", return_value=env.ctx),
                 patch("nous.api.http.routers.chat.events.SessionEventRepository") as repo_cls,
                 patch(
