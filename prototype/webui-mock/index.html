@@ -124,6 +124,46 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .zone.dashed{border-style:dashed;border-color:rgba(255,214,10,.55)}
 .zone h4{font-size:12.5px;color:var(--text-secondary);margin-bottom:8px}
 .tok small{color:var(--text-muted);font-size:10.5px}
+
+
+/* 不在トグル(ヘッダー右上) */
+.absent-wrap{display:inline-flex;align-items:center;gap:7px}
+.absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary)}
+.absent-toggle{position:relative;width:38px;height:21px;padding:0;border-radius:999px;flex:none;
+  border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);cursor:pointer;
+  transition:background-color .18s ease,border-color .18s ease}
+.absent-toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease}
+.absent-toggle[aria-pressed="true"]{background:var(--accent-yellow);border-color:var(--accent-yellow)}
+.absent-toggle[aria-pressed="true"]::after{transform:translateX(17px)}
+.absent-toggle:focus-visible{outline:2px solid var(--accent-blue);outline-offset:2px}
+/* 拡張UIダイアログ: ターンを止めている間だけ出す */
+.dlg{margin:10px 0;border:1px solid rgba(100,210,255,.45);border-radius:12px;
+  background:rgba(16,22,30,.92);padding:10px 12px}
+.dlg.wait{border-color:rgba(255,214,10,.5);background:rgba(28,24,12,.92)}
+.dlg.off{border-color:rgba(235,235,245,.2);background:rgba(20,20,24,.9);opacity:.85}
+.dlg-head{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-secondary);margin-bottom:6px}
+.dlg-head .badge{font-size:10px;padding:1px 7px;border-radius:999px;background:rgba(100,210,255,.16);
+  border:1px solid rgba(100,210,255,.4);color:var(--accent-teal)}
+.dlg.wait .dlg-head .badge{background:rgba(255,214,10,.16);border-color:rgba(255,214,10,.45);color:var(--accent-yellow)}
+.dlg.off .dlg-head .badge{background:rgba(235,235,245,.1);border-color:rgba(235,235,245,.25);color:var(--text-muted)}
+.dlg-title{font-size:13px;color:var(--text-primary);margin-bottom:8px;line-height:1.5}
+.dlg-opts{display:flex;flex-direction:column;gap:6px}
+.dlg-opt{display:flex;gap:8px;align-items:flex-start;text-align:left;padding:7px 10px;border-radius:9px;
+  background:rgba(255,255,255,.04);border:1px solid var(--glass-border);color:var(--text-primary);
+  font-size:12.5px;cursor:pointer;font-family:inherit;line-height:1.45}
+.dlg-opt:hover{background:rgba(0,122,255,.16);border-color:rgba(0,122,255,.4)}
+.dlg-opt .num{flex:none;min-width:16px;color:var(--text-muted);font-variant-numeric:tabular-nums}
+.dlg-opt .desc{color:var(--text-muted);font-size:11.5px}
+.dlg-input{display:flex;gap:6px;margin-top:6px}
+.dlg-input input{flex:1;min-width:0}
+.dlg-foot{display:flex;gap:8px;align-items:center;margin-top:9px;flex-wrap:wrap}
+.dlg-note{font-size:11px;color:var(--text-muted)}
+.dlg-absent{display:flex;align-items:center;gap:6px;margin-left:auto;font-size:11.5px;color:var(--text-secondary)}
+.dlg-absent input{accent-color:var(--accent-yellow)}
+.dlg-result{font-size:12px;color:var(--text-secondary);padding:4px 0}
+.dlg-result b{color:var(--text-primary)}
+
 /* housing 箱庭: 背景の上にチップ。名前とロールは頭上のネームプレート */
 .residence-bg{position:relative;border-radius:var(--radius-md);overflow:hidden;
   background:url(assets/residence.jpg) center/cover;min-height:560px;padding:0}
@@ -337,6 +377,12 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
     <span><span class="dot on"></span>SSE接続中</span>
     <span><span class="dot on"></span>Pi active 2/2</span>
     <span>VPN閉域網</span>
+    <span class="absent-wrap">
+      <span class="lbl" id="absent-label">在席</span>
+      <button class="absent-toggle" id="absent-toggle" role="switch" aria-checked="false"
+              aria-pressed="false" aria-label="在席/不在の切り替え"
+              title="不在にすると、応答を待っている質問を取り消します"></button>
+    </span>
   </div>
 </header>
 <main>
@@ -483,6 +529,35 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
                   <div class="body"><div class="who">ルアン・メェイ - 相談役</div>そういえばヘルタ人形#011 の修正、diff が固まったって報告が来てる。承認キューに積んであるから、あんたの番はあとでね。</div></div>
                 <div class="sysmsg">[turn.completed → /api/events/ingest] durable イベント保存 → 状態保守 job 投入 → 予算確定 → lease 解放</div>
                 <div class="toolmsg">tool: inbox.send(kind=consult, to=ruan, correlation_id=c-114)</div>
+
+                <!-- 応答待ちのダイアログ(ターンはここで止まっている) -->
+                <div class="dlg wait" id="dlg-live">
+                  <div class="dlg-head"><span class="badge">応答待ち</span><span>ask_user_question</span>
+                    <span style="margin-left:auto">ターン停止中</span></div>
+                  <div class="dlg-title">色は？</div>
+                  <div class="dlg-opts" id="dlg-opts">
+                    <button class="dlg-opt" data-answer="Red"><span class="num">1</span><span>Red<span class="desc"> — 赤を選ぶ</span></span></button>
+                    <button class="dlg-opt" data-answer="Blue"><span class="num">2</span><span>Blue<span class="desc"> — 青を選ぶ</span></span></button>
+                    <button class="dlg-opt" data-answer=""><span class="num">3</span><span>自分で入力する</span></button>
+                  </div>
+                  <div class="dlg-input"><input type="text" class="txt" id="dlg-text" placeholder="自由入力(Enter で送信)"></div>
+                  <div class="dlg-foot">
+                    <span class="dlg-note">未応答のまま 120 秒で自動取消</span>
+                    <label class="dlg-absent"><input type="checkbox" id="dlg-absent-inline"> 不在扱いで取消</label>
+                  </div>
+                </div>
+
+                <!-- 回答済みの例 -->
+                <div class="dlg">
+                  <div class="dlg-head"><span class="badge">回答済み</span><span>ask_user_question</span></div>
+                  <div class="dlg-result">→ <b>Red</b> を選択 (1.2s)</div>
+                </div>
+
+                <!-- 不在で取り消された例 -->
+                <div class="dlg off">
+                  <div class="dlg-head"><span class="badge">取消</span><span>ask_user_question</span></div>
+                  <div class="dlg-result">ユーザー不在のため取り消しました（<code>cancelled: true</code>）。エージェントには「答えが無かった」として報告されます。</div>
+                </div>
               </div>
               <div class="chat-input">
                 <input type="text" placeholder="follow-up を入力…" id="chatbox">
@@ -1554,6 +1629,145 @@ function hStart(){
   }
 }
 hStart();
+
+/* ===== 拡張UIダイアログ(extension_ui_request)のデモ =====
+   実装では: select/confirm/input/editor は応答するまでターンが止まる。
+   既定はユーザー応答待ち。不在なら cancelled: true でターンを進める。 */
+var DLG = { live: null, timer: null, deadline: 0 };
+
+function dlgSetOff(off){
+  var el = document.getElementById("dlg-live");
+  if(!el) return;
+  if(off){
+    el.classList.remove("wait");
+    el.classList.add("off");
+    el.querySelector(".dlg-head .badge").textContent = "取消";
+    var opts = document.getElementById("dlg-opts");
+    if(opts) opts.style.display = "none";
+    var din = el.querySelector(".dlg-input");
+    if(din) din.style.display = "none";
+    var foot = el.querySelector(".dlg-foot");
+    if(foot) foot.style.display = "none";
+    var res = el.querySelector(".dlg-result");
+    if(!res){
+      res = document.createElement("div"); res.className = "dlg-result"; el.appendChild(res);
+    }
+    res.textContent = "ユーザー不在のため取り消しました(cancelled: true)。エージェントには「答えが無かった」として報告されます。";
+    if(DLG.timer){ clearInterval(DLG.timer); DLG.timer = null; }
+  }
+}
+
+function dlgAnswer(value){
+  var el = document.getElementById("dlg-live");
+  if(!el || el.classList.contains("off")) return;
+  el.classList.remove("wait");
+  el.querySelector(".dlg-head .badge").textContent = "回答済み";
+  el.querySelector(".dlg-head").lastElementChild.textContent = "ターン再開";
+  var opts = document.getElementById("dlg-opts");
+  if(opts) opts.style.display = "none";
+  var din = el.querySelector(".dlg-input");
+  if(din) din.style.display = "none";
+  var foot = el.querySelector(".dlg-foot");
+  if(foot) foot.style.display = "none";
+  var res = document.createElement("div"); res.className = "dlg-result";
+  res.textContent = "→ " + (value || "(空)") + " を返してターンを再開";
+  el.appendChild(res);
+  if(DLG.timer){ clearInterval(DLG.timer); DLG.timer = null; }
+  // 会話が再開したことをチャットにも出す
+  var box = document.getElementById("chat-msgs");
+  if(box){
+    var s = document.createElement("div"); s.className = "sysmsg";
+    s.textContent = "[extension_ui_response] id=" + (el.dataset.reqId || "…") + " value=" + JSON.stringify(value);
+    box.appendChild(s);
+    var m = document.createElement("div"); m.className = "msg";
+    var img = document.createElement("img"); img.className="avatar-img"; img.src="assets/char-doll-011.png"; img.alt="ヘルタ人形#011 - 実装役";
+    m.appendChild(img);
+    var bd = document.createElement("div"); bd.className="body";
+    var who = document.createElement("div"); who.className="who"; who.textContent="ヘルタ人形#011 - 実装役";
+    bd.appendChild(who);
+    bd.appendChild(document.createTextNode(value ? (value + " で進めます。") : "入力が空だったので既定で進めます。"));
+    m.appendChild(bd); box.appendChild(m);
+  }
+}
+
+function dlgStartCountdown(){
+  var el = document.getElementById("dlg-live");
+  if(!el) return;
+  var note = el.querySelector(".dlg-note");
+  if(!note) return;
+  var total = 120;
+  DLG.deadline = Date.now() + total*1000;
+  if(DLG.timer) clearInterval(DLG.timer);
+  DLG.timer = setInterval(function(){
+    var left = Math.max(0, Math.round((DLG.deadline - Date.now())/1000));
+    note.textContent = "未応答のまま " + left + " 秒で自動取消";
+    if(left <= 0){ clearInterval(DLG.timer); DLG.timer=null; dlgSetOff(true); }
+  }, 1000);
+}
+
+function dlgInit(){
+  var el = document.getElementById("dlg-live");
+  if(!el) return;
+  el.dataset.reqId = "60f09691-2cad-4521-bae5-74eafd39ebe4";
+  el.querySelectorAll("[data-answer]").forEach(function(b){
+    b.addEventListener("click", function(){
+      var sel = b.dataset.answer;
+      if(!sel){
+        var inp = document.getElementById("dlg-text");
+        if(inp){ inp.focus(); return; }
+      }
+      dlgAnswer(sel);
+    });
+  });
+  var din = document.getElementById("dlg-text");
+  if(din){
+    din.addEventListener("keydown", function(e){
+      if(e.key === "Enter"){ e.preventDefault(); dlgAnswer(din.value.trim()); }
+    });
+  }
+  var inline = document.getElementById("dlg-absent-inline");
+  if(inline){
+    inline.addEventListener("change", function(){ if(inline.checked) dlgSetOff(true); });
+  }
+  dlgStartCountdown();
+
+  // ヘッダーの不在トグル
+  var tgl = document.getElementById("absent-toggle");
+  if(tgl){
+    tgl.addEventListener("click", function(){
+      var on = tgl.getAttribute("aria-checked") === "true";
+      tgl.setAttribute("aria-checked", on ? "false" : "true");
+      tgl.setAttribute("aria-pressed", on ? "false" : "true");
+      document.getElementById("absent-label").textContent = on ? "在席" : "不在";
+      if(!on){
+        // 不在にした → 応答待ちを取り消す
+        dlgSetOff(true);
+      } else {
+        // 在席に戻した → 新しい質問を受け付ける状態に戻す(デモなので再生成)
+        dlgReset();
+      }
+    });
+  }
+}
+
+function dlgReset(){
+  var el = document.getElementById("dlg-live");
+  if(!el) return;
+  el.className = "dlg wait";
+  el.querySelector(".dlg-head .badge").textContent = "応答待ち";
+  var opts = document.getElementById("dlg-opts");
+  if(opts) opts.style.display = "";
+  var din = el.querySelector(".dlg-input");
+  if(din){ din.style.display = ""; var i2=document.getElementById("dlg-text"); if(i2) i2.value=""; }
+  var foot = el.querySelector(".dlg-foot");
+  if(foot) foot.style.display = "";
+  var res = el.querySelector(".dlg-result");
+  if(res) res.remove();
+  var cb = document.getElementById("dlg-absent-inline");
+  if(cb) cb.checked = false;
+  dlgStartCountdown();
+}
+dlgInit();
 
 updateApprovalScope();
 </script>
