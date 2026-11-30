@@ -1217,9 +1217,11 @@ document.querySelectorAll(".col-resizer").forEach(function(r){
     var left = r.previousElementSibling, right = r.nextElementSibling;
     var startX = e.clientX, lw = left.getBoundingClientRect().width, rw = right.getBoundingClientRect().width;
     function mm(ev){
-      var d = ev.clientX - startX;
-      left.style.flex = "0 0 " + Math.max(180, lw + d) + "px";
-      right.style.flex = "0 0 " + Math.max(180, rw - d) + "px";
+      /* 最小幅は「差」に対して当てる。両側を個別に clamp すると合計が増えて
+         3列目が画面外へ押し出され、その見出しのボタンが押せなくなる。 */
+      var d = Math.max(180 - lw, Math.min(rw - 180, ev.clientX - startX));
+      left.style.flex = "0 0 " + (lw + d) + "px";
+      right.style.flex = "0 0 " + (rw - d) + "px";
     }
     function mu(){ document.removeEventListener("mousemove", mm); document.removeEventListener("mouseup", mu); saveDock(); }
     document.addEventListener("mousemove", mm); document.addEventListener("mouseup", mu);
@@ -1502,13 +1504,16 @@ var HLINES = {
 
 /* 表情差分: 1段フォールバック。素材が無ければ基本画像、それも無ければイニシャル */
 var H_MISSING = {};   /* 存在しない差分パスを覚えて404を繰り返さない */
+/* 実在する差分だけを並べる。空 = 差分素材は未用意で基本画像を使う。
+   ここに足せばその感情だけ差分に切り替わる(毎回404を出すプローブはしない)。 */
+var H_EMO_ART = {};
 function hAvatar(item){
   var img = document.createElement("img");
   img.className = "himg";
   img.alt = (AGENTS_DEFAULT[item.id] || {}).name || item.id;
   img.width = 76; img.height = 76;
   var base = "assets/char-" + item.file + ".png";
-  var diff = "assets/char-" + item.file + "-" + item.emotion + ".png";
+  var diff = H_EMO_ART[item.file + "-" + item.emotion] ? "assets/char-" + item.file + "-" + item.emotion + ".png" : base;
   var tried = false;
   img.src = H_MISSING[diff] ? base : diff;
   img.addEventListener("error", function(){
