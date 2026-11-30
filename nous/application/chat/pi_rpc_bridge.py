@@ -116,6 +116,42 @@ def _float_env(name: str, default: float) -> float:
         return default
 
 
+def _plugin_api_key() -> str:
+    """子プロセスへ渡す plugin API キー。未設定・読めないときは空(送信を止めるだけ)。
+
+    **ゲートと同じ対象を読む**: ingest の検証は ``ctx.settings.plugin.api_key``
+    (``events.py``) で行い、``plugin.api_key`` は ``hot_reload: False`` のため
+    WebUI の変更は override に保存されるだけで Settings には再起動まで届かない。
+    RCM を読むと「ブリッジは新鍵、ゲートは旧鍵」の窓ができ、ingest が無言で 401 になる。
+    起動時の ``apply_overrides_to_settings()`` が override を Settings に焼いているので
+    ``get_settings()`` が正しい。
+    """
+    try:
+        from nous.config.settings import get_settings
+
+        return (get_settings().plugin.api_key or "").strip()
+    except Exception:
+        logger.warning("plugin api key unavailable, pi ingest disabled", exc_info=True)
+        return ""
+
+
+def _general_api_key() -> str:
+    """子プロセスへ渡す general.api_key。空 = dev pass-through(認証なし)。
+
+    ``PersonaMiddleware._resolve_api_key(None)`` と同じ経路(RCM: override > env >
+    Settings)。こちらは ``hot_reload: True`` なので、回転が middleware に効くのと
+    同じタイミングで子へ渡す必要がある(継承させると旧値を送り続ける)。
+    """
+    try:
+        from nous.config.runtime_config import RuntimeConfigManager
+
+        value, _source = RuntimeConfigManager().get_effective_value("general", "api_key")
+        return str(value or "").strip()
+    except Exception:
+        logger.warning("general api key unavailable, pi auth disabled", exc_info=True)
+        return ""
+
+
 @dataclass
 class _Session:
     """1 プロセス分の状態。"""
@@ -139,6 +175,8 @@ class PiRpcBridge:
         self._config = config or PiRpcConfig.from_env()
         self._sessions: dict[str, _Session] = {}
         self._lock = asyncio.Lock()
+        # 空鍵の警告はプロセスで 1 回だけ（ペルソナごとに繰り返さない）。
+        self._warned_no_plugin_key = False
 
     # ── ダイアログ応答(WebUI から呼ばれる) ────────────────────────
 
@@ -167,6 +205,22 @@ class PiRpcBridge:
         """子プロセスの環境。1ペルソナ1プロセスなので env で分離できる(14.1)。"""
         env = dict(os.environ)
         env["NOUS_PERSONA"] = persona
+        # 拡張の ingest / MCP / 検索は API キーで守られている。nous.json に鍵を置くと
+        # 配布物に secret が焼き付くので、サーバが知っている鍵をプロセス env で渡す(G6②)。
+        #
+        # plugin 鍵(events.py のゲート)と general 鍵(PersonaMiddleware)は別物で、
+        # general は hot_reload=True なので WebUI の回転が即座に strict 化する。
+        # 親の env を継承させると回転後/空鍵時に古い値を送り続けるので、**無条件で上書き**
+        # する(空なら空文字 = 拡張側が Authorization を付けない)。
+        env["NOUS_PLUGIN__API_KEY"] = _plugin_api_key()
+        env["NOUS_API_KEY"] = _general_api_key()
+        if not env["NOUS_PLUGIN__API_KEY"] and not self._warned_no_plugin_key:
+            # 空のまま spawn すると拡張は ingest を無言で止める(stderr 1行は DEBUG 止まり)。
+            # 運用で見えるように 1 回だけ INFO で残す(合法な構成: plugin 無効の開発機)。
+            self._warned_no_plugin_key = True
+            logger.info(
+                "plugin.api_key 未設定: pi 子プロセスの ingest とイベント記録は無効(plugin.enabled/api_key を設定して再起動)"
+            )
         if self._config.agent_dir:
             env["PI_CODING_AGENT_DIR"] = self._persona_agent_dir(persona)
         return env

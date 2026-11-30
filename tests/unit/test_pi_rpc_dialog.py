@@ -169,11 +169,83 @@ class TestPersonaAgentDir:
         assert os.path.islink(base / "herta" / "settings.json")
         assert os.path.realpath(base / "herta" / "sessions") != os.path.realpath(base / "nous" / "sessions")
 
-    def test_child_env_carries_persona(self, tmp_path) -> None:
+    def test_child_env_carries_persona(self, tmp_path, monkeypatch) -> None:
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
         bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(tmp_path)))
         env = bridge._child_env("herta")  # type: ignore[attr-defined]
         assert env["NOUS_PERSONA"] == "herta"
         assert env["PI_CODING_AGENT_DIR"] == str(tmp_path / "herta")
+
+    def test_child_env_carries_both_keys(self, monkeypatch) -> None:
+        """plugin(ingest) と general(MCP/検索) は別ゲート。両方 env で渡す。"""
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "p" * 8)
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "g" * 8)
+        env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
+        assert env["NOUS_PLUGIN__API_KEY"] == "p" * 8
+        assert env["NOUS_API_KEY"] == "g" * 8
+
+    def test_child_env_overwrites_inherited_keys(self, monkeypatch) -> None:
+        """親 env の古い鍵を継承させない（回転後に旧鍵を送り続ける事故を防ぐ）。"""
+        monkeypatch.setenv("NOUS_PLUGIN__API_KEY", "stale-plugin")
+        monkeypatch.setenv("NOUS_API_KEY", "stale-general")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "new-general")
+        env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
+        # 空でも明示的に空で上書き（キー自体は消さない = 継承を断つ）
+        assert env["NOUS_PLUGIN__API_KEY"] == ""
+        assert env["NOUS_API_KEY"] == "new-general"
+
+    def test_plugin_key_reads_settings_not_overrides(self, monkeypatch) -> None:
+        """ゲート(events.py)は settings.plugin.api_key を見る。RCM を先に読むと
+        hot_reload=False の窓で 401 になるので、同じ対象を読むこと。"""
+        from types import SimpleNamespace
+
+        from nous.application.chat import pi_rpc_bridge
+
+        monkeypatch.setattr(
+            "nous.config.settings.get_settings",
+            lambda: SimpleNamespace(plugin=SimpleNamespace(api_key="s" * 10)),
+        )
+        assert pi_rpc_bridge._plugin_api_key() == "s" * 10
+
+    def test_general_key_comes_from_overrides(self, monkeypatch) -> None:
+        """general.api_key は hot_reload=True。middleware と同じ RCM 経路で読む。"""
+        from nous.application.chat import pi_rpc_bridge
+
+        class _Rcm:
+            def get_effective_value(self, category: str, key: str) -> tuple:
+                assert (category, key) == ("general", "api_key")
+                return ("o" * 12, "override")
+
+        monkeypatch.setattr("nous.config.runtime_config.RuntimeConfigManager", _Rcm)
+        assert pi_rpc_bridge._general_api_key() == "o" * 12
+
+    def test_missing_plugin_key_warns_once(self, monkeypatch, caplog) -> None:
+        """空鍵で spawn すると拡張は ingest を無言で止める。運用で見えるよう 1 回だけ INFO。"""
+        import logging
+
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
+        bridge = PiRpcBridge(PiRpcConfig())
+        # 2 体目は別ペルソナで呼ぶ（「1回だけ」がペルソナに依らないことを固定する）
+        with caplog.at_level(logging.INFO, logger="nous.application.chat.pi_rpc_bridge"):
+            bridge._child_env("herta")  # type: ignore[attr-defined]
+            bridge._child_env("ruan_mei")  # type: ignore[attr-defined]
+        hits = [r for r in caplog.records if "plugin.api_key 未設定" in r.getMessage()]
+        assert len(hits) == 1
+
+    def test_key_lookup_failure_is_empty(self, monkeypatch) -> None:
+
+        from nous.application.chat import pi_rpc_bridge
+
+        def _boom(*_a, **_kw):
+            raise RuntimeError("nope")
+
+        monkeypatch.setattr("nous.config.settings.get_settings", _boom)
+        monkeypatch.setattr("nous.config.runtime_config.RuntimeConfigManager", _boom)
+        assert pi_rpc_bridge._plugin_api_key() == ""
+        assert pi_rpc_bridge._general_api_key() == ""
 
     def test_extensions_and_nous_json_are_shared(self, tmp_path) -> None:
         import os

@@ -44,6 +44,9 @@ const {
   buildRecallQuery,
   normalizeProjectSlug,
   isInjectedTurn,
+  resolveMcpUrl,
+  mcpHeaders,
+  MCP_TOOLS,
 } = mod;
 
 let fail = 0;
@@ -174,6 +177,36 @@ for (const [head, expect] of [
 ]) {
   const got = isInjectedTurn(head);
   if (got !== expect) { console.error(`FAIL isInjectedTurn ${JSON.stringify(head)} got=${got}`); fail++; }
+}
+
+// G6②: nous の MCP を Pi の道具として見せる経路の純関数。
+// 鍵は general.api_key が空なら付けない — 空鍵の dev pass-through では Bearer が
+// ペルソナ名として解釈され、ingest の鍵を載せるとペルソナが壊れる。
+for (const [endpoint, expect] of [
+  ["http://localhost:26262/api/events/ingest", "http://localhost:26262/mcp"],
+  ["https://nous.example/api/events/ingest", "https://nous.example/mcp"],
+  ["ftp://x/api/events/ingest", ""],
+  ["not a url", ""],
+]) {
+  const got = resolveMcpUrl(endpoint);
+  if (got !== expect) { console.error(`FAIL resolveMcpUrl ${endpoint} got=${JSON.stringify(got)}`); fail++; }
+}
+{
+  const withKey = mcpHeaders("herta", "k1");
+  if (withKey["X-Persona"] !== "herta" || withKey.Authorization !== "Bearer k1") {
+    console.error("FAIL mcpHeaders keyed: " + JSON.stringify(withKey)); fail++;
+  }
+  const noKey = mcpHeaders("herta", "");
+  if (noKey["X-Persona"] !== "herta" || "Authorization" in noKey) {
+    console.error("FAIL mcpHeaders no key: " + JSON.stringify(noKey)); fail++;
+  }
+}
+// 直接見せるのは `MEMORY_TOOLS`(10本)のうち記憶・状態・所持品の7本だけ（計画書 12.5.9）。
+// `invoke_skill` は pi ネイティブ、`move` は update_context(environment=…) が移動として扱い、
+// `image_generate` は画像生成拡張の担当で、いずれも nous-events では出さない。
+const expectTools = "item_add,item_equip,item_search,memory_create,memory_search,memory_update,update_context";
+if ([...MCP_TOOLS].sort().join(",") !== expectTools) {
+  console.error("FAIL MCP_TOOLS: " + [...MCP_TOOLS].sort().join(",")); fail++;
 }
 
 console.log(fail === 0 ? "SELF-CHECK OK" : `SELF-CHECK FAILED ${fail}`);

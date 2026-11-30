@@ -238,6 +238,46 @@ interface RecallConfig {
   topK: number;
 }
 
+// nous の MCP からモデルへ直接見せる道具。チャット経路の `MEMORY_TOOLS` のうち、
+// 記憶・状態・所持品の7本だけ(計画書 12.5.9): `invoke_skill` は pi ネイティブの
+// スキル機構が担い、`move` は `update_context(environment=…)` が移動として扱い、
+// `image_generate` は画像生成拡張の担当で、いずれもここには置かない。
+// 束ね直し(op ディスパッチャ)は別カード。増やすときは実測してから。
+export const MCP_TOOLS = [
+  "memory_create",
+  "memory_search",
+  "memory_update",
+  "update_context",
+  "item_add",
+  "item_equip",
+  "item_search",
+] as const;
+
+/**
+ * ingest の URL から MCP の URL を作る。nous.json の url は MCP 用(/mcp)だが、
+ * env の NOUS_HOOK_URL は ingest 用なので、どちらでも origin から組み直す。
+ */
+export function resolveMcpUrl(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+    return `${url.origin}/mcp`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * MCP に載せるヘッダ。persona はモデルに触らせない(NOUS_PERSONA 由来のみ)。
+ * generalKey が空のときは Authorization を付けない — 空鍵の dev pass-through では
+ * Bearer がペルソナ名として解釈され、ingest の鍵を載せるとペルソナが壊れる。
+ */
+export function mcpHeaders(persona: string, generalKey: string): Record<string, string> {
+  const headers: Record<string, string> = { "X-Persona": persona };
+  if (generalKey) headers.Authorization = `Bearer ${generalKey}`;
+  return headers;
+}
+
 interface HookConfig {
   endpoint: string;
   /** ingest（plugin API key）。 */
@@ -247,6 +287,11 @@ interface HookConfig {
    * ingest とは別の鍵が必要になる（kanban #87）。未設定なら apiKey を使う。
    */
   searchApiKey: string;
+  /**
+   * MCP 用の general.api_key。searchApiKey と違い ingest の鍵へは落とさない
+   * (空鍵の dev pass-through では Bearer がペルソナ名として解釈されるため)。
+   */
+  generalKey: string;
   persona: string;
   recall: RecallConfig;
 }
@@ -293,8 +338,10 @@ export function resolveConfig(): HookConfig {
   const persona = process.env.NOUS_PERSONA || (typeof nous?.persona === "string" ? nous.persona : "") || DEFAULT_PERSONA;
 
   // 検索は general.api_key（NOUS_API_KEY）で守られている。ingest の鍵と違う運用があり得るので
-  // 別に解決する。
+  // 別に解決する。MCP も同じく general.api_key だが、こちらは ingest の鍵へ落とさない
+  // (`mcpHeaders` のコメント参照)。
   const searchApiKey = resolveSearchApiKey(nous, envFile, apiKey);
+  const generalKey = resolveSearchApiKey(nous, envFile, "");
 
   const recallRaw: any = nous?.recall;
   const recall: RecallConfig = { enabled: recallRaw?.enabled === true, topK: 3 };
@@ -302,7 +349,7 @@ export function resolveConfig(): HookConfig {
     recall.topK = Math.max(1, Math.min(10, Math.round(recallRaw.top_k)));
   }
 
-  return { endpoint, apiKey: apiKey.trim(), searchApiKey, persona, recall };
+  return { endpoint, apiKey: apiKey.trim(), searchApiKey, generalKey, persona, recall };
 }
 
 // サブエージェント（人形）のセッションか。pi-web は子セッションのヘッダに
@@ -343,6 +390,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
     endpoint: DEFAULT_ENDPOINT,
     apiKey: "",
     searchApiKey: "",
+    generalKey: "",
     persona: DEFAULT_PERSONA,
     recall: { enabled: false, topK: 3 },
   };
@@ -360,6 +408,33 @@ export default function nousEvents(pi: ExtensionAPI): void {
   let tools: ToolLog[] = [];
   const pendingTools = new Map<string, { tool: string; args_summary: string; arg_keys: string[] }>();
   const inflight = new Set<Promise<void>>();
+
+  /** nous の MCP を Pi の道具として登録する。失敗しても観測(ingest)は止めない。 */
+  function registerMemoryTools(api: ExtensionAPI, ctx: any): void {
+    try {
+      const url = resolveMcpUrl(config.endpoint);
+      if (!url || !config.persona) return;
+      // 人形(サブセッション)には本体の私的記憶を渡さない。
+      // ただし registerMcpServer はプロセスグローバルなので、この判定は「登録」を止める
+      // だけで「宣言」は隠せない(同一プロセスの子セッションには mcp__nous__* が並ぶ)。
+      // 実行は下の tool_call で block する — こちらが実効ガード。
+      if (isSubagentSession(ctx)) return;
+      // 注意(運用): `-t`/defaultTools に `mcp__` 接頭辞の項目が1つでも入ると、この7本は
+      // allowlist から外れて消える(`mcp__nous__*` を明示する)。また mcp.json に `nous` という
+      // 名前のエントリがあると拡張の登録は無視される(同名の設定が優先)。
+      api.registerMcpServer("nous", {
+        url,
+        headers: mcpHeaders(config.persona, config.generalKey),
+        description: "Nous の記憶・ペルソナ状態・所持品",
+        // 既定は hidden。MCP_TOOLS だけをモデルへ直接見せる(session_begin/get_context は
+        // 注入が代替し、wiki は別カード)。
+        exposure: "hidden",
+        toolExposure: Object.fromEntries(MCP_TOOLS.map((name) => [name, "direct" as const])),
+      });
+    } catch (err) {
+      logFailure(`mcp register: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
   function refreshProject(cwd?: unknown): void {
     const next = typeof cwd === "string" ? cwd : "";
@@ -527,6 +602,11 @@ export default function nousEvents(pi: ExtensionAPI): void {
       tools = [];
       pendingTools.clear();
 
+      // 記憶・所持品の道具をモデルへ見せる経路(計画書 12.5.9 / G6②)。
+      // 接続は pi が持ち、nous 側の TOOL_DISPATCH をそのまま使う = スキーマの二重正本を作らない。
+      // ここで登録すると session_start の途中で繋ぎに行く(load 時に登録すると session_start で繋ぐ)。
+      registerMemoryTools(pi, ctx);
+
       const cwd = typeof manager?.getCwd === "function" ? manager.getCwd() : "";
       refreshProject(String(cwd || ""));
       const name = typeof manager?.getSessionName === "function" ? manager.getSessionName() : undefined;
@@ -565,6 +645,20 @@ export default function nousEvents(pi: ExtensionAPI): void {
       }
     } catch (err) {
       logFailure(`message_end: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+
+  // 人形(サブセッション)では nous の道具を**実行させない**。
+  // registerMcpServer はプロセスグローバルなので、登録を止めても同一プロセスの
+  // 子セッションには mcp__nous__* が宣言される。宣言を隠す API は無いので、
+  // 実行面で塞ぐ(これが実効ガード。宣言が残るのは既知の限界)。
+  pi.on("tool_call", (event: any, ctx: any) => {
+    try {
+      if (!String(event?.toolName ?? "").startsWith("mcp__nous__")) return;
+      if (!isSubagentSession(ctx)) return;
+      return { block: true, reason: "nous の記憶ツールはサブエージェントでは使えない" };
+    } catch (err) {
+      logFailure(`tool_call: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 
