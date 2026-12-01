@@ -41,6 +41,18 @@ RUN apt-get update && \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
+# jj: S6-4 の VCS の正本（計画書 17.9）。git はその出口として残るが、
+# ワーカーの workspace と diff の凍結は jj で行う（plans/2026-12-01-s6-4-jj-adoption.md）。
+# musl の単体バイナリなので追加のランタイムは要らない。git は jj の要件
+# （2.42 以上）を満たす版が apt で入る（trixie は 2.47）。
+# pipefail: curl が落ちても tar が空を展開して「成功」するのを防ぐ（Node と同し理由）。
+ARG JJ_VERSION=0.47.1
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN curl -fsSL "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+    | tar -xz --strip-components=1 -C /usr/local/bin jj \
+    && jj --version
+SHELL ["/bin/sh", "-c"]
+
 # Pi を動かすための Node。pi-coding-agent の engines は >=22.19.0。
 # 本番イメージは python:3.12-slim ベースなので、Node は公式 tarball を展開する
 # （nodesource の apt リポジトリを足すと Debian の版と衝突しやすい）。

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -75,6 +76,46 @@ def worktree_dir(task: str, actor: str) -> Path:
 
 
 # ---------------------------------------------------------------- 公開
+def projects_root() -> Path:
+    return shared_root() / "workspace" / "projects"
+
+
+def list_projects() -> list[dict[str, Any]]:
+    """正本のリポジトリを並べる。ワーカーは「既に git repo の project」しか扱えない。"""
+    root = projects_root()
+    if not root.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for path in sorted(root.iterdir()):
+        if not (path / ".git").exists():
+            continue
+        try:
+            head = _git("rev-parse", "HEAD", cwd=path).strip()
+        except GitFailed:
+            head = ""  # commit がまだ無い（git init 直後）
+        out.append({"project": path.name, "path": str(path), "head": head, "jj": (path / ".jj").is_dir()})
+    return out
+
+
+def init_project(project: str) -> dict[str, Any]:
+    """正本の repo を 1 本作る（既にあればそのまま返す）。
+
+    ``git worktree add`` も ``jj workspace add`` も commit のある repo を要求するので、
+    空の repo を作らずに README 1 行の初回 commit まで済ませる（利用者が最初の1歩で
+    詰まらないように）。作者は ``_COMMITTER`` で固定する。
+    """
+    project = _project(project)
+    repo = project_dir(project)
+    if (repo / ".git").exists():
+        return {"project": project, "path": str(repo), "created": False}
+    repo.mkdir(parents=True, exist_ok=True)
+    _git("init", "-q", "-b", "main", cwd=repo)
+    (repo / "README.md").write_text(f"# {project}\n", encoding="utf-8")
+    _git("add", "-A", cwd=repo)
+    _git("commit", "-q", "-m", "init", cwd=repo)
+    return {"project": project, "path": str(repo), "created": True}
+
+
 def start_task(persona: str, project: str, instruction: str) -> dict[str, Any]:
     """依頼から worktree を作り、kind="dev" のジョブを積む（D2 の前半）。
 
@@ -96,10 +137,25 @@ def start_task(persona: str, project: str, instruction: str) -> dict[str, Any]:
         task = uuid.uuid4().hex[:12]
         job_id = f"dev:{project}:{task}"
         held.append(_lease(f"worktree:{task}", actor))
-        # base_commit は worktree 作成時点の正本 HEAD。merge はこれとの一致を要求する。
-        base_commit = _git("rev-parse", "HEAD", cwd=repo).strip()
+        use_jj = ensure_jj(repo)
         worktree = worktree_dir(task, actor)
-        _git("worktree", "add", str(worktree), "-b", f"task/{task}", cwd=repo)
+        # base は正本 repo の HEAD。jj の colocate workspace は正本の HEAD を
+        # 動かさない（実測: workspace add 後も作業後も同じ）。だから git の HEAD が
+        # そのまま「土台」になる。
+        base_commit = _git("rev-parse", "HEAD", cwd=repo).strip()
+        if use_jj:
+            # jj は workspace を repo の操作ログに載せる。git の worktree も同時に張られる
+            # （colocate）ので、ワーカーが git を叩いても壊れない（実測）。
+            _jj(
+                "workspace",
+                "add",
+                str(worktree),
+                "--name",
+                f"{task}-{actor}",
+                cwd=repo,
+            )
+        else:
+            _git("worktree", "add", str(worktree), "-b", f"task/{task}", cwd=repo)
         _hand_to_actor(worktree, actor)
     except BaseException:
         for item in held:
@@ -117,33 +173,52 @@ def start_task(persona: str, project: str, instruction: str) -> dict[str, Any]:
             "persona": actor,
             "worktree": str(worktree),
             "base_commit": base_commit,
+            "use_jj": use_jj,
             "instruction": instruction,
             "leases": [str(item["lease_id"]) for item in held],
         },
     )
     get_ledger().add_job(job_id, "dev", actor, target_ref=str(worktree), next_run_at=_now())
-    return {"job_id": job_id, "worktree": str(worktree), "lease_resource": WORKER_RESOURCE}
+    return {"job_id": job_id, "worktree": str(worktree), "lease_resource": WORKER_RESOURCE, "use_jj": use_jj}
 
 
 def collect_diff(job_id: str) -> dict[str, Any]:
-    """worktree の変更を固定した unified diff にする（D2 の後半）。
+    """作業コピーの変更を固定した unified diff にする（D2 の後半）。
 
-    patch を取ったら worktree を元へ戻す（次のタスクが同じ worktree を使わないように。
+    patch を取ったら作業コピーを土台へ戻す（次のタスクが同じ worktree を使わないように。
     worktree 自体は残す）。
+
+    jj のときは ``jj diff`` で取り、``jj restore`` で戻す。**diff の木は git 配管で
+    組み立てた木と完全一致する**ことを実測済みなので、``tree_hash`` の二重照合はそのまま
+    成立する（plans/2026-12-01-s6-4-jj-adoption.md）。
     """
     state = _read_state(job_id)
     worktree = Path(str(state["worktree"]))
     base_commit = str(state["base_commit"])
-    _git("add", "-A", cwd=worktree)
-    summary = _git("diff", "--cached", "--stat", cwd=worktree).strip()
-    patch = _git_raw("diff", "--cached", "--no-color", "--no-ext-diff", cwd=worktree)
-    tree_hash = _git("write-tree", cwd=worktree).strip()
+    use_jj = bool(state.get("use_jj"))
+    if use_jj:
+        # diff を先に取る。--from base --to @ なら、ワーカーが ``jj new`` を身に
+        # 作業コミットを切っていても両方入る（実測）。
+        patch = _jj_raw(("diff", "--from", base_commit, "--to", "@", "--git"), worktree)
+        summary = _jj("diff", "--from", base_commit, "--to", "@", "--stat", cwd=worktree).strip()
+        # 木は @ から直接取る（jj は index を持たない）。
+        at = _jj("log", "--no-graph", "-r", "@", "-T", "commit_id", cwd=worktree).strip()
+        tree_hash = _git("rev-parse", f"{at}^{{tree}}", cwd=worktree).strip()
+        # 戻し先は base を明示する。引数なしの restore は「@ を @- へ」なので、
+        # ワーカーが ``jj new`` で作業コミットを切っていると何も戻らない（実測:
+        # "Nothing changed." のまま diff が残った）。
+        _jj("restore", "--from", base_commit, "--to", "@", cwd=worktree)
+    else:
+        _git("add", "-A", cwd=worktree)
+        summary = _git("diff", "--cached", "--stat", cwd=worktree).strip()
+        patch = _git_raw("diff", "--cached", "--no-color", "--no-ext-diff", cwd=worktree)
+        tree_hash = _git("write-tree", cwd=worktree).strip()
+        # reset --hard だけでは add した新規ファイルが untracked で残る（元に戻らない）。
+        _git("reset", "--hard", base_commit, cwd=worktree)
+        _git("clean", "-fd", cwd=worktree)
     diff_hash = hashlib.sha256(patch).hexdigest()
     patch_ref = f"approvals/{job_id}.patch"
     _write_bytes(artifacts_root() / patch_ref, patch)
-    # reset --hard だけでは add した新規ファイルが untracked で残る（元に戻らない）。
-    _git("reset", "--hard", base_commit, cwd=worktree)
-    _git("clean", "-fd", cwd=worktree)
     return {
         "base_commit": base_commit,
         "diff_hash": diff_hash,
@@ -161,6 +236,8 @@ def merge(approval: dict[str, Any], diff_hash: str) -> dict[str, Any]:
     """
     repo = project_dir(_project(str(approval["project"])))
     base_commit = str(approval["base_commit"])
+    # 正本 repo の HEAD が土台。jj の colocate でも workspace の作業は正本の HEAD を
+    # 動かさない（実測）ので、git と jj で同じ判定が使える。
     if _git("rev-parse", "HEAD", cwd=repo).strip() != base_commit:
         raise GitFailed("base moved")
     if str(approval["diff_hash"]) != diff_hash:
@@ -285,6 +362,97 @@ def _checked(args: Sequence[str], cwd: Path, env: dict[str, str] | None) -> byte
         detail = proc.stderr.decode("utf-8", "replace").strip()[:500]
         raise GitFailed(f"git {args[0]}: {detail}")
     return proc.stdout
+
+
+# ---------------------------------------------------------------- jj（VCS の正本）
+def jj_available() -> bool:
+    """jj が使えるか。無い環境（開発機・CI）では git 経路へ退避する。
+
+    **git の版も見る**。jj 0.47 は git >= 2.42 を要求し、古いと ``jj workspace add`` が
+    ``Git does not recognize required option: orphan`` で落ちる。jj だけ入っていて git が
+    古い開発機（ホストは git 2.39.5）で全タスクが失敗するのを実測したので、両方を満たす
+    ときだけ jj を使う。
+    """
+    if shutil.which("jj") is None:
+        return False
+    try:
+        out = _checked(("--version",), Path.cwd(), None).decode("utf-8", "replace")
+    except (GitFailed, OSError):
+        return False
+    m = re.search(r"(\d+)\.(\d+)", out)
+    if m is None:
+        return False
+    return (int(m.group(1)), int(m.group(2))) >= JJ_MIN_GIT
+
+
+JJ_MIN_GIT = (2, 42)
+
+
+def _jj_env(cwd: Path) -> dict[str, str]:
+    """manager が叩くときの jj 環境。
+
+    正本の config を書き換えないため、``JJ_CONFIG`` を一時ファイルへ向け、作者を固定
+    する（git 側の ``_COMMITTER`` と同じ思想）。``JJ_OP_HOSTNAME``/``JJ_OP_USERNAME``
+    も固定する——操作ログにコンテナのホスト名が混ざると、監査のときに意味が変わる。
+
+    ``git safe.directory`` は渡さない。actor 所有の worktree を root で触る場面を
+    実測したが、jj は ``.git`` を自前で読むので git の dubious ownership 判定に当たら
+    ない（jj が git を起こすのは ``git init``/``git worktree add`` で、どちらも
+    正本 repo の中＝manager の所有）。jj の config に無い鍵を渡しても無言で無視される
+    ため、効かない保険を書くと「守っている」という嘘だけが残る。
+    """
+    cfg = Path(tempfile.gettempdir()) / "nous-jj-config.toml"
+    if not cfg.exists():
+        cfg.write_text(
+            'user.name = "nous-manager"\nuser.email = "nous@localhost"\n',
+            encoding="utf-8",
+        )
+    merged = {
+        "JJ_CONFIG": str(cfg),
+        "JJ_OP_HOSTNAME": "nous-manager",
+        "JJ_OP_USERNAME": "nous-manager",
+    }
+    return merged
+
+
+def _jj(*args: str, cwd: Path, env: dict[str, str] | None = None) -> str:
+    return _jj_raw(args, cwd, env).decode("utf-8", "replace")
+
+
+def _jj_raw(args: Sequence[str], cwd: Path, env: dict[str, str] | None = None) -> bytes:
+    merged = dict(os.environ, **_jj_env(cwd))
+    if env:
+        merged.update(env)
+    # cwd で repo を決める（``--repository`` は付けない）。付けると ``jj git init`` が
+    # 「jj repo が無い」で落ちる——init の対象はまだ jj repo ではないから。
+    try:
+        proc = subprocess.run(
+            ["jj", *args],
+            cwd=str(cwd),
+            env=merged,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise GitFailed(f"jj {args[0]}: {exc}") from exc
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()[:500]
+        raise GitFailed(f"jj {args[0]}: {detail}")
+    return proc.stdout
+
+
+def ensure_jj(repo: Path) -> bool:
+    """正本 repo を jj の colocate にする（幂等）。戻り値は「jj が使える状態か」。
+
+    既存の repo を壊さないことを最優先する。``.jj`` が既にあれば何もしない。jj 自体が
+    無い環境では False を返し、呼び元は git 経路へ退避する（開発機と CI を壊さない）。
+    """
+    if not jj_available():
+        return False
+    if (repo / ".jj").is_dir():
+        return True
+    _jj("git", "init", "--colocate", cwd=repo)
+    return True
 
 
 def _patch_path(patch_ref: str) -> Path:

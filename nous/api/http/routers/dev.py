@@ -53,6 +53,32 @@ async def _body(request: Request) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+async def dev_projects(request: Request) -> JSONResponse:
+    """正本のリポジトリを並べ（GET）、1本作る（POST）。
+
+    開発ワーカーは「既に git リポジトリである project」しか受け付けない。それを作る
+    口が管理画面にも道具にも無かったので、最初の1歩で人間が詰まっていた。
+    """
+    body = await _body(request) if request.method == "POST" else None
+    name = str((body or {}).get("project") or "").strip()
+    try:
+        worker = _worker()
+    except ImportError:
+        return JSONResponse({"detail": "dev worker unavailable"}, status_code=503)
+    try:
+        if name:
+            return JSONResponse(worker.init_project(name), status_code=201)
+        return JSONResponse({"projects": worker.list_projects()})
+    except worker.GitFailed as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    except ValueError as exc:
+        # project 名の検査（_project）は ValueError。GitFailed だけ捕まえると 500 になる。
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    except Exception as exc:
+        logger.exception("dev_projects failed: %s", exc)
+        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+
+
 def register_dev_routes(mcp) -> None:
     @mcp.custom_route("/api/dev/task", methods=["POST"])
     async def dev_task(request: Request) -> JSONResponse:
@@ -79,9 +105,16 @@ def register_dev_routes(mcp) -> None:
             return JSONResponse(worker.start_task(persona, project, instruction), status_code=202)
         except worker.WorkerBusy:
             return JSONResponse({"detail": "worker busy"}, status_code=409)
+        except ValueError as exc:
+            # project 名の検査（_project）は ValueError。start_task はこれを投げる。
+            return JSONResponse({"detail": str(exc)}, status_code=400)
+        except worker.GitFailed as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=400)
         except Exception as exc:
             logger.exception("dev_task failed: %s", exc)
             return JSONResponse({"detail": "Internal server error"}, status_code=500)
+
+    mcp.custom_route("/api/dev/projects", methods=["GET", "POST"])(dev_projects)
 
     @mcp.custom_route("/api/dev/approvals", methods=["GET"])
     async def dev_approvals(request: Request) -> JSONResponse:

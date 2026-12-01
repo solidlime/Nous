@@ -82,7 +82,10 @@ def test_start_task_creates_worktree_and_job(env: Env) -> None:
     assert out["job_id"].startswith(f"dev:{PROJECT}:")
     assert out["worktree"] == str(worktree)
     assert (worktree / "README.md").is_file()
-    assert _git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == f"task/{out['job_id'].rsplit(':', 1)[-1]}"
+    # jj が使える環境では workspace の HEAD は detached（jj が管理する）ので、
+    # task/ ブランチの検証は git 経路のときだけ。ここは jj の有無に依存させない。
+    if not out["use_jj"]:
+        assert _git(worktree, "rev-parse", "--abbrev-ref", "HEAD") == (f"task/{out['job_id'].rsplit(':', 1)[-1]}")
 
     job = env.ledger.job(out["job_id"])
     assert job is not None
@@ -214,3 +217,36 @@ def test_run_worker_reacquires_lease_on_retry(env: Env, monkeypatch: pytest.Monk
     with pytest.raises(dw.WorkerBusy):
         dw.run_worker({"job_id": out["job_id"], "owner_id": PERSONA})
     assert other["job_id"] != out["job_id"]
+
+
+def test_init_project_creates_repo_with_initial_commit(env: Env) -> None:
+    """空 repo を作らない。``git worktree add`` も ``jj workspace add`` も commit を
+    要求するので、commit 無しで作ると start_task が必ず落ちる。"""
+    out = dw.init_project("fresh")
+
+    repo = env.root / "shared" / "workspace" / "projects" / "fresh"
+    assert out == {"project": "fresh", "path": str(repo), "created": True}
+    assert (repo / "README.md").is_file()
+    assert len(_head(repo)) == 40
+
+    # 冪等: 2回目は作らない（既存 repo を壊さない）。
+    head = _head(repo)
+    again = dw.init_project("fresh")
+    assert again["created"] is False
+    assert _head(repo) == head
+
+
+def test_init_project_rejects_bad_name(env: Env) -> None:
+    with pytest.raises(ValueError):
+        dw.init_project("../escape")
+
+
+def test_list_projects_shows_only_repos(env: Env) -> None:
+    (env.root / "shared" / "workspace" / "projects" / "not-a-repo").mkdir(parents=True)
+
+    names = [item["project"] for item in dw.list_projects()]
+
+    assert PROJECT in names
+    assert "not-a-repo" not in names
+    item = next(i for i in dw.list_projects() if i["project"] == PROJECT)
+    assert item["head"] == _head(env.repo)

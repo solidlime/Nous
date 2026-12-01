@@ -107,6 +107,8 @@ def worker(monkeypatch) -> SimpleNamespace:
             "lease_resource": "worker:dev",
         },
         merge=lambda approval, diff_hash: {"commit": "c" * 40},
+        list_projects=lambda: [{"project": "nous", "path": "/p/nous"}],
+        init_project=lambda name: {"project": name, "created": True},
     )
     monkeypatch.setattr("nous.services.dev_worker", module, raising=False)
     return module
@@ -298,3 +300,33 @@ def test_router_module_does_not_import_dev_worker_at_module_level():
     tree = ast.parse(pathlib.Path(dev.__file__).read_text())
     top_level = [node for node in tree.body if isinstance(node, ast.ImportFrom | ast.Import)]
     assert not [node for node in top_level if "dev_worker" in ast.unparse(node)]
+
+
+async def test_projects_lists_repos(routes, ledger, worker):
+    """GET: 正本の一覧。ワーカーは「git repo である project」しか受け付けないので、
+    何が使えるかを人間が見る口が要る。"""
+    resp = await routes[("GET", "/api/dev/projects")](_request())
+
+    assert resp.status_code == 200
+    assert json.loads(bytes(resp.body))["projects"][0]["project"] == "nous"
+
+
+async def test_projects_post_creates_repo(routes, ledger, worker):
+    resp = await routes[("POST", "/api/dev/projects")](_request({"project": "newproj"}))
+
+    assert resp.status_code == 201
+    assert json.loads(bytes(resp.body))["project"] == "newproj"
+
+
+async def test_projects_post_rejects_invalid_name(routes, ledger, worker, monkeypatch):
+    """名前検査の ValueError は 400。GitFailed だけ捕まえると 500 になって、
+    呼び元は「サーバー障害」と区別できない。"""
+
+    def bad(name):
+        raise ValueError(f"invalid project: {name!r}")
+
+    monkeypatch.setattr(worker, "init_project", bad)
+
+    resp = await routes[("POST", "/api/dev/projects")](_request({"project": "../etc"}))
+
+    assert resp.status_code == 400
