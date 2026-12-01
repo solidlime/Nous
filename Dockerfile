@@ -45,11 +45,13 @@ RUN apt-get update && \
 # ワーカーの workspace と diff の凍結は jj で行う（plans/2026-12-01-s6-4-jj-adoption.md）。
 # musl の単体バイナリなので追加のランタイムは要らない。git は jj の要件
 # （2.42 以上）を満たす版が apt で入る（trixie は 2.47）。
-# pipefail: curl が落ちても tar が空を展開して「成功」するのを防ぐ（Node と同し理由）。
+# pipefail: curl が落ちても tar が空を展開して「成功」するのを防ぐ（Node と同じ理由）。
+# メンバ名は ``./jj``: tarball にディレクトリ階層は無く（中身は ./  ./LICENSE ./jj ./README.md）、
+# ``jj`` を指定すると "tar: jj: Not found in archive" で落ちる——実測。
 ARG JJ_VERSION=0.47.1
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN curl -fsSL "https://github.com/jj-vcs/jj/releases/download/v${JJ_VERSION}/jj-v${JJ_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
-    | tar -xz --strip-components=1 -C /usr/local/bin jj \
+    | tar -xz --strip-components=1 -C /usr/local/bin ./jj \
     && jj --version
 SHELL ["/bin/sh", "-c"]
 

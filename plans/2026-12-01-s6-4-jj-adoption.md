@@ -132,12 +132,17 @@ manager が叩くときは `JJ_CONFIG` を一時ファイルに向け、`user.na
 
 ## 実機で残ること
 
-- **イメージのビルドが未実施**。本ホストに docker CLI が無いので `docker build` を叩けない。
-  Dockerfile の jj 導入（musl tarball + `jj --version`）は CI で初めて通る。
-  失敗しやすいのは `tar --strip-components=1 -C /usr/local/bin jj` のメンバ名で、
-  tarball 内が `jj-v0.47.1-x86_64-unknown-linux-musl/jj` ならこれで正しい。
-- `init_project`（新規 project 作成分）は今回のレビュー対象外で、jj 化していない。
-  既存の `git init` のままで、jj は `start_task` の入口で colocate する。
+- **イメージのビルドは本ホストからは叩けない**（docker CLI なし、gh CLI なし、CI は
+  push 先が main/PR のみ）。代わりに Dockerfile の RUN 行を**同じベースイメージの中で
+  そのまま実行**して確かめた: メンバ名・バイナリ・静的リンク・git の版まで一致。
+  - tarball の中身は `./` `./LICENSE` `./jj` `./README.md`。ディレクトリ階層が無いので
+    `tar -xz --strip-components=1 -C /usr/local/bin jj` は
+    **`tar: jj: Not found in archive` で落ちる**。メンバ名は `./jj` でなければならない。
+    初版の Dockerfile はまさにここを間違えていて、CI で初めて落ちるはずだった。
+  - `jj 0.47.1-d16ee1fc88a72c54142241b079a34bbf3b033bc0`、statically linked。
+  - ベースは `Debian GNU/Linux 13 (trixie)`、git **2.47.3**（要件 2.42.0 を満たす）。
+- `init_project`（新規 project 作成分）は jj 化していない。`git init -b main` のままで、
+  jj は `start_task` の入口で colocate する。
 
 これは「jj を正本にしても、承認機構の git 配管（diff_hash + tree_hash の二重照合）が
 そのまま使える」ことの実証。**jj の diff と git の木が同一**だから、片方で凍結して
