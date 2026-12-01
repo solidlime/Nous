@@ -30,7 +30,12 @@ def render_dashboard(persona: str | None = None) -> str:
             "lucide": "users",
             "label": "エージェント",
             "children": [
-                {"id": "overview", "lucide": "layout-dashboard", "label": "概要", "loader": "Nous.Features.Overview.loadOverview"},
+                {
+                    "id": "overview",
+                    "lucide": "layout-dashboard",
+                    "label": "概要",
+                    "loader": "Nous.Features.Overview.loadOverview",
+                },
                 {"id": "memories", "lucide": "brain", "label": "記憶", "loader": "Nous.Features.Memories.loadMemories"},
                 {
                     "id": "graph",
@@ -144,7 +149,7 @@ def render_dashboard(persona: str | None = None) -> str:
         active_cls = " active" if is_first else ""
         return (
             f'        <section id="tab-{t["id"]}" class="tab-panel parent-panel{active_cls}" role="tabpanel">\n'
-            f'{render_subnav(t, active=t["id"] == first_parent)}\n{inner}\n        </section>'
+            f"{render_subnav(t, active=t['id'] == first_parent)}\n{inner}\n        </section>"
         )
 
     tab_contents = "\n".join(_top(t) for t in tabs)

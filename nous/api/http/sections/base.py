@@ -244,11 +244,7 @@ def render_subnav(tab: dict, active: bool = True) -> str:
     buttons = "\n            ".join(
         _tab_button({**c, "subtab": True}, i == 0 and active) for i, c in enumerate(children)
     )
-    return (
-        '        <div class="subtab-bar" role="tablist">\n            '
-        + buttons
-        + "\n        </div>"
-    )
+    return '        <div class="subtab-bar" role="tablist">\n            ' + buttons + "\n        </div>"
 
 
 # ---------------------------------------------------------------------------
