@@ -27,6 +27,12 @@ function loadAreas() {
   }
 }
 
+// 顔の絵は assets/ に居る分だけ。居ないペルソナは頭文字に落とす（404 を踏ませない）。
+const FACES = ["herta", "ruan-mei", "doll-001", "doll-009", "doll-011", "doll-042", "doll-057"];
+function faceFor(id) {
+  return FACES.includes(id) ? id : "doll-001";
+}
+
 // environment は自由記述（「自室。部屋も外も冷えている。」）。名前を含むかで照合する。
 function areaFor(place, areas) {
   if (!place) return null;
@@ -39,7 +45,8 @@ export async function loadHousing(root) {
   if (!state.personas.length) return render(root, el("p", { class: "muted" }, "ペルソナがまだ無い。"));
 
   const areas = loadAreas();
-  const bg = el("div", { class: "residence" });
+  // 背景はモックと同じ住居画像（assets/ に同梱）。無ければ CSS の単色に落ちる。
+  const bg = el("div", { class: "residence", style: "background-image:url(/static-next/assets/residence.webp)" });
   const actors = el("div", { class: "actors" });
   bg.append(actors);
 
@@ -84,7 +91,7 @@ export async function loadHousing(root) {
           style: `left:${area.left + 3}%;top:${area.top + 6 + offset * 7}%`,
           title: `${id} — ${place}`,
         },
-        el("span", { class: "dot", "aria-hidden": "true" }),
+        el("img", { class: "actor-face", src: `/static-next/assets/char-${faceFor(id)}.webp`, alt: id, loading: "lazy" }),
         el("span", {}, id),
       ),
     );

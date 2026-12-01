@@ -59,6 +59,14 @@ PERSONA_PROMPT_FILE = "APPEND_SYSTEM.md"
 SEED_AGENT_DIR = os.environ.get("NOUS_PI_SEED_AGENT_DIR") or "/home/nous/.pi/agent"
 
 
+class SessionNotRunningError(RuntimeError):
+    """割込み先のセッションが無い(または既に落ちている)。呼び出し側は 409 に写す。"""
+
+    def __init__(self, persona: str) -> None:
+        super().__init__(f"pi rpc session is not running: {persona}")
+        self.persona = persona
+
+
 class DialogResponse:
     """ダイアログへの応答。"""
 
@@ -218,6 +226,32 @@ class PiRpcBridge:
             return False
         fut = sess.dialogs.get(req_id)
         return fut is not None and not fut.done()
+
+    # ── 割込み(steer / follow_up) ───────────────────────────────
+
+    async def steer(self, persona: str, message: str) -> dict[str, Any]:
+        """起動中のターンへ割込みメッセージを注入する(計画書 251-257)。
+
+        Pi の応答は待たない。steer は「応答を待たない非同期」な割込みで、
+        disposition を取れても WebUI の価値は増えない一方、Pi が無応答だと
+        POST が 2 秒吊れる。よって ``{"queued": True}`` を即返す。
+        セッションが無ければ spawn せず SessionNotRunningError(勝手に起こさない)。
+        """
+        return await self._interrupt(persona, message, "steer")
+
+    async def follow_up(self, persona: str, message: str) -> dict[str, Any]:
+        """セッションへ follow-up メッセージを注入する(憑依の注入口)。
+
+        憑依の状態機械(誰が誰を憑依中か・二重憑依の拒否)は未実装(S6-3/S6-4)。
+        """
+        return await self._interrupt(persona, message, "follow_up")
+
+    async def _interrupt(self, persona: str, message: str, command: str) -> dict[str, Any]:
+        sess = self._sessions.get(persona)
+        if sess is None or sess.exited:
+            raise SessionNotRunningError(persona)
+        await self._write(sess, {"id": uuid.uuid4().hex, "type": command, "message": message})
+        return {"queued": True}
 
     # ── プロセス管理 ────────────────────────────────────────────────
 

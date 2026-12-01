@@ -269,3 +269,44 @@ async def chat_dialog(request: Request) -> JSONResponse:
         response = DialogResponse(value=body.get("value"))
     resolved = await get_bridge().submit_dialog(persona, req_id, response)
     return JSONResponse({"resolved": resolved}, status_code=200 if resolved else 404)
+
+
+async def _interrupt(request: Request, command: str) -> JSONResponse:
+    """POST /api/chat/{persona}/{steer|follow_up} — 起動中ターンへの割込み。
+
+    body: ``{"message": str}``。202 ``{"queued": true}`` / 空 message 400 /
+    persona 不在 404 / セッションが動いていない 409(勝手に spawn しない)。
+    """
+    persona, ctx = _resolve_request(request)
+    if not ctx:
+        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, TypeError):
+        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+
+    message = str(body.get("message") or "").strip()
+    if not message:
+        return JSONResponse({"detail": "message is required"}, status_code=400)
+
+    from nous.application.chat.pi_rpc_bridge import SessionNotRunningError, get_bridge
+
+    bridge = get_bridge()
+    try:
+        result = await (bridge.steer(persona, message) if command == "steer" else bridge.follow_up(persona, message))
+    except SessionNotRunningError:
+        return JSONResponse({"detail": "no running turn"}, status_code=409)
+    return JSONResponse(result, status_code=202)
+
+
+async def chat_steer(request: Request) -> JSONResponse:
+    """POST /api/chat/{persona}/steer — 起動中ターンへの割込み指示(計画書 251-257)。"""
+    return await _interrupt(request, "steer")
+
+
+async def chat_follow_up(request: Request) -> JSONResponse:
+    """POST /api/chat/{persona}/follow_up — follow-up 注入の口。
+
+    凭依(possess)の状態機械は未実装(S6-3/S6-4)。ここは注入経路だけ。
+    """
+    return await _interrupt(request, "follow_up")

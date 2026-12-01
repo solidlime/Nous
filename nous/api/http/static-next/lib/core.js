@@ -66,11 +66,12 @@ export const post = (path, body) => api(path, { method: "POST", body: JSON.strin
 // タブを直接開くと state.persona/personas が空（エージェントタブ経由でしか埋まらない）。
 // 先頭のペルソナにフォールバックする。無ければ null。
 export async function ensurePersona() {
-  if (state.persona) return state.persona;
+  // persona が data-persona で埋まっていても一覧は取りに行く（左列の agent-mini が空になる）。
   if (!state.personas.length) {
     const list = await get("/api/personas");
     if (list.ok) state.personas = list.data.personas || [];
   }
+  if (state.persona) return state.persona;
   state.persona = state.personas[0] || null;
   return state.persona;
 }
