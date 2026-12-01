@@ -63,6 +63,11 @@ DEFAULT_INTERVAL_SECONDS = 60
 #: 予算切れでも DONE にせず翌日へ送る（job_id に日付が入らず、閉じると二度と積まれない）。
 INBOX_JOB_KIND = "inbox"
 
+#: 開発ワーカーの依頼ジョブ。**人間が明示的に積んだ仕事**なので、自発活動の設定
+#: （``autonomy_enabled``）にも静穏時間にも従わせない。従わせると、依頼したのに
+#: 永久に走らない（自律が無効な persona では実際にそうなっていた）。
+DEV_JOB_KIND = "dev"
+
 
 #: ジョブの実行内容。``(job) -> 結果`` の同期関数。例外は失敗として台帳に残す。
 Handler = Callable[[dict[str, Any]], Any]
@@ -198,7 +203,9 @@ class SchedulerWorker:
                 )
                 # inbox の配達は自律設定に従わせない。宛先が自分の意志で
                 # 起きた回数と、他人からの相談を1件届けることは別の話。
-                self._assert_awake(str(job["owner_id"]), moment, respect_autonomy=kind != INBOX_JOB_KIND)
+                # dev は人間の依頼なので起こしてよいかの判定を丸ごと飛ばす（上の定数の説明）。
+                if kind != DEV_JOB_KIND:
+                    self._assert_awake(str(job["owner_id"]), moment, respect_autonomy=kind != INBOX_JOB_KIND)
                 result = handler(job)
             except BudgetExceededError as exc:
                 # 予算切れ。その日は諦めて done で閉じる。翌日は on_cycle が
@@ -209,7 +216,9 @@ class SchedulerWorker:
                 # ただし inbox だけは例外。job_id に日付が入らないので、DONE で
                 # 閉じると ``_drain_inbox`` の INSERT OR IGNORE が既存行に当たり、
                 # その相談は二度と起こされない。翌日へ送って落とさない。
-                if kind == INBOX_JOB_KIND:
+                # dev も落とさない。job_id は依頼ごとに一意で、DONE にすると依頼が
+                # 黙って消える（人間は「走った」と思ったまま待ち続ける）。
+                if kind in (INBOX_JOB_KIND, DEV_JOB_KIND):
                     self._defer(job, moment, exc)
                     touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
                     continue

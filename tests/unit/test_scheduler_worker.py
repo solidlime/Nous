@@ -21,7 +21,7 @@ from nous.application.workers.scheduler_worker import (
     register_scheduler_jobs,
     run_once,
 )
-from nous.services.orchestrator import OrchestratorLedger
+from nous.services.orchestrator import DEFAULT_DAILY_TOKENS, OrchestratorLedger
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)
 #: 再帰テスト用。上限に当たらない程度に大きい値。
@@ -393,6 +393,90 @@ def test_inbox_job_closes_after_one_run_and_never_rearms(awake, ledger):
     assert calls == [job_id], f"inbox ジョブが再武装している: {calls}"
     assert ledger.job(job_id)["status"] == JOB_DONE
     assert [w["job_id"] for w in worker.woken].count(job_id) == 1
+
+
+def test_dev_job_runs_even_when_autonomy_is_off(monkeypatch, ledger):
+    """人間が積んだ開発依頼は、自律設定と静穏時間で止めない。
+
+    実機で踏んだ: テストスタックの herta は ``autonomy_enabled`` が偽で、
+    ``/api/dev/task`` で積んだジョブが ``quiet:autonomy disabled`` のまま
+    何時間も pending で残った。依頼は自発活動でも通知でもない。
+    """
+
+    def refuse(self, owner, now, **kwargs):
+        raise QuietHoursError("autonomy disabled")
+
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", refuse)
+    ran: list[str] = []
+    worker = SchedulerWorker(ledger)
+    worker.on("dev", lambda job: ran.append(job["job_id"]) or {"tokens": 1})
+    ledger.add_job("dev:demo:abc", "dev", "herta", target_ref="/tmp/w", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    assert ran == ["dev:demo:abc"], "dev ジョブが自律設定で止められている"
+
+
+def test_inbox_still_respects_quiet_hours(monkeypatch, ledger):
+    """dev の例外を inbox に広げていない（静穏帯に他人の相談で叩き起こさない）。"""
+    seen: list[dict] = []
+
+    def asleep(self, owner, now, **kwargs):
+        seen.append(kwargs)
+        raise QuietHoursError("night")
+
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", asleep)
+    worker = SchedulerWorker(ledger)
+    worker.on("inbox", lambda job: {"action": "replied"})
+    ledger.add_job("inbox:ruan:abc", "inbox", "ruan", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    assert seen and seen[0]["respect_autonomy"] is False, "inbox の既存の扱いが変わっている"
+    assert ledger.job("inbox:ruan:abc")["status"] == JOB_PENDING
+
+
+def test_dev_job_budget_exhaustion_defers_instead_of_closing(awake, ledger):
+    """予算切れで dev 依頼を DONE にしない（依頼が黙って消える）。"""
+    worker = SchedulerWorker(ledger)
+    worker.on("dev", lambda job: {"tokens": 1})
+    ledger.record_usage("herta", tokens=DEFAULT_DAILY_TOKENS)
+    ledger.add_job("dev:demo:zzz", "dev", "herta", target_ref="/tmp/w", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    row = ledger.job("dev:demo:zzz")
+    assert row["status"] == JOB_PENDING, "予算切れで依頼が閉じている"
+    assert row["result_ref"] == "deferred:budget"
+    # 翌日 00:05 は新しい予算窓の先頭。dev は静穏時間を飛ばすので livelock しない。
+    assert row["next_run_at"] == (T0 + timedelta(days=1)).replace(hour=0, minute=5).isoformat()
+
+
+def test_quiet_defer_keeps_dev_pending_at_the_next_cycle(ledger):
+    """busy を「後回し」にしたとき、依頼が PENDING のまま次サイクルへ移ること（60秒）。
+
+    ``_run_dev`` の WorkerBusy は昔 ``{"action": "busy"}`` の**正常結果**で返っていて、
+    run_cycle が成功と見て JOB_DONE で閉じていた（依頼が黙って消える。ルアン・メェイ指摘）。
+    ``QuietHoursError`` に投げ直すことで、ここの分岐に乗って PENDING で残る。
+    """
+
+    def busy_as_deferred(job: dict) -> dict:
+        raise QuietHoursError("worker busy: worker:dev")
+
+    # 静穏時間と自律のゲートは飛ばさせる（dev は元々飛ばすが、この筋書きは busy だけを見たい）。
+    worker = SchedulerWorker(ledger)
+    worker.on("dev", busy_as_deferred)
+    # 予算は残っている（busy で暗礁に乗り上げるだけで、金は使わない）。
+    ledger.add_job("dev:demo:busy", "dev", "herta", target_ref="/tmp/w", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    row = ledger.job("dev:demo:busy")
+    assert row["status"] == JOB_PENDING, "busy で依頼が閉じている"
+    assert row["result_ref"] == "quiet:worker busy: worker:dev"
+    # recur を張らない kind は既定の 60 秒先へ送る（翌日 00:05 ではない）。
+    assert row["next_run_at"] == (T0 + timedelta(seconds=60)).isoformat()
+    assert ledger.usage("herta")["wakeups"] == 0, "後回しなのに起床を使っている"
 
 
 def test_activity_period_does_not_pull_inbox_job(awake, ledger):

@@ -323,6 +323,29 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     return result
 
 
+def _run_dev_job(job: dict) -> dict:
+    """開発ワーカー（S6-4）。1サイクル1依頼、タスク完了で1回だけ承認を積む。
+
+    ``recur`` を張らない。依頼は ``start_task`` が ``kind="dev"`` のジョブを
+    積むので、1件について1回走って閉じれば足りる（activity を流用すると
+    同じ依頼で毎周期 worktree を作り直す）。
+    """
+    from nous.application.workers.scheduler_worker import QuietHoursError
+    from nous.services.dev_worker import WorkerBusy, run_worker
+
+    try:
+        return run_worker(job)
+    except WorkerBusy as exc:
+        # 同時1（計画書 12.5.3）。**正常結果として返してはいけない**。
+        # 返すと run_cycle が「成功」と見て record_usage の末に JOB_DONE で
+        # 閉じ、依頼が黙って消える（人間は走ったと思ったまま待ち続ける）。
+        # QuietHoursError は「失敗ではなく後回し」の既存の口で、PENDING のまま
+        # 次の巡回へ再武装する。lease が明ければそこ走る。
+        logger = get_logger("scheduler")
+        logger.info("dev worker busy: %s", exc)
+        raise QuietHoursError(f"worker busy: {exc}") from exc
+
+
 def _start_scheduler(settings, activity_worker) -> None:
     """Scheduler を起動する（``workers.scheduler_enabled=true`` のときだけ呼ばれる）。
 
@@ -403,24 +426,8 @@ def _start_scheduler(settings, activity_worker) -> None:
     scheduler.recur("activity", timedelta(seconds=lead))
     # inbox は recur を張らない（1件1回で閉じる。上の docstring を参照）。
     scheduler.on("inbox", lambda job: _run_inbox_job(job, scheduler.ledger))
-
-    def _run_dev(job: dict) -> dict:
-        """開発ワーカー（S6-4）。1サイクル1依頼、タスク完了で1回だけ承認を積む。
-
-        ``recur`` を張らない。依頼は ``start_task`` が ``kind="dev"`` のジョブを
-        積むので、1件について1回走って閉じれば足りる（activity を流用すると
-        同じ依頼で毎周期 worktree を作り直す）。
-        """
-        from nous.services.dev_worker import WorkerBusy, run_worker
-
-        try:
-            return run_worker(job)
-        except WorkerBusy as exc:
-            # 同時1（計画書 12.5.3）。休止して次の巡回で再挑戦する。
-            logger.info("dev worker busy: %s", exc)
-            return {"action": "busy", "reason": str(exc)}
-
-    scheduler.on("dev", _run_dev)
+    # dev も recur を張らない（1件1回）。
+    scheduler.on("dev", _run_dev_job)
 
     # 承認の期限切れ（既定 120 秒）は誰も見ていないと溜まる。
     def _expire_approvals() -> int:
