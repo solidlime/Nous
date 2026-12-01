@@ -45,6 +45,19 @@ services:
       NOUS_SANDBOX_ENABLED: "true"
       NOUS_SANDBOX_MANAGER_URL: http://sandbox-manager:8080
       NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
+      # dialog 往復の実測用（S5 フェーズ0）。スタック env は compose で参照しないと
+      # コンテナに渡らないので、ここで明示する（既定は空 = 道具を出さない）。
+      # これを忘れると、スタック env に 1 を入れても /proc/1/environ に現れず、
+      # 「probe が動かない」の原因が env かコードか切り分けられなくなる（実測で踏んだ）。
+      NOUS_PROBE_DIALOG: ${NOUS_PROBE_DIALOG:-}
+      # Scheduler（S6-2）と Inbox の自動処理（S6-3）。既定は本番より小さく。
+      NOUS_WORKERS__SCHEDULER_ENABLED: ${NOUS_WORKERS__SCHEDULER_ENABLED:-false}
+      NOUS_WORKERS__SCHEDULER_DAILY_WAKEUPS: ${NOUS_WORKERS__SCHEDULER_DAILY_WAKEUPS:-24}
+      NOUS_WORKERS__SCHEDULER_DAILY_TOKENS: ${NOUS_WORKERS__SCHEDULER_DAILY_TOKENS:-2000000}
+      NOUS_WORKERS__ACTIVITY_INTERVAL_SECONDS: ${NOUS_WORKERS__ACTIVITY_INTERVAL_SECONDS:-3600}
+      # 開発ワーカー（S6-4）の正本は共有 sandbox の workspace。ホストからは見えないので
+      # e2e はコンテナ内で docker exec して検証する。
+      NOUS_SHARED_ROOT: /data/shared
       LANG: C.UTF-8
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:26262/health"]
