@@ -238,3 +238,64 @@ class SessionManager:
         except Exception as e:
             logger.warning("SessionManager.delete_session failed: %s", e)
             return False
+
+    @staticmethod
+    def _ensure_title_column(db: sqlite3.Connection) -> None:
+        """名前の列を後から足す（既存 DB を壊さない。SQLite に ADD COLUMN IF NOT EXISTS は無い）。
+
+        定数の DDL しか実行しない（外から来る値を SQL に組み立てない）。
+        """  # noqa: S608
+        db.execute(_CHAT_SESSIONS_SCHEMA)
+        cols = {row[1] for row in db.execute("PRAGMA table_info(chat_sessions)")}
+        if "title" not in cols:
+            db.execute("ALTER TABLE chat_sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+
+    @staticmethod
+    def list_sessions(db: sqlite3.Connection, persona: str) -> list[dict]:
+        """セッションを新しい順に返す（#210 C）。messages は載せない（重い）。"""
+        SessionManager._ensure_title_column(db)
+        rows = db.execute(
+            "SELECT session_id, messages, updated_at, title FROM chat_sessions "
+            "WHERE persona=? ORDER BY updated_at DESC",
+            (persona,),
+        ).fetchall()
+        out: list[dict] = []
+        for session_id, messages_raw, updated_at, title in rows:
+            try:
+                msgs = json.loads(messages_raw)
+            except Exception:
+                msgs = []
+            # 旧形式は list[dict]、現行は dict（nodes / active_leaf_id）。
+            if isinstance(msgs, dict):
+                msgs = list(msgs.get("nodes", {}).values())
+            out.append(
+                {
+                    "session_id": session_id,
+                    "updated_at": updated_at,
+                    "count": len(msgs),
+                    "title": title or SessionManager._auto_title(msgs),
+                    "renamed": bool(title),
+                }
+            )
+        return out
+
+    @staticmethod
+    def _auto_title(messages: list) -> str:
+        """先頭の user 発言から名前を作る（自動命名）。"""
+        for m in messages:
+            if isinstance(m, dict) and m.get("role") == "user":
+                text = " ".join(str(m.get("content") or "").split())
+                if text:
+                    return text[:40]
+        return "無題"
+
+    @staticmethod
+    def set_title(db: sqlite3.Connection, persona: str, session_id: str, title: str) -> bool:
+        """改名（title だけ更新する。updated_at は触らない——並び順を変えないため）。"""
+        SessionManager._ensure_title_column(db)
+        cur = db.execute(
+            "UPDATE chat_sessions SET title=? WHERE persona=? AND session_id=?",
+            (title, persona, session_id),
+        )
+        db.commit()
+        return cur.rowcount > 0

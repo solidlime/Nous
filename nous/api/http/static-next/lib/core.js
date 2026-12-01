@@ -62,6 +62,8 @@ async function api(path, init) {
 
 export const get = (path) => api(path);
 export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body ?? {}) });
+export const put = (path, body) => api(path, { method: "PUT", body: JSON.stringify(body ?? {}) });
+export const del = (path) => api(path, { method: "DELETE" });
 
 // タブを直接開くと state.persona/personas が空（エージェントタブ経由でしか埋まらない）。
 // 先頭のペルソナにフォールバックする。無ければ null。

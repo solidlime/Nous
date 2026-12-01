@@ -1,0 +1,220 @@
+/* チャット1件の組み立ての固定（カード #210）。
+ * 「誰の発言か分かる」ことが主目的なので、名前・チップ・状態を先に固定する。
+ */
+import {
+  displayName,
+  faceFor,
+  imagesIn,
+  messageNode,
+  node,
+  resultText,
+  summarizeInput,
+  systemNode,
+  textSegment,
+  thinkingSegment,
+  toolSegment,
+  usageText,
+} from "./chatmsg.js";
+
+describe("faceFor", () => {
+  it("assets に居る絵はそのまま、居ないペルソナは doll-001 に落とす", () => {
+    expect(faceFor("herta")).toBe("herta");
+    expect(faceFor("doll-042")).toBe("doll-042");
+    expect(faceFor("doll-999")).toBe("doll-001");
+    expect(faceFor("")).toBe("doll-001");
+    expect(faceFor(null)).toBe("doll-001");
+  });
+});
+
+describe("displayName", () => {
+  it("既知は日本語名、役割があれば添える", () => {
+    expect(displayName("herta")).toBe("ヘルタ");
+    expect(displayName("herta", "オーケストレーター")).toBe("ヘルタ - オーケストレーター");
+    expect(displayName("doll-011")).toBe("doll-011");
+    expect(displayName("doll-011", "実装")).toBe("doll-011 - 実装");
+  });
+});
+
+describe("node", () => {
+  it("assistant はペルソナ名と顔画像を持つ", () => {
+    const card = node({ persona: "herta", role_: "オーケストレーター" });
+    expect(card.root.querySelector(".chip-name").textContent).toBe("ヘルタ - オーケストレーター");
+    const img = card.root.querySelector("img.chip-face");
+    expect(img.getAttribute("src")).toBe("/static-next/assets/char-herta.webp");
+  });
+
+  it("user は「あなた」と中立アイコン（画像を読みに行かない）", () => {
+    const card = node({ role: "user" });
+    expect(card.root.classList.contains("user")).toBe(true);
+    expect(card.root.querySelector(".chip-name").textContent).toBe("あなた");
+    expect(card.root.querySelector("img.chip-face")).toBeNull();
+    expect(card.root.querySelector(".chip-me")).not.toBeNull();
+  });
+
+  it("状態は data-state とバッジの両方に出る", () => {
+    const card = node({ persona: "herta", state: "streaming" });
+    expect(card.root.getAttribute("data-state")).toBe("streaming");
+    expect(card.root.querySelector(".chip-state").textContent).toBe("応答中");
+    card.setState("error");
+    expect(card.root.getAttribute("data-state")).toBe("error");
+    expect(card.root.querySelector(".chip-state").textContent).toBe("失敗");
+  });
+
+  it("usage が無ければ空、あれば 3 つの数値を出す", () => {
+    const card = node({ persona: "herta" });
+    card.setUsage(null);
+    expect(card.root.querySelector(".chip-usage").textContent).toBe("");
+    card.setUsage({ prompt_tokens: 1200, completion_tokens: 34, total_tokens: 1234 });
+    expect(card.root.querySelector(".chip-usage").textContent).toBe("↑1.2k ↓34 · 1.2k tok");
+  });
+});
+
+describe("usageText", () => {
+  it("input/output の別名も受ける", () => {
+    expect(usageText({ input_tokens: 5, output_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");
+    expect(usageText({})).toBe("");
+    expect(usageText(undefined)).toBe("");
+  });
+});
+
+describe("summarizeInput", () => {
+  it("鍵つきで1行に畳む", () => {
+    expect(summarizeInput({ path: "/a/b", n: 3 })).toBe("path=/a/b, n=3");
+    expect(summarizeInput("plain")).toBe("plain");
+    expect(summarizeInput(null)).toBe("");
+  });
+
+  it("長い値は切る", () => {
+    const s = summarizeInput({ q: "x".repeat(200) });
+    expect(s.length).toBeLessThanOrEqual(120);
+    expect(s.endsWith("…")).toBe(true);
+  });
+});
+
+describe("resultText / imagesIn", () => {
+  it("output/text/content の順に拾い、object は JSON にする", () => {
+    expect(resultText({ output: "ok" })).toBe("ok");
+    expect(resultText({ text: "t" })).toBe("t");
+    expect(resultText("raw")).toBe("raw");
+    expect(resultText({ a: 1 })).toContain('"a":1');
+  });
+
+  it("画像だけの結果は本文を空にする（base64 を矕らさない）", () => {
+    expect(resultText({ images: [{ base64: "AAA" }] })).toBe("");
+    expect(resultText({ images: [{ base64: "AAA" }], output: "saved" })).toBe("saved");
+  });
+
+  it("画像は data URL に正規化する（素体・data URL の両方）", () => {
+    expect(imagesIn({ images: [{ base64: "AAA" }] })).toEqual(["data:image/png;base64,AAA"]);
+    expect(imagesIn({ images: ["data:image/webp;base64=BB"] })).toEqual([
+      "data:image/webp;base64=BB",
+    ]);
+    expect(imagesIn({ images: [] })).toEqual([]);
+    expect(imagesIn("x")).toEqual([]);
+  });
+});
+
+describe("textSegment / thinkingSegment", () => {
+  it("text は Markdown を通す", () => {
+    const seg = textSegment("**強い** と `code`");
+    expect(seg.querySelector("strong").textContent).toBe("強い");
+    expect(seg.querySelector("code").textContent).toBe("code");
+  });
+
+  it("thinking は既定で畳まれている（open 属性を付けない）", () => {
+    const seg = thinkingSegment("考えた");
+    expect(seg.root.tagName).toBe("DETAILS");
+    expect(seg.root.hasAttribute("open")).toBe(false);
+    expect(seg.root.querySelector("summary").textContent).toBe("思考");
+  });
+});
+
+describe("toolSegment", () => {
+  it("実行中は … で、成否と所要時間が後から入る", () => {
+    const card = toolSegment({ name: "bash", input: { cmd: "ls" } });
+    expect(card.root.querySelector(".tool-name").textContent).toBe("bash");
+    expect(card.root.querySelector(".tool-args").textContent).toBe("cmd=ls");
+    expect(card.root.querySelector(".tool-state").textContent).toBe("…");
+    card.settle(true, { output: "a\nb" });
+    expect(card.root.classList.contains("ok")).toBe(true);
+    expect(card.root.querySelector(".tool-state").textContent).toBe("✓");
+    expect(card.root.querySelector(".tool-took").textContent).toMatch(/\d+(ms|s)/);
+    expect(card.root.querySelector(".tool-out").textContent).toBe("a\nb");
+  });
+
+  it("失敗は ✕ と err クラス、中断も ✕", () => {
+    const card = toolSegment({ name: "bash" });
+    card.settle(false, { error: "boom" });
+    expect(card.root.querySelector(".tool-state").textContent).toBe("✕");
+    expect(card.root.classList.contains("err")).toBe(true);
+    const abandoned = toolSegment({ name: "bash" });
+    abandoned.abandon();
+    expect(abandoned.root.querySelector(".tool-took").textContent).toBe("中断");
+  });
+
+  it("結果が画像ならインラインで並べ、本文には出さない", () => {
+    const card = toolSegment({ name: "image_generate" });
+    card.settle(true, { images: [{ base64: "AAA" }] });
+    const imgs = card.root.querySelectorAll("img.tool-img");
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].getAttribute("src")).toBe("data:image/png;base64,AAA");
+  });
+});
+
+describe("messageNode", () => {
+  it("segments があれば順序どおりに組み立てる（thinking → tool_call → text）", () => {
+    const n = messageNode(
+      {
+        role: "assistant",
+        content: "本文",
+        segments: [
+          { type: "thinking", content: "考え" },
+          { type: "tool_call", name: "bash", input: { cmd: "ls" }, id: "t1" },
+          { type: "text", content: "**本文**" },
+        ],
+      },
+      { persona: "herta" },
+    );
+    expect(n.querySelector(".seg-think")).not.toBeNull();
+    expect(n.querySelector(".seg-tool .tool-name").textContent).toBe("bash");
+    expect(n.querySelector(".seg-text strong").textContent).toBe("本文");
+  });
+
+  it("segments が無い履歴は content を本文にする", () => {
+    const n = messageNode({ role: "assistant", content: "素の本文" }, { persona: "herta" });
+    expect(n.querySelector(".seg-text").textContent).toBe("素の本文");
+    expect(n.querySelector(".chip-name").textContent).toBe("ヘルタ");
+  });
+
+  it("単独の tool_result セグメントも内容を捨てない", () => {
+    const n = messageNode(
+      {
+        role: "assistant",
+        segments: [{ type: "tool_result", name: "bash", result: { output: "hi" }, id: "t1" }],
+      },
+      { persona: "herta" },
+    );
+    expect(n.querySelector(".tool-out").textContent).toBe("hi");
+  });
+
+  it("usage はチップに出すが、履歴に無ければ空", () => {
+    const withUsage = messageNode({
+      role: "assistant",
+      content: "x",
+      usage: { prompt_tokens: 10, completion_tokens: 2 },
+    });
+    expect(withUsage.querySelector(".chip-usage").textContent).toBe("↑10 ↓2 · 12 tok");
+    const none = messageNode({ role: "assistant", content: "x" });
+    expect(none.querySelector(".chip-usage").textContent).toBe("");
+  });
+});
+
+describe("systemNode", () => {
+  it("テキストをそのまま出し、kind をクラスに足す", () => {
+    const n = systemNode("切替", "me");
+    expect(n.className).toBe("msg sys sysmsg me");
+    expect(n.classList.contains("msg")).toBe(true); // 旧セレクタ .msg.sys
+    expect(n.classList.contains("sysmsg")).toBe(true);
+    expect(n.textContent).toBe("切替");
+  });
+});

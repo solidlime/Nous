@@ -28,6 +28,8 @@ from nous.api.http.routers.chat.chat_management import (  # noqa: F401
 from nous.api.http.routers.chat.chat_messages import (  # noqa: F401
     delete_chat_session,
     get_chat_session,
+    list_chat_sessions,
+    rename_chat_session,
     rollback_chat_session,
     update_chat_message,
 )
@@ -57,7 +59,9 @@ def register_chat_routes(mcp) -> None:
     mcp.custom_route("/api/chat/{persona}/follow_up", methods=["POST"])(chat_follow_up)
     mcp.custom_route("/api/chat/{persona}/layout", methods=["GET"])(get_chat_layout)
     mcp.custom_route("/api/chat/{persona}/commitments", methods=["GET"])(get_chat_commitments)
+    mcp.custom_route("/api/chat/{persona}/sessions", methods=["GET"])(list_chat_sessions)
     mcp.custom_route("/api/chat/{persona}/sessions/{session_id}", methods=["GET"])(get_chat_session)
+    mcp.custom_route("/api/chat/{persona}/sessions/{session_id}/title", methods=["PUT"])(rename_chat_session)
     mcp.custom_route("/api/chat/{persona}/sessions/{session_id}", methods=["DELETE"])(delete_chat_session)
     mcp.custom_route("/api/chat/{persona}/sessions/{session_id}/messages/{msg_id}", methods=["PUT"])(
         update_chat_message

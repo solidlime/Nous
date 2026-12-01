@@ -174,16 +174,71 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .sess.active, .sess:hover { background: #1a2030; color: var(--fg); }
 
+.chat-to { display: flex; align-items: center; gap: 6px; margin-right: 4px; white-space: nowrap; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .status { font-size: 12px; }
 
-.msgs { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
+/* チャットだけは枠の中でスクロールさせる（他タブはページごと流れるままにしたいので
+   .dbody 全体は変えない）。高さを縛るのが目的。 */
+#dock-chat { flex: 1 1 0; min-height: 0; backdrop-filter: none; }
+/* backdrop-filter を外す。中で 7万px のスクロールをさせると、ブラーの合成が
+   毎フレーム走って 1000件のスクロールが p50 82ms まで落ちた（外すと 16.6ms、実測）。
+   背景色は残るので見た目の差は小さい。 */
+#dock-chat .dbody { flex: 1; min-height: 0; overflow: hidden; display: flex; }
+.chat-pane { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.msgs { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
+/* 底の番人。見えているかどうかだけを見る（scrollHeight の読み取りはスクロール毎の
+   強制レイアウトになるので、それを避けるための1pxの要素）。 */
+.msgs-end { flex: none; height: 1px; }
+/* スクロール箱の外に置く（中に置くと中身と一緒に流れる）。コンポーザの上に浮かせる。 */
+.jump-latest { position: absolute; right: 16px; bottom: 72px; z-index: 2; box-shadow: 0 2px 10px #0008; }
 
-.msg { display: flex; flex-direction: column; gap: 2px; }
-.msg-role { font-size: 11px; color: var(--muted); }
-.msg-body { white-space: pre-wrap; word-break: break-word; padding: 8px 12px; border-radius: 10px; background: #171c28; }
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.msg.user { align-items: flex-end; }
+
+/* キャラチップ（#210）。名前と顔を出さないと、人形が2体以上居た時点で読めない。 */
+.msg-chip { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.chip-face { width: 22px; height: 22px; border-radius: 50%; object-fit: cover; background: #202634; flex: none; }
+.chip-me { display: grid; place-items: center; font-size: 10px; color: var(--fg); background: #24304a; }
+.chip-name { color: var(--fg); font-weight: 600; }
+.chip-state { padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); font-size: 10px; }
+.chip-usage { font-size: 10px; opacity: .75; }
+
+.msg.state-streaming .chip-state { border-color: var(--accent); color: var(--accent); }
+.msg.state-error .chip-state, .msg.state-interrupted .chip-state { border-color: var(--bad); color: var(--bad); }
+.msg.state-awaiting .chip-state { border-color: #c9a227; color: #c9a227; }
+
+.msg-body { word-break: break-word; padding: 8px 12px; border-radius: 10px; background: #171c28; display: flex; flex-direction: column; gap: 8px; }
 .msg.user .msg-body { background: #1d2740; }
-.msg.err .msg-body { background: #2a1618; color: var(--bad); }
+.msg.state-error .msg-body { background: #2a1618; color: var(--bad); }
+
+/* セグメント。text だけは余白を詰める（Markdown の段落間隔と二重になるため）。 */
+.seg { min-width: 0; }
+.seg-text > :first-child { margin-top: 0; }
+.seg-text > :last-child { margin-bottom: 0; }
+.seg-text.streaming { white-space: pre-wrap; }
+
+.seg-think { border-left: 2px solid var(--line); padding-left: 8px; }
+.seg-think > summary { cursor: pointer; font-size: 11px; color: var(--muted); }
+.think-body { color: var(--muted); font-size: 12px; margin-top: 4px; }
+
+.seg-tool { border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: #12161f; font-size: 12px; }
+.seg-tool.ok { border-color: #2e5a3a; }
+.seg-tool.err { border-color: var(--bad); }
+.tool-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tool-state { width: 1em; flex: none; }
+.tool-name { font-family: var(--mono, monospace); color: var(--accent); }
+.tool-args { color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-took { color: var(--muted); font-size: 11px; }
+.tool-out { margin: 6px 0 0; max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: 11px; color: var(--muted); }
+.tool-images { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.tool-img { max-width: min(320px, 100%); border-radius: 6px; }
+
+.sysmsg, .msg.sys { align-self: center; font-size: 11px; color: var(--muted); padding: 2px 8px; }
 
 .composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .composer-input {
@@ -406,3 +461,44 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .tl-time{margin-left:auto;font-size:11px;opacity:.6;}
 .tl-body{margin-top:4px;font-size:13px;white-space:pre-wrap;word-break:break-word;}
 .tl-children{margin-top:2px;}
+
+
+/* 開発ドックは画面の高さに収める（#210）。収めないと中央のチャットが内容の高さで
+   膨らみ、スクロール箱が消えて「行が増えるだけ」になる。ドックを持つパネルだけを
+   高さ連鎖に載せ、他のタブ（ページごと流れる）は今まで通りにする。 */
+#app.nous-shell { height: 100vh; display: flex; flex-direction: column; }
+#app.nous-shell > main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#app.nous-shell .panel:has(.dock) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#app.nous-shell .dock { flex: 1; min-height: 0; }
+
+/* ---- Markdown（#210 A）。markdown.js が出す md-* に色と間隔を与える。
+   ここが無いと表の罫線もコードの地も出ず、「生テキストと変わらない」に見える。 ---- */
+.md-h { margin: 10px 0 6px; line-height: 1.35; font-size: 15px; color: var(--fg); }
+.md-h + .md-h { margin-top: 6px; }
+.md-list { margin: 6px 0; padding-left: 20px; }
+.md-list li { margin: 2px 0; }
+.md-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 1px 4px; border-radius: 4px; background: #0d1119; border: 1px solid var(--line); }
+.md-pre { position: relative; margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: #0d1119; border: 1px solid var(--line); overflow: auto; }
+.md-pre code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; white-space: pre; }
+.md-lang { position: absolute; top: 2px; right: 6px; font-size: 10px; color: var(--muted); text-transform: lowercase; }
+.md-table { border-collapse: collapse; font-size: 12.5px; }
+.md-table th, .md-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
+.md-table th { background: #1b2130; font-weight: 600; }
+.md-scroll { overflow: auto; margin: 8px 0; }
+.md-quote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
+.md-hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+.md-p { margin: 6px 0; }
+.md-a { color: var(--accent); }
+/* 宛先バッジ（#210 B）。コンポーザの左に、話している人格の顔と名前を固定で置く。 */
+.chat-to { display: inline-flex; align-items: center; gap: 6px; flex: none; padding-right: 8px; border-right: 1px solid var(--line, #2a2a35); }
+.chat-to .chip-face { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; }
+.chat-to .chip-name { font-size: 12px; color: var(--fg-dim, #a0a0b0); white-space: nowrap; }
+.follow-btn { flex: none; }
+/* セッション棚（#210 C）。 */
+.sess-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.sess-mini { display: flex; gap: 4px; align-items: flex-start; }
+.sess-mini .sess-go { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-mini .btn.tiny { flex: none; font-size: 11px; padding: 2px 6px; }
+.sess-mini.active .sess-go b { color: var(--fg, #e6e6f0); }
+.branch-btn { align-self: flex-end; margin-top: 2px; font-size: 11px; padding: 1px 6px; opacity: .55; }
+.branch-btn:hover { opacity: 1; }

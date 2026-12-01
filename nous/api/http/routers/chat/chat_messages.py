@@ -291,3 +291,53 @@ async def rollback_chat_session(request: Request) -> JSONResponse:
     if "error" in result:
         return JSONResponse(result, status_code=404)
     return JSONResponse(result)
+
+
+# ── セッション一覧と名前（#210 C） ─────────────────────────────
+
+
+def _session_title(messages: list[dict]) -> str:
+    """先頭の user 発言から名前を作る（自動命名）。空なら「無題」。"""
+    for m in messages:
+        if m.get("role") == "user":
+            text = " ".join(str(m.get("content") or "").split())
+            if text:
+                return text[:40]
+    return "無題"
+
+
+async def list_chat_sessions(request: Request) -> JSONResponse:
+    """GET /api/chat/{persona}/sessions — 一覧（新しい順）。
+
+    名前は保存せずに先頭発言から導く（自動命名）。改名したいときだけ
+    `PUT .../title` で上書きし、chat_sessions.title に持つ。
+    """
+    persona, ctx = _resolve_request(request)
+    if not ctx:
+        return JSONResponse({"error": "Persona not found"}, status_code=404)
+    from nous.application.chat.session_store import SessionManager
+
+    db = ctx.connection.get_memory_db()
+    return JSONResponse({"sessions": SessionManager.list_sessions(db, persona)})
+
+
+async def rename_chat_session(request: Request) -> JSONResponse:
+    """PUT /api/chat/{persona}/sessions/{session_id}/title — 改名（title だけ）。"""
+    persona, ctx = _resolve_request(request)
+    if not ctx:
+        return JSONResponse({"error": "Persona not found"}, status_code=404)
+    session_id = request.path_params.get("session_id", "")
+    if not session_id:
+        return JSONResponse({"error": "session_id required"}, status_code=400)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "invalid JSON"}, status_code=400)
+    title = " ".join(str(body.get("title") or "").split())[:80]
+    if not title:
+        return JSONResponse({"error": "title required"}, status_code=400)
+    from nous.application.chat.session_store import SessionManager
+
+    db = ctx.connection.get_memory_db()
+    SessionManager.set_title(db, persona, session_id, title)
+    return JSONResponse({"session_id": session_id, "title": title})

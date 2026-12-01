@@ -9,7 +9,18 @@ import {
   shortHash,
   STATUS_LABEL,
 } from "../lib/approvalqueue.js";
-import { el, ensurePersona, get, post, refresh, state } from "../lib/core.js";
+import { del, el, ensurePersona, get, post, put, refresh, state } from "../lib/core.js";
+import {
+  faceFor,
+  displayName,
+  messageNode,
+  node,
+  streamingTextSegment,
+  stripAnsi,
+  systemNode,
+  thinkingSegment,
+  toolSegment,
+} from "../lib/chatmsg.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
 import { isAbsent, setHeaderStatus, setSseState } from "../lib/shell.js";
@@ -35,25 +46,19 @@ const DOCK = {
   ],
 };
 
-// 改訂18: statusText には ANSI が混ざる。表示前に剥がす。
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
-const stripAnsi = (t) => String(t ?? "").replace(ANSI, "");
+// 改訂18: statusText には ANSI が混ざる。表示前に剥がす（chatmsg.js の実装を共有）。
 
 function sessionId() {
   return state.session || "main";
 }
 
-function bubble(msg) {
-  return el(
-    "div",
-    { class: `msg ${msg.role}` },
-    el(
-      "div",
-      { class: "msg-role" },
-      msg.role === "user" ? "あなた" : "エージェント",
-    ),
-    el("div", { class: "msg-body" }, msg.content ?? ""),
-  );
+function bubbleSpeaker(persona) {
+  const hit = (state.personas || []).find((p) => (typeof p === "string" ? p === persona : p.id === persona));
+  return { persona, role_: (hit && typeof hit === "object" ? hit.role : "") || "" };
+}
+
+function bubble(msg, persona) {
+  return messageNode(msg, bubbleSpeaker(persona));
 }
 
 async function loadHistory(persona) {
@@ -100,23 +105,126 @@ function agentsPanel(persona) {
 }
 
 function sessionsPanel(persona) {
-  return el(
-    "div",
-    {},
-    el(
-      "div",
-      { class: "sess-mini" },
-      el("b", {}, sessionId()),
-      ` ${persona} — 現在のセッション`,
-      el("span", { class: "badge g" }, "running"),
-    ),
-    // セッション一覧 API はまだ無い（ブリッジは main 固定）。あるように見せない。
-    el(
-      "p",
-      { class: "muted", style: "font-size:12px;margin-top:8px" },
-      "複数セッションの一覧は S6 で繋ぐ。",
-    ),
+  const box = el("div", { class: "sess-list" });
+  const note = el("p", { class: "muted", style: "font-size:12px" }, "読み込み中…");
+  box.append(note);
+
+  const load = async () => {
+    const res = await get(`/api/chat/${encodeURIComponent(persona)}/sessions`);
+    box.replaceChildren();
+    if (!res.ok) {
+      box.append(el("p", { class: "muted" }, `一覧を取れない: ${res.error}`));
+      return;
+    }
+    const rows = res.data.sessions || [];
+    if (!rows.length) box.append(el("p", { class: "muted" }, "まだセッションが無い。"));
+    for (const s of rows) {
+      const isCur = s.session_id === sessionId();
+      const row = el(
+        "div",
+        { class: `sess-mini${isCur ? " active" : ""}`, "data-session": s.session_id },
+        el(
+          "button",
+          {
+            class: "sess-go",
+            type: "button",
+            title: s.updated_at,
+            onclick: () => {
+              if (isCur) return;
+              state.session = s.session_id;
+              refresh();
+            },
+          },
+          el("b", {}, s.title),
+          el("span", { class: "muted" }, ` ${s.count}件`),
+          isCur ? el("span", { class: "badge g" }, "表示中") : null,
+        ),
+        el(
+          "button",
+          {
+            class: "btn ghost tiny",
+            type: "button",
+            title: "名前を変える",
+            onclick: async () => {
+              const next = window.prompt("新しい名前", s.title);
+              if (!next) return;
+              const r = await put(
+                `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}/title`,
+                { title: next },
+              );
+              if (r.ok) await load();
+              else sysmsg(`改名に失敗: ${r.error}`);
+            },
+          },
+          "改名",
+        ),
+        el(
+          "button",
+          {
+            class: "btn ghost tiny",
+            type: "button",
+            title: "JSON で保存する",
+            onclick: () => exportSession(persona, s.session_id),
+          },
+          "保存",
+        ),
+        el(
+          "button",
+          {
+            class: "btn ghost tiny danger",
+            type: "button",
+            title: "削除する",
+            onclick: async () => {
+              if (!window.confirm(`「${s.title}」を消す？`)) return;
+              const r = await del(
+                `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}`,
+              );
+              if (!r.ok) {
+                sysmsg(`削除に失敗: ${r.error}`);
+                return;
+              }
+              if (isCur) state.session = "main";
+              refresh();
+            },
+          },
+          "削除",
+        ),
+      );
+      box.append(row);
+    }
+    box.append(
+      el(
+        "button",
+        {
+          class: "btn ghost",
+          type: "button",
+          onclick: () => {
+            state.session = `s${Date.now().toString(36)}`;
+            refresh();
+          },
+        },
+        "+ 新しい会話",
+      ),
+    );
+  };
+  load();
+  return box;
+}
+
+// エクスポートはブラウザ側でやる（サーバーに口を増やさない）。
+async function exportSession(persona, id) {
+  const res = await get(
+    `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(id)}`,
   );
+  if (!res.ok) {
+    sysmsg(`保存に失敗: ${res.error}`);
+    return;
+  }
+  const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = el("a", { href: url, download: `${persona}-${id}.json` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 let livePending = null; // このモジュールが開いている購読（再入時に自分で閉じる）
@@ -284,6 +392,23 @@ export async function loadDev(root, ctx) {
     placeholder: "メッセージ（Ctrl+Enter で送信）",
   });
   const sendBtn = el("button", { class: "btn", type: "button" }, "送信");
+  // 送り先を常に出す（#210 B）。ペルソナが複数居ると、どの人格に話しているかが
+  // 画面のどこにも無かった。顔と名前をコンポーザの隣に固定して置く。
+  const toBadge = el("span", { class: "chat-to" });
+  { 
+    const who = (state.personas || []).find((p) =>
+      typeof p === "string" ? p === persona : p.id === persona,
+    );
+    const role = who && typeof who === "object" ? who.role : "";
+    toBadge.append(
+      el("img", {
+        class: "chip-face",
+        src: `/static-next/assets/char-${faceFor(persona)}.webp`,
+        alt: "",
+      }),
+      el("span", { class: "chip-name" }, displayName(persona, role)),
+    );
+  }
   // 起動中プロセスへの割込み。走っているターンが無ければ 409 で断られる。
   const steerBtn = el(
     "button",
@@ -308,42 +433,108 @@ export async function loadDev(root, ctx) {
   const dlgHost = el("div", { class: "dlg-host" });
   const banner = el("div", { class: "possess-banner" });
 
-  let streaming = null;
   const answered = new Set(); // 応答済みダイアログ id（epoch 全量再生で蘇るのを弾く）
 
   const sysmsg = (text, cls = "glass") => {
-    log.append(el("div", { class: `msg sys ${cls}` }, text));
-    log.scrollTop = log.scrollHeight;
+    log.append(systemNode(text, cls));
+    follow();
   };
 
   // ---- 受信。1イベント = 1 DOM 更新。 ----
+  // ターンの中身（本文・思考・ツール）は「ターン枠」に積む。枠を毎回作り直さないので
+  // スクロールは飛ばず、ツール結果は id で呼び出し側に戻せる。
+  let turn = null;
+  let textSeg = null;
+  let thinkSeg = null;
+  const tools = new Map(); // tool_call id → カード
+
+  const openTurn = () => {
+    const card = node({ ...bubbleSpeaker(persona), state: "streaming" });
+    log.append(card.root);
+    turn = card;
+    textSeg = null;
+    thinkSeg = null;
+    tools.clear();
+    return card;
+  };
+
+  const ensureText = () => {
+    if (!turn) openTurn();
+    if (!textSeg) {
+      textSeg = streamingTextSegment();
+      turn.body.append(textSeg.root);
+    }
+    return textSeg;
+  };
+
+  const closeTurn = (state) => {
+    if (!turn) return;
+    textSeg?.finalize();
+    for (const card of tools.values()) if (!card.settled) card.abandon();
+    turn.setState(state);
+    turn = null;
+    textSeg = null;
+    thinkSeg = null;
+    tools.clear();
+  };
+
   const onEvent = (evt) => {
     switch (evt.type) {
       case "turn_started":
+        closeTurn("done");
         if (evt.user_message)
-          log.append(bubble({ role: "user", content: evt.user_message }));
-        streaming = bubble({ role: "assistant", content: "" });
-        log.append(streaming);
+          log.append(messageNode({ role: "user", content: evt.user_message }, { persona }));
+        openTurn();
         status.textContent = "応答中…";
         setHeaderStatus("応答中…");
         break;
       case "text_delta":
-        if (!streaming) {
-          streaming = bubble({ role: "assistant", content: "" });
-          log.append(streaming);
-        }
-        streaming.lastElementChild.textContent += evt.content || "";
+        ensureText().append(evt.content || "");
         break;
       case "thinking_delta":
+        if (!turn) openTurn();
+        if (!thinkSeg) {
+          thinkSeg = thinkingSegment();
+          // 思考は本文の前に置く（後段の text が append されるので、先頭に挿す）。
+          turn.body.prepend(thinkSeg.root);
+        }
+        thinkSeg.append(evt.content || "");
         break;
+      case "tool_call": {
+        if (!turn) openTurn();
+        // 本文の途中でツールが動いたら、そこで本文を区切る（順序を保つため）。
+        textSeg?.finalize();
+        textSeg = null;
+        const card = toolSegment({ name: evt.name, input: evt.input, id: evt.id });
+        tools.set(String(evt.id || ""), card);
+        turn.body.append(card.root);
+        break;
+      }
+      case "tool_result": {
+        const card = tools.get(String(evt.id || ""));
+        const ok = !(evt.result && typeof evt.result === "object" && evt.result.error);
+        if (card) {
+          card.settle(ok, evt.result);
+        } else if (turn) {
+          // 呼び出しを受け取っていない（別セッション・再接続）。結果だけ出す。
+          const solo = toolSegment({ name: evt.name, input: null, id: evt.id });
+          solo.settle(ok, evt.result);
+          turn.body.append(solo.root);
+        }
+        break;
+      }
       case "dialog_request":
         showDialog(evt);
         break;
       case "approval_requested":
+        if (turn) turn.setAwaiting("承認待ち");
         showApproval(evt);
         break;
       case "done":
-        streaming = null;
+        if (turn) {
+          if (evt.usage) turn.setUsage(evt.usage);
+          closeTurn("done");
+        }
         status.textContent = "待機";
         setHeaderStatus("待機");
         break;
@@ -352,14 +543,14 @@ export async function loadDev(root, ctx) {
         status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
         break;
       case "error":
-        streaming = null;
+        closeTurn("error");
         status.textContent = "エラー";
-        log.append(el("div", { class: "msg err" }, evt.message || "エラー"));
+        log.append(systemNode(evt.message || "エラー", "err"));
         break;
       default:
         break;
     }
-    log.scrollTop = log.scrollHeight;
+    follow();
     if (evt.type === "turn_status") setHeaderStatus(status.textContent);
   };
 
@@ -546,10 +737,40 @@ export async function loadDev(root, ctx) {
     );
   }
 
+  // 入力履歴（#210 B）。シェルと違って、行頭/行末の上下で過去の送信문を呼び戻す。
+  const sentLog = [];
+  let cursor = -1;
+  const remember = (text) => {
+    if (!text) return;
+    if (sentLog[sentLog.length - 1] !== text) sentLog.push(text);
+    cursor = -1;
+  };
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (!sentLog.length) return;
+    const atStart = input.selectionStart === 0;
+    const atEnd = input.selectionStart === input.value.length;
+    // 履歴をたどっている間はケアット位置を見ない（代入直後は常に末尾にあるため）
+    if (cursor < 0) {
+      if (e.key === "ArrowUp" && !atStart) return;
+      if (e.key === "ArrowDown" && !atEnd) return;
+    }
+    e.preventDefault();
+    if (e.key === "ArrowUp") cursor = cursor < 0 ? sentLog.length - 1 : Math.max(0, cursor - 1);
+    else cursor = cursor < 0 ? -1 : cursor + 1;
+    if (cursor < 0) {
+      input.value = "";
+    } else {
+      input.value = sentLog[cursor] ?? "";
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  });
+
   const send = async () => {
     const message = input.value.trim();
     if (!message) return;
     input.value = "";
+    remember(message);
     const res = await post(`/api/chat/${encodeURIComponent(persona)}`, {
       message,
       session_id: sessionId(),
@@ -566,6 +787,40 @@ export async function loadDev(root, ctx) {
     }
   };
   sendBtn.onclick = send;
+
+  // 送信・停止・steer・follow-up の使い分け（#210 B）。
+  // 停止はサーバーに口が無い（転送中のターンを取り消す API が無い）ので押させない。
+  // 代わりに follow-up を出す——走っているターンが終わった後に続けて渡る。
+  const followBtn = el(
+    "button",
+    {
+      class: "btn ghost follow-btn",
+      type: "button",
+      title: "走っているターンが終わった後に続けて渡す",
+    },
+    "follow-up",
+  );
+  followBtn.onclick = async () => {
+    const text = input.value.trim();
+    if (!text) {
+      sysmsg("follow-up する文を入れてから押す。");
+      return;
+    }
+    const res = await post(`/api/chat/${encodeURIComponent(persona)}/follow_up`, {
+      message: text,
+    });
+    if (res.ok) {
+      input.value = "";
+      remember(text);
+      sysmsg(`follow-up を積んだ: ${text}`);
+    } else {
+      sysmsg(
+        res.status === 409
+          ? "走っているターンが無い（follow-up は応答中だけ効く）。"
+          : `follow-up に失敗: ${res.error}`,
+      );
+    }
+  };
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) send();
   });
@@ -596,14 +851,46 @@ export async function loadDev(root, ctx) {
   possessBtn.onclick = () =>
     sysmsg("憑依は未実装（サーバー側の状態機械が無い。S6-3/S6-4）。");
 
+  // 最新へ追従。ユーザーが上に遡って読んでいる間は掴まない（#210 A のスクロール追従）。
+  // 「底に居るか」はセンチネルの可視性で見る。scrollHeight をスクロール毎に読むと
+  // その場でレイアウトを取り直すことになり、1000件で 1フレーム 80ms 台まで落ちた（実測）。
+  let pinned = true;
+  const endMark = el("div", { class: "msgs-end", "aria-hidden": "true" });
+  const jumpBtn = el(
+    "button",
+    {
+      class: "btn ghost jump-latest",
+      type: "button",
+      hidden: true,
+      onclick: () => {
+        pinned = true;
+        jumpBtn.hidden = true;
+        log.scrollTop = log.scrollHeight;
+      },
+    },
+    "最新へ ↓",
+  );
+  new IntersectionObserver(
+    ([e]) => {
+      pinned = e.isIntersecting;
+      jumpBtn.hidden = pinned;
+    },
+    { root: log, rootMargin: "0px 0px 32px 0px" },
+  ).observe(endMark);
+  log.append(endMark);
+  const follow = () => {
+    if (pinned) log.scrollTop = log.scrollHeight;
+  };
+
   const chatPanel = el(
     "div",
     { class: "chat-pane" },
     el("header", { class: "chat-head" }, el("strong", {}, persona), status),
     banner,
     log,
+    jumpBtn,
     dlgHost,
-    el("div", { class: "chat-input" }, input, sendBtn, steerBtn, possessBtn),
+    el("div", { class: "chat-input" }, toBadge, input, sendBtn, followBtn, steerBtn, possessBtn),
   );
 
   mountDock(
@@ -623,7 +910,40 @@ export async function loadDev(root, ctx) {
     DOCK,
   );
 
-  for (const m of await loadHistory(persona)) log.append(bubble(m));
+  // 分岐（#210 C）。pi-web の "Edit from here" は木の active_leaf を戻すだけで済む
+  // （ロールバックは非破壊で、ノードを消さない）。各行の右に小さく置く。
+  const branchFrom = async (msg) => {
+    if (!msg?.id) return;
+    const res = await post(
+      `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(sessionId())}/rollback`,
+      { from_id: msg.id },
+    );
+    if (res.ok) {
+      sysmsg(`ここから分岐した（以降は送り直しになる）。`);
+      state.session = sessionId(); // 同じセッションのまま
+      refresh();
+    } else {
+      sysmsg(`分岐に失敗: ${res.error}`);
+    }
+  };
+  const withBranch = (node, msg) => {
+    if (!msg?.id || msg.role === "user") return node;
+    node.append(
+      el(
+        "button",
+        {
+          class: "btn ghost tiny branch-btn",
+          type: "button",
+          title: "この発言の前で分岐する（以降を送り直す）",
+          onclick: () => branchFrom(msg),
+        },
+        "ここから分岐",
+      ),
+    );
+    return node;
+  };
+
+  for (const m of await loadHistory(persona)) log.append(withBranch(bubble(m, persona), m));
   log.scrollTop = log.scrollHeight;
   status.textContent = "待機";
 
