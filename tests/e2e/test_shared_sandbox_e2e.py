@@ -18,6 +18,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 MANAGER = (os.environ.get("NOUS_E2E_MANAGER_URL") or "http://127.0.0.1:18081").rstrip("/")
 TOKEN = os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", "")
@@ -229,9 +230,52 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
             text[-200:],
         )
 
+        # --- 3体以上でも同じ規則で回る（actor は固定2名ではない）
+        # 台帳の採番と lease はアクター数に依存しない。3人目を足しても
+        # 「1体だけ勝つ」が保たれることだけを見る（uid 採番は 3 体目で検証済み）。
+        trio = (ACTOR_A, ACTOR_B, "doll03")
+        contended = f"worktree:e2e-trio-{stamp}"
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            trio_res = list(pool.map(lambda who: (who, *acquire(contended, who, ttl=30)), trio))
+        winners = [who for who, code, body in trio_res if code == 200 and body.get("status") == "ok"]
+        for _, _, body in trio_res:
+            if isinstance(body.get("lease_id"), str):
+                leases.append(body["lease_id"])
+        check("3体では 1体だけが lease を取る", len(winners) == 1, f"winners={winners}")
+        check(
+            "負けた2体は 409 に保持者名を貰う",
+            all(
+                code == 409 and body.get("held_by") == winners[0] for who, code, body in trio_res if who not in winners
+            ),
+            trio_res,
+        )
+
+        # lease は actor に束縛される（他人の lease_id を借りても exec できない）。
+        # 一方でファイルの所有は強制しない：共有開発領域は group で共有し、排他だけを
+        # lease が担う。ここを ACL で塞ぐと、作者→レビュアーの受け渡しが動かなくなる。
+        _, cross = acquire(f"worktree:e2e-cross-{stamp}", ACTOR_A)
+        leases.append(str(cross.get("lease_id") or ""))
+        cross_lease = str(cross.get("lease_id") or "")
+        cross_path = f"worktrees/wt-cross-{stamp}"
+        _, made = execute(cross_lease, ACTOR_A, f"mkdir -p {cross_path} && echo a > {cross_path}/f")
+        stolen, thief = execute(cross_lease, ACTOR_B, "id -un")
+        check(
+            "他人の lease_id では exec できない（actor 束縛）",
+            stolen == 403 and "所有者" in str(thief.get("message") or ""),
+            f"{stolen} {thief.get('message')}",
+        )
+        _, handoff = acquire(f"worktree:e2e-handoff-{stamp}", ACTOR_B)
+        leases.append(str(handoff.get("lease_id") or ""))
+        _, taken = execute(str(handoff.get("lease_id") or ""), ACTOR_B, f"echo b >> {cross_path}/f; echo rc=$?")
+        check(
+            "別 actor のファイルを引継いで書ける（排他は lease、所有は group）",
+            made.get("status") == "ok" and "rc=0" in tail(taken),
+            tail(taken)[-120:],
+        )
+
         # --- 期限切れ lease でプロセスグループが停止する
         kill_key = f"worktree:e2e-kill-{stamp}"
-        _, kl = acquire(kill_key, ACTOR_A, ttl=2)
+        _, kl = acquire(kill_key, ACTOR_A, ttl=6)
         kill_lease = str(kl.get("lease_id") or "")
         sr, run = call(
             "/shared/run", {"actor": ACTOR_A, "command": "sleep 240", "lease_id": kill_lease, "cwd": "/workspace"}
