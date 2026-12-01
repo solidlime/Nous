@@ -120,3 +120,62 @@ POST /api/dev/approvals/{approval_id}/merge    {diff_hash}
 4. **diff_hash を偽って merge → 409 で拒否される**（完了条件）
 5. 正しい hash で decide(allow) → merge → 正本の branch が進む
 6. 正本を直接 `git commit` しようとする操作が権限で失敗する（ワーカーは RO）
+
+## 引き継ぎログ
+
+### 2026-12-02 04:5x / 実 HTTP で完走。D1 は jj 移行で上書き済み（実測）
+
+**D1 の「git worktree で通す」は `plans/2026-12-01-s6-4-jj-adoption.md` が上書きした。**
+jj は必須（ユーザー判断）。ワーカーの workspace と diff の凍結は `jj workspace add` /
+`jj diff --from <base> --to @` / `jj restore --from <base>` で行い、git は「正本の HEAD」
+「`apply --cached` → `write-tree` → `commit-tree` → `update-ref`」の出口として残る。
+`collect_diff` の `tree_hash` は jj の `@` から `rev-parse <commit>^{tree}` で取るので、
+D3 の二重照合はそのまま成立する（実測で git 配管の木と一致）。
+
+#### 実測（コンテナ `nous-s6test`、jj 0.47.1 / git 2.47.3、commit `aca7ea3b`）
+
+サーバーを実際に立て（`NOUS_WORKERS__SCHEDULER_ENABLED=false`、uvicorn +
+`mcp.streamable_http_app`）、curl だけで以下の順を踏んだ。**テストではなく実 HTTP。**
+
+| # | 操作 | 結果 |
+|---|---|---|
+| 1 | `POST /api/dev/projects {project: e2e}` | 201 `created: true` |
+| 2 | `POST /api/dev/task` | 202 `use_jj: true`、`worktree=…/worktrees/<task>-e2e` |
+| 3 | 同時に2件目の `POST /api/dev/task` | **409 `worker busy`**（同時1） |
+| 4 | ワーカー1サイクル（`SchedulerWorker.run_cycle` + `main._run_dev_job`） | ジョブ `done`、`diff_ready` |
+| 5 | `GET /api/dev/approvals?project=e2e` | `pending` 1件、`diff_hash` / `tree_hash` / `patch_ref` 付き |
+| 6 | 未承認で `merge` | 409 `not approved` |
+| 7 | `decide {decision: allow}` | 200 `approved` |
+| 8 | **承認済み + 誤った `diff_hash` で `merge`** | **409 `diff hash mismatch`**（完了条件の核心） |
+| 9 | 拒否直後の正本 | HEAD は base のまま（ref を動かさない = D4） |
+| 10 | 正しい `diff_hash` で `merge` | 200 `{merged: true, commit}`, 正本が進み中身も反映 |
+| 11 | 同じ approval を再 `merge` | 409 `not approved` |
+
+**承認後の改竄は着地に入らない。** 承認後に worktree の README へ行を追記してから
+`merge` すると、`merge` は凍結 patch（`approvals/<job>.patch`）を `base_commit` に
+当てて `tree_hash` を照合するので、追記は正本に入らず承認済みの内容だけが着地した。
+「承認後に中身が変われば失効」は `diff_hash`（呼び出し側が提示）と `tree_hash`
+（patch が承認時の木を再現するか）の二段で担保されている。
+
+#### この検証で見つけて直した2つの穴
+
+1. **dev 依頼が自律設定と静穏時間で黙って止まる**（`scheduler_worker.py`）。`_assert_awake`
+   が `INBOX_JOB_KIND` 以外すべてに autonomy を課していたので、`work_start=-1`（夜だけ動く）
+   の人形は日中 `outside_active_hours` で defer され、`_in_quiet_hours` は dev も
+   静穏時間に巻き込んでいた。inbox と dev は「人間か他のペルソナが積んだ依頼」なので
+   autonomy を通さない（`respect_autonomy=kind != INBOX_JOB_KIND` → 両方 False）。
+2. **worker busy で依頼が消える**（`main._run_dev_job`）。`WorkerBusy` を
+   `{"action": "busy"}` の**正常結果**で返していたため、`run_cycle` が成功と見て
+   `JOB_DONE` で閉じ、依頼が黙って消えた。`QuietHoursError`（=後回し）へ投げ直し、
+   PENDING のまま次の巡回で lease が明けていれば走るようにした。
+3. （追加）**`worktrees/` が無いデータ root で `jj workspace add` が落ちる**。
+   layout を作る `shared_sandbox._ensure_layout()` は sandbox コンテナを起こすときしか
+   呼ばれないので、一度も sandbox を踏んでいない root では空だった。`start_task` の
+   入口で冪等に呼ぶ（mode は契約どおり 2775 = setgid）。
+
+#### 残っている穴（このカードの外）
+
+- `due_jobs` は `next_run_at <= now` を **ISO 文字列比較**で行う。`next_run_at` は
+  `get_now()`（Asia/Tokyo）で書かれるので本番は揃うが、別オフセットの `now` を渡すと
+  誤判定する（実測: UTC を渡したら JST のジョブが拾われなかった）。`fromisoformat` で
+  比較するべき。
