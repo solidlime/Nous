@@ -119,7 +119,11 @@ def _db_path() -> Path:
 
 
 def _ensure_layout() -> str | None:
-    """契約表のディレクトリと mode を冪等に揃える。"""
+    """契約表のディレクトリと mode を冪等に揃える。
+
+    ここでは chmod だけ。group の付け替えは sandbox-manager が cap_drop: ALL で
+    動いているので chown できず、共有コンテナ側（_prepare）で行う。
+    """
     root = _layout_root()
     for rel, mode in _LAYOUT:
         path = root / rel
@@ -318,7 +322,12 @@ def _create(name: str) -> str | None:
 def _prepare(name: str) -> str | None:
     # 1777: actor は非 root で、root 所有 0755 の /run 直下には書けない。書けないまま
     # 動かすと /shared/run が「成功したのに kill できない」静かな壊れ方になる。
-    script = f"mkdir -p {LEASE_DIR} && chmod 1777 {LEASE_DIR}"
+    gid = _gid()
+    dirs = " ".join(f"/{rel.removeprefix('shared/')}" for rel, _ in _LAYOUT if rel.startswith("shared/"))
+    # manager 側は cap_drop: ALL で chown できず、マウントした dir の group は root のまま。
+    # 非 root の actor が 2775 に書けるよう、中（root:0・既定 cap）で group だけ付け替える。
+    # 非再帰: 中身の所有者は変えない。
+    script = f"mkdir -p {LEASE_DIR} && chmod 1777 {LEASE_DIR}; chgrp {gid} {dirs} 2>/dev/null || true"
     proc, err = sm._call("exec", "-u", "0", name, "bash", "--noprofile", "--norc", "-c", script, timeout=15.0)
     if proc is None:
         return err or "docker exec failed"
