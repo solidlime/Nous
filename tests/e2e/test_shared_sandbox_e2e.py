@@ -4,9 +4,9 @@
 テストスタックのコンテナ内（アプリ同梱）からも、手元からも同じコードで走る。
 
 環境変数:
-  NOUS_E2E_MANAGER_URL  sandbox-manager の URL（既定 http://127.0.0.1:18080）
+  NOUS_E2E_MANAGER_URL  sandbox-manager の URL（既定 http://127.0.0.1:18081）
   NOUS_SANDBOX_MANAGER_TOKEN  共有トークン（必須）
-  NOUS_E2E_STACK_URL    テストスタックの nous 本体（既定 http://127.0.0.1:26262）
+  NOUS_E2E_STACK_URL    テストスタックの nous 本体（既定 http://127.0.0.1:26272）
   SANDBOX_SHARED_CONTAINER / NOUS_E2E_ACTOR_A / NOUS_E2E_ACTOR_B
 """
 
@@ -19,9 +19,11 @@ import time
 import urllib.error
 import urllib.request
 
-MANAGER = (os.environ.get("NOUS_E2E_MANAGER_URL") or "http://127.0.0.1:18080").rstrip("/")
+MANAGER = (os.environ.get("NOUS_E2E_MANAGER_URL") or "http://127.0.0.1:18081").rstrip("/")
 TOKEN = os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", "")
-STACK = (os.environ.get("NOUS_E2E_STACK_URL") or "http://127.0.0.1:26262").rstrip("/")
+# 既定はテストスタック（docker-compose.s6test.yml）の公開ポート。本番 26262 を
+# 既定にすると、env を忘れたときに本番を測ってしまう。
+STACK = (os.environ.get("NOUS_E2E_STACK_URL") or "http://127.0.0.1:26272").rstrip("/")
 ACTOR_A = os.environ.get("NOUS_E2E_ACTOR_A", "herta")
 ACTOR_B = os.environ.get("NOUS_E2E_ACTOR_B", "persona")
 
@@ -86,6 +88,16 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
     leases: list[str] = []
     stamp = int(time.time())
     try:
+        # 共有コンテナは初回の exec/run で遅延生成される。status だけでは生まれないので、
+        # 先に1回温めてからレイアウトと稼働を確かめる。
+        _, warm = acquire(f"worktree:e2e-warm-{stamp}", ACTOR_A)
+        leases.append(str(warm.get("lease_id") or ""))
+        call(
+            "/shared/exec",
+            {"actor": ACTOR_A, "command": "true", "lease_id": warm.get("lease_id"), "cwd": "/workspace"},
+        )
+        release(str(warm.get("lease_id") or ""))
+
         status, st = call("/shared/status")
         if not check("共有コンテナが稼働している", status == 200 and st.get("running") is True, st):
             return 1

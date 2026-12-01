@@ -18,7 +18,6 @@ import sqlite3
 import threading
 import time
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
@@ -38,6 +37,8 @@ DEFAULT_CONTAINER = "nous-shared-sandbox"
 UID_BASE = 20000
 DEFAULT_GID = 2000
 LEASE_TTL_SECONDS = 600.0
+#: 共有領域の所有グループ名（actor の主グループ。projects は r-x のみで RO）。
+GROUP_NAME = "agents"
 LEASE_TTL_MAX_SECONDS = 86400.0
 KILL_GRACE_SECONDS = 5.0
 LEASE_DIR = "/run/nous-lease"
@@ -134,13 +135,23 @@ def _ensure_layout() -> str | None:
 def _load_actors() -> dict[str, int]:
     try:
         raw = json.loads(_actors_path().read_text(encoding="utf-8"))
+        # 形の検査も try の中に置く。JSON として正しいが形が違う台帳（[1,2]・null・
+        # {"herta":"x"}）もここで止める。bool は int の派生なので弾く。
+        if not isinstance(raw, dict):
+            raise TypeError(f"object ではなく {type(raw).__name__}")
+        return {str(k): _uid_value(v) for k, v in raw.items()}
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError):
-        # 壊れた台帳を空として扱うと uid を再割当し、home が混ざる。人が直すまで止める。
-        logger.error("shared/.actors.json が読めない: %s", _actors_path(), exc_info=True)
-        return {}
-    return {str(k): int(v) for k, v in raw.items()}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        # 壊れた台帳を空として扱うと uid を再採番し、旧 uid の持ち主と別 actor が同じ uid を
+        # 得て 0700 の他人 home に入れる。空で続行せず、人が直すまで止める。
+        raise RuntimeError(f"shared/.actors.json が壊れている（手で直すまで共有 sandbox は使えない）: {exc}") from exc
+
+
+def _uid_value(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError(f"uid が整数ではない: {value!r}")
+    return value
 
 
 def _save_actors(actors: dict[str, int]) -> None:
@@ -320,8 +331,8 @@ def _prepare_actor(name: str, actor: str, uid: int) -> str | None:
     """コンテナ内に actor ユーザーと home を用意する（既存なら触らない）。sudo は入れない。"""
     gid = _gid()
     script = (
-        f"getent group agents >/dev/null || groupadd -g {gid} agents; "
-        f"id -u {actor} >/dev/null 2>&1 || useradd -u {uid} -g agents -M -d /home/{actor} -s /bin/bash {actor}; "
+        f"getent group {GROUP_NAME} >/dev/null || groupadd -g {gid} {GROUP_NAME}; "
+        f"id -u {actor} >/dev/null 2>&1 || useradd -u {uid} -g {GROUP_NAME} -M -d /home/{actor} -s /bin/bash {actor}; "
         f"mkdir -p /home/{actor} && chown {uid}:{gid} /home/{actor} && chmod 700 /home/{actor}"
     )
     proc, err = sm._call("exec", "-u", "0", name, "bash", "--noprofile", "--norc", "-c", script, timeout=60.0)
@@ -332,21 +343,25 @@ def _prepare_actor(name: str, actor: str, uid: int) -> str | None:
     return None
 
 
-def _active_lease(lease_id: str, actor: str) -> str | None:
-    """lease が actor のもの・active・未失効かを確かめる（違えば理由）。"""
+def _active_lease(lease_id: str, actor: str) -> tuple[str | None, float]:
+    """lease が actor のもの・active・未失効かを確かめる（理由, 期限）。
+
+    期限を返すのは、exec のタイムアウトを lease の残り時間で切るため（失効後に走り続けると
+    次の取得者と交錯する）。"""
     with _db() as conn:
         row = conn.execute(
             "SELECT owner_id, status, expires_at FROM resource_leases WHERE lease_id = ?", (lease_id,)
         ).fetchone()
+    expires_at = float(row[2]) if row is not None else 0.0
     if row is None:
-        return "lease が無い"
+        return "lease が無い", expires_at
     if row[1] != "active":
-        return f"lease は {row[1]}"
+        return f"lease は {row[1]}", expires_at
     if row[0] != actor:
-        return "lease の所有者が違う"
+        return "lease の所有者が違う", expires_at
     if row[2] < time.time():
-        return "lease が期限切れ"
-    return None
+        return "lease が期限切れ", expires_at
+    return None, expires_at
 
 
 def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
@@ -377,6 +392,14 @@ def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
 
 
 def _release(lease_id: str) -> bool:
+    # 失効と同じく、返す前にこの lease のプロセスグループを止める。止めずに返すと
+    # 次の取得者の作業と交錯する（「直列化」の意味が消える）。
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT pgid FROM resource_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
+        ).fetchone()
+    if row is not None and row[0]:
+        _kill_group(_container(), int(row[0]))
     with _db() as conn:
         cursor = conn.execute(
             "UPDATE resource_leases SET status = 'released', released_at = ? WHERE lease_id = ? AND status = 'active'",
@@ -532,19 +555,23 @@ def shared_exec(req: SharedExecRequest) -> JSONResponse:
     if not req.command.strip():
         raise HTTPException(status_code=400, detail="command が空")
     cwd = _cwd(req.cwd)
-    denied = _active_lease(req.lease_id, actor)
+    denied, expires_at = _active_lease(req.lease_id, actor)
     if denied:
         return JSONResponse({"status": "error", "message": denied}, status_code=403)
     err = _ensure_shared()
     if err:
         return JSONResponse(sm._failure(err))
-    uid = _uid(actor)
+    try:
+        uid = _uid(actor)
+    except RuntimeError as exc:
+        return JSONResponse(sm._failure(str(exc)), status_code=500)
     name = _container()
     err = _prepare_actor(name, actor, uid)
     if err:
         return JSONResponse(sm._failure(err))
     # 外側の subprocess timeout だけだとコンテナ内のプロセスが残る（/exec と同じ）。
-    limit = sm._exec_timeout(req.timeout_seconds, sm._idle_minutes())
+    # さらに lease の残り時間で切る: 失効後に走り続けると次の取得者と交錯する。
+    limit = min(sm._exec_timeout(req.timeout_seconds, sm._idle_minutes()), max(1.0, expires_at - time.time()))
     proc, derr = sm._call(
         "exec",
         "--user",
@@ -582,13 +609,16 @@ def shared_run(req: SharedRunRequest) -> JSONResponse:
     if not req.command.strip():
         raise HTTPException(status_code=400, detail="command が空")
     cwd = _cwd(req.cwd)
-    denied = _active_lease(req.lease_id, actor)
+    denied, _expires_at = _active_lease(req.lease_id, actor)
     if denied:
         return JSONResponse({"status": "error", "message": denied}, status_code=403)
     err = _ensure_shared()
     if err:
         return JSONResponse({"status": "error", "message": err})
-    uid = _uid(actor)
+    try:
+        uid = _uid(actor)
+    except RuntimeError as exc:
+        return JSONResponse({"status": "error", "message": str(exc)})
     name = _container()
     err = _prepare_actor(name, actor, uid)
     if err:
@@ -620,12 +650,19 @@ def shared_run(req: SharedRunRequest) -> JSONResponse:
     if pgid is None:
         return JSONResponse({"status": "error", "message": f"pgid を書けなかった（{pgid_path}）"})
     with _db() as conn:
-        conn.execute("UPDATE resource_leases SET pgid = ? WHERE lease_id = ?", (pgid, req.lease_id))
+        # _wait_pgid の間に失効している可能性がある。expired 行に pgid を載せると
+        # _expire_due は pgid IS NOT NULL の active 行しか殺さないので、二度と落ちない。
+        updated = conn.execute(
+            "UPDATE resource_leases SET pgid = ? WHERE lease_id = ? AND status = 'active'", (pgid, req.lease_id)
+        )
+    if updated.rowcount == 0:
+        _kill_group(name, pgid)
+        return JSONResponse({"status": "error", "message": "起動前に lease が失効した（プロセスグループは停止した）"})
     return JSONResponse({"status": "ok", "pgid": pgid})
 
 
 @router.get("/shared/status")
-def shared_status() -> dict:
+def shared_status() -> Any:
     name = _container()
     fmt = '{{.State.Running}} {{index .Config.Labels "com.nous.shared"}}'
     state, err = sm._call("inspect", "--format", fmt, name, timeout=15.0)
@@ -641,11 +678,16 @@ def shared_status() -> dict:
     elif not sm._missing(state.stderr):
         detail = state.stderr.strip()
     root = _layout_root()
+    try:
+        actors = _load_actors()
+    except RuntimeError as exc:
+        return JSONResponse(sm._failure(str(exc)), status_code=500)
     body: dict[str, Any] = {
         "container": name,
         "running": running,
         "gid": _gid(),
-        "actors": _load_actors(),
+        "group": GROUP_NAME,
+        "actors": actors,
         "layout": {rel: (root / rel).is_dir() for rel, _mode in _LAYOUT},
     }
     if detail:

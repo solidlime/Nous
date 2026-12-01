@@ -2,6 +2,9 @@
 # 名前・ポート・DATA_ROOT・network・共有コンテナ名をすべて分ける。
 #
 #   docker compose -p nous-s6test -f docker-compose.s6test.yml up -d
+# データは named volume（nous-s6test-data / nous-s6test-qdrant）に置く。本番の
+# DATA_ROOT（/volume1/docker/nous）とは完全に別なので、ホスト側のディレクトリを
+# 先に用意しなくても立ち上がる。
 #
 # 本番（docker-compose.yml）とは別スタック。共有コンテナの名前固定は
 # SANDBOX_SHARED_CONTAINER で逃がす（同じホストで2つ目の nous が走ると衝突するため）。
@@ -13,7 +16,7 @@ services:
     image: qdrant/qdrant:v1.19.0
     container_name: nous-s6test-qdrant
     volumes:
-      - ${DATA_ROOT}/qdrant:/qdrant/storage
+      - s6test-qdrant:/qdrant/storage
     networks:
       - s6test-net
     restart: unless-stopped
@@ -24,7 +27,7 @@ services:
     ports:
       - "26272:26262"
     volumes:
-      - ${DATA_ROOT}/data:/data
+      - s6test-data:/data
     networks:
       - s6test-net
     restart: unless-stopped
@@ -53,7 +56,7 @@ services:
     command: ["python", "-m", "nous.services.sandbox_manager"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${DATA_ROOT}/data:/data
+      - s6test-data:/data
     networks:
       - s6test-net
     restart: unless-stopped
@@ -69,8 +72,9 @@ services:
       NOUS_DATA_ROOT: /data
       NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
       SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/solidlime/nous-sandbox:latest}
-      SANDBOX_NETWORK: s6test-net
-      SANDBOX_ALLOWED_NETWORKS: s6test-net
+      # 実ネットワーク名（service 側の別名 s6test-net ではなく name: の値）を渡す。
+      SANDBOX_NETWORK: nous-s6test-net
+      SANDBOX_ALLOWED_NETWORKS: nous-s6test-net
       SANDBOX_SHARED_CONTAINER: nous-s6test-shared
       SANDBOX_SHARED_GID: "2000"
       SANDBOX_MEMORY: ${SANDBOX_MEMORY:-2g}
@@ -82,6 +86,13 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+
+volumes:
+  # ホスト側ディレクトリの事前作成を要らなくする（本番の DATA_ROOT とは分離する）。
+  s6test-data:
+    name: nous-s6test-data
+  s6test-qdrant:
+    name: nous-s6test-qdrant
 
 networks:
   s6test-net:

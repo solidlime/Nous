@@ -86,18 +86,20 @@ def test_acquire_is_exclusive_and_generation_increases(fake: FakeCall) -> None:
 
 
 def test_exec_requires_own_active_lease(fake: FakeCall) -> None:
-    assert ss._active_lease("missing", "herta") == "lease が無い"
+    assert ss._active_lease("missing", "herta")[0] == "lease が無い"
     lease = ss._acquire("worktree:t2", "herta", 60.0)
-    assert ss._active_lease(lease["lease_id"], "herta") is None
-    assert ss._active_lease(lease["lease_id"], "persona") == "lease の所有者が違う"
+    assert ss._active_lease(lease["lease_id"], "herta")[0] is None
+    assert ss._active_lease(lease["lease_id"], "persona")[0] == "lease の所有者が違う"
     ss._release(lease["lease_id"])
-    assert ss._active_lease(lease["lease_id"], "herta") == "lease は released"
+    assert ss._active_lease(lease["lease_id"], "herta")[0] == "lease は released"
     expired = ss._acquire("worktree:t3", "herta", 1.0)
     with ss._db() as conn:
         conn.execute(
             "UPDATE resource_leases SET expires_at = ? WHERE lease_id = ?", (time.time() - 1, expired["lease_id"])
         )
-    assert ss._active_lease(expired["lease_id"], "herta") == "lease が期限切れ"
+    assert ss._active_lease(expired["lease_id"], "herta")[0] == "lease が期限切れ"
+    # 期限は常に返す（exec のタイムアウトを lease 残りで切るのに使う）。
+    assert ss._active_lease(lease["lease_id"], "herta")[1] > 0
 
 
 def test_cwd_is_confined(fake: FakeCall) -> None:
@@ -108,7 +110,8 @@ def test_cwd_is_confined(fake: FakeCall) -> None:
             ss._cwd(bad)
 
 
-def test_expire_kills_process_group_then_marks_expired(fake: FakeCall) -> None:
+def test_expire_kills_process_group_then_marks_expired(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ss, "KILL_GRACE_SECONDS", 0.01)
     lease = ss._acquire("worktree:t4", "herta", 1.0)
     with ss._db() as conn:
         conn.execute(
@@ -177,7 +180,6 @@ def test_run_waits_for_pgid_and_records_it(fake: FakeCall, monkeypatch: pytest.M
         )
     joined = " | ".join(fake.ran())
     # setsid で独立プロセスグループにする（親の exec と一緒に殺されないため）。
-    assert f"exec -u 0 {ss._container()}" not in joined or True
     assert any("setsid" in call for call in fake.ran()), joined
 
 
@@ -185,6 +187,104 @@ def test_refuses_container_without_label(fake: FakeCall, monkeypatch: pytest.Mon
     monkeypatch.setattr(sm, "_call", lambda *a, **k: (subprocess.CompletedProcess(list(a), 0, "true 0", ""), None))
     err = ss._ensure_shared()
     assert err is not None and "ラベル" in err, err
+
+
+def test_broken_actor_ledger_refuses_instead_of_renumbering(fake: FakeCall, tmp_path: Path) -> None:
+    """壊れた台帳を空扱いにすると uid を再採番し、他人の home に入れてしまう。"""
+    ss._uid("herta")  # 台帳を作る
+    (tmp_path / "shared" / ".actors.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="壊れている"):
+        ss._uid("persona")
+    from fastapi.testclient import TestClient
+
+    client = TestClient(sm.app)
+    res = client.get("/shared/status", headers={"X-Sandbox-Token": TOKEN})
+    assert res.status_code == 500 and "壊れている" in res.text
+    # JSON として正しいが形が違う台帳も同じく止まる（comprehension を try の外に置くと 500 素通しになる）。
+    for malformed in ("[1, 2]", "null", '{"herta": "abc"}', '{"herta": true}'):
+        (tmp_path / "shared" / ".actors.json").write_text(malformed, encoding="utf-8")
+        with pytest.raises(RuntimeError, match="壊れている"):
+            ss._uid("herta")
+
+
+def test_pgid_is_not_recorded_for_expired_lease(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
+    """_wait_pgid 中に失効した場合、pgid を expired 行に載せると二度と kill されない。"""
+    monkeypatch.setattr(ss, "KILL_GRACE_SECONDS", 0.01)
+    lease = ss._acquire("worktree:t8", "herta", 60.0)
+    monkeypatch.setattr(
+        fake, "by_prefix", {"inspect --format": subprocess.CompletedProcess([], 0, "true 1", "")}, raising=False
+    )
+
+    # _wait_pgid の中で sweeper が走って失効する、という競合を再現する。
+    def expire_during_wait(name: str, path: str) -> int:
+        with ss._db() as conn:
+            conn.execute(
+                "UPDATE resource_leases SET status = 'expired', expires_at = ? WHERE lease_id = ?",
+                (time.time() - 1, lease["lease_id"]),
+            )
+        return 4242
+
+    monkeypatch.setattr(ss, "_wait_pgid", expire_during_wait)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(sm.app)
+    res = client.post(
+        "/shared/run",
+        json={"actor": "herta", "command": "sleep 60", "lease_id": lease["lease_id"], "cwd": "/workspace"},
+        headers={"X-Sandbox-Token": TOKEN},
+    )
+    assert res.status_code == 200 and res.json()["status"] == "error", res.text
+    with ss._db() as conn:
+        assert (
+            conn.execute("SELECT pgid FROM resource_leases WHERE lease_id = ?", (lease["lease_id"],)).fetchone()[0]
+            is None
+        )
+    assert any("kill -TERM -4242" in call for call in fake.ran()), " | ".join(fake.ran())
+
+
+def test_release_kills_its_process_group(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
+    """返却後にプロセスが残ると、次の取得者と交錯する（直列化の意味が消える）。"""
+    monkeypatch.setattr(ss, "KILL_GRACE_SECONDS", 0.01)
+    monkeypatch.setattr(
+        fake, "by_prefix", {"inspect --format": subprocess.CompletedProcess([], 0, "true 1", "")}, raising=False
+    )
+    lease = ss._acquire("worktree:t9", "herta", 60.0)
+    with ss._db() as conn:
+        conn.execute("UPDATE resource_leases SET pgid = 5151 WHERE lease_id = ?", (lease["lease_id"],))
+    assert ss._release(lease["lease_id"]) is True
+    assert any("kill -TERM -5151" in call for call in fake.ran()), " | ".join(fake.ran())
+
+
+def test_exec_timeout_is_capped_by_lease_remaining(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
+    """失効後に exec が走り続けると、次の取得者の書き込みと交錯する。"""
+    monkeypatch.setattr(
+        fake, "by_prefix", {"inspect --format": subprocess.CompletedProcess([], 0, "true 1", "")}, raising=False
+    )
+    monkeypatch.setattr(sm, "_exec_timeout", lambda *a, **k: 600.0)
+    lease = ss._acquire("worktree:t10", "herta", 7.0)
+    seen: list[tuple[str, ...]] = []
+
+    def spy(*args: str, **kwargs: object) -> tuple[object, None]:
+        seen.append(args)
+        out = "true 1" if args[:1] == ("inspect",) else ""
+        return subprocess.CompletedProcess(list(args), 0, out, ""), None
+
+    monkeypatch.setattr(sm, "_call", spy)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(sm.app)
+    client.post(
+        "/shared/exec",
+        json={"actor": "herta", "command": "true", "lease_id": lease["lease_id"], "cwd": "/workspace"},
+        headers={"X-Sandbox-Token": TOKEN},
+    )
+    # timeout -k 5 <limit> bash -lc ... の <limit> を読む（最後の呼び出しが作業 exec）。
+    args = next((c for c in reversed(seen) if "timeout" in c), None)
+    assert args is not None, seen
+    # exec の引数: exec --user <uid:gid> -w <cwd> <name> timeout -k 5 <limit> bash -lc <cmd>
+    # 'timeout' の直後は -k 5 なので、limit は +3。
+    limit = int(args[args.index("timeout") + 3])
+    assert 1 <= limit <= 7, limit
 
 
 def test_acquire_router_409_and_status(fake: FakeCall) -> None:
