@@ -8,7 +8,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -550,3 +551,18 @@ def test_inbox_handler_wakes_for_a_pending_row(awake, ledger):
     worker.run_cycle(T0 + timedelta(seconds=60))
 
     assert woke == [message_id]
+
+
+def test_due_jobs_compare_instants_not_strings(ledger: OrchestratorLedger) -> None:
+    """``next_run_at`` と ``now`` のオフセットが違っても期限を正しく判定すること。
+
+    保存は ``get_now()`` の ``+09:00`` 付き ISO。以前は ISO 文字列をそのまま比べて
+    いたので、``now`` に UTC を渡すと ``"...+00:00" <= "...+09:00"`` が辞書順で
+    嘘になり、期限の来たジョブを丸ごと見落とした（実 HTTP の検証で踏んだ）。
+    """
+    jst = ZoneInfo("Asia/Tokyo")
+    # 04:50 JST = 前日 19:50 UTC。UTC で渡すと文字列では「まだ」に見える時刻。
+    ledger.add_job("dev:a:1", "dev", "herta", next_run_at=datetime(2026, 12, 2, 4, 50, tzinfo=jst))
+
+    assert [j["job_id"] for j in ledger.due_jobs(datetime(2026, 12, 1, 19, 51, tzinfo=UTC))] == ["dev:a:1"]
+    assert ledger.due_jobs(datetime(2026, 12, 1, 19, 49, tzinfo=UTC)) == []

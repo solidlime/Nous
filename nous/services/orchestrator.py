@@ -278,15 +278,30 @@ class OrchestratorLedger:
             )
 
     def due_jobs(self, now: datetime | None = None, limit: int = 20) -> list[dict[str, Any]]:
-        """起きる時刻が来た pending ジョブ。Scheduler の入力。"""
-        moment = (now or _now()).isoformat()
+        """起きる時刻が来た pending ジョブ。Scheduler の入力。
+
+        時刻は**文字列ではなく datetime で比べる**。保存は ``get_now()`` の
+        ``+09:00`` 付き ISO だが、``now`` に別オフセット（UTC など）を渡すと
+        ``"...+00:00" <= "...+09:00"`` が辞書順で嘘をつき、期限の来たジョブを
+        見落とす（実測で踏んだ。本番はどちらも ``get_now()` なので隠れていた）。
+        """
+        moment = now or _now()
         with closing(self._connect()) as conn:
             rows = conn.execute(
-                "SELECT * FROM jobs WHERE status = ? AND next_run_at IS NOT NULL AND next_run_at <= ? "
-                "ORDER BY next_run_at LIMIT ?",
-                (JOB_PENDING, moment, limit),
+                "SELECT * FROM jobs WHERE status = ? AND next_run_at IS NOT NULL ORDER BY next_run_at",
+                (JOB_PENDING,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        due: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                when = datetime.fromisoformat(str(row["next_run_at"]))
+            except ValueError:
+                continue
+            if when <= moment:
+                due.append(dict(row))
+                if len(due) >= limit:
+                    break
+        return due
 
     def claim_job(self, job_id: str, ttl_seconds: float = CLAIM_TTL_SECONDS) -> bool:
         """pending → running。他者に盗られたら False。
