@@ -237,14 +237,15 @@ def test_reply_advances_depth_and_stops_at_limit(inbox):
     """
     svc = inbox
     m0 = svc.send("herta", ["doll011"], "consult", {"q": "0"})[0]
-    m1 = svc.send("doll011", ["doll012"], "reply", {"q": "1"}, in_reply_to=m0)[0]
-    m2 = svc.send("doll012", ["ruan"], "reply", {"q": "2"}, in_reply_to=m1)[0]
+    # 返信は親の送信元にだけ返せる（型で縛る）。深さは返信でも進む。
+    m1 = svc.send("doll011", ["herta"], "reply", {"q": "1"}, in_reply_to=m0)[0]
+    m2 = svc.send("herta", ["doll011"], "reply", {"q": "2"}, in_reply_to=m1)[0]
 
     depths = [(r["sender_id"], r["depth"]) for t in svc.recent_threads() for r in t]
-    assert depths == [("herta", 0), ("doll011", 1), ("doll012", 2)], depths
+    assert depths == [("herta", 0), ("doll011", 1), ("herta", 2)], depths
 
     # reply は深さで止めない（止まるのは consult）。会話スレッドを4発目で殺さない。
-    m3 = svc.send("ruan", ["doll012"], "reply", {"q": "3"}, in_reply_to=m2)
+    m3 = svc.send("doll011", ["herta"], "reply", {"q": "3"}, in_reply_to=m2)
     assert len(m3) == 1
 
 
@@ -262,8 +263,8 @@ def test_reply_inherits_correlation(inbox):
     """返信は親の相関を継ぐ。継がないと1つの相談が返答ごとに別スレッドへ割れる。"""
     svc = inbox
     m0 = svc.send("herta", ["doll011"], "consult", {"q": "0"})[0]
-    m1 = svc.send("doll011", ["doll012"], "reply", {"q": "1"}, in_reply_to=m0)[0]
-    svc.send("doll012", ["ruan"], "report", {"q": "2"}, in_reply_to=m1)
+    m1 = svc.send("doll011", ["herta"], "reply", {"q": "1"}, in_reply_to=m0)[0]
+    svc.send("herta", ["ruan"], "report", {"q": "2"}, in_reply_to=m1)
 
     assert len(svc.recent_threads()) == 1, "相関が割れている"
 
@@ -353,12 +354,33 @@ def test_reply_is_not_rejected_by_depth_limit(inbox):
     """深さの拒否は consult 限定。reply は深くても通る（会話を4発目で殺さない）。"""
     m0 = inbox.send("a", ["b"], "consult", {"n": 0}, now=T0)[0]
     prev = m0
-    # 祖先へは返せない（第6章）ので、返答は連鎖の外へ送る形で深さだけ進める。
-    for index, recipient in enumerate(["c", "d", "e", "f", "g"]):
-        prev = inbox.send("b", [recipient], "reply", {"n": index}, in_reply_to=prev, now=T0)[0]
+    # 返信は親の送信元にだけ返す。往復でも深さは進む（殺すのは consult の連鎖だけ）。
+    for index, (sender, recipient) in enumerate([("b", "a"), ("a", "b"), ("b", "a"), ("a", "b"), ("b", "a")]):
+        prev = inbox.send(sender, [recipient], "reply", {"n": index}, in_reply_to=prev, now=T0)[0]
 
     depths = [row["depth"] for row in inbox.recent_threads()[0]]
     assert max(depths) >= 4, f"reply が深さで止められている: {depths}"
+
+
+def test_reply_to_a_chase_is_allowed(inbox):
+    """追問に返せる（REVIEW 2巡目 BLOCKER #1）。
+
+    ルート相談 A→B → A が追問 → B の返信は祖先判定に当たっていたので、2ラウンド目以降
+    B は A に何も返せず、返信は生成されるも毎回捨てられていた。
+    """
+    m0 = inbox.send("a", ["b"], "consult", {"q": 0}, now=T0)[0]
+    chase = inbox.send("a", ["b"], "consult", {"q": 1}, in_reply_to=m0, now=T0)[0]
+    # これが通らなくなっていた（祖先に a が居るとして拒否）。
+    reply = inbox.send("b", ["a"], "reply", {"q": "answer"}, in_reply_to=chase, now=T0)
+    assert len(reply) == 1
+    assert reply[0] != ""
+
+
+def test_reply_cannot_be_redirected_to_a_stranger(inbox):
+    """reply を装って第三者へ送れない（祖先判定を consult に限ったぶんの型の縛り）。"""
+    m0 = inbox.send("a", ["b"], "consult", {"q": 0}, now=T0)[0]
+    with pytest.raises(InboxRejected):
+        inbox.send("b", ["c"], "reply", {"q": 1}, in_reply_to=m0, now=T0)
 
 
 def test_correlation_argument_cannot_split_from_parent(inbox):
@@ -367,6 +389,22 @@ def test_correlation_argument_cannot_split_from_parent(inbox):
 
     with pytest.raises(InboxRejected):
         inbox.send("b", ["a"], "reply", {"q": 1}, correlation_id="c-other", in_reply_to=m0, now=T0)
+
+
+def test_unreplied_is_scoped_to_sender(inbox):
+    """期限切迫レーダーは自分の送った相談だけ（REVIEW 2巡目 #5）。
+
+    他人が誰に何を相談したかは受信境界の外。
+    """
+    from datetime import timedelta
+
+    inbox.send("a", ["b"], "consult", {"secret": "a の相談"}, now=T0, ttl_seconds=60)
+    inbox.send("c", ["d"], "consult", {"secret": "c の相談"}, now=T0, ttl_seconds=60)
+    later = T0 + timedelta(seconds=30)
+
+    assert {r["sender_id"] for r in inbox.unreplied(now=later)} == {"a", "c"}
+    assert [r["sender_id"] for r in inbox.unreplied(now=later, sender_id="a")] == ["a"]
+    assert inbox.unreplied(now=later, sender_id="d") == []
 
 
 def test_thread_is_scoped_to_viewer(inbox):

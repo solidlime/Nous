@@ -69,7 +69,11 @@ Handler = Callable[[dict[str, Any]], Any]
 
 
 class QuietHoursError(RuntimeError):
-    """静かな時間だったので起こさなかった（失敗ではない）。"""
+    """今回は起こさなかった（失敗ではなく一過性）。``_defer`` に落ちて次の巡回で再試行する。
+
+    静穏時間だけでなく「ユーザーターン中」「設定未読」「返信失敗」にも使う。名前は
+    静穏時間由来だが、意味は「失敗ではなく後回し」。
+    """
 
 
 class SchedulerWorker:

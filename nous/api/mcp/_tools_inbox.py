@@ -94,7 +94,8 @@ async def _tool_inbox(
             # actor が見えるのは自分が送った行と自分宛の行だけ（16.3）。全景は管理 UI。
             return tool_ok({"messages": service.thread(correlation_id, viewer=persona)}, op=op)
         if op == "unreplied":
-            return tool_ok({"messages": service.unreplied()}, op=op)
+            # 依頼元のレーダーなので自分の送った行だけ。他人の相談は見せない（16.3）。
+            return tool_ok({"messages": service.unreplied(sender_id=persona)}, op=op)
         return tool_error(ToolErrorCode.VALIDATION_ERROR, f"op が不正: {op}（{'|'.join(OPS)}）")
     except InboxRejected as exc:
         # 連鎖の上限や宛先超過は「送れないのが正しい」。DUPLICATE で返して

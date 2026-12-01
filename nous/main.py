@@ -198,6 +198,11 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
         mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
+#: 巡回1回で積む相談の上限。`pending_consults()` の既定（50）のままだと、予算で翌日送りに
+#: された相談が窓を占めて、51件目以降の新規相談が自動起床から飢える（REVIEW 指摘 #7）。
+_INBOX_DRAIN_LIMIT = 200
+
+
 def _inbox_prompt(row: dict[str, Any]) -> str:
     """相談1通を、宛先の1ターンぶんの文面にする。本文の正本は ``body_json``（16.3）。"""
     body = row.get("body_json")
@@ -207,13 +212,13 @@ def _inbox_prompt(row: dict[str, Any]) -> str:
         decoded = None
     text = decoded.get("text") if isinstance(decoded, dict) else None
     sender = row["sender_id"]
+    # 返信はオーケストレータが送る（16.5「READ をモデルのツール経由にせず」と同じ理屈）。
+    # ツールでも送らせると、従順なモデルでは返信が二重に届く。
     return (
-        f"{sender} から相談が届いている（message_id={row['message_id']}）。\n"
+        f"{sender} から相談が届いている。\n"
         f"---\n{str(text or '').strip()}\n---\n"
-        "この相談に1〜2文で答えるか、必要なら調べたうえで返事を書け。"
-        '返信は inbox(op="send", kind="reply", in_reply_to=上の message_id, '
-        f'recipient_ids=["{sender}"]) で送る。'
-        "今すぐ返せない内容なら、その旨を短く書け。"
+        "この相談に1〜2文で答えよ。必要なら調べてよい。"
+        "今すぐ返せない内容なら、その旨を短く書け（あなたの文がそのまま返信になる）。"
     )
 
 
@@ -228,10 +233,8 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
         # ユーザーターン中は重ねない（kanban #67）。ack はまだ打たない——
         # 打つと「読んだのに答えない」で相談が消える。呼び元が次の巡回へ送る。
         return {"action": "busy"}
+    usage: dict[str, Any] = {}
     try:
-        # READ(acked) は注入時に付ける（計画書 16.5）。モデルに ack させると、
-        # 返事を忘れた相談が TTL まで再配送され続ける。
-        service.ack(str(row["message_id"]))
         parts: list[str] = []
         # 内部ターンの接頭辞は既存の語彙を使う（idle タイマーを自分でリセットしない）。
         session_id = f"{ACTIVITY_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
@@ -242,14 +245,24 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
                 payload = json.loads(sse.removeprefix("data: "))
             except ValueError:
                 continue
-            if payload.get("type") == "text_delta":
+            kind = payload.get("type")
+            if kind == "text_delta":
                 parts.append(str(payload.get("content") or ""))
+            elif kind == "done":
+                # usage は done に載る。拾わないと相談経路だけ予算が常に0になる。
+                raw = payload.get("usage")
+                if isinstance(raw, dict):
+                    usage = raw
+            elif kind == "error":
+                raise RuntimeError(f"chat error: {payload.get('message') or payload}")
     finally:
         hub.end_background_turn(ctx.persona)
 
     answer = "".join(parts).strip()
     if not answer:
-        return {"action": "no_answer"}
+        # 空のまま ack すると、誰にも届かないまま行が消える（expire も unreplied も
+        # pending しか見ないため取り戻せない）。例外にして再試行に乗せる。
+        raise RuntimeError("consult への回答が空")
     try:
         service.send(
             str(row["recipient_id"]),
@@ -259,10 +272,14 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
             in_reply_to=str(row["message_id"]),
         )
     except Exception:
-        # 返信を送れなくても起床は済んでいる。相手は TTL で諦める（再送は相手の再招集）。
+        # 返信を送れなかった。ack しないので次の巡回で起き直せる（同じ本文の
+        # 重複返信は `_folded` が畳む）。
         get_logger("scheduler").exception("inbox: reply failed (message=%s)", row["message_id"])
         return {"action": "reply_failed"}
-    return {"action": "replied"}
+    # READ(acked) は配送まで終わってから付ける。先に付けると、生成に失敗したときに
+    # ack 済みの行が全レーダーから消える（expire / unreplied は pending 限定）。
+    service.ack(str(row["message_id"]))
+    return {"action": "replied", "usage": usage}
 
 
 def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str, Any]:
@@ -276,29 +293,31 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     何もせず返すので、自律を切っている相手に相談が届かなくなる。相談は人間の発話と
     同格で、本人の自発活動の設定とは独立に届く必要がある。
     """
+    from nous.application.workers.scheduler_worker import QuietHoursError
     from nous.services.inbox import InboxService
 
     service = InboxService(ledger)
     message_id = str(job["job_id"]).rsplit(":", 1)[-1]
-    # shortcut: 未処理 consult が200件を超えると取りこぼす。超えたら単行取得の口を足す。
-    row = next((r for r in service.pending_consults(limit=200) if r["message_id"] == message_id), None)
+    # shortcut: 未処理 consult が _INBOX_DRAIN_LIMIT を超えると取りこぼす。超えたら単行取得の口を足す。
+    row = next(
+        (r for r in service.pending_consults(limit=_INBOX_DRAIN_LIMIT) if r["message_id"] == message_id),
+        None,
+    )
     if row is None:
         # acked / expired / failed / 行なし。2周目に同じジョブが来ても即閉じる。
         return {"action": "skipped", "reason": "not pending"}
     try:
         ctx = AppContextRegistry.get(str(job["owner_id"]))
     except Exception as exc:  # 削除中の persona など
-        return {"action": "skipped", "reason": f"unavailable: {exc}"}
+        raise QuietHoursError(f"unavailable: {exc}") from exc
     if ctx.config is None:
-        return {"action": "skipped", "reason": "no config"}
+        raise QuietHoursError("no config")
     result = asyncio.run(_answer_consult(service, ctx, row))
-    if result.get("action") == "busy":
-        # ユーザーターン中。ack していないので次の巡回で起き直せる——
-        # ここで DONE に閉じると `_drain_inbox` の INSERT OR IGNORE が既存行に当たり、
-        # その相談は二度と起こされなくなる。
-        from nous.application.workers.scheduler_worker import QuietHoursError
-
-        raise QuietHoursError("busy: a user turn is running")
+    if result.get("action") in ("busy", "deferred", "reply_failed"):
+        # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
+        # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は
+        # 二度と起こされなくなる。`QuietHoursError` は `_defer` に落ちる既存の口。
+        raise QuietHoursError(f"{result['action']}: retry next cycle")
     return result
 
 
@@ -369,7 +388,7 @@ def _start_scheduler(settings, activity_worker) -> None:
         service = InboxService(scheduler.ledger)
         for message_id in service.expire():
             logger.info("inbox: consult expired (%s)", message_id)
-        for row in service.pending_consults():
+        for row in service.pending_consults(limit=_INBOX_DRAIN_LIMIT):
             job_id = f"inbox:{row['recipient_id']}:{row['message_id']}"
             scheduler.ledger.add_job(
                 job_id,

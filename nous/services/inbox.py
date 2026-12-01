@@ -145,7 +145,16 @@ class InboxService:
 
             recruited = self._recruited(conn, parent)
             if parent is not None:
-                self._reject_ancestors(conn, parent, recipients, recruited)
+                if kind == "consult":
+                    self._reject_ancestors(conn, parent, recipients, recruited)
+                elif kind == "reply":
+                    # 祖先判定を consult に限った代わりに、返信の宛先を型で縛る。
+                    # reply を装って祖先へリレーする経路を作らせないため。
+                    stranger = [r for r in recipients if r != str(parent["sender_id"])]
+                    if stranger:
+                        raise InboxRejected(
+                            f"reply は親の送信元にだけ返せる（親={parent['sender_id']}）: {', '.join(stranger)}"
+                        )
 
             # 連鎖の引き継ぎ（計画書 第6章）: 返信は**親の相関を継ぐ**。
             # 継がないと、1つの相談が返信のたびに別スレッドへ割れて木にならない（実測で踏んだ）。
@@ -378,15 +387,26 @@ class InboxService:
                 ).fetchall()
         return [dict(row) for row in rows]
 
-    def unreplied(self, now: datetime | None = None) -> list[dict[str, Any]]:
-        """期限切れ間近（既定1時間以内）の未回答 consult。依頼元が返答待ちで止まらないために見る。"""
+    def unreplied(self, now: datetime | None = None, *, sender_id: str | None = None) -> list[dict[str, Any]]:
+        """期限切れ間近（既定1時間以内）の未回答 consult。依頼元が返答待ちで止まらないために見る。
+
+        ``sender_id`` を渡すと自分の送った行だけに絞る（依頼元のレーダーなので、
+        他人が誰に何を相談したかは見せない。16.3 の受信境界）。
+        """
         horizon = _iso(_aware(now) + timedelta(seconds=UNREPLIED_HORIZON_SECONDS))
         with closing(self.ledger._connect()) as conn:
-            rows = conn.execute(
-                "SELECT * FROM inbox_messages WHERE kind = 'consult' AND status = ? "
-                "AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY expires_at",
-                (STATUS_PENDING, horizon),
-            ).fetchall()
+            if sender_id is None:
+                rows = conn.execute(
+                    "SELECT * FROM inbox_messages WHERE kind = 'consult' AND status = ? "
+                    "AND expires_at IS NOT NULL AND expires_at <= ? ORDER BY expires_at",
+                    (STATUS_PENDING, horizon),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM inbox_messages WHERE kind = 'consult' AND status = ? "
+                    "AND expires_at IS NOT NULL AND expires_at <= ? AND sender_id = ? ORDER BY expires_at",
+                    (STATUS_PENDING, horizon, sender_id),
+                ).fetchall()
         return [dict(row) for row in rows]
 
     # ---------------------------------------------------------------- 内部
