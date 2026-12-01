@@ -194,3 +194,30 @@ git 2.47.3 で流した。
 
 教訓: 「テストが緑」は「環境が揃っている」ことの証明でしかない。作者・HOME・PATH の
 ように、開発機にだけある前提は3つ目が出る。
+
+## 実機 E2E（テストスタック、2026-12-01）
+
+コンテナに jj 0.47.1 を置き（`/usr/local/bin/jj`）、新しいブランチを clone して実物で流した。
+
+| 段 | 結果 |
+|---|---|
+| `jj_available()` | `True`（git 2.47.3） |
+| `init_project` | `created=True`、README 1行の初回 commit まで成功 |
+| `list_projects` | 作った project が `head` 付きで出る |
+| `start_task` | `use_jj=True`、worktree に `.jj` が有る |
+| 編集 → `collect_diff` | `new.txt | 1 +`、patch に `+hello`、作業コピーは戻る |
+| 承認 → `merge` | `merge commit == repo HEAD`、正本に `hello` が着地 |
+| jj が無い経路 | 同コンテナで jj を外すと `jj_available()=False` → git 経路で同じ1周が通る |
+
+**actor 権限での書き込みも実測**（ここが通らないと diff が常に空になる静かな失敗になる）:
+worktree は `uid=20000, gid=2000` に渡り、`setpriv --reuid 20000 --regid 2000` で作った
+`actor.txt` を `collect_diff` が `actor.txt | 1 +` として拾い、`restore --from base --to @`
+で消えることまで確認。
+
+## 詰まった点（記録）
+
+- lease を使い捨ての Python プロセスから取ると解放されず、次の実行が
+  `WorkerBusy: worker:dev is held by herta until ...` で止まる。TTL は 1800 秒。
+  → 実測時は `resource_leases` の `released_at is null` を `ss._release()` で解放した。
+  ワーカー本体（`run_worker`）は成功・失敗どちらでも解放するので、運用では起きない。
+- 台帳のテーブル名は `leases` ではなく `resource_leases`（`pragma table_info` で確認）。
