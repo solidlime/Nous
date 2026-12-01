@@ -120,7 +120,7 @@ async def test_tick_runs_until_budget_stops(routes, ledger, monkeypatch):
     from nous.config.settings import get_settings
 
     monkeypatch.setattr(get_settings().workers, "scheduler_enabled", True)
-    monkeypatch.setattr(scheduler_worker.SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    monkeypatch.setattr(scheduler_worker.SchedulerWorker, "_assert_awake", lambda self, owner, now, **_: None)
 
     resp = await routes[("POST", "/api/orchestrator/tick")](_request({"owners": ["herta"], "max_ticks": 30}))
     body = json.loads(bytes(resp.body))
@@ -137,7 +137,7 @@ async def test_tick_clamps_max_ticks(routes, ledger, monkeypatch):
     from nous.config.settings import get_settings
 
     monkeypatch.setattr(get_settings().workers, "scheduler_enabled", True)
-    monkeypatch.setattr(scheduler_worker.SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    monkeypatch.setattr(scheduler_worker.SchedulerWorker, "_assert_awake", lambda self, owner, now, **_: None)
 
     calls: list[int] = []
 

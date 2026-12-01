@@ -31,7 +31,7 @@ MIN_WAKEUPS = 32
 @pytest.fixture
 def awake(monkeypatch):
     """静穏時間と自律フラグの判定を素通しにする（既定は「起こしてよい」）。"""
-    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now, **_: None)
 
 
 @pytest.fixture
@@ -103,7 +103,7 @@ def test_no_handler_does_not_spend_budget(ledger):
 def test_quiet_hours_defers_without_spending_budget(monkeypatch, ledger):
     """静穏時間は deferred。予算を消費せず、ジョブは翌日へ送られる（捨てない）。"""
 
-    def asleep(self, owner, now):
+    def asleep(self, owner, now, **kwargs):
         raise QuietHoursError("night")
 
     monkeypatch.setattr(SchedulerWorker, "_assert_awake", asleep)
@@ -158,7 +158,7 @@ def test_external_kind_is_not_run_twice(awake, ledger):
 
 def test_run_once_observes_wakeup_then_stop(monkeypatch, ledger):
     """run_once は「起床→作業→予算超過で停止」を1呼び出しで観測できる形。"""
-    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now, **_: None)
 
     out = run_once(
         ["herta"],
@@ -176,7 +176,7 @@ def test_run_once_observes_wakeup_then_stop(monkeypatch, ledger):
 
 
 def test_run_once_with_handler_records_every_owner(monkeypatch, ledger):
-    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now, **_: None)
     seen: list[str] = []
 
     def handler(job):
@@ -331,7 +331,7 @@ def test_budget_exhaustion_closes_the_day_and_registers_tomorrow(awake, ledger):
 def test_quiet_hours_defers_to_next_cycle_not_midnight(monkeypatch, ledger):
     """静穏時間は次の巡回へ送る。翌日 00:05 は静穏帯に当たり livelock する。"""
 
-    def asleep(self, owner, now):
+    def asleep(self, owner, now, **kwargs):
         raise QuietHoursError("night")
 
     monkeypatch.setattr(SchedulerWorker, "_assert_awake", asleep)
@@ -363,3 +363,106 @@ def test_reap_marks_failed_after_max_attempts(ledger):
     ledger.reap_stale_jobs()
 
     assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_FAILED
+
+
+# ---- ルアン・メェイ REVIEW (card #189) の BLOCK 指摘を固定する回帰網 ----
+
+
+def test_inbox_job_closes_after_one_run_and_never_rearms(awake, ledger):
+    """指摘2: ``kind="inbox"`` は1回で閉じ、再武装しない。
+
+    相談を ``activity`` のジョブとして積むと、``recur("activity")`` に引かれて
+    1件の相談が周期ごとに永久に起床とトークン予算を焼く（実測で踏んだ）。
+    ``recur`` を張らない kind は ``_rearm_or_finish`` が ``JOB_DONE`` で閉じる。
+    """
+    calls: list[str] = []
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    worker.on("inbox", lambda job: calls.append(job["job_id"]) or {"action": "replied"})
+    # activity は周期つき。inbox がこれに引っ張られないことを同じ台帳で確かめる。
+    worker.recur("activity", timedelta(seconds=60))
+    job_id = "inbox:ruan:abc123"
+    ledger.add_job(job_id, "inbox", "ruan", next_run_at=T0)
+
+    first = worker.run_cycle(T0)
+    assert [e["status"] for e in first] == ["done"]
+    assert ledger.job(job_id)["status"] == JOB_DONE
+
+    # 2周目（周期ぶん先）。同じジョブは走らない。
+    for tick in range(1, 4):
+        worker.run_cycle(T0 + timedelta(seconds=60 * tick))
+    assert calls == [job_id], f"inbox ジョブが再武装している: {calls}"
+    assert ledger.job(job_id)["status"] == JOB_DONE
+    assert [w["job_id"] for w in worker.woken].count(job_id) == 1
+
+
+def test_activity_period_does_not_pull_inbox_job(awake, ledger):
+    """指摘2: ``recur("activity")`` があっても inbox ジョブの周期は生えない。"""
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    worker.on("inbox", lambda job: {"action": "replied"})
+    worker.on("activity", lambda job: {"action": "nothing"})
+    worker.recur("activity", timedelta(seconds=60))
+    ledger.add_job("inbox:ruan:def456", "inbox", "ruan", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    assert "inbox" not in worker._periods, "inbox に周期が生えると永久に起き続ける"
+
+
+def test_inbox_handler_skips_when_the_row_is_not_pending(awake, ledger):
+    r"""指摘1: 2周目・ack 済みでは起床しない（\`\`skipped\`\` を返して即閉じる）。
+
+    ack は注入時に付くので、同じジョブがもう一度走っても行は pending ではない。
+    ここで起きると1件の相談が二度読まれ、トークンも二重に焼ける。
+    判定は main.py の \`\`_run_inbox_job\`\` と同じ（公開の口だけで引く）。
+    """
+    from nous.services.inbox import InboxService
+
+    inbox = InboxService(ledger)
+    message_id = inbox.send("herta", ["ruan"], "consult", {"text": "相談"}, now=T0)[0]
+    assert inbox.ack(message_id), "前提: 注入時に ack 済み"
+
+    woke: list[str] = []
+
+    def handler(job: dict) -> dict:
+        row = next((r for r in inbox.pending_consults() if r["message_id"] == message_id), None)
+        if row is None:
+            return {"action": "skipped", "reason": "not pending"}
+        woke.append(message_id)
+        return {"action": "replied"}
+
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    worker.on("inbox", handler)
+    job_id = f"inbox:ruan:{message_id}"
+    ledger.add_job(job_id, "inbox", "ruan", next_run_at=T0)
+
+    worker.run_cycle(T0)
+
+    assert woke == [], "ack 済みの行で起きている"
+    assert ledger.job(job_id)["status"] == JOB_DONE
+    assert ledger.job(job_id)["result_ref"] == "skipped"
+
+
+def test_inbox_handler_wakes_for_a_pending_row(awake, ledger):
+    """対照: pending なら1回だけ起きる（ack は注入側が付ける）。"""
+    from nous.services.inbox import InboxService
+
+    inbox = InboxService(ledger)
+    message_id = inbox.send("herta", ["ruan"], "consult", {"text": "相談"}, now=T0)[0]
+    woke: list[str] = []
+
+    def handler(job: dict) -> dict:
+        row = next((r for r in inbox.pending_consults() if r["message_id"] == message_id), None)
+        if row is None:
+            return {"action": "skipped", "reason": "not pending"}
+        inbox.ack(message_id)
+        woke.append(message_id)
+        return {"action": "replied"}
+
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    worker.on("inbox", handler)
+    ledger.add_job(f"inbox:ruan:{message_id}", "inbox", "ruan", next_run_at=T0)
+
+    worker.run_cycle(T0)
+    worker.run_cycle(T0 + timedelta(seconds=60))
+
+    assert woke == [message_id]

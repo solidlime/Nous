@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -12,6 +13,8 @@ from mcp.shared.exceptions import MCPError
 
 if TYPE_CHECKING:
     from starlette.requests import Request
+
+    from nous.services.orchestrator import OrchestratorLedger
 
 from nous import __version__
 from nous.api.http.routes import register_http_routes
@@ -195,6 +198,110 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
         mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
+def _inbox_prompt(row: dict[str, Any]) -> str:
+    """相談1通を、宛先の1ターンぶんの文面にする。本文の正本は ``body_json``（16.3）。"""
+    body = row.get("body_json")
+    try:
+        decoded = json.loads(body) if isinstance(body, str) else body
+    except ValueError:
+        decoded = None
+    text = decoded.get("text") if isinstance(decoded, dict) else None
+    sender = row["sender_id"]
+    return (
+        f"{sender} から相談が届いている（message_id={row['message_id']}）。\n"
+        f"---\n{str(text or '').strip()}\n---\n"
+        "この相談に1〜2文で答えるか、必要なら調べたうえで返事を書け。"
+        '返信は inbox(op="send", kind="reply", in_reply_to=上の message_id, '
+        f'recipient_ids=["{sender}"]) で送る。'
+        "今すぐ返せない内容なら、その旨を短く書け。"
+    )
+
+
+async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """相談を1ターンに注入し、その本文を返信として送る。"""
+    from nous.application.chat.service import ChatService, get_turn_hub
+    from nous.domain.memory.session_ids import ACTIVITY_SESSION_PREFIX
+    from nous.domain.shared.time_utils import get_now
+
+    hub = get_turn_hub()
+    if not hub.begin_background_turn(ctx.persona):
+        # ユーザーターン中は重ねない（kanban #67）。ack はまだ打たない——
+        # 打つと「読んだのに答えない」で相談が消える。呼び元が次の巡回へ送る。
+        return {"action": "busy"}
+    try:
+        # READ(acked) は注入時に付ける（計画書 16.5）。モデルに ack させると、
+        # 返事を忘れた相談が TTL まで再配送され続ける。
+        service.ack(str(row["message_id"]))
+        parts: list[str] = []
+        # 内部ターンの接頭辞は既存の語彙を使う（idle タイマーを自分でリセットしない）。
+        session_id = f"{ACTIVITY_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
+        async for sse in ChatService().chat(ctx, ctx.config, session_id, _inbox_prompt(row)):
+            if not sse.startswith("data: "):
+                continue
+            try:
+                payload = json.loads(sse.removeprefix("data: "))
+            except ValueError:
+                continue
+            if payload.get("type") == "text_delta":
+                parts.append(str(payload.get("content") or ""))
+    finally:
+        hub.end_background_turn(ctx.persona)
+
+    answer = "".join(parts).strip()
+    if not answer:
+        return {"action": "no_answer"}
+    try:
+        service.send(
+            str(row["recipient_id"]),
+            [str(row["sender_id"])],
+            "reply",
+            {"text": answer},
+            in_reply_to=str(row["message_id"]),
+        )
+    except Exception:
+        # 返信を送れなくても起床は済んでいる。相手は TTL で諦める（再送は相手の再招集）。
+        get_logger("scheduler").exception("inbox: reply failed (message=%s)", row["message_id"])
+        return {"action": "reply_failed"}
+    return {"action": "replied"}
+
+
+def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str, Any]:
+    """``kind="inbox"`` の1回。pending でなければ起きずに ``skipped`` を返す。
+
+    ``activity`` と kind を分けるのは、``recur("activity")`` に引かれて再武装させない
+    ため。同じ kind にすると相談1件が周期ごとに永久に起こし続ける。ここは1件1回で
+    ``JOB_DONE`` に閉じる。
+
+    ``ActivityWorker.run_persona`` は使わない。あれは ``autonomy_enabled`` が False だと
+    何もせず返すので、自律を切っている相手に相談が届かなくなる。相談は人間の発話と
+    同格で、本人の自発活動の設定とは独立に届く必要がある。
+    """
+    from nous.services.inbox import InboxService
+
+    service = InboxService(ledger)
+    message_id = str(job["job_id"]).rsplit(":", 1)[-1]
+    # shortcut: 未処理 consult が200件を超えると取りこぼす。超えたら単行取得の口を足す。
+    row = next((r for r in service.pending_consults(limit=200) if r["message_id"] == message_id), None)
+    if row is None:
+        # acked / expired / failed / 行なし。2周目に同じジョブが来ても即閉じる。
+        return {"action": "skipped", "reason": "not pending"}
+    try:
+        ctx = AppContextRegistry.get(str(job["owner_id"]))
+    except Exception as exc:  # 削除中の persona など
+        return {"action": "skipped", "reason": f"unavailable: {exc}"}
+    if ctx.config is None:
+        return {"action": "skipped", "reason": "no config"}
+    result = asyncio.run(_answer_consult(service, ctx, row))
+    if result.get("action") == "busy":
+        # ユーザーターン中。ack していないので次の巡回で起き直せる——
+        # ここで DONE に閉じると `_drain_inbox` の INSERT OR IGNORE が既存行に当たり、
+        # その相談は二度と起こされなくなる。
+        from nous.application.workers.scheduler_worker import QuietHoursError
+
+        raise QuietHoursError("busy: a user turn is running")
+    return result
+
+
 def _start_scheduler(settings, activity_worker) -> None:
     """Scheduler を起動する（``workers.scheduler_enabled=true`` のときだけ呼ばれる）。
 
@@ -252,8 +359,10 @@ def _start_scheduler(settings, activity_worker) -> None:
           進む設計なので、ここが遅れてもターンは止まらない（止まるのは「未回答の
           まま放置」だけ）。落とさないと、相手が永久に寝ていた場合に限って
           依頼元のキューが膨らみ続ける。
-        - 未処理の consult は起床ジョブとして積む（宛先の本人が起きる）。予算・
-          静穏・休眠は Scheduler 側が優先するので、ここでは積むだけ。
+        - 未処理の consult は ``kind="inbox"`` のジョブとして積む（宛先の本人が起きる）。
+          ``activity`` を流用してはいけない: ``recur("activity")`` に引かれて毎周期
+          再武装し、1件の相談が丸一日ぶん起床と予算を焼く。``recur`` を張らない
+          kind は、1回走ったら ``JOB_DONE`` で閉じる。
         """
         from nous.services.inbox import InboxService
 
@@ -264,13 +373,15 @@ def _start_scheduler(settings, activity_worker) -> None:
             job_id = f"inbox:{row['recipient_id']}:{row['message_id']}"
             scheduler.ledger.add_job(
                 job_id,
-                "activity",
+                "inbox",
                 str(row["recipient_id"]),
                 next_run_at=get_now(),
             )
 
     scheduler.on("activity", _run_activity)
     scheduler.recur("activity", timedelta(seconds=lead))
+    # inbox は recur を張らない（1件1回で閉じる。上の docstring を参照）。
+    scheduler.on("inbox", lambda job: _run_inbox_job(job, scheduler.ledger))
     # 新しい persona は起動後に作られる。毎巡回で差分を拾わないと二度と積まれない。
     scheduler.on_cycle(_register_all)
     scheduler.on_cycle(_drain_inbox)

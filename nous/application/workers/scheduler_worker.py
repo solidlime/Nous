@@ -59,6 +59,10 @@ OWN_KINDS = frozenset({"wakeup", "activity"})
 
 DEFAULT_INTERVAL_SECONDS = 60
 
+#: Inbox の相談配達ジョブ。周期（``recur``）を張らないので1回で閉じる。
+#: 予算切れでも DONE にせず翌日へ送る（job_id に日付が入らず、閉じると二度と積まれない）。
+INBOX_JOB_KIND = "inbox"
+
 
 #: ジョブの実行内容。``(job) -> 結果`` の同期関数。例外は失敗として台帳に残す。
 Handler = Callable[[dict[str, Any]], Any]
@@ -187,13 +191,23 @@ class SchedulerWorker:
                     daily_tokens=self._daily_tokens or DEFAULT_DAILY_TOKENS,
                     daily_wakeups=self._daily_wakeups or DEFAULT_DAILY_WAKEUPS,
                 )
-                self._assert_awake(str(job["owner_id"]), moment)
+                # inbox の配達は自律設定に従わせない。宛先が自分の意志で
+                # 起きた回数と、他人からの相談を1件届けることは別の話。
+                self._assert_awake(str(job["owner_id"]), moment, respect_autonomy=kind != INBOX_JOB_KIND)
                 result = handler(job)
             except BudgetExceededError as exc:
                 # 予算切れ。その日は諦めて done で閉じる。翌日は on_cycle が
                 # job_id に日付を含む新しいジョブを積むので、ここで翌日送りに
                 # する必要は無い。送ると旧ジョブが新しい日の分と起床を奪い合い、
                 # jobs 表が1日1行/人ずつ永久に増える（実測で踏んだ）。
+                #
+                # ただし inbox だけは例外。job_id に日付が入らないので、DONE で
+                # 閉じると ``_drain_inbox`` の INSERT OR IGNORE が既存行に当たり、
+                # その相談は二度と起こされない。翌日へ送って落とさない。
+                if kind == INBOX_JOB_KIND:
+                    self._defer(job, moment, exc)
+                    touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
+                    continue
                 logger.warning("scheduler: budget exceeded owner=%s (%s) — closed for today", job["owner_id"], exc)
                 self.ledger.finish_job(job["job_id"], JOB_DONE, result_ref="budget")
                 touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
@@ -259,15 +273,20 @@ class SchedulerWorker:
         self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref=_ref_of(result))
         self.ledger.schedule_job(job["job_id"], now + period)
 
-    def _assert_awake(self, owner: str, now: datetime) -> None:
-        """静かな時間・自律無効なら起こさない。ここで止めれば予算は減らない。"""
+    def _assert_awake(self, owner: str, now: datetime, *, respect_autonomy: bool = True) -> None:
+        """静かな時間・自律無効なら起こさない。ここで止めれば予算は減らない。
+
+        ``respect_autonomy=False`` は inbox 専用。他人からの相談の配達は、宛先の
+        自発活動の設定（``autonomy_enabled``）に従わせない。静穏時間は inbox でも
+        守る（深夜3時に他人の相談で叩き起こすのは流儀に反する）。
+        """
         from nous.application.use_cases import AppContextRegistry
 
         try:
             ctx = AppContextRegistry.get(owner)
         except Exception as exc:  # 削除中の persona など
             raise QuietHoursError(f"unavailable: {exc}") from exc
-        if ctx.config is not None and not ctx.config.session_config.autonomy_enabled:
+        if respect_autonomy and ctx.config is not None and not ctx.config.session_config.autonomy_enabled:
             raise QuietHoursError("autonomy disabled")
         reason = quiet_reason(ctx, now)
         if reason is not None:
