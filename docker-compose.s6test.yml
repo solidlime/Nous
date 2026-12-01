@@ -33,6 +33,9 @@ services:
     restart: unless-stopped
     depends_on:
       - qdrant
+    # ホスト上の LLM ゲートウェイ（LiteLLM）を引くため。本番と同じ名前で解決させる。
+    extra_hosts:
+      - "nas:host-gateway"
     environment:
       NOUS_QDRANT__URL: http://qdrant:6333
       NOUS_CHAT_BACKEND: ${NOUS_CHAT_BACKEND:-pi}
