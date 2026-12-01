@@ -110,6 +110,10 @@ class PiRpcConfig:
     turn_timeout: float = DEFAULT_TURN_TIMEOUT
     # ダイアログの既定挙動。wait なら人間の応答を待つ。cancel なら即取消。
     dialog_default: str = "wait"
+    # 子プロセスへ上書きする環境（降下時の HOME / agentDir など）。
+    env_extra: dict[str, str] = field(default_factory=dict)
+    # 起動 argv を包む（権限降下の `setpriv ...` を差し込むため）。
+    wrap_argv: Callable[[tuple[str, ...]], tuple[str, ...]] | None = None
 
     @classmethod
     def from_env(cls) -> PiRpcConfig:
@@ -279,6 +283,8 @@ class PiRpcBridge:
             per_persona = self._persona_agent_dir(persona)
             env["PI_CODING_AGENT_DIR"] = per_persona
             self._sync_persona_prompt(persona, per_persona)
+        # 降下時の HOME / agentDir。最後に上書きする（上の計算より強い）。
+        env.update(self._config.env_extra)
         return env
 
     def _agent_definition(self, persona: str):
@@ -411,8 +417,11 @@ class PiRpcBridge:
             if sess is not None and not sess.exited:
                 return sess
             env = self._child_env(persona)
+            argv = self._config.command
+            if self._config.wrap_argv is not None:
+                argv = self._config.wrap_argv(argv)
             proc = await asyncio.create_subprocess_exec(
-                *self._config.command,
+                *argv,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

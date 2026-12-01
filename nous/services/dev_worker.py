@@ -591,13 +591,35 @@ def _run_turn(state: dict[str, Any], persona: str) -> dict[str, Any]:
     """Pi を worktree を cwd にして1ターン走らせる（D2 のワーカー側）。
 
     指示本文は状態ファイルから読む（jobs の列に本文を混ぜない）。
+
+    **G7（カード #196）**: nous は root で動くが、ワーカーの pi は actor の uid へ
+    降下させて起こす。降下しないとワーカーが root のまま正本 projects/<p> を
+    書けてしまい、「ワーカーは正本に書けない」が権限で成立しない（実測）。
     """
     import asyncio
 
     from nous.application.chat.pi_rpc_bridge import PiRpcConfig
+    from nous.services import worker_privilege as wp
 
     config = replace(PiRpcConfig.from_env(), cwd=str(state["worktree"]))
-    return asyncio.run(_turn_once(config, persona, str(state["instruction"])))
+    uid = wp.actor_uid(persona)
+    if uid is not None and wp.drop_enabled():
+        prepared = wp.prepare_actor_dir(persona, uid)
+        if prepared is None:
+            return {"text": "", "error": "ワーカーの権限降下を準備できなかった（HOME/鍵）"}
+        home, agent_dir = prepared
+        config = replace(
+            config,
+            agent_dir=agent_dir,
+            env_extra={"HOME": home, "PI_CODING_AGENT_DIR": agent_dir},
+            wrap_argv=lambda argv: wp.wrap_argv(uid, argv),
+        )
+    try:
+        return asyncio.run(_turn_once(config, persona, str(state["instruction"])))
+    finally:
+        # 鍵の複製を残さない。直列実行なので次のターンで作り直せる。
+        if uid is not None and wp.drop_enabled():
+            wp.cleanup_actor_dir(persona)
 
 
 async def _turn_once(config: PiRpcConfig, persona: str, instruction: str) -> dict[str, Any]:

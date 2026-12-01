@@ -433,9 +433,16 @@ def _wait_pgid(name: str, path: str) -> int | None:
 
 
 def _kill_group(name: str, pgid: int) -> None:
-    """コンテナ内でプロセスグループを落とす。既に居ないのはエラーにしない。"""
+    """コンテナ内でプロセスグループを落とす。既に居ないのはエラーにしない。
+
+    ``kill`` は **シェルのビルトインでしか存在しない**ことがある（slim 系イメージには
+    ``/bin/kill`` が無い）。docker exec の argv に ``kill`` を置くと exec 時点で
+    ``executable file not found in $PATH`` になり、**1件も落ちないまま成功扱い**に
+    見えていた（実測: pgid を指定しても sleep が 6 本とも生存）。だから ``sh -c`` を
+    挟んでビルトインに解決させる。argv で渡すのは pgid だけ（数字）なので引用事故は無い。
+    """
     for sig in ("TERM", "KILL"):
-        proc, err = sm._call("exec", "-u", "0", name, "kill", f"-{sig}", f"-{pgid}", timeout=15.0)
+        proc, err = sm._call("exec", "-u", "0", name, "sh", "-c", f"kill -{sig} -{int(pgid)}", timeout=15.0)
         if proc is None:
             logger.warning("shared lease kill failed: pgid=%s %s", pgid, err)
             return
