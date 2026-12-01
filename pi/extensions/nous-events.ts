@@ -239,10 +239,10 @@ interface RecallConfig {
 }
 
 // nous の MCP からモデルへ直接見せる道具。チャット経路の `MEMORY_TOOLS` のうち、
-// 記憶・状態・所持品の7本だけ(計画書 12.5.9): `invoke_skill` は pi ネイティブの
-// スキル機構が担い、`move` は `update_context(environment=…)` が移動として扱い、
-// `image_generate` は画像生成拡張の担当で、いずれもここには置かない。
-// 束ね直し(op ディスパッチャ)は別カード。増やすときは実測してから。
+// 記憶・状態・所持品の7本 + 共有 sandbox の `dev_workspace`(S6-1)。
+// `invoke_skill` は pi ネイティブのスキル機構が担い、`move` は
+// `update_context(environment=…)` が移動として扱い、`image_generate` は画像生成拡張の担当、
+// いずれもここには置かない。束ね直し(op ディスパッチャ)は別カード。増やすときは実測してから。
 export const MCP_TOOLS = [
   "memory_create",
   "memory_search",
@@ -251,6 +251,8 @@ export const MCP_TOOLS = [
   "item_add",
   "item_equip",
   "item_search",
+  // 共有 sandbox の lease + exec(actor はペルソナ固定)。無いと開発道具に手が届かない。
+  "dev_workspace",
 ] as const;
 
 /**

@@ -204,7 +204,9 @@ for (const [endpoint, expect] of [
 // 直接見せるのは `MEMORY_TOOLS`(10本)のうち記憶・状態・所持品の7本だけ（計画書 12.5.9）。
 // `invoke_skill` は pi ネイティブ、`move` は update_context(environment=…) が移動として扱い、
 // `image_generate` は画像生成拡張の担当で、いずれも nous-events では出さない。
-const expectTools = "item_add,item_equip,item_search,memory_create,memory_search,memory_update,update_context";
+// S6-1: 共有 sandbox の dev_workspace を追加 (8本)。
+const expectTools =
+  "dev_workspace,item_add,item_equip,item_search,memory_create,memory_search,memory_update,update_context";
 if ([...MCP_TOOLS].sort().join(",") !== expectTools) {
   console.error("FAIL MCP_TOOLS: " + [...MCP_TOOLS].sort().join(",")); fail++;
 }
