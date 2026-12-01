@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from nous.application.workers.scheduler_worker import QuietHoursError
+from nous.application.workers.scheduler_worker import JOB_PENDING, QuietHoursError, SchedulerWorker
 from nous.main import _answer_consult, _run_inbox_job
 from nous.services.inbox import InboxService
 from nous.services.orchestrator import OrchestratorLedger
@@ -190,3 +190,24 @@ def test_unavailable_context_is_deferred(tmp_path, monkeypatch):
 
     # 行は pending のまま。次の巡回でまた積まれる。
     assert [r["message_id"] for r in inbox.pending_consults(limit=50)] == [message_id]
+
+
+def test_quiet_label_records_the_cause(tmp_path, monkeypatch):
+    """台帳のラベルに原因を刻む（全部 'quiet' だと寝てるのか壊れてるのか読めない）。"""
+    # 静穏判定を通し、ハンドラ側から QuietHoursError を出す（inbox の deferred 経路）。
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, *a, **kw: None)
+    ledger = OrchestratorLedger(tmp_path / "orchestrator.sqlite")
+    ledger.add_job("inbox:b:x", "inbox", "b", next_run_at=T0)
+    worker = SchedulerWorker(ledger)
+    worker.on("inbox", _busy)
+
+    worker.run_cycle(T0)
+
+    row = ledger.job("inbox:b:x")
+    assert row is not None
+    assert row["status"] == JOB_PENDING
+    assert row["result_ref"] == "quiet:busy: user turn in progress"
+
+
+def _busy(_job):
+    raise QuietHoursError("busy: user turn in progress")

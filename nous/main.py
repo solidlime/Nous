@@ -316,7 +316,9 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     if result.get("action") in ("busy", "deferred", "reply_failed"):
         # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
         # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は
-        # 二度と起こされなくなる。`QuietHoursError` は `_defer` に落ちる既存の口。
+        # 二度と起こされなくなる。`QuietHoursError` は run_cycle の静穏扱いに乗る口で、
+        # `_defer`（翌日 00:05）ではなく `_period_of(kind)` ぶん先（inbox は既定 60 秒）
+        # に戻して再試行する。
         raise QuietHoursError(f"{result['action']}: retry next cycle")
     return result
 

@@ -345,7 +345,7 @@ def test_quiet_hours_defers_to_next_cycle_not_midnight(monkeypatch, ledger):
     row = ledger.jobs(owner_id="herta")[0]
     assert row["status"] == JOB_PENDING
     assert row["next_run_at"] == (T0 + timedelta(hours=1)).isoformat(), "翌日 00:05 へ送っている"
-    assert row["result_ref"] == "quiet"
+    assert row["result_ref"] == "quiet:night", "原因が台帳から読めない"
 
 
 def test_reap_marks_failed_after_max_attempts(ledger):

@@ -69,7 +69,8 @@ Handler = Callable[[dict[str, Any]], Any]
 
 
 class QuietHoursError(RuntimeError):
-    """今回は起こさなかった（失敗ではなく一過性）。``_defer`` に落ちて次の巡回で再試行する。
+    """今回は起こさなかった（失敗ではなく一過性）。run_cycle が pending に戻し、
+    ``_defer`` ではなく ``_period_of(kind)`` の間隔で次の巡回に再試行する。
 
     静穏時間だけでなく「ユーザーターン中」「設定未読」「返信失敗」にも使う。名前は
     静穏時間由来だが、意味は「失敗ではなく後回し」。
@@ -221,7 +222,7 @@ class SchedulerWorker:
                 # 静穏時間帯（例 23:00-08:00）と重なって毎日 livelock する。
                 # 次の巡回（周期ぶん先）へ送れば、静穏が明けた最初の巡回で起きる。
                 logger.info("scheduler: quiet hours owner=%s (%s) — deferring", job["owner_id"], exc)
-                self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref="quiet")
+                self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref=f"quiet:{str(exc)[:150]}")
                 self.ledger.schedule_job(job["job_id"], moment + self._period_of(str(job["kind"])))
                 touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
                 continue
