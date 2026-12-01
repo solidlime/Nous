@@ -232,7 +232,13 @@ class SchedulerWorker:
                 # attempts は「連続失敗回数」で、成功すると 0 に戻る（orchestrator.py 参照）。
                 attempts = self.ledger.record_failure(str(job["job_id"]))
                 if attempts < MAX_ATTEMPTS:
-                    logger.warning("scheduler: job %s failed (attempt %s) — retrying", job["job_id"], attempts)
+                    # traceback を残す（_defer は翌日に回すので、原因はここでしか読めない）。
+                    logger.warning(
+                        "scheduler: job %s failed (attempt %s) — retrying",
+                        job["job_id"],
+                        attempts,
+                        exc_info=exc,
+                    )
                     self._defer(job, moment, exc)
                     touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)[:200]})
                 else:

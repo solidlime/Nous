@@ -313,7 +313,7 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     if ctx.config is None:
         raise QuietHoursError("no config")
     result = asyncio.run(_answer_consult(service, ctx, row))
-    if result.get("action") in ("busy", "deferred", "reply_failed"):
+    if result.get("action") in ("busy", "reply_failed"):
         # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
         # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は
         # 二度と起こされなくなる。`QuietHoursError` は run_cycle の静穏扱いに乗る口で、
