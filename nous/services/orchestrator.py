@@ -67,6 +67,33 @@ CREATE TABLE IF NOT EXISTS resource_leases (
     released_at TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_lease_active ON resource_leases (resource_key) WHERE status = 'active';
+
+-- 相互通信（S6-3 / 計画書 第6章・16.3）。依頼・報告・相談の正本。
+-- body_json が本文の正本（payload_ref だけにしない）。生の私的記憶は載せない。
+CREATE TABLE IF NOT EXISTS inbox_messages (
+    message_id TEXT PRIMARY KEY,
+    sender_id TEXT NOT NULL,
+    recipient_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    in_reply_to TEXT,
+    parent_message_id TEXT,
+    depth INTEGER NOT NULL DEFAULT 0,
+    body_json TEXT NOT NULL,
+    body_digest TEXT NOT NULL,
+    attachment_refs TEXT,
+    idempotency_key TEXT NOT NULL,
+    correlation_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    lease_until TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    available_at TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    UNIQUE (sender_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_inbox_due ON inbox_messages (status, available_at);
+CREATE INDEX IF NOT EXISTS idx_inbox_thread ON inbox_messages (correlation_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_inbox_dedup ON inbox_messages (sender_id, recipient_id, body_digest, created_at);
 """
 
 # 上限の既定値。YAML ではなく台帳側に置くのは「測った結果」ではなく「方針」だから。
@@ -183,16 +210,23 @@ class OrchestratorLedger:
         *,
         tokens: int | None = None,
         wakeups: int = 0,
+        consults_sent: int = 0,
         local_date: str | None = None,
     ) -> dict[str, int]:
-        """使用量を加算する。``wakeups=1`` で起床1回を数える。"""
+        """使用量を加算する。``wakeups=1`` で起床1回、``consults_sent`` は宛先行数。
+
+        ``consults_sent`` を数え漏らすと 16.7 の「相談20件/日」が効かず、同格の
+        相談の体裁で相手の起床予算を使う抜け道になる（第6章）。
+        """
         day = local_date or today_jst()
         with self._tx() as conn:
             conn.execute(
-                "INSERT INTO agent_usage (agent_id, local_date, tokens, wakeups) VALUES (?, ?, ?, ?) "
+                "INSERT INTO agent_usage (agent_id, local_date, tokens, wakeups, consults_sent) "
+                "VALUES (?, ?, ?, ?, ?) "
                 "ON CONFLICT(agent_id, local_date) DO UPDATE SET "
-                "tokens = tokens + excluded.tokens, wakeups = wakeups + excluded.wakeups",
-                (agent_id, day, max(0, int(tokens or 0)), max(0, int(wakeups))),
+                "tokens = tokens + excluded.tokens, wakeups = wakeups + excluded.wakeups, "
+                "consults_sent = consults_sent + excluded.consults_sent",
+                (agent_id, day, max(0, int(tokens or 0)), max(0, int(wakeups)), max(0, int(consults_sent))),
             )
         return self.usage(agent_id, day)
 

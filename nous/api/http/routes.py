@@ -5,6 +5,7 @@ from nous.api.http.routers import (
     register_chat_routes,
     register_events_routes,
     register_image_gen_routes,
+    register_inbox_routes,
     register_item_routes,
     register_memory_routes,
     register_metrics_routes,
@@ -36,3 +37,4 @@ def register_http_routes(mcp) -> None:
     register_project_context_routes(mcp)
     register_metrics_routes(mcp)
     register_orchestrator_routes(mcp)
+    register_inbox_routes(mcp)

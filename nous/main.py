@@ -245,10 +245,35 @@ def _start_scheduler(settings, activity_worker) -> None:
         """
         return register_scheduler_jobs(scheduler.ledger, AppContextRegistry.all_personas(), get_now(), kind="activity")
 
+    def _drain_inbox() -> None:
+        """Inbox の自動処理（S6-3）。期限切れの確定と consult の起床。
+
+        - TTL を過ぎた consult を ``expired`` で確定する。依頼元は返答を待たずに
+          進む設計なので、ここが遅れてもターンは止まらない（止まるのは「未回答の
+          まま放置」だけ）。落とさないと、相手が永久に寝ていた場合に限って
+          依頼元のキューが膨らみ続ける。
+        - 未処理の consult は起床ジョブとして積む（宛先の本人が起きる）。予算・
+          静穏・休眠は Scheduler 側が優先するので、ここでは積むだけ。
+        """
+        from nous.services.inbox import InboxService
+
+        service = InboxService(scheduler.ledger)
+        for message_id in service.expire():
+            logger.info("inbox: consult expired (%s)", message_id)
+        for row in service.pending_consults():
+            job_id = f"inbox:{row['recipient_id']}:{row['message_id']}"
+            scheduler.ledger.add_job(
+                job_id,
+                "activity",
+                str(row["recipient_id"]),
+                next_run_at=get_now(),
+            )
+
     scheduler.on("activity", _run_activity)
     scheduler.recur("activity", timedelta(seconds=lead))
     # 新しい persona は起動後に作られる。毎巡回で差分を拾わないと二度と積まれない。
     scheduler.on_cycle(_register_all)
+    scheduler.on_cycle(_drain_inbox)
 
     try:
         added = _register_all()

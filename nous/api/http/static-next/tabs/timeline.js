@@ -1,0 +1,146 @@
+/* 活動タイムライン。誰が誰に何を頼んだかを相関（correlation_id）単位の木で出す。
+ * 計画書 第6章「記録: 活動タイムラインに correlation_id 単位の木で出す」。
+ *
+ * 読むだけのタブ。ここで ack や expire を走らせない —— 画面を開いただけで
+ * エージェントのキューが動くと、原因の切り分けができなくなる。
+ */
+import { el, ensurePersona, get, render } from "../lib/core.js";
+
+const KIND_LABEL = {
+  consult: "相談",
+  reply: "返答",
+  report: "報告",
+  task: "依頼",
+  steer: "割込み",
+  "follow-up": "継続",
+  possess: "憑依",
+  chat: "雑談",
+};
+
+const STATUS_LABEL = {
+  pending: "未処理",
+  acked: "受領",
+  expired: "期限切れ",
+  failed: "失敗",
+};
+
+const STATUS_CLASS = {
+  pending: "g",
+  acked: "gray",
+  expired: "off",
+  failed: "err",
+};
+
+function shortTime(iso) {
+  if (!iso) return "";
+  // ISO のままでは読めない。JST の "MM-DD HH:MM" にする。
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+  return d.toLocaleString("ja-JP", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function bodyText(raw) {
+  if (!raw) return "";
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return String(raw);
+  }
+  if (typeof data !== "object" || data === null) return String(data);
+  // 本文の見え方はサーバー側の形に依存する。よくあるキーを優先し、無ければ畳む。
+  return String(data.message ?? data.question ?? data.text ?? data.summary ?? JSON.stringify(data));
+}
+
+// 木を組む。親が同じ相関に居ない行（畳まれた・切り詰められた）は根に落とす。
+function buildTree(rows) {
+  const byId = new Map(rows.map((r) => [r.message_id, r]));
+  const children = new Map();
+  const roots = [];
+  for (const r of rows) {
+    const parent = r.parent_message_id && byId.has(r.parent_message_id) ? r.parent_message_id : null;
+    if (!parent) roots.push(r);
+    else {
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(r);
+    }
+  }
+  return { roots, children };
+}
+
+function node(row, children, depth) {
+  const kind = KIND_LABEL[row.kind] || row.kind;
+  const status = STATUS_LABEL[row.status] || row.status;
+  const box = el(
+    "div",
+    { class: `tl-node depth-${Math.min(depth, 3)}`, "data-message-id": row.message_id },
+    el(
+      "div",
+      { class: "tl-head" },
+      el("span", { class: "tl-sender" }, row.sender_id),
+      el("span", { class: "tl-arrow" }, "→"),
+      el("span", { class: "tl-recipient" }, row.recipient_id),
+      el("span", { class: "badge gray" }, kind),
+      el("span", { class: `badge ${STATUS_CLASS[row.status] || "gray"}` }, status),
+      row.depth ? el("span", { class: "tl-depth", title: `深さ ${row.depth}` }, `d${row.depth}`) : null,
+      el("span", { class: "tl-time" }, shortTime(row.created_at)),
+    ),
+    el("div", { class: "tl-body" }, bodyText(row.body_json)),
+  );
+  const kids = children.get(row.message_id) || [];
+  if (kids.length) {
+    const wrap = el("div", { class: "tl-children" });
+    // サーバーが深さ3で止めるので、ここが無限に伸びることは無い（念のため上限を置く）。
+    for (const kid of kids.slice(0, 32)) wrap.append(node(kid, children, depth + 1));
+    box.append(wrap);
+  }
+  return box;
+}
+
+function threadCard(rows) {
+  const { roots, children } = buildTree(rows);
+  const head = rows[0] || {};
+  const alive = rows.filter((r) => r.status === "pending").length;
+  const card = el(
+    "section",
+    { class: "tl-thread glass", "data-correlation-id": head.correlation_id || "" },
+    el(
+      "header",
+      { class: "tl-thread-head" },
+      el("strong", {}, `${rows.length} 件`),
+      el("span", { class: "muted" }, shortTime(head.created_at)),
+      alive ? el("span", { class: "badge g" }, `未処理 ${alive}`) : null,
+      el("span", { class: "tl-cid muted", title: head.correlation_id }, String(head.correlation_id || "").slice(0, 8)),
+    ),
+  );
+  for (const r of roots) card.append(node(r, children, 0));
+  return card;
+}
+
+export async function loadTimeline(root) {
+  const persona = await ensurePersona();
+  render(root, el("div", { class: "sk" }));
+
+  // persona が居なくてもタイムラインは見られる（誰も居ないと「誰が誰に」が無いだけ）。
+  const res = await get("/api/inbox/timeline");
+  if (!res.ok) {
+    render(root, el("p", { class: "err" }, `タイムラインの取得に失敗した: ${res.error}`));
+    return;
+  }
+
+  const threads = (res.data.threads || []).filter((t) => Array.isArray(t) && t.length);
+  const head = el("h2", {}, "活動タイムライン");
+  const sub = el(
+    "p",
+    { class: "muted" },
+    persona ? `${persona} が見ている相関の一覧（読むだけ）。` : "相関の一覧（読むだけ）。",
+  );
+
+  if (!threads.length) {
+    render(root, head, sub, el("p", { class: "muted" }, "まだ誰も相談していない。"));
+    return;
+  }
+  const list = el("div", { class: "tl-list" });
+  for (const rows of threads) list.append(threadCard(rows));
+  render(root, head, sub, list);
+}

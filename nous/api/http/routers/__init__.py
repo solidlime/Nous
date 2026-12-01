@@ -3,6 +3,7 @@ from nous.api.http.routers.chat import register_chat_routes
 from nous.api.http.routers.chat.events import register_events_routes
 from nous.api.http.routers.chat.project_context import register_project_context_routes
 from nous.api.http.routers.chat.session_events import register_session_events_routes
+from nous.api.http.routers.inbox import register_inbox_routes
 from nous.api.http.routers.media.image_gen import register_image_gen_routes
 from nous.api.http.routers.media.tts import register_tts_routes
 from nous.api.http.routers.memory.memory import register_memory_routes
@@ -21,6 +22,7 @@ __all__ = [
     "register_image_gen_routes",
     "register_item_routes",
     "register_memory_routes",
+    "register_inbox_routes",
     "register_metrics_routes",
     "register_orchestrator_routes",
     "register_persona_routes",

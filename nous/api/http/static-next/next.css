@@ -380,3 +380,22 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 /* 住居のアクター像（assets 同梱の立ち絵） */
 .actor-face{width:22px;height:22px;border-radius:7px;object-fit:cover;border:1px solid var(--glass-border);vertical-align:middle;margin-right:4px;}
 .actor{display:inline-flex;align-items:center;gap:2px;}
+
+/* 活動タイムライン（#189 / 第6章）。相関単位の木。深さ3でサーバーが止めるので、
+   ここでは深さごとに左余白を足すだけ。 */
+.tl-list{display:flex;flex-direction:column;gap:12px;}
+.tl-thread{padding:10px 12px;border-radius:var(--radius-md);}
+.tl-thread-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;border-bottom:1px solid var(--glass-border);padding-bottom:6px;}
+.tl-cid{font-family:var(--mono,monospace);font-size:11px;}
+.tl-node{border-left:2px solid var(--glass-border);padding:6px 0 6px 10px;margin-top:4px;}
+.tl-node.depth-1{margin-left:18px;}
+.tl-node.depth-2{margin-left:36px;}
+.tl-node.depth-3{margin-left:54px;opacity:.75;}
+.tl-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;}
+.tl-sender{font-weight:600;}
+.tl-arrow{opacity:.5;}
+.tl-recipient{font-weight:600;}
+.tl-depth{font-size:11px;opacity:.6;}
+.tl-time{margin-left:auto;font-size:11px;opacity:.6;}
+.tl-body{margin-top:4px;font-size:13px;white-space:pre-wrap;word-break:break-word;}
+.tl-children{margin-top:2px;}

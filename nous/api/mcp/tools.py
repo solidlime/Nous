@@ -56,6 +56,9 @@ from nous.api.mcp._tools_helpers import (  # noqa: E402, F401
     _format_state_diff,
     _parse_days_from_relative,
 )
+from nous.api.mcp._tools_inbox import (  # noqa: E402, F401
+    _tool_inbox,
+)
 from nous.api.mcp._tools_item import (  # noqa: E402, F401
     _tool_item_add,
     _tool_item_equip,
@@ -108,6 +111,7 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_grep": _tool_wiki_grep,
     "wiki_delete": _tool_wiki_delete,
     "dev_workspace": _tool_dev_workspace,
+    "inbox": _tool_inbox,
 }
 
 
@@ -507,6 +511,40 @@ def register_tools(mcp: MCPServer) -> None:
         return _envelope_wrap(
             await _tool_dev_workspace(
                 AppContextRegistry.get(p), p, op, resource_key, command, cwd, lease_id, ttl_seconds
+            )
+        )
+
+    # inbox (S6-3 / 第6章)
+    @_tool("inbox")
+    async def inbox(
+        op: str,
+        recipient_ids: list[str] | None = None,
+        kind: str = "consult",
+        body: dict[str, Any] | None = None,
+        message_id: str = "",
+        in_reply_to: str = "",
+        correlation_id: str = "",
+        peeking: bool = False,
+    ) -> str:
+        """他のエージェントと相互通信する（相談・返答・報告）。actor は自分固定。
+        op: send / poll / ack / thread / unreplied。
+        send: recipient_ids は最大3。kind は consult|reply|report のみ（task は人間・親だけ）。
+        連鎖は2世代で止まり（深さ3の書込は拒否）、同じ本文の連投は畳まれる。
+        返答は待たない —— 相手が寝ていれば期限切れになり、こちらは助言なしで進む。
+        poll は行を握る（ack するまで再配送しない）。見るだけなら peeking=true。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_inbox(
+                AppContextRegistry.get(p),
+                p,
+                op,
+                recipient_ids=recipient_ids,
+                kind=kind,
+                body=body,
+                message_id=message_id,
+                in_reply_to=in_reply_to,
+                correlation_id=correlation_id,
+                peeking=peeking,
             )
         )
 
