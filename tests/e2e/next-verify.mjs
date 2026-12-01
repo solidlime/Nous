@@ -42,7 +42,11 @@ await page.waitForTimeout(400);
 const cols = await page.$$eval(".dcol", (ns) => ns.map((n) => n.dataset.col));
 check("ドックが3列", cols.join(",") === "left,center,right", cols.join(","));
 const panelIds = await page.$$eval(".dpanel", (ns) => ns.map((n) => n.id));
-check("dpanel が5枚", panelIds.length === 5, panelIds.join(","));
+check(
+  "dpanel が6枚（左3 + 中1 + 右2）",
+  panelIds.length === 6,
+  panelIds.join(","),
+);
 
 // --- 3. 列リサイザ（実寸ドラッグ）
 const w0 = await page.$eval(
@@ -117,6 +121,27 @@ const minis = await page.$$eval(".agent-mini", (ns) =>
   ns.map((n) => n.textContent.trim()),
 );
 check("agent-mini が並ぶ", minis.length > 0, minis.join(" / "));
+
+// --- 6b. 承認キューの棚（S6-4）。API が無い環境でも「読めない」と出すだけで落ちない。
+check("承認キューのパネルがある", (await page.$("#dock-approvals")) !== null);
+const devForm = await page.$$eval(
+  "#dock-approvals textarea, #dock-approvals input",
+  (ns) => ns.map((n) => n.getAttribute("placeholder") || n.type),
+);
+check(
+  "依頼フォーム（project / 依頼内容）がある",
+  devForm.includes("project") &&
+    devForm.includes("依頼内容（開発ワーカーに渡す）"),
+  devForm.join("|"),
+);
+const approvalNote = await page.$eval("#dock-approvals .muted", (n) =>
+  n.textContent.trim(),
+);
+check(
+  "API 不在なら理由を出す（黙らない）",
+  approvalNote.includes("読めない") || approvalNote.includes("承認待ちは無い"),
+  approvalNote,
+);
 
 // --- 7. steer ボタン（空なら理由を出す / 実送信は 409 でも理由が出る）
 await page.fill(".composer-input", "");

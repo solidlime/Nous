@@ -46,6 +46,9 @@ def _envelope_wrap(result: object) -> str:
 
 
 # ── Re-export core implementations from sub-modules ──
+from nous.api.mcp._tools_approval import (  # noqa: E402, F401
+    _tool_approval,
+)
 from nous.api.mcp._tools_dev import (  # noqa: E402, F401
     _tool_dev_workspace,
 )
@@ -112,6 +115,7 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_delete": _tool_wiki_delete,
     "dev_workspace": _tool_dev_workspace,
     "inbox": _tool_inbox,
+    "approval": _tool_approval,
 }
 
 
@@ -545,6 +549,42 @@ def register_tools(mcp: MCPServer) -> None:
                 in_reply_to=in_reply_to,
                 correlation_id=correlation_id,
                 peeking=peeking,
+            )
+        )
+
+    # approval (S6-4 / 12.5.9: モデル面は request だけ。decide/merge は管理側)
+    @_tool("approval")
+    async def approval(
+        op: str,
+        job_id: str = "",
+        project: str = "",
+        base_commit: str = "",
+        diff_hash: str = "",
+        tree_hash: str = "",
+        patch_ref: str = "",
+        summary: str = "",
+        approval_id: str = "",
+        decision: str = "",
+    ) -> str:
+        """承認キューに自分の作業を出す（モデル面で使えるのは request だけ）。
+        request: diff_hash（固定した unified diff の sha256）・tree_hash・patch_ref・summary を渡す。
+        同一 job_id の pending があれば既存の approval_id が返る（行は増えない）。
+        decide / merge は管理側（HTTP /api/dev/approvals/{id}）の口で、ここからは呼べない。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_approval(
+                AppContextRegistry.get(p),
+                p,
+                op,
+                job_id=job_id,
+                project=project,
+                base_commit=base_commit,
+                diff_hash=diff_hash,
+                tree_hash=tree_hash,
+                patch_ref=patch_ref,
+                summary=summary,
+                approval_id=approval_id,
+                decision=decision,
             )
         )
 

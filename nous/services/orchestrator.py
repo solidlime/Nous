@@ -94,6 +94,25 @@ CREATE TABLE IF NOT EXISTS inbox_messages (
 CREATE INDEX IF NOT EXISTS idx_inbox_due ON inbox_messages (status, available_at);
 CREATE INDEX IF NOT EXISTS idx_inbox_thread ON inbox_messages (correlation_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_inbox_dedup ON inbox_messages (sender_id, recipient_id, body_digest, created_at);
+
+-- 承認キュー（S6-4 / 計画書 16.3）。行は不変で、差し替えは新しい行。
+-- 部分一意索引が「同一 job の pending は1行」の正本（16.5）。
+CREATE TABLE IF NOT EXISTS approvals (
+    approval_id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    project TEXT NOT NULL,
+    base_commit TEXT NOT NULL,
+    diff_hash TEXT NOT NULL,
+    tree_hash TEXT NOT NULL,
+    patch_ref TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    reviewer TEXT,
+    decided_at TEXT,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS approvals_pending_job ON approvals (job_id) WHERE status = 'pending';
 """
 
 # 上限の既定値。YAML ではなく台帳側に置くのは「測った結果」ではなく「方針」だから。

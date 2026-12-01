@@ -381,6 +381,13 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .actor-face{width:22px;height:22px;border-radius:7px;object-fit:cover;border:1px solid var(--glass-border);vertical-align:middle;margin-right:4px;}
 .actor{display:inline-flex;align-items:center;gap:2px;}
 
+/* 承認キュー（S6-4）。1件 = 1カード。hash は書き換えられると merge が 409 で拒まれる。 */
+.approvals{display:flex;flex-direction:column;gap:8px;}
+.approval{border:1px solid var(--line);border-radius:var(--radius-md);padding:8px;background:rgba(235, 235, 245, 0.04);}
+.approval .dhead{display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.approval input{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;}
+.approval .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;}
+
 /* 活動タイムライン（#189 / 第6章）。相関単位の木。深さ3でサーバーが止めるので、
    ここでは深さごとに左余白を足すだけ。 */
 .tl-list{display:flex;flex-direction:column;gap:12px;}

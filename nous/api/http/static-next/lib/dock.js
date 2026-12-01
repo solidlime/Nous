@@ -9,6 +9,9 @@ import { el, render } from "./core.js";
 
 const DOCK_KEY = "nous.dock";
 
+// 2行目以降も描けるよう、列の並びを差し替え可能にする。今は dev タブだけが使う。
+let layout = null;
+
 // 3列の並び。モックの静的 HTML と同じ初期構成。
 // 中身は呼び出し側（タブ）が差し込む。ここは器だけで、データを作らない。
 const LAYOUT = {
@@ -162,8 +165,9 @@ function bindRowResizer(r) {
   });
 }
 
-/** ドックを組む。中身のパネルは `LAYOUT` に足す。 */
-export function mountDock(root, bodies = {}) {
+/** ドックを組む。`custom` を渡すと LAYOUT の代わりにそれを使う（id は自由）。 */
+export function mountDock(root, bodies = {}, custom = null) {
+  layout = custom;
   const name = (label) => {
     const col = el("div", { class: "dcol", "data-col": label });
     cols[label] = col;
@@ -175,7 +179,7 @@ export function mountDock(root, bodies = {}) {
   const center = name("center");
   const right = name("right");
 
-  for (const [where, spec] of Object.entries(LAYOUT)) {
+  for (const [where, spec] of Object.entries(layout || LAYOUT)) {
     for (const p of spec)
       cols[where].append(
         dpanel(p.id, p.title, bodies[p.id] || el("p", { class: "muted" }, "…")),

@@ -403,9 +403,34 @@ def _start_scheduler(settings, activity_worker) -> None:
     scheduler.recur("activity", timedelta(seconds=lead))
     # inbox は recur を張らない（1件1回で閉じる。上の docstring を参照）。
     scheduler.on("inbox", lambda job: _run_inbox_job(job, scheduler.ledger))
-    # 新しい persona は起動後に作られる。毎巡回で差分を拾わないと二度と積まれない。
+
+    def _run_dev(job: dict) -> dict:
+        """開発ワーカー（S6-4）。1サイクル1依頼、タスク完了で1回だけ承認を積む。
+
+        ``recur`` を張らない。依頼は ``start_task`` が ``kind="dev"`` のジョブを
+        積むので、1件について1回走って閉じれば足りる（activity を流用すると
+        同じ依頼で毎周期 worktree を作り直す）。
+        """
+        from nous.services.dev_worker import WorkerBusy, run_worker
+
+        try:
+            return run_worker(job)
+        except WorkerBusy as exc:
+            # 同時1（計画書 12.5.3）。休止して次の巡回で再挑戦する。
+            logger.info("dev worker busy: %s", exc)
+            return {"action": "busy", "reason": str(exc)}
+
+    scheduler.on("dev", _run_dev)
+
+    # 承認の期限切れ（既定 120 秒）は誰も見ていないと溜まる。
+    def _expire_approvals() -> int:
+        from nous.services.approvals import ApprovalService
+
+        return len(ApprovalService(scheduler.ledger).expire())
+
     scheduler.on_cycle(_register_all)
     scheduler.on_cycle(_drain_inbox)
+    scheduler.on_cycle(_expire_approvals)
 
     try:
         added = _register_all()

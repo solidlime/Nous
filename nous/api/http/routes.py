@@ -3,6 +3,7 @@ from __future__ import annotations
 from nous.api.http.routers import (
     register_admin_routes,
     register_chat_routes,
+    register_dev_routes,
     register_events_routes,
     register_image_gen_routes,
     register_inbox_routes,
@@ -38,3 +39,4 @@ def register_http_routes(mcp) -> None:
     register_metrics_routes(mcp)
     register_orchestrator_routes(mcp)
     register_inbox_routes(mcp)
+    register_dev_routes(mcp)

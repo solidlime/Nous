@@ -3,6 +3,12 @@
  * 送信は POST /api/chat/{persona} で 202 を受け、本文は SSE で流れてくる（E3 チャット分離）。
  */
 import { createApprovalGate, sendApproval } from "../lib/approval.js";
+import {
+  hashMatches,
+  mergeBlockedReason,
+  shortHash,
+  STATUS_LABEL,
+} from "../lib/approvalqueue.js";
 import { el, ensurePersona, get, post, refresh, state } from "../lib/core.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
@@ -15,6 +21,19 @@ const METHOD_LABEL = {
   editor: "編集",
 };
 const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
+// ドックの右列。承認キューはカンバンの下に置く（どちらも「人間の番」を並べる棚）。
+const DOCK = {
+  left: [
+    { id: "dock-agents", title: "エージェント" },
+    { id: "dock-sessions", title: "セッション一覧" },
+    { id: "dock-ftree", title: "ファイルツリー" },
+  ],
+  center: [{ id: "dock-chat", title: "チャット" }],
+  right: [
+    { id: "dock-kanban", title: "カンバン" },
+    { id: "dock-approvals", title: "承認キュー" },
+  ],
+};
 
 // 改訂18: statusText には ANSI が混ざる。表示前に剥がす。
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
@@ -60,7 +79,12 @@ function agentsPanel(persona) {
             refresh();
           },
         },
-        el("img", { class: "avatar-img", src: `/static-next/assets/char-${id}.webp`, alt: id, loading: "lazy" }),
+        el("img", {
+          class: "avatar-img",
+          src: `/static-next/assets/char-${id}.webp`,
+          alt: id,
+          loading: "lazy",
+        }),
         el("span", {}, id),
         el(
           "span",
@@ -96,6 +120,152 @@ function sessionsPanel(persona) {
 }
 
 let livePending = null; // このモジュールが開いている購読（再入時に自分で閉じる）
+
+// ---- 承認キュー（S6-4 / #190）。依頼 → diff 固定 → 承認 → マージ をこの棚だけで閉じる。
+// マージは「表示している diff_hash をそのまま送る」。書き換えればサーバーが 409 で拒む。
+function approvalsPanel(persona) {
+  const list = el("div", { class: "approvals" });
+  const note = el("p", { class: "muted" }, "読み込み中…");
+
+  const project = el("input", {
+    type: "text",
+    placeholder: "project",
+    value: state.project || "",
+  });
+  const instruction = el("textarea", {
+    rows: "2",
+    placeholder: "依頼内容（開発ワーカーに渡す）",
+  });
+  const taskBtn = el("button", { class: "btn", type: "button" }, "依頼");
+
+  taskBtn.onclick = async () => {
+    const p = project.value.trim();
+    const text = instruction.value.trim();
+    if (!p || !text) {
+      note.textContent = "project と依頼内容の両方が要る。";
+      return;
+    }
+    taskBtn.disabled = true;
+    const res = await post("/api/dev/task", {
+      persona,
+      project: p,
+      instruction: text,
+    });
+    taskBtn.disabled = false;
+    if (res.ok) {
+      instruction.value = "";
+      note.textContent = `依頼を積んだ: ${res.data.job_id}`;
+      reload();
+    } else {
+      note.textContent =
+        res.status === 409
+          ? "ワーカーが塞がっている。"
+          : `依頼に失敗: ${res.error}`;
+    }
+  };
+
+  async function act(row, path, body, okText) {
+    const res = await post(
+      `/api/dev/approvals/${encodeURIComponent(row.approval_id)}/${path}`,
+      body,
+    );
+    if (res.ok) note.textContent = okText;
+    else if (res.status === 409) note.textContent = `拒否された: ${res.error}`;
+    else if (res.status === 410) note.textContent = "期限切れ。";
+    else if (res.status === 422) note.textContent = "検証に失敗した。";
+    else note.textContent = `失敗: ${res.error}`;
+    reload();
+  }
+
+  function rowNode(row) {
+    const blocked = mergeBlockedReason(row);
+    // hash は「表示した値をそのまま送る」ため、入力欄の初期値にも diff_hash を入れる。
+    const hash = el("input", { type: "text", value: row.diff_hash || "" });
+    const mergeBtn = el(
+      "button",
+      {
+        class: "btn",
+        type: "button",
+        title: blocked || "承認した内容を正本へ入れる",
+        "aria-disabled": blocked ? "true" : "false",
+      },
+      "マージ",
+    );
+    mergeBtn.onclick = () => {
+      if (blocked) return;
+      if (!hashMatches(row, hash.value)) {
+        note.textContent = "hash が表示と違う。マージは拒否される。";
+        return;
+      }
+      act(row, "merge", { diff_hash: hash.value.trim() }, "マージした。");
+    };
+
+    const decideBtn = (allow) =>
+      el(
+        "button",
+        { class: "btn ghost", type: "button" },
+        allow ? "許可" : "拒否",
+      );
+    const allowBtn = decideBtn(true);
+    const denyBtn = decideBtn(false);
+    allowBtn.onclick = () =>
+      act(
+        row,
+        "decide",
+        { decision: "allow", reviewer: persona },
+        "承認した。",
+      );
+    denyBtn.onclick = () =>
+      act(row, "decide", { decision: "deny", reviewer: persona }, "拒否した。");
+
+    return el(
+      "div",
+      { class: "approval", "data-approval": row.approval_id },
+      el(
+        "div",
+        { class: "dhead" },
+        el(
+          "span",
+          { class: `badge ${row.status === "approved" ? "g" : "gray"}` },
+          STATUS_LABEL[row.status] || row.status,
+        ),
+        el("span", { class: "t" }, row.project || ""),
+      ),
+      el("div", { class: "msg-body" }, row.summary || ""),
+      el(
+        "p",
+        { class: "muted", style: "font-size:12px" },
+        `base ${shortHash(row.base_commit)} / diff ${shortHash(row.diff_hash)}`,
+      ),
+      hash,
+      el("div", { class: "dlg-opts" }, allowBtn, denyBtn, mergeBtn),
+      blocked
+        ? el("p", { class: "muted", style: "font-size:12px" }, blocked)
+        : null,
+    );
+  }
+
+  async function reload() {
+    const res = await get("/api/dev/approvals");
+    if (!res.ok) {
+      note.textContent = `読めない: ${res.error}`;
+      return;
+    }
+    const rows = res.data.approvals || [];
+    list.replaceChildren(...rows.map(rowNode));
+    note.textContent = rows.length ? "" : "承認待ちは無い。";
+  }
+
+  reload();
+  return el(
+    "div",
+    {},
+    el("div", { class: "dlg-row" }, project, taskBtn),
+    instruction,
+    note,
+    list,
+  );
+}
 
 export async function loadDev(root, ctx) {
   const persona = await ensurePersona();
@@ -436,17 +606,22 @@ export async function loadDev(root, ctx) {
     el("div", { class: "chat-input" }, input, sendBtn, steerBtn, possessBtn),
   );
 
-  mountDock(root, {
-    "dock-agents": agentsPanel(persona),
-    "dock-sessions": sessionsPanel(persona),
-    "dock-ftree": el(
-      "p",
-      { class: "muted" },
-      "ファイルツリーは S6 で繋ぐ（API 未実装）。",
-    ),
-    "dock-chat": chatPanel,
-    "dock-kanban": el("p", { class: "muted" }, "カンバンは S6 で繋ぐ。"),
-  });
+  mountDock(
+    root,
+    {
+      "dock-agents": agentsPanel(persona),
+      "dock-sessions": sessionsPanel(persona),
+      "dock-ftree": el(
+        "p",
+        { class: "muted" },
+        "ファイルツリーは S6 で繋ぐ（API 未実装）。",
+      ),
+      "dock-chat": chatPanel,
+      "dock-kanban": el("p", { class: "muted" }, "カンバンは S6 で繋ぐ。"),
+      "dock-approvals": approvalsPanel(persona),
+    },
+    DOCK,
+  );
 
   for (const m of await loadHistory(persona)) log.append(bubble(m));
   log.scrollTop = log.scrollHeight;
