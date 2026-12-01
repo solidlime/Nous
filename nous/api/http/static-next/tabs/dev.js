@@ -1,10 +1,12 @@
 /* 開発タブ。3列ドック: 左=セッション、中=チャット（+承認/ダイアログ）、右=カンバン枠。
  * 送信は POST /api/chat/{persona} で 202 を受け、本文は SSE で流れてくる（E3 チャット分離）。
  */
+import { createApprovalGate, sendApproval } from "../lib/approval.js";
 import { el, ensurePersona, get, post, refresh, render, state } from "../lib/core.js";
 import { subscribeEvents } from "../lib/events.js";
 
 const METHOD_LABEL = { select: "選択", confirm: "確認", input: "入力", editor: "編集" };
+const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
 
 // 改訂18: statusText には ANSI が混ざる。表示前に剥がす。
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
@@ -67,6 +69,9 @@ export async function loadDev(root, ctx) {
       case "dialog_request":
         showDialog(evt);
         break;
+      case "approval_requested":
+        showApproval(evt);
+        break;
       case "done":
         streaming = null;
         status.textContent = "待機";
@@ -89,6 +94,35 @@ export async function loadDev(root, ctx) {
   // ---- 応答必須ダイアログ（改訂18/19）。必ず答える。同時に2件来たらキューに積む
   // （前を上書きすると、応答しないままターンが 120 秒止まる）。
   const dlgQueue = [];
+
+  // ---- 承認（改訂23 / #194 の削除ゲート 1群）。
+  // サーバーは 120秒で deny に落ちるので、返答が遅れてもターンは止まらない。
+  // 回答済み再送（epoch 全量再生）は弾く。判定は lib/approval.js のテスト済みの関数に任せる。
+  const gate = createApprovalGate();
+
+  function showApproval(evt) {
+    const id = String(evt.approval_id || "");
+    if (!gate.isNew(id)) return;
+    const who = APPROVAL_LABEL[evt.tool_name] || "ファイル操作";
+    // 回答したら消す。期限切れ(404)でも消す——古いカードを残すと押せるように見える。
+    const decide = (allow) => {
+      card.remove();
+      sendApproval(post, persona, id, allow);
+    };
+    const card = el(
+      "div",
+      { class: "dlg glass" },
+      el("div", { class: "dlg-head" }, `承認 — ${who}`),
+      evt.detail ? el("div", { class: "dlg-msg" }, String(evt.detail)) : null,
+      el(
+        "div",
+        { class: "dlg-opts" },
+        el("button", { class: "btn", type: "button", onclick: () => decide(true) }, "許可"),
+        el("button", { class: "btn ghost", type: "button", onclick: () => decide(false) }, "拒否"),
+      ),
+    );
+    dlgHost.append(card);
+  }
 
   function showDialog(evt) {
     // 応答済みの再送（epoch 切替時の全量再生）は出さない。
