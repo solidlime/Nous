@@ -570,12 +570,29 @@ def _write_bytes(path: Path, data: bytes) -> None:
 
 
 def _hand_to_actor(worktree: Path, actor: str) -> None:
-    """worktree を actor の所有にする。これが無いとワーカーは root 所有 0644 の
-    ファイルを編集できず、diff が常に空になる（静かな失敗）。"""
+    """worktree を actor だけのものにする（G7 / カード #196）。
+
+    所有を渡すだけでは足りない。親が 2775（group 書込可）のままだと同じ group の
+    別 actor が隣の worktree へ書けることを実測した（herta が doll03 の worktree に
+    追記して成功、その逆も成功）。だから **mode も 0700 に固める**。
+
+    worktree の外（worktrees/ 自体）は sticky にしてあり、他人の worktree を
+    丸ごと消すのは防ぐ（``_LAYOUT`` を参照）。
+    """
     try:
         uid, gid = ss._uid(actor), ss._gid()
         for path in (worktree, *worktree.rglob("*")):
+            # symlink は辿らない。os.chown/os.chmod は既定でリンク先を変えるので、
+            # 正本に入った symlink（/etc/shadow 等を指すもの）を actor の物にしてしまう。
+            # リンク自体の所有者だけ変え、リンク先には触らない。
+            if path.is_symlink():
+                os.lchown(path, uid, gid)
+                continue
             os.chown(path, uid, gid)
+            # git の作業コピーはディレクトリもファイルも actor 以外に渡さない。
+            # 実行ビットは元の値を保つ（.sh 等を殺さない）。
+            mode = path.stat().st_mode & 0o777
+            os.chmod(path, mode & ~0o077)
     except (OSError, ValueError, RuntimeError) as exc:
         logger.warning("worktree を actor に渡せない（root 以外で実行している）: %s", exc)
 

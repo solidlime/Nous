@@ -108,6 +108,45 @@ def test_start_task_creates_the_layout_it_needs(env: Env) -> None:
     assert worktrees.is_dir()
     # 契約の mode（setgid）。ワーカーの group が揃わないと編集できない。
     assert worktrees.stat().st_mode & 0o2000, "setgid が落ちている"
+    # sticky: 親への書込で他人の worktree を **削除** されないため（G7 / #196）。
+    assert worktrees.stat().st_mode & 0o1000, "sticky が落ちている"
+
+
+def test_worktree_is_not_writable_by_other_actors(env: Env) -> None:
+    """作った worktree に group の書き込み権を残さない（G7 / #196 の実測穴）。
+
+    2775 のままだと同じ group の別 actor が隣の worktree に追記できた（実測: 両方向とも成功）。
+    親の setgid で group は揃うが、mode が 2775 なら group 書込が通る。
+    """
+    out = dw.start_task(PERSONA, PROJECT, "worktree の mode を測る")
+    worktree = Path(out["worktree"])
+
+    for path in (worktree, *worktree.rglob("*")):
+        if path.is_symlink():
+            continue
+        assert not path.stat().st_mode & 0o070, f"group 書き込みが残っている: {path} ({oct(path.stat().st_mode)})"
+    # 自分（actor）は読めること。全部 0600 に締めては作業ができない。
+    assert worktree.stat().st_mode & 0o700 == 0o700
+
+
+def test_worktree_symlink_does_not_chown_the_target(env: Env, tmp_path_factory: pytest.TempPathFactory) -> None:
+    """正本に入った symlink を actors の物にしない（外のファイルを巻き込まない）。
+
+    ``os.chown``/``os.chmod`` は既定でリンク先を変える。worktree を再帰的に actor へ
+    渡すとき、``/etc/shadow`` を指すリンクがあるとリンク先の所有者が変わる。
+    """
+    outside = tmp_path_factory.mktemp("outside") / "secret.txt"  # pytest が作る = root 所有
+    outside.write_text("x", encoding="utf-8")
+    before = outside.stat()
+
+    (env.repo / "link").symlink_to(outside)
+    _git(env.repo, "add", "-A")
+    _commit(env.repo, "link")
+
+    out = dw.start_task(PERSONA, PROJECT, "symlink を踏む")
+    del out
+    after = outside.stat()
+    assert (after.st_uid, after.st_gid, after.st_mode) == (before.st_uid, before.st_gid, before.st_mode)
 
 
 def test_start_task_is_busy_while_worker_lease_is_held(env: Env) -> None:

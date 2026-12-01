@@ -52,10 +52,17 @@ _CWD_ROOTS = ("/workspace", "/artifacts")
 
 # (data root からの相対, mode)。setgid はワーカーが作るファイルの group を agents に
 # 揃えるため。projects だけ umask 027 相当（ワーカーは RO）。
+#
+# **worktrees は sticky（1777 相当）。** これが無いと、同じ group の actor が隣の
+# actor の worktree を丸ごと消せる（親ディレクトリへの書込権で削除が通るため）。
+# G7 / カード #196 で実測: herta が doll03 の worktree に追記し、doll03 が herta の
+# それに書くのも、どちらも成功していた。
+# ただし sticky が守るのは削除・改名だけ。**中身の書き換えは各 worktree の mode が決める**
+# ので、実体は `dev_worker._hand_to_actor` が 0700 に固める（両方要る）。
 _LAYOUT: tuple[tuple[str, int], ...] = (
     ("shared/workspace", 0o2775),
     ("shared/workspace/projects", 0o2750),
-    ("shared/workspace/worktrees", 0o2775),
+    ("shared/workspace/worktrees", 0o3775),
     ("shared/artifacts", 0o2775),
     # home は actor ごとに増えるので親を /home に当てる（/home/<actor> が個別 home）。
     # 0711: 他人の home の中身を列挙させない。

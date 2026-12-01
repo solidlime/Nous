@@ -12,8 +12,8 @@ from typing import Any
 
 import pytest
 
+import nous.services.worker_privilege as wp
 from nous.services import shared_sandbox as ss
-from nous.services import worker_privilege as wp
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ browser context の破棄は G2（共有ブラウザ）の担当なので本カ�
 |---|---|---|---|
 | `shared/workspace` | `/workspace` | 02775 setgid, group agents | |
 | `shared/workspace/projects/<p>` | `/workspace/projects/<p>` | 2750 root:agents, 0640 | ワーカー RO。`.git` も同様 |
-| `shared/workspace/worktrees/<t>-<a>` | 同 left | 2775 setgid, owner=actor | ワーカー RW |
+| `shared/workspace/worktrees/<t>-<a>` | 同 left | sticky 3775 の親 + **本体は 0700, owner=actor** | ワーカー RW。0700 が無いと同じ group の別 actor が隣に書ける（S6-5 / #196 で実測して穴と判明。sticky は削除だけを防ぐ） |
 | `shared/artifacts` | `/artifacts` | 02775 setgid | |
 | `sandbox-homes/<actor>` | `/home/<actor>` | 0700 owner=actor | 私的 home |
 | `runtime/sandbox_leases.sqlite` | — | 0600 | lease 台帳（下記） |
