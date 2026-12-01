@@ -153,6 +153,9 @@ class ActivityWorker:
             # 判断できなかったので間隔を進めない (kanban #82 B6)。_choose が理由を warning で残す。
             return None
         self._last_check[ctx.persona] = now
+        # usage は nothing でも消費されている。分岐より先に抜き出す
+        # （後ろで pop すると "nothing" の分が台帳から消える）。
+        usage = choice.pop("usage", None) if isinstance(choice, dict) else None
         action = str(choice.get("action") or "")
         if action not in CHOICES:
             logger.info("ActivityWorker: persona=%s unknown action %r", ctx.persona, action)
@@ -167,7 +170,12 @@ class ActivityWorker:
         if action == "research" and result.get("status") == "ok" and choice.get("resolves") is True:
             await self._close_question(ctx, choice.get("question"))
         logger.info("ActivityWorker: persona=%s did %s (%s)", ctx.persona, action, choice.get("reason") or "")
-        return {"action": action, "result": result, "reason": choice.get("reason") or ""}
+        return {
+            "action": action,
+            "result": result,
+            "reason": choice.get("reason") or "",
+            "usage": usage,
+        }
 
     def _acted_today(self, ctx: AppContext, now: datetime) -> int:
         """当日に実行したアクション数（イベントを正とする。再起動で消えない）。"""
@@ -281,6 +289,7 @@ class ActivityWorker:
             return None
         try:
             parts: list[str] = []
+            usage: dict[str, Any] | None = None
             async for sse in ChatService().chat(
                 ctx, config, f"{ACTIVITY_SESSION_PREFIX}{now.strftime('%Y-%m-%d')}", prompt
             ):
@@ -301,6 +310,11 @@ class ActivityWorker:
                     return None
                 if kind == "text_delta":
                     parts.append(str(payload.get("content") or ""))
+                elif kind == "done":
+                    # usage は done に載る（events.DoneSSE）。ここを拾わないと予算が常に0。
+                    raw_usage = payload.get("usage")
+                    if isinstance(raw_usage, dict):
+                        usage = raw_usage
             text = "".join(parts)
             if not text.strip():
                 logger.warning("activity: choose failed — empty reply (persona=%s)", ctx.persona)
@@ -308,6 +322,8 @@ class ActivityWorker:
             parsed = self._parse(text)
             if parsed is None:
                 logger.warning("activity: choose failed — unparsable json (persona=%s): %r", ctx.persona, text[:300])
+            elif usage is not None:
+                parsed["usage"] = usage
             return parsed
         finally:
             hub.end_background_turn(ctx.persona)

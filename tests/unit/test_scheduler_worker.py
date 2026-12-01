@@ -1,0 +1,365 @@
+"""Scheduler（kanban #188）の単体テスト。
+
+固定するのは計画書 フェーズ3 の完了条件「指定頻度で起床し、上限に達すると止まる」。
+
+``_assert_awake`` は実在の persona を ``AppContextRegistry`` から引くため、単体テストでは
+必ず差し替える（ここで見たいのは起床の予算と再武装の算術であって、persona の在否ではない）。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from nous.application.workers.scheduler_worker import (
+    JOB_DONE,
+    JOB_FAILED,
+    JOB_PENDING,
+    QuietHoursError,
+    SchedulerWorker,
+    register_scheduler_jobs,
+    run_once,
+)
+from nous.services.orchestrator import OrchestratorLedger
+
+T0 = datetime(2026, 12, 1, 12, 0, 0)
+#: 再帰テスト用。上限に当たらない程度に大きい値。
+MIN_WAKEUPS = 32
+
+
+@pytest.fixture
+def awake(monkeypatch):
+    """静穏時間と自律フラグの判定を素通しにする（既定は「起こしてよい」）。"""
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+
+
+@pytest.fixture
+def ledger(tmp_path) -> OrchestratorLedger:
+    return OrchestratorLedger(tmp_path / "orch.sqlite")
+
+
+def _run_until_stopped(worker: SchedulerWorker, ticks: int = 10) -> tuple[int, list[dict]]:
+    """``ticks`` 回まで1時間ずつ進め、止まった（deferred）時点で抜ける。"""
+    done = 0
+    events: list[dict] = []
+    for tick in range(ticks):
+        batch = worker.run_cycle(T0 + timedelta(hours=tick))
+        events.extend(batch)
+        done += sum(1 for e in batch if e["status"] == "done")
+        if any(e["status"] == "deferred" for e in batch):
+            break
+    return done, events
+
+
+def test_recurs_on_period_until_wakeup_limit(awake, ledger):
+    """recur() を設定すると、1回ごとに次の回へ再武装し、上限で止まる。"""
+    worker = SchedulerWorker(ledger, daily_wakeups=3)
+    seen: list[str] = []
+    worker.on("wakeup", lambda job: seen.append(job["job_id"]) or {"tokens": 10})
+    worker.recur("wakeup", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    done, events = _run_until_stopped(worker)
+
+    assert done == 3, f"上限3回で止まるはずが {done} 回起きた"
+    assert len(seen) == 3
+    assert events[-1]["status"] == "deferred"
+
+
+def test_token_budget_stops_before_wakeup_budget(awake, ledger):
+    """回数が残っていても、トークン上限を超えたら止まる。"""
+    worker = SchedulerWorker(ledger, daily_tokens=100, daily_wakeups=99)
+    worker.on("wakeup", lambda job: {"tokens": 60})
+    worker.recur("wakeup", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    done, _ = _run_until_stopped(worker)
+
+    # 60 → 120。2回目は起きるが、3回目は check_budget で止まる。
+    assert done == 2
+    assert ledger.usage("herta")["tokens"] == 120
+
+
+def test_budget_is_per_owner_not_shared(awake, ledger):
+    """予算は owner ごと。1体が使い切っても他は起きる。"""
+    worker = SchedulerWorker(ledger, daily_wakeups=1)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    register_scheduler_jobs(ledger, ["herta", "persona"], T0)
+
+    done = [e for e in worker.run_cycle(T0) if e["status"] == "done"]
+    assert len(done) == 2
+
+
+def test_no_handler_does_not_spend_budget(ledger):
+    """ハンドラ未登録の kind は claim すらしない（予算も消費しない）。"""
+    worker = SchedulerWorker(ledger)
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    assert worker.run_cycle(T0) == []
+    assert ledger.usage("herta")["wakeups"] == 0
+
+
+def test_quiet_hours_defers_without_spending_budget(monkeypatch, ledger):
+    """静穏時間は deferred。予算を消費せず、ジョブは翌日へ送られる（捨てない）。"""
+
+    def asleep(self, owner, now):
+        raise QuietHoursError("night")
+
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", asleep)
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    batch = worker.run_cycle(T0)
+
+    assert [e["status"] for e in batch] == ["deferred"]
+    assert ledger.usage("herta")["wakeups"] == 0
+    row = ledger.jobs(owner_id="herta")[0]
+    assert row["status"] == JOB_PENDING
+    assert row["next_run_at"] > T0.isoformat(), "翌日へ送られていない"
+
+
+def test_handler_error_is_retried_then_fails(awake, ledger):
+    """ハンドラの例外は上限まで再試行し、超えたら failed で確定する。
+
+    1回目から failed にすると、レート制限のような一過性の失敗で
+    その persona は二度と起きなくなる。
+    """
+    from nous.application.workers.scheduler_worker import MAX_ATTEMPTS
+
+    def boom(job):
+        raise RuntimeError("nope")
+
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", boom)
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    first = worker.run_cycle(T0)
+    assert first[0]["status"] == "deferred"
+    assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_PENDING
+
+    # 上限まで失敗させる（attempts は claim のたびに増える）
+    for day in range(1, MAX_ATTEMPTS + 1):
+        worker.run_cycle(T0 + timedelta(days=day))
+    assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_FAILED
+
+
+def test_external_kind_is_not_run_twice(awake, ledger):
+    """外部 worker が担当すると宣言した kind は Scheduler が触らない（二重起動の防止）。"""
+    worker = SchedulerWorker(ledger)
+    worker.on("activity", lambda job: {"tokens": 0})
+    worker.set_external_owner("activity", "ActivityWorker")
+    register_scheduler_jobs(ledger, ["herta"], T0, kind="activity")
+
+    assert worker.run_cycle(T0) == []
+    assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_PENDING
+
+
+def test_run_once_observes_wakeup_then_stop(monkeypatch, ledger):
+    """run_once は「起床→作業→予算超過で停止」を1呼び出しで観測できる形。"""
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+
+    out = run_once(
+        ["herta"],
+        ledger=ledger,
+        now=T0,
+        daily_wakeups=2,
+        period=timedelta(hours=1),
+        max_ticks=10,
+    )
+
+    statuses = [e["status"] for e in out["jobs"]]
+    assert statuses.count("done") == 2
+    assert statuses[-1] == "deferred"
+    assert out["usage"]["herta"]["wakeups"] == 2
+
+
+def test_run_once_with_handler_records_every_owner(monkeypatch, ledger):
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", lambda self, owner, now: None)
+    seen: list[str] = []
+
+    def handler(job):
+        seen.append(str(job["owner_id"]))
+        return {"tokens": 5}
+
+    out = run_once(
+        ["herta", "persona"],
+        ledger=ledger,
+        now=T0,
+        daily_wakeups=4,
+        period=timedelta(minutes=30),
+        handler=handler,
+        max_ticks=10,
+    )
+
+    assert sorted(set(seen)) == ["herta", "persona"]
+    assert out["jobs"][0]["status"] == "done"
+
+
+# ---- ルアン・メェイ REVIEW (card #188) の BLOCK 指摘を固定する回帰網 ----
+
+
+def test_today_jst_does_not_roll_over_after_15_jst():
+    """指摘1: aware な JST に +9h すると 15時以降が翌日になる（実測で踏んだ）。"""
+    from zoneinfo import ZoneInfo
+
+    from nous.services.orchestrator import today_jst
+
+    for hour in (0, 9, 14, 15, 23):
+        moment = datetime(2026, 12, 1, hour, 30, tzinfo=ZoneInfo("Asia/Tokyo"))
+        assert today_jst(moment) == "2026-12-01", f"JST {hour}:30 が別の日になった"
+
+
+def test_today_jst_treats_naive_as_utc():
+    """naive は UTC とみなす（JST 15:30 = UTC 06:30 は同日）。"""
+    from nous.services.orchestrator import today_jst
+
+    assert today_jst(datetime(2026, 12, 1, 6, 30)) == "2026-12-01"
+    assert today_jst(datetime(2026, 12, 1, 15, 30)) == "2026-12-02"
+
+
+def test_cycle_hook_registers_personas_created_later(awake, ledger):
+    """指摘2: registry は遅延生成。起動後に増えた persona を毎巡回で拾うこと。"""
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    present: list[str] = []
+
+    def hook():
+        from nous.application.workers.scheduler_worker import register_scheduler_jobs
+
+        register_scheduler_jobs(ledger, list(present), T0)
+
+    worker.on_cycle(hook)
+    present.append("herta")
+    worker.run_cycle(T0)
+    assert ledger.jobs(owner_id="herta"), "起動後に増えた persona が積まれていない"
+
+
+def test_stale_running_job_is_reclaimed(awake, ledger):
+    """指摘5: claim したまま死んだジョブを pending に戻す（lease と同じ規則）。
+
+    基準は ``lease_until``（claim 時刻）。``created_at`` で判定すると、1時間後に
+    積んだジョブを誤って回収する（created_at は常に「今より前」なので）。
+    """
+    register_scheduler_jobs(ledger, ["herta"], T0 - timedelta(hours=3))
+    job_id = ledger.jobs(owner_id="herta")[0]["job_id"]
+    # 期限を過去にして「claim したまま死んだ」状態を作る
+    assert ledger.claim_job(job_id, ttl_seconds=-1)
+
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    worker.recur("wakeup", timedelta(hours=1))
+    worker.run_cycle()
+
+    assert ledger.jobs(owner_id="herta")[0]["status"] in (JOB_PENDING, JOB_DONE)
+
+
+def test_transient_failure_is_retried_not_dropped(awake, ledger):
+    """指摘4: 一時エラーで捨てない。上限までは翌日へ戻す。"""
+    from nous.application.workers.scheduler_worker import MAX_ATTEMPTS
+
+    calls: list[str] = []
+
+    def flaky(job):
+        calls.append(job["job_id"])
+        raise RuntimeError("rate limited")
+
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", flaky)
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    batch = worker.run_cycle(T0)
+
+    assert batch[0]["status"] == "deferred", "1回目から failed にすると二度と起きない"
+    assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_PENDING
+    assert MAX_ATTEMPTS >= 2
+
+
+def test_recursive_kind_survives_a_transient_failure(awake, ledger):
+    """再帰 kind は成功で failed 予算が戻る（claim で数えると数分で枯れる）。
+
+    claim のたびに attempts を増やす実装だと、成功3回の後に1回失敗した時点で
+    上限に達して即 failed になる。実際に踏んだ穴。
+    """
+    from nous.application.workers.scheduler_worker import MAX_ATTEMPTS
+
+    # job_id は登録時の日付で固定される（wakeup:herta:2026-12-01）。
+    # 3回目の成功のあと、4回目で1度だけ失敗させる。
+    calls = {"n": 0}
+
+    def handler(job):
+        calls["n"] += 1
+        if calls["n"] == 4:
+            raise RuntimeError("rate limited")
+        return {"tokens": 0}
+
+    worker = SchedulerWorker(ledger, daily_wakeups=MIN_WAKEUPS)
+    worker.on("wakeup", handler)
+    worker.recur("wakeup", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    statuses = []
+    for day in range(1, 6):
+        statuses.extend(e["status"] for e in worker.run_cycle(T0 + timedelta(days=day)))
+
+    assert "deferred" in statuses, statuses
+    assert "failed" not in statuses, f"1回の失敗で failed になった: {statuses}"
+    assert MAX_ATTEMPTS >= 2
+
+
+def test_budget_exhaustion_closes_the_day_and_registers_tomorrow(awake, ledger):
+    """予算切れはその日を done で閉じ、翌日は on_cycle が新しいジョブを積む。
+
+    翌日 00:05 へ送ると旧ジョブが新しい日の分と起床を奪い合い、jobs 表が
+    1日1行/人ずつ永久に増える（実測で踏んだ）。
+    """
+    worker = SchedulerWorker(ledger, daily_wakeups=2)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    worker.recur("wakeup", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    worker.run_cycle(T0)
+    worker.run_cycle(T0 + timedelta(hours=1))
+    third = worker.run_cycle(T0 + timedelta(hours=2))
+
+    assert third[0]["status"] == "deferred"
+    # その日のジョブは閉じている（翌日送りの pending が残らない）
+    assert ledger.jobs(owner_id="herta", status=JOB_PENDING) == []
+
+
+def test_quiet_hours_defers_to_next_cycle_not_midnight(monkeypatch, ledger):
+    """静穏時間は次の巡回へ送る。翌日 00:05 は静穏帯に当たり livelock する。"""
+
+    def asleep(self, owner, now):
+        raise QuietHoursError("night")
+
+    monkeypatch.setattr(SchedulerWorker, "_assert_awake", asleep)
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    worker.recur("wakeup", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta"], T0)
+
+    worker.run_cycle(T0)
+
+    row = ledger.jobs(owner_id="herta")[0]
+    assert row["status"] == JOB_PENDING
+    assert row["next_run_at"] == (T0 + timedelta(hours=1)).isoformat(), "翌日 00:05 へ送っている"
+    assert row["result_ref"] == "quiet"
+
+
+def test_reap_marks_failed_after_max_attempts(ledger):
+    """計画書 14.4: 期限切れは再 queue、attempts 上限で failed。"""
+    from nous.application.workers.scheduler_worker import MAX_ATTEMPTS
+    from nous.services.orchestrator import OrchestratorLedger as L
+
+    job_id = "wakeup:herta:2026-12-01"
+    ledger.add_job(job_id, "wakeup", "herta", next_run_at=T0)
+    assert ledger.claim_job(job_id, ttl_seconds=-1)
+    for _ in range(MAX_ATTEMPTS):
+        ledger.record_failure(job_id)
+
+    assert isinstance(ledger, L)
+    ledger.reap_stale_jobs()
+
+    assert ledger.jobs(owner_id="herta")[0]["status"] == JOB_FAILED

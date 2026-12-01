@@ -9,6 +9,7 @@ from nous.api.http.routers.memory.memory import register_memory_routes
 from nous.api.http.routers.memory.search import register_search_routes
 from nous.api.http.routers.memory.wiki import register_wiki_routes
 from nous.api.http.routers.metrics import register_metrics_routes
+from nous.api.http.routers.orchestrator import register_orchestrator_routes
 from nous.api.http.routers.persona import register_persona_routes
 from nous.api.http.routers.persona.item import register_item_routes
 from nous.api.http.routers.persona.skills import register_skills_routes
@@ -21,6 +22,7 @@ __all__ = [
     "register_item_routes",
     "register_memory_routes",
     "register_metrics_routes",
+    "register_orchestrator_routes",
     "register_persona_routes",
     "register_project_context_routes",
     "register_search_routes",

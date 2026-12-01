@@ -8,6 +8,7 @@ from nous.api.http.routers import (
     register_item_routes,
     register_memory_routes,
     register_metrics_routes,
+    register_orchestrator_routes,
     register_persona_routes,
     register_project_context_routes,
     register_search_routes,
@@ -34,3 +35,4 @@ def register_http_routes(mcp) -> None:
     register_wiki_routes(mcp)
     register_project_context_routes(mcp)
     register_metrics_routes(mcp)
+    register_orchestrator_routes(mcp)

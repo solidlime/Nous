@@ -482,6 +482,12 @@ class WorkersConfig(BaseModel):
     # prospective: cue の期限監視周期と、期限起点の最小待機秒。
     prospective_interval_seconds: int = Field(default=3600, gt=0)
     prospective_min_wait_seconds: float = Field(default=30.0, gt=0.0)
+    # scheduler: 自律起床の tick と、1日あたりの上限（計画書 5章・16.3 の agent_usage）。
+    # 既定は無効。有効にすると ActivityWorker の自前の時計を止めて Scheduler が唯一の時計になる。
+    scheduler_enabled: bool = False
+    scheduler_interval_seconds: int = Field(default=60, gt=0)
+    scheduler_daily_tokens: int = Field(default=2_000_000, ge=0)
+    scheduler_daily_wakeups: int = Field(default=24, ge=0)
 
 
 class Settings(BaseSettings):

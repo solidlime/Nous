@@ -1,0 +1,373 @@
+"""Scheduler — 自律起床と予算上限（計画書 5章・フェーズ3、kanban #188）。
+
+棲み分け（**二重起動しないための線引き**）:
+
+| Worker | 何を決めるか | 自前の時計 |
+| --- | --- | --- |
+| ``ProspectiveWorker`` | 期限の近い約束を照合して監査ログに残す | 持つ（変更しない） |
+| ``ProactiveWorker`` | idle な persona が「今話すか」を LLM に1回聞く | 持つ（変更しない） |
+| ``ActivityWorker`` | 起こされた時に「何をするか」を1つ決めて実行 | **Scheduler 有効時は持たない** |
+| ``SchedulerWorker``（ここ） | **誰を・いつ・何のために起こすか**と**財布** | 持つ（唯一の時計） |
+
+つまり Scheduler は判断をしない。判断は起こされた側がやる。Scheduler が持つのは
+起床の予定表と予算だけ —— これが無いと ``activity_daily_limit`` が persona ごとの
+自己申告になり、請求の暴走を止める主体が居なくなる（計画書 5章の上限）。
+
+Scheduler 有効時（``NOUS_WORKERS__SCHEDULER_ENABLED=true``）は main.py が
+``ActivityWorker.start()`` を呼ばない。ActivityWorker は ``run_persona`` を
+ハンドラとして Scheduler から駆動されるだけになる。時計が1つなので二重に走らない。
+
+予算が尽きた時の振る舞い: ジョブは ``pending`` に戻して ``next_run_at`` を翌日へ送る。
+捨てると日付が変わっても二度と起きない。起床回数も同じ扱い。
+
+並行性: ``run_cycle`` は単一スレッド前提（常駐 Scheduler は1本）。``/api/orchestrator/tick``
+を常駐と並走させると ``check_budget`` と ``record_usage`` の間で TOCTOU があり、
+上限を ±1 超えうる。実害は「1回多く起きる」なので許容する。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from nous.application.workers.autonomy import quiet_reason
+from nous.domain.shared.time_utils import get_now
+from nous.infrastructure.logging.structured import get_logger
+from nous.services.orchestrator import (
+    DEFAULT_DAILY_TOKENS,
+    DEFAULT_DAILY_WAKEUPS,
+    JOB_DONE,
+    JOB_FAILED,
+    JOB_PENDING,
+    MAX_ATTEMPTS,
+    BudgetExceededError,
+    OrchestratorLedger,
+    get_ledger,
+    today_jst,
+)
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+logger = get_logger(__name__)
+
+#: Scheduler が回すジョブ種別。``activity`` は ActivityWorker の担当（ハンドラで渡す）。
+OWN_KINDS = frozenset({"wakeup", "activity"})
+
+DEFAULT_INTERVAL_SECONDS = 60
+
+
+#: ジョブの実行内容。``(job) -> 結果`` の同期関数。例外は失敗として台帳に残す。
+Handler = Callable[[dict[str, Any]], Any]
+
+
+class QuietHoursError(RuntimeError):
+    """静かな時間だったので起こさなかった（失敗ではない）。"""
+
+
+class SchedulerWorker:
+    """台帳のジョブを見て、期限の来たものを予算の範囲で起こす。"""
+
+    def __init__(
+        self,
+        ledger: OrchestratorLedger | None = None,
+        *,
+        daily_tokens: int | None = None,
+        daily_wakeups: int | None = None,
+    ) -> None:
+        self._ledger = ledger
+        self._stop_event = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._daily_tokens = daily_tokens
+        self._daily_wakeups = daily_wakeups
+        self._handlers: dict[str, Handler] = {}
+        #: kind → 次に起こすまでの間隔。**これが「指定頻度で起床」の実体**。
+        self._periods: dict[str, timedelta] = {}
+        #: 毎巡回の前に呼ぶ（新しく作られた persona のジョブを積むため）。
+        self._cycle_hooks: list[Callable[[], Any]] = []
+        #: 外部（既存 worker）が実行する kind。ここに居る kind のジョブは起こさない。
+        self._external_owners: dict[str, str] = {}
+        #: 起きた記録（テストと観測用。正本は台帳）。
+        self.woken: list[dict[str, Any]] = []
+
+    # ------------------------------------------------------------------ 構成
+    def on(self, kind: str, handler: Handler) -> None:
+        """``kind`` のジョブを ``handler`` で実行する。"""
+        self._handlers[kind] = handler
+
+    def on_cycle(self, hook: Callable[[], Any]) -> None:
+        """巡回のたびに ``hook`` を呼ぶ（persona は起動後に増えるので差分登録が要る）。"""
+        self._cycle_hooks.append(hook)
+
+    def recur(self, kind: str, period: timedelta) -> None:
+        """``kind`` を1回終えるたびに ``period`` 後へ再武装する。"""
+        self._periods[kind] = period
+
+    def set_external_owner(self, kind: str, owner: str) -> None:
+        """``kind`` は外部 worker が回すと宣言する（二重起動の防止）。"""
+        self._external_owners[kind] = owner
+
+    @property
+    def ledger(self) -> OrchestratorLedger:
+        if self._ledger is None:
+            self._ledger = get_ledger()
+        return self._ledger
+
+    def _interval(self) -> float:
+        """1 tick の間隔（秒）。設定を毎サイクル読み直す（hot reload を次サイクルに効かせる）。"""
+        from nous.config.settings import get_settings
+
+        raw = getattr(get_settings().workers, "scheduler_interval_seconds", DEFAULT_INTERVAL_SECONDS)
+        try:
+            return float(raw)
+        except (TypeError, ValueError):
+            return float(DEFAULT_INTERVAL_SECONDS)
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="scheduler-worker")
+        self._thread.start()
+        logger.info("SchedulerWorker started (interval=%ss)", self._interval())
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop_event.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=timeout)
+        logger.info("SchedulerWorker stopped")
+
+    def _run(self) -> None:
+        while not self._stop_event.wait(self._interval()):
+            try:
+                self.run_cycle()
+            except Exception:
+                logger.exception("SchedulerWorker cycle failed")
+
+    # ------------------------------------------------------------------ 1サイクル
+    def run_cycle(self, now: datetime | None = None) -> list[dict[str, Any]]:
+        """期限の来たジョブを1巡する。返り値は触ったジョブ（テスト用）。"""
+        moment = now or get_now()
+        # 期限切れ lease を先に落とす。ここが遅れると次の起床が「誰かが握っている」で
+        # 永久に空振りする（shared_sandbox と同じ規則）。
+        for row in self.ledger.expire_leases(moment):
+            logger.warning("scheduler: lease expired resource=%s owner=%s", row["resource_key"], row["owner_id"])
+        # claim したまま死んだプロセスのジョブを戻す。無いとその persona は二度と起きない。
+        for row in self.ledger.reap_stale_jobs(now=moment):
+            logger.warning("scheduler: reclaimed stale job=%s owner=%s", row["job_id"], row["owner_id"])
+
+        for hook in self._cycle_hooks:
+            try:
+                hook()
+            except Exception:
+                logger.exception("scheduler: cycle hook failed")
+
+        touched: list[dict[str, Any]] = []
+        for job in self.ledger.due_jobs(moment):
+            kind = str(job["kind"])
+            if kind in self._external_owners:
+                continue  # 既存 worker の担当。ここで起こすと二重に走る
+            handler = self._handlers.get(kind)
+            if handler is None:
+                logger.info(
+                    "scheduler: no handler for kind=%r (job=%s) — skipping without consuming budget",
+                    kind,
+                    job["job_id"],
+                )
+                continue
+            if not self.ledger.claim_job(job["job_id"]):
+                continue  # 他者が先に掴んだ
+
+            try:
+                self.ledger.check_budget(
+                    str(job["owner_id"]),
+                    daily_tokens=self._daily_tokens or DEFAULT_DAILY_TOKENS,
+                    daily_wakeups=self._daily_wakeups or DEFAULT_DAILY_WAKEUPS,
+                )
+                self._assert_awake(str(job["owner_id"]), moment)
+                result = handler(job)
+            except BudgetExceededError as exc:
+                # 予算切れ。その日は諦めて done で閉じる。翌日は on_cycle が
+                # job_id に日付を含む新しいジョブを積むので、ここで翌日送りに
+                # する必要は無い。送ると旧ジョブが新しい日の分と起床を奪い合い、
+                # jobs 表が1日1行/人ずつ永久に増える（実測で踏んだ）。
+                logger.warning("scheduler: budget exceeded owner=%s (%s) — closed for today", job["owner_id"], exc)
+                self.ledger.finish_job(job["job_id"], JOB_DONE, result_ref="budget")
+                touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
+                continue
+            except QuietHoursError as exc:
+                # 静かな時間。失敗でも予算切れでもない。翌日 00:05 へ送ると
+                # 静穏時間帯（例 23:00-08:00）と重なって毎日 livelock する。
+                # 次の巡回（周期ぶん先）へ送れば、静穏が明けた最初の巡回で起きる。
+                logger.info("scheduler: quiet hours owner=%s (%s) — deferring", job["owner_id"], exc)
+                self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref="quiet")
+                self.ledger.schedule_job(job["job_id"], moment + self._period_of(str(job["kind"])))
+                touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
+                continue
+            except Exception as exc:
+                # 一時エラー（レート制限など）でジョブを捨てると、日付が変わっても
+                # 二度と起きない。上限回までは pending に戻して翌日へ送る。
+                # attempts は「連続失敗回数」で、成功すると 0 に戻る（orchestrator.py 参照）。
+                attempts = self.ledger.record_failure(str(job["job_id"]))
+                if attempts < MAX_ATTEMPTS:
+                    logger.warning("scheduler: job %s failed (attempt %s) — retrying", job["job_id"], attempts)
+                    self._defer(job, moment, exc)
+                    touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)[:200]})
+                else:
+                    logger.exception("scheduler: job %s failed permanently", job["job_id"])
+                    self.ledger.finish_job(job["job_id"], JOB_FAILED, result_ref=str(exc)[:500])
+                    touched.append({"job_id": job["job_id"], "status": "failed", "reason": str(exc)[:200]})
+                continue
+
+            tokens = _tokens_of(result)
+            try:
+                self.ledger.record_usage(str(job["owner_id"]), tokens=tokens, wakeups=1)
+                self.ledger.reset_attempts(str(job["job_id"]))
+                self._rearm_or_finish(job, moment, result)
+            except Exception:
+                # ここで落ちるとジョブは running のまま残り、二度と起きない（重複起動は
+                # 一度きりなので許す。止まるより安い）。
+                logger.exception("scheduler: post-run bookkeeping failed job=%s", job["job_id"])
+                self._defer(job, moment, RuntimeError("bookkeeping failed"))
+                touched.append({"job_id": job["job_id"], "status": "deferred", "reason": "bookkeeping failed"})
+                continue
+            self.woken.append({"job_id": job["job_id"], "owner": job["owner_id"], "at": moment.isoformat()})
+            logger.info(
+                "scheduler: woke owner=%s kind=%s job=%s tokens=%s",
+                job["owner_id"],
+                kind,
+                job["job_id"],
+                tokens,
+            )
+            touched.append({"job_id": job["job_id"], "status": "done", "tokens": tokens})
+        return touched
+
+    # ------------------------------------------------------------------ 内部
+    def _period_of(self, kind: str) -> timedelta:
+        """``kind`` の周期（未設定なら既定の巡回間隔）。"""
+        return self._periods.get(kind) or timedelta(seconds=DEFAULT_INTERVAL_SECONDS)
+
+    def _rearm_or_finish(self, job: dict[str, Any], now: datetime, result: Any) -> None:
+        """周期が決まっていれば次の回へ送り、無ければ done で閉じる。"""
+        period = self._periods.get(str(job["kind"]))
+        if period is None:
+            self.ledger.finish_job(job["job_id"], JOB_DONE, result_ref=_ref_of(result))
+            return
+        self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref=_ref_of(result))
+        self.ledger.schedule_job(job["job_id"], now + period)
+
+    def _assert_awake(self, owner: str, now: datetime) -> None:
+        """静かな時間・自律無効なら起こさない。ここで止めれば予算は減らない。"""
+        from nous.application.use_cases import AppContextRegistry
+
+        try:
+            ctx = AppContextRegistry.get(owner)
+        except Exception as exc:  # 削除中の persona など
+            raise QuietHoursError(f"unavailable: {exc}") from exc
+        if ctx.config is not None and not ctx.config.session_config.autonomy_enabled:
+            raise QuietHoursError("autonomy disabled")
+        reason = quiet_reason(ctx, now)
+        if reason is not None:
+            raise QuietHoursError(reason)
+
+    def _defer(self, job: dict[str, Any], now: datetime, exc: Exception, *, quiet: bool = False) -> None:
+        # 原因を result_ref に残す。全部「deferred」だと、予算切れなのか一過性の
+        # 失敗なのかが台帳から読めず、運用で「なぜ起きないか」を追えない。
+        reason = "quiet" if quiet else ("error" if not isinstance(exc, BudgetExceededError) else "budget")
+        self.ledger.finish_job(job["job_id"], JOB_PENDING, result_ref=f"deferred:{reason}")
+        tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+        self.ledger.schedule_job(job["job_id"], tomorrow)
+        logger.log(
+            logging.INFO if quiet else logging.WARNING,
+            "scheduler: %s owner=%s job=%s (%s) — deferred to tomorrow",
+            "quiet hours" if quiet else "budget exceeded",
+            job["owner_id"],
+            job["job_id"],
+            exc,
+        )
+
+
+def _tokens_of(result: Any) -> int:
+    """ハンドラの戻り値からトークン数を拾う（返さないハンドラは 0）。"""
+    if not isinstance(result, dict):
+        return 0
+    usage = result.get("usage")
+    raw = (usage.get("total_tokens") if isinstance(usage, dict) else None) or result.get("tokens") or 0
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ref_of(result: Any) -> str:
+    if isinstance(result, dict):
+        action = result.get("action")
+        return f"{action}" if action else ""
+    return str(result or "")[:200]
+
+
+def register_scheduler_jobs(
+    ledger: OrchestratorLedger,
+    owners: list[str],
+    now: datetime | None = None,
+    kind: str = "wakeup",
+) -> int:
+    """``owners`` の起床ジョブを今すぐ積む。既にあれば積まない（返り値は新規件数）。"""
+    moment = now or get_now()
+    day = today_jst(moment)
+    added = 0
+    for owner in owners:
+        job_id = f"{kind}:{owner}:{day}"
+        if ledger.job(job_id) is not None:
+            continue
+        ledger.add_job(job_id, kind, owner, target_ref=f"activity:{day}", next_run_at=moment)
+        added += 1
+    return added
+
+
+def run_once(
+    owners: list[str] | None = None,
+    *,
+    ledger: OrchestratorLedger | None = None,
+    now: datetime | None = None,
+    kind: str = "wakeup",
+    daily_tokens: int | None = None,
+    daily_wakeups: int | None = None,
+    period: timedelta | None = None,
+    max_ticks: int = 64,
+    handler: Handler | None = None,
+) -> dict[str, Any]:
+    """同期実行の1回版（CLI・テスト・実機確認の入口）。
+
+    予算が尽きるまで起こし、尽きたら止まる——これがフェーズ3の完了条件。
+    """
+    from nous.application.use_cases import AppContextRegistry
+
+    target = ledger or get_ledger()
+    moment = now or get_now()
+    # 遅延生成の registry ではなくディスクも見る（起動直後は personas() が空）。
+    names = owners or AppContextRegistry.all_personas()
+    period = period or timedelta(seconds=DEFAULT_INTERVAL_SECONDS)
+    register_scheduler_jobs(target, names, moment, kind=kind)
+    worker = SchedulerWorker(target, daily_tokens=daily_tokens, daily_wakeups=daily_wakeups)
+    # ハンドラが無い kind は起こせないので、既定は「記録だけして終わる」起床。
+    worker.on(kind, handler or (lambda job: {"action": "wakeup"}))
+    # 1 tick 進めるたびに同じジョブが再武装されるので、上限に当たるまで回せる。
+    worker.recur(kind, period)
+    events: list[dict[str, Any]] = []
+    for tick in range(max_ticks):
+        batch = worker.run_cycle(moment + period * tick)
+        events.extend(batch)
+        if any(e["status"] in ("deferred", "failed") for e in batch) or not batch:
+            break
+    return {
+        "jobs": events,
+        "usage": {name: target.usage(name) for name in names},
+        "day": today_jst(moment),
+    }
+
+
+__all__ = ["QuietHoursError", "SchedulerWorker", "register_scheduler_jobs", "run_once"]

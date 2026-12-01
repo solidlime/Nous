@@ -195,6 +195,77 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
         mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
+def _start_scheduler(settings, activity_worker) -> None:
+    """Scheduler を起動する（``workers.scheduler_enabled=true`` のときだけ呼ばれる）。
+
+    ここが唯一の時計になる。
+    - ``activity`` … 指定間隔で起こし、作業は ActivityWorker にやらせる（判断は本人）。
+    - ``proactive`` / ``prospective`` … 既存 worker が自分で回しているので
+      ``set_external_owner`` で「触るな」と宣言する。ここを宣言しないと二重に走る。
+
+    ``scheduler_enabled`` と ``recur`` の周期は**起動時に1回だけ**読む（hot reload は
+    効かない）。``/api/orchestrator/tick`` は毎リクエスト読むので非対称だが、
+    止める側に倒れるので安全側。切り替えはコンテナ再起動で行う。
+    """
+    import asyncio
+    from datetime import timedelta
+
+    from nous.application.use_cases import AppContextRegistry
+    from nous.application.workers.scheduler_worker import (
+        SchedulerWorker,
+        register_scheduler_jobs,
+    )
+    from nous.domain.shared.time_utils import get_now
+
+    logger = get_logger("scheduler")
+    # 周期は ActivityWorker の内部ゲート（activity_interval_seconds）に合わせる。
+    # scheduler_interval_seconds（60秒）で起こすと、内部ゲートで即 return None になり
+    # 起床予算24/日を最初の24分で焼き切る（全部が無駄起床になる）。
+    lead = min(settings.workers.scheduler_interval_seconds, settings.workers.activity_interval_seconds)
+    scheduler = SchedulerWorker(
+        daily_tokens=settings.workers.scheduler_daily_tokens,
+        daily_wakeups=settings.workers.scheduler_daily_wakeups,
+    )
+
+    # 既存 worker の担当。Scheduler は予算台帳だけを持ち、実行はしない。
+    scheduler.set_external_owner("proactive", "ProactiveWorker")
+    scheduler.set_external_owner("prospective", "ProspectiveWorker")
+
+    def _run_activity(job: dict) -> dict:
+        """1 体分の自発活動。ActivityWorker の判断と実行をそのまま使う。"""
+        ctx = AppContextRegistry.get(str(job["owner_id"]))
+        result = asyncio.run(activity_worker.run_persona(ctx))
+        return result or {"action": "idle"}
+
+    def _register_all() -> int:
+        """ディスク上の全 persona にジョブを積む。無ければ積まない（既存は skip）。
+
+        ``personas()``（生成済みのみ）は使わない。遅延生成なので起動直後は空で、
+        誰かが HTTP でその persona に触るまで永久に起きない（kanban #85 と同じ罠）。
+        """
+        return register_scheduler_jobs(scheduler.ledger, AppContextRegistry.all_personas(), get_now(), kind="activity")
+
+    scheduler.on("activity", _run_activity)
+    scheduler.recur("activity", timedelta(seconds=lead))
+    # 新しい persona は起動後に作られる。毎巡回で差分を拾わないと二度と積まれない。
+    scheduler.on_cycle(_register_all)
+
+    try:
+        added = _register_all()
+    except Exception:  # 起動直後で persona_dir が読めなくても fatal にしない
+        logger.warning("Scheduler: persona list unavailable at startup")
+        added = 0
+    logger.info(
+        "Scheduler started (interval=%ss, jobs=%s, daily_tokens=%s, daily_wakeups=%s)",
+        lead,
+        added,
+        settings.workers.scheduler_daily_tokens,
+        settings.workers.scheduler_daily_wakeups,
+    )
+    scheduler.start()
+    _workers.append(scheduler)
+
+
 def create_app() -> MemoryFastMCP:
     """Create and configure the MCPServer application."""
     # get_settings()（シングルトン）を使う: RuntimeConfigManager の setattr が
@@ -323,9 +394,19 @@ def create_app() -> MemoryFastMCP:
 
     # 自発活動（kanban #47）。idle な persona に自分で選んだ行動を 1 tick 1 つ実行させる。
     # 既定無効: session_config.autonomy_enabled=true で有効化。
+    #
+    # Scheduler（#188）が有効なときは、この worker は**自前の時計を持たない**。
+    # 時計が2つあると「どちらが起きたか」が分からず、上限も二重に効く。
+    # ActivityWorker は「起こされたら何をするか」だけを担当し、いつ起こすかは Scheduler が決める。
     activity_worker = ActivityWorker()
-    activity_worker.start()
+    if not settings.workers.scheduler_enabled:
+        activity_worker.start()
     _workers.append(activity_worker)
+
+    # 自律起床と予算上限（kanban #188、計画書 フェーズ3）。既定は無効。
+    # 有効にすると ActivityWorker の時計を止め、ここが唯一の時計になる（二重起動しない）。
+    if settings.workers.scheduler_enabled:
+        _start_scheduler(settings, activity_worker)
 
     # ドリーミング（wiki 編纂）。既定無効: NOUS_WIKI__ENABLED=true で有効化。
     # start() 自体は enabled を見ない（compose で env を渡し忘れると「started」だけ出て
