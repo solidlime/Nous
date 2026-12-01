@@ -13,11 +13,28 @@ from nous.application.chat.tools.shared_dev import shared_dev
 
 if TYPE_CHECKING:
     from nous.application.use_cases import AppContext
+    from nous.domain.config.chat_config import ChatConfig
 
 #: cwd 未指定時の作業ディレクトリ（manager の layout の共有ワークスペース）。
 DEFAULT_CWD = "/workspace"
 
 OPS = ("lease", "release", "exec", "run", "status", "list")
+
+
+def _live_config(ctx: AppContext, persona: str) -> ChatConfig | None:
+    """config.json を読み直す。``ctx.config`` は起動時の写しで、WebUI の保存を反映しない。
+
+    実測（テストスタック）: 保存後の ``ctx.config.sandbox_enabled`` は True のままでも、
+    AppContext が設定保存より先に作られたペルソナでは古い値を持ち続け、``dev_workspace`` が
+    「sandbox-manager が未設定」で弾かれた。WikiWorker と同じくファイルを優先する。
+    """
+    try:
+        from nous.config.settings import get_settings
+        from nous.domain.config.chat_config import ChatConfigFileRepository
+
+        return ChatConfigFileRepository(str(get_settings().data_root)).get(persona)
+    except Exception:
+        return ctx.config
 
 
 async def _tool_dev_workspace(
@@ -36,7 +53,13 @@ async def _tool_dev_workspace(
     （error.code は DUPLICATE、http_status に 409）。``exec``/``run`` は lease_id 必須で、
     lease が無い・他人のもの・期限切れは 403。actor は persona 固定なので他人の lease は使えない。
     """
-    dev = shared_dev(ctx.config) if ctx.config is not None else None
+    config = _live_config(ctx, persona)
+    if config is None:
+        return tool_error(
+            ToolErrorCode.VALIDATION_ERROR,
+            "sandbox-manager が未設定（sandbox_enabled / sandbox_manager_url を設定すること）",
+        )
+    dev = shared_dev(config)
     if dev is None:
         return tool_error(
             ToolErrorCode.VALIDATION_ERROR,
@@ -81,4 +104,4 @@ def _envelope(result: dict[str, Any], op: str) -> str:
     return tool_ok(result, op=op)
 
 
-__all__ = ["DEFAULT_CWD", "OPS", "_tool_dev_workspace"]
+__all__ = ["DEFAULT_CWD", "OPS", "_live_config", "_tool_dev_workspace"]

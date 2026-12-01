@@ -308,6 +308,33 @@ class TestDevWorkspaceTool:
         assert "sandbox-manager が未設定" in payload["error"]["message"]
 
 
+class TestLiveConfig:
+    """ctx.config は起動時の写しなので、ファイルの値を優先する（実測で踏んだ）。"""
+
+    def test_file_wins_over_ctx_config(self) -> None:
+        from unittest.mock import MagicMock
+
+        from nous.api.mcp._tools_dev import _live_config
+
+        stale = MagicMock(sandbox_enabled=False)
+        ctx = MagicMock()
+        ctx.config = stale
+        fresh = MagicMock(sandbox_enabled=True)
+        with patch("nous.domain.config.chat_config.ChatConfigFileRepository") as repo:
+            repo.return_value.get.return_value = fresh
+            assert _live_config(ctx, "p1") is fresh
+
+    def test_falls_back_to_ctx_config_on_failure(self) -> None:
+        from unittest.mock import MagicMock
+
+        from nous.api.mcp._tools_dev import _live_config
+
+        ctx = MagicMock()
+        with patch("nous.domain.config.chat_config.ChatConfigFileRepository") as repo:
+            repo.return_value.get.side_effect = OSError("boom")
+            assert _live_config(ctx, "p1") is ctx.config
+
+
 class TestRegistration:
     def test_dev_workspace_is_registered_on_mcp_and_dispatch(self) -> None:
         from nous.api.mcp.tools import TOOL_DISPATCH, register_tools
