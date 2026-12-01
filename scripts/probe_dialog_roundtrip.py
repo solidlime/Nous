@@ -144,7 +144,9 @@ def main() -> int:
         f"probe_dialog を method={args.method} で1回だけ呼び、返ってきた値を"
         "そのまま1行で報告せよ。道具が無ければ NOTOOL とだけ答えよ。"
     )
-    status, body = post_json(f"{base}/api/chat/{args.persona}", {"message": message, "session_id": args.session_id}, headers)
+    status, body = post_json(
+        f"{base}/api/chat/{args.persona}", {"message": message, "session_id": args.session_id}, headers
+    )
     if status not in (200, 202):
         watcher.stop()
         return _fail(f"ターン投入が {status}: {body}")
