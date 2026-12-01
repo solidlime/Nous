@@ -344,7 +344,7 @@ class ChatConfigFileRepository:
         agent = load_agent_yaml(self._data_root, persona)
         if agent is None:
             return config
-        for field in ("role", "system_prompt", "enabled_skills", "disabled_tools"):
+        for field in ("role", "system_prompt", "model", "enabled_skills", "disabled_tools"):
             if field in agent.model_fields_set:
                 setattr(config, field, getattr(agent, field))
         return config
@@ -389,6 +389,12 @@ class ChatConfigFileRepository:
         agent = load_agent_yaml(self._data_root, config.persona)
         for field in agent.model_fields_set if agent else ():
             data.pop(field, None)
+        if agent is not None:
+            # 人格プロンプトとロールは YAML が唯一の正本。YAML があるなら空でも
+            # config.json に残さない——YAML を消した瞬間に空文字が「設定値」として蘇る。
+            # YAML が無いときは従来通り config.json を読む(移行前のデータを落とさない)。
+            data.pop("system_prompt", None)
+            data.pop("role", None)
         data["updated_at"] = format_iso(get_now())
         tmp_path = path + ".tmp"
         with open(tmp_path, "w", encoding="utf-8") as f:  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python

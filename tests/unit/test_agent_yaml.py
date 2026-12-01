@@ -69,7 +69,9 @@ def test_migrate_moves_system_prompt_out_of_config_json(tmp_path):
 
     yaml_path = agent_yaml_path(data_root, "p")
     assert yaml_path.exists()
-    assert load_agent_yaml(data_root, "p").system_prompt == "migrated"
+    migrated = load_agent_yaml(data_root, "p")
+    assert migrated is not None
+    assert migrated.system_prompt == "migrated"
     remaining = json.loads(config_path.read_text(encoding="utf-8"))
     assert "system_prompt" not in remaining
     assert remaining["model"] == "m1"
@@ -136,11 +138,15 @@ def test_create_agent_yaml_uses_template_then_never_overwrites(tmp_path, monkeyp
     data_root = tmp_path / "data"
 
     create_agent_yaml(data_root, "tpl")
-    assert load_agent_yaml(data_root, "tpl").role == "観測者"
+    created = load_agent_yaml(data_root, "tpl")
+    assert created is not None
+    assert created.role == "観測者"
 
     save_agent_yaml(data_root, AgentDefinition(id="tpl", name="c", role="edited"))
     create_agent_yaml(data_root, "tpl")
-    assert load_agent_yaml(data_root, "tpl").role == "edited"
+    kept = load_agent_yaml(data_root, "tpl")
+    assert kept is not None
+    assert kept.role == "edited"
 
 
 def test_create_agent_yaml_without_template_writes_minimal(tmp_path, monkeypatch):
@@ -151,3 +157,59 @@ def test_create_agent_yaml_without_template_writes_minimal(tmp_path, monkeypatch
     assert loaded is not None
     assert loaded.id == "brand_new"
     assert loaded.system_prompt == ""
+
+
+def test_model_and_role_come_from_yaml(tmp_path):
+    """カード #186: ロールもモデルも YAML の列。config.json 側の値より優先される。"""
+    data_root = tmp_path / "data"
+    _write_config_json(data_root, "p", {"persona": "p", "model": "json-model", "role": "json-role"})
+    save_agent_yaml(data_root, AgentDefinition(id="p", role="実装役", model="litellm/Fixer"))
+    cfg = ChatConfigFileRepository(str(data_root)).get("p")
+    assert cfg.role == "実装役"
+    assert cfg.model == "litellm/Fixer"
+
+
+def test_save_never_restores_retired_prompt_and_role_keys(tmp_path):
+    """YAML が空でも config.json に system_prompt / role を書き戻さない（旧欄の廃止）。"""
+    data_root = tmp_path / "data"
+    config_path = _write_config_json(data_root, "p", {"persona": "p", "system_prompt": "old", "role": "old"})
+    save_agent_yaml(data_root, AgentDefinition(id="p"))
+    repo = ChatConfigFileRepository(str(data_root))
+    repo.save(repo.get("p"))
+    remaining = json.loads(config_path.read_text(encoding="utf-8"))
+    assert "system_prompt" not in remaining
+    assert "role" not in remaining
+
+
+def test_save_without_yaml_keeps_legacy_prompt_in_config_json(tmp_path):
+    """移行前(YAML 無し)の system_prompt を save() が黙って消さない。"""
+    data_root = tmp_path / "data"
+    config_path = _write_config_json(data_root, "p", {"persona": "p", "system_prompt": "legacy"})
+    repo = ChatConfigFileRepository(str(data_root))
+    cfg = ChatConfig(persona="p", system_prompt="legacy")
+    repo.save(cfg)
+    remaining = json.loads(config_path.read_text(encoding="utf-8"))
+    assert remaining["system_prompt"] == "legacy"
+
+
+def test_list_personas_exposes_role_and_model(tmp_path, monkeypatch):
+    """キー追加のみ（personas は文字列の配列のまま）。既存の消費側を壊さない。"""
+    import asyncio
+    from types import SimpleNamespace
+
+    from nous.api.http.routers.persona import persona_health
+
+    data_root = tmp_path / "data"
+    for name in ("herta", "doll"):
+        (data_root / "persona" / name / "db").mkdir(parents=True)
+        (data_root / "persona" / name / "db" / "memory.sqlite").write_bytes(b"")
+    save_agent_yaml(data_root, AgentDefinition(id="herta", role="観測者", model="litellm/Fixer"))
+    monkeypatch.setattr(
+        persona_health,
+        "get_settings",
+        lambda: SimpleNamespace(data_root=str(data_root), persona_dir=str(data_root / "persona")),
+    )
+    payload = json.loads(asyncio.run(persona_health.list_personas(None)).body)  # type: ignore[arg-type]
+    assert payload["personas"] == ["doll", "herta"]
+    assert payload["roles"] == {"herta": "観測者"}
+    assert payload["models"] == {"herta": "litellm/Fixer"}

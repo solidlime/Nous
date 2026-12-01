@@ -332,3 +332,74 @@ class TestPersonaAgentDir:
         assert os.path.islink(ext) and os.path.isdir(ext)
         assert os.path.exists(os.path.join(ext, "nous-events.ts"))
         assert os.path.islink(os.path.join(persona_dir, "nous.json"))
+
+
+class TestAgentYamlReachesPi:
+    """カード #186: agent.yaml を編集して再起動するとプロンプト・モデル・ロールが反映される。"""
+
+    def _install(self, tmp_path, monkeypatch, yaml_body: str):
+        from types import SimpleNamespace
+
+        from nous.domain.config.agent_yaml import agent_yaml_path
+
+        data_root = tmp_path / "data"
+        monkeypatch.setattr("nous.config.settings.get_settings", lambda: SimpleNamespace(data_root=str(data_root)))
+        path = agent_yaml_path(data_root, "herta")
+        path.parent.mkdir(parents=True)
+        path.write_text(yaml_body, encoding="utf-8")
+        base = tmp_path / "agent"
+        base.mkdir()
+        return PiRpcBridge(PiRpcConfig(agent_dir=str(base))), base
+
+    def test_system_prompt_is_written_to_append_system_md(self, tmp_path, monkeypatch) -> None:
+        """Pi が読むのはファイル。置換(SYSTEM.md)ではなく追記(APPEND_SYSTEM.md)に書く。"""
+        bridge, base = self._install(
+            tmp_path, monkeypatch, "id: herta\nrole: 観測者\nsystem_prompt: |\n  あなたはヘルタ。\n"
+        )
+        env = bridge._child_env("herta")  # type: ignore[attr-defined]
+        written = (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8")
+        assert written.strip() == "あなたはヘルタ。"
+        assert not (base / "herta" / "SYSTEM.md").exists()
+        assert not (base / "herta" / "APPEND_SYSTEM.md.tmp").exists()
+        assert env["PI_CODING_AGENT_DIR"] == str(base / "herta")
+
+    def test_prompt_edit_is_picked_up_on_restart(self, tmp_path, monkeypatch) -> None:
+        """YAML を直して再起動 = 次の spawn で反映される(完了条件)。"""
+        from nous.domain.config.agent_yaml import agent_yaml_path
+
+        bridge, base = self._install(tmp_path, monkeypatch, "id: herta\nsystem_prompt: 旧\n")
+        bridge._child_env("herta")  # type: ignore[attr-defined]
+        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").strip() == "旧"
+
+        agent_yaml_path(tmp_path / "data", "herta").write_text("id: herta\nsystem_prompt: 新\n", encoding="utf-8")
+        bridge._child_env("herta")  # type: ignore[attr-defined]
+        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").strip() == "新"
+
+    def test_empty_prompt_writes_nothing(self, tmp_path, monkeypatch) -> None:
+        bridge, base = self._install(tmp_path, monkeypatch, "id: herta\nrole: 観測者\n")
+        bridge._child_env("herta")  # type: ignore[attr-defined]
+        assert not (base / "herta" / "APPEND_SYSTEM.md").exists()
+
+    def test_model_becomes_set_model_command(self, tmp_path, monkeypatch) -> None:
+        bridge, _ = self._install(tmp_path, monkeypatch, "id: herta\nmodel: litellm/Fixer\n")
+        assert bridge._agent_model_command("herta") == {  # type: ignore[attr-defined]
+            "type": "set_model",
+            "provider": "litellm",
+            "modelId": "Fixer",
+        }
+
+    def test_model_without_provider_is_not_guessed(self, tmp_path, monkeypatch, caplog) -> None:
+        """provider が無い値は送らない(推測で別の provider を選ばない)。"""
+        import logging
+
+        bridge, _ = self._install(tmp_path, monkeypatch, "id: herta\nmodel: Fixer\n")
+        with caplog.at_level(logging.WARNING, logger="nous.application.chat.pi_rpc_bridge"):
+            assert bridge._agent_model_command("herta") is None  # type: ignore[attr-defined]
+        assert any("provider/id" in r.getMessage() for r in caplog.records)
+
+    def test_no_yaml_means_no_command(self, tmp_path, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        monkeypatch.setattr("nous.config.settings.get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))
+        bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(tmp_path / "agent")))
+        assert bridge._agent_model_command("herta") is None  # type: ignore[attr-defined]

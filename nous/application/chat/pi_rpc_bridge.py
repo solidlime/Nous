@@ -49,6 +49,10 @@ SUBPROCESS_LINE_LIMIT = 16 * 1024 * 1024
 # ペルソナ別エージェントディレクトリで共有するもの(計画書 17.7)。
 # extensions はディレクトリごと辿らせる。nous.json(ペルソナと鍵)もここ。
 SHARED_AGENT_FILES = ("settings.json", "models.json", "auth.json", "nous.json", "extensions")
+# agent.yaml の system_prompt を Pi へ渡す唯一の口。Pi は agentDir 直下の
+# SYSTEM.md(置換) と APPEND_SYSTEM.md(追記) を読む。置換すると道具・規律の
+# 既定文言まで消えるので追記側を使い、人格と共通土台を同居させる(計画書 3 章)。
+PERSONA_PROMPT_FILE = "APPEND_SYSTEM.md"
 # イメージに焼いたグローバル拡張の置き場(Dockerfile の COPY 先)。
 # agent_dir がホストマウント(NOUS_PI_AGENT_DIR=/data/pi/agent)だとイメージ側の
 # /home/nous/.pi/agent は見えないので、起動時にここから種を蒐く。
@@ -238,8 +242,67 @@ class PiRpcBridge:
                 "plugin.api_key 未設定: pi 子プロセスの ingest とイベント記録は無効(plugin.enabled/api_key を設定して再起動)"
             )
         if self._config.agent_dir:
-            env["PI_CODING_AGENT_DIR"] = self._persona_agent_dir(persona)
+            per_persona = self._persona_agent_dir(persona)
+            env["PI_CODING_AGENT_DIR"] = per_persona
+            self._sync_persona_prompt(persona, per_persona)
         return env
+
+    def _agent_definition(self, persona: str):
+        """agent.yaml を読む。data_root はチャット設定と同じ解決(設定ファイルのパス)。
+
+        agentDir から逆算しない——デプロイでは agentDir=`/data/pi/agent`、
+        data_root=`/data` で兄弟ではない(実測)。
+        """
+        try:
+            from nous.config.settings import get_settings
+            from nous.domain.config.agent_yaml import load_agent_yaml
+
+            return load_agent_yaml(get_settings().data_root, persona)
+        except Exception:
+            logger.warning("agent.yaml lookup failed persona=%s", persona, exc_info=True)
+            return None
+
+    def _sync_persona_prompt(self, persona: str, per_persona: str) -> None:
+        """agent.yaml の system_prompt を APPEND_SYSTEM.md へ写す(agent.yaml が正本)。
+
+        プロンプトはターンではなくプロセス起動時にしか効かないので、YAML を編集して
+        再起動すると反映される(カード #186 の完了条件)。置換の SYSTEM.md ではなく追記の
+        APPEND_SYSTEM.md を使う: 置換すると Pi の道具・規律の既定文言まで消える。
+        YAML が空ならファイルを作らない(素の Pi として動く)。失敗は spawn を殺さない。
+        """
+        agent = self._agent_definition(persona)
+        if agent is None or not agent.system_prompt.strip():
+            return
+        target = os.path.join(per_persona, PERSONA_PROMPT_FILE)
+        data = agent.system_prompt.encode("utf-8")
+        try:
+            with open(target, "rb") as fh:
+                if fh.read() == data:
+                    return
+        except OSError:
+            pass
+        try:
+            tmp = target + ".tmp"
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, target)
+        except OSError:
+            logger.warning("persona prompt write failed persona=%s", persona, exc_info=True)
+
+    def _agent_model_command(self, persona: str) -> dict[str, Any] | None:
+        """agent.yaml の model を適用する `set_model` コマンド。無指定なら None。
+
+        形式は `provider/id`(計画書 8章の `model` 列)。provider が無い値は、Pi 側で
+        provider を一意に決められないので送らない(推測で別の provider を選ばない)。
+        """
+        agent = self._agent_definition(persona)
+        if agent is None or not agent.model.strip():
+            return None
+        provider, _, model_id = agent.model.strip().partition("/")
+        if not model_id:
+            logger.warning("agent.yaml model must be 'provider/id' persona=%s value=%s", persona, agent.model)
+            return None
+        return {"type": "set_model", "provider": provider, "modelId": model_id}
 
     def _persona_agent_dir(self, persona: str) -> str:
         """ペルソナ別 agentDir。設定は共通を symlink し、sessions だけ分ける(17.7)。"""
@@ -330,6 +393,13 @@ class PiRpcBridge:
             sess.stderr_task = asyncio.create_task(self._drain_stderr(persona, sess))
             self._sessions[persona] = sess
             logger.info("pi rpc started persona=%s pid=%s", persona, proc.pid)
+            set_model = self._agent_model_command(persona)
+            if set_model:
+                try:
+                    await self._write(sess, set_model)
+                except Exception:
+                    # モデル適用の失敗で spawn を殺さない(既定モデルで動き続ける)。
+                    logger.warning("pi set_model failed persona=%s model=%s", persona, set_model.get("modelId"))
             return sess
 
     async def _drain_stderr(self, persona: str, sess: _Session) -> None:

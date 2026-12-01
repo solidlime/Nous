@@ -58,7 +58,13 @@ async def _do_list_personas() -> list:
 async def list_personas(request: Request) -> JSONResponse:
     """GET /api/personas — list personas."""
     personas = await _do_list_personas()
-    # personas は従来通り文字列の配列。role は別キーで足す（既存の消費側を壊さない）
+    # personas は従来通り文字列の配列。role/model は別キーで足す（既存の消費側を壊さない）
     data_root = get_settings().data_root
-    roles = {p: agent.role for p in personas if (agent := load_agent_yaml(data_root, p)) is not None}
-    return JSONResponse({"personas": personas, "roles": roles})
+    agents = {p: a for p in personas if (a := load_agent_yaml(data_root, p)) is not None}
+    return JSONResponse(
+        {
+            "personas": personas,
+            "roles": {p: a.role for p, a in agents.items()},
+            "models": {p: a.model for p, a in agents.items()},
+        }
+    )

@@ -23,7 +23,8 @@ function kv(rows) {
   );
 }
 
-function agentCard(id, ov) {
+function agentCard(id, ov, agent = {}) {
+  const role = agent.role || "";
   const c = ov?.context || {};
   const place = c.environment || "場所未設定";
   const emotion = EMOTION_LABEL[c.emotion] || c.emotion || "—";
@@ -35,11 +36,18 @@ function agentCard(id, ov) {
       "header",
       { class: "agent-head" },
       el("span", { class: "avatar", "aria-hidden": "true" }, id.slice(0, 1).toUpperCase()),
-      el("div", {}, el("div", { class: "agent-name" }, id), el("div", { class: "agent-role muted" }, "persona")),
+      el(
+        "div",
+        {},
+        el("div", { class: "agent-name" }, id),
+        // 表示は「{名前} - {ロール}」（計画書8章）。正本は agent.yaml。
+        el("div", { class: "agent-role muted" }, role ? `${id} - ${role}` : id),
+      ),
     ),
     kv([
       ["場所", place],
       ["感情", `${emotion} ${intensity}`],
+      ["モデル", agent?.model || "—"],
       ["記憶", `${ov?.stats?.total_count ?? 0} 件`],
       ["Wiki", `${ov?.wiki?.pages ?? 0} 枚`],
     ]),
@@ -70,6 +78,9 @@ export async function loadAgents(root) {
 
   const ids = res.data.personas || [];
   state.personas = ids;
+  // ロールとモデルは agent.yaml の列。キーが無い旧応答でも落ちないように空で倒す。
+  const roles = res.data.roles || {};
+  const models = res.data.models || {};
   if (!state.persona && ids.length) state.persona = ids[0];
   if (!ids.length) return render(root, empty("ペルソナがまだ居ない。"));
 
@@ -77,6 +88,15 @@ export async function loadAgents(root) {
   render(
     root,
     el("h2", {}, "エージェント"),
-    el("div", { class: "cards" }, ids.map((id, i) => agentCard(id, overviews[i].ok ? overviews[i].data : null))),
+    el(
+      "div",
+      { class: "cards" },
+      ids.map((id, i) =>
+        agentCard(id, overviews[i].ok ? overviews[i].data : null, {
+          role: roles[id] || "",
+          model: models[id] || "",
+        }),
+      ),
+    ),
   );
 }

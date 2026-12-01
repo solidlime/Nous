@@ -30,6 +30,10 @@ class AgentDefinition(BaseModel):
     name: str = ""
     role: str = ""
     system_prompt: str = ""
+    # 計画書8章の `GET /api/agents` 契約(id/name/role/status/model/tools/skills)が要求する列。
+    # 値は Pi のモデル ID(`provider/id` 形式。例 `litellm/Fixer`)。Pi に渡すので
+    # チャット設定の provider/model と別の語彙であり、**YAML が書いたときだけ勝つ**。
+    model: str = ""
     enabled_skills: list[str] = Field(default_factory=list)
     disabled_tools: list[str] = Field(default_factory=list)
 
