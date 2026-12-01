@@ -152,19 +152,25 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
 
         # --- 同一ファイルの同時編集が lease で直列化される
         paint_key = f"worktree:e2e-paint-{stamp}"
-        paint = 'mkdir -p worktrees/wt-paint && cd worktrees/wt-paint && for i in $(seq 1 30); do printf "%s %s\\n" "$0" "$i" >> shared.txt; sleep 0.01; done'
+        # $0 は bash -lc だと 'bash' になるので、actor 名は env で明示的に渡す。
+        # ディレクトリは run ごとに分ける。共有 volume に残った前回の行を読むと交錯と紛れる。
+        paint = 'd=worktrees/wt-paint-$PAINTER-$STAMP && mkdir -p $d && cd $d && for i in $(seq 1 30); do printf "%s %s\\n" "$PAINTER" "$i" >> shared.txt; sleep 0.01; done'
         _, pa = acquire(paint_key, ACTOR_A)
         leases.append(str(pa.get("lease_id") or ""))
-        ra, pa_out = execute(str(pa.get("lease_id") or ""), ACTOR_A, paint)
+        ra, pa_out = execute(str(pa.get("lease_id") or ""), ACTOR_A, f"PAINTER={ACTOR_A} STAMP={stamp}; {paint}")
         blocked, blk = acquire(paint_key, ACTOR_B)  # A の保持中は取れない
         release(str(pa.get("lease_id") or ""))
         _, pb = acquire(paint_key, ACTOR_B)
         leases.append(str(pb.get("lease_id") or ""))
-        rb, pb_out = execute(str(pb.get("lease_id") or ""), ACTOR_B, paint)
+        rb, pb_out = execute(str(pb.get("lease_id") or ""), ACTOR_B, f"PAINTER={ACTOR_B} STAMP={stamp}; {paint}")
         release(str(pb.get("lease_id") or ""))
         _, pr = acquire(f"worktree:e2e-read-{stamp}", ACTOR_A)
         leases.append(str(pr.get("lease_id") or ""))
-        _, readback = execute(str(pr.get("lease_id") or ""), ACTOR_A, "cat worktrees/wt-paint/shared.txt")
+        _, readback = execute(
+            str(pr.get("lease_id") or ""),
+            ACTOR_A,
+            f"cat worktrees/wt-paint-{ACTOR_A}-{stamp}/shared.txt worktrees/wt-paint-{ACTOR_B}-{stamp}/shared.txt",
+        )
         release(str(pr.get("lease_id") or ""))
         owners = [line.split()[0] for line in tail(readback).splitlines() if line.strip()]
         blocks = [o for i, o in enumerate(owners) if i == 0 or owners[i - 1] != o]
@@ -218,11 +224,14 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
         check("期限切れ lease が active から外れる", not still_active, f"pgid={pgid}")
         _, obs = acquire(f"worktree:e2e-obs-{stamp}", ACTOR_A)
         leases.append(str(obs.get("lease_id") or ""))
-        _, gone = execute(str(obs.get("lease_id") or ""), ACTOR_A, f"kill -0 -{pgid} 2>/dev/null; echo rc=$?")
+        # kill -0 -PGID は「自分がそのグループに居るか」しか見ないので、期限切れの判定には使えない。
+        # プロセステーブルを引いて、そのグループのプロセスが残っていないことを見る。
+        _, gone = execute(str(obs.get("lease_id") or ""), ACTOR_A, f"ps -eo pgid= | grep -cw {pgid} || true")
+        alive = tail(gone).strip().splitlines()[-1:] or ["?"]
         check(
             "失効した lease のプロセスグループが消えている",
-            "rc=1" in tail(gone) or "rc=3" in tail(gone),
-            f"pgid={pgid} {tail(gone)[:120]}",
+            alive == ["0"],
+            f"pgid={pgid} alive={alive} {tail(gone)[:120]}",
         )
 
         # --- 私的記憶へ迂回できない
