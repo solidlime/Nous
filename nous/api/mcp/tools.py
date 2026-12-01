@@ -46,6 +46,9 @@ def _envelope_wrap(result: object) -> str:
 
 
 # ── Re-export core implementations from sub-modules ──
+from nous.api.mcp._tools_dev import (  # noqa: E402, F401
+    _tool_dev_workspace,
+)
 from nous.api.mcp._tools_helpers import (  # noqa: E402, F401
     _build_time_comment,
     _format_lightweight_response,
@@ -104,6 +107,7 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_ls": _tool_wiki_ls,
     "wiki_grep": _tool_wiki_grep,
     "wiki_delete": _tool_wiki_delete,
+    "dev_workspace": _tool_dev_workspace,
 }
 
 
@@ -485,6 +489,26 @@ def register_tools(mcp: MCPServer) -> None:
         """wiki 本文を行単位の正規表現で grep する。意味検索で取り逃す字面一致の照合用。"""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_wiki_grep(AppContextRegistry.get(p), p, pattern=pattern, limit=limit))
+
+    # dev_workspace (S6-1: actor/lease 付きの共有 sandbox)
+    @_tool("dev_workspace")
+    async def dev_workspace(
+        op: str,
+        resource_key: str = "",
+        command: str = "",
+        cwd: str = "",
+        lease_id: str = "",
+        ttl_seconds: float = 0.0,
+    ) -> str:
+        """共有 sandbox（他ペルソナと共有の開発領域）を lease 付きで使う。自分だけが actor になれる。
+        op: lease=取得（resource_key 例 worktree:demo） / release / exec / run / status / list。
+        exec/run は lease_id 必須。cwd 既定 /workspace。同じ resource_key は同時に1人だけ（409 = 誰かが使用中）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_dev_workspace(
+                AppContextRegistry.get(p), p, op, resource_key, command, cwd, lease_id, ttl_seconds
+            )
+        )
 
     # wiki_delete
     @_tool("wiki_delete")

@@ -1,0 +1,251 @@
+"""S6-1 共有 sandbox の e2e（ゲート G7 のうち本カードの担当分）。
+
+実物を相手にする。外部 HTTP は stdlib だけ。アプリを import しないので、
+テストスタックのコンテナ内（アプリ同梱）からも、手元からも同じコードで走る。
+
+環境変数:
+  NOUS_E2E_MANAGER_URL  sandbox-manager の URL（既定 http://127.0.0.1:18080）
+  NOUS_SANDBOX_MANAGER_TOKEN  共有トークン（必須）
+  NOUS_E2E_STACK_URL    テストスタックの nous 本体（既定 http://127.0.0.1:26262）
+  SANDBOX_SHARED_CONTAINER / NOUS_E2E_ACTOR_A / NOUS_E2E_ACTOR_B
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+MANAGER = (os.environ.get("NOUS_E2E_MANAGER_URL") or "http://127.0.0.1:18080").rstrip("/")
+TOKEN = os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", "")
+STACK = (os.environ.get("NOUS_E2E_STACK_URL") or "http://127.0.0.1:26262").rstrip("/")
+ACTOR_A = os.environ.get("NOUS_E2E_ACTOR_A", "herta")
+ACTOR_B = os.environ.get("NOUS_E2E_ACTOR_B", "persona")
+
+RESULTS: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, ok: bool, detail: object = "") -> bool:
+    RESULTS.append((name, bool(ok), str(detail)))
+    print(f"{'PASS' if ok else 'FAIL'} {name}{f' — {str(detail)[:300]}' if detail else ''}")
+    return bool(ok)
+
+
+def _req(method: str, url: str, body: dict | None = None, headers: dict | None = None) -> tuple[int, dict]:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)  # noqa: S310 - 固定 URL
+    req.add_header("Content-Type", "application/json")
+    for key, value in (headers or {}).items():
+        req.add_header(key, value)
+    try:
+        with urllib.request.urlopen(req, timeout=180) as res:  # noqa: S310
+            raw = res.read().decode()
+            return res.status, _obj(raw)
+    except urllib.error.HTTPError as exc:
+        return exc.code, _obj(exc.read().decode())
+
+
+def _obj(raw: str) -> dict:
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return {"raw": raw}
+    return value if isinstance(value, dict) else {"raw": value}
+
+
+def call(path: str, body: dict | None = None, url: str | None = None) -> tuple[int, dict]:
+    target = f"{url or MANAGER}{path}"
+    return _req("POST" if body is not None else "GET", target, body, {"X-Sandbox-Token": TOKEN})
+
+
+def acquire(resource: str, actor: str, ttl: float = 300) -> tuple[int, dict]:
+    return call("/shared/lease/acquire", {"resource_key": resource, "actor": actor, "ttl_seconds": ttl})
+
+
+def release(lease_id: str) -> None:
+    if lease_id:
+        call("/shared/lease/release", {"lease_id": lease_id})
+
+
+def execute(lease_id: str, actor: str, command: str, cwd: str = "/workspace") -> tuple[int, dict]:
+    return call("/shared/exec", {"actor": actor, "command": command, "lease_id": lease_id, "cwd": cwd})
+
+
+def tail(payload: dict) -> str:
+    return str(payload.get("stdout_tail") or payload.get("message") or payload.get("raw") or "")
+
+
+def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方がよい
+    if not TOKEN:
+        print("SKIP NOUS_SANDBOX_MANAGER_TOKEN が未設定")
+        return 0
+
+    leases: list[str] = []
+    stamp = int(time.time())
+    try:
+        status, st = call("/shared/status")
+        if not check("共有コンテナが稼働している", status == 200 and st.get("running") is True, st):
+            return 1
+        raw_layout = st.get("layout")
+        layout: dict[str, object] = raw_layout if isinstance(raw_layout, dict) else {}
+        keys = ("shared/workspace/worktrees", "shared/workspace/projects", "shared/artifacts")
+        check(
+            "projects/worktrees/artifacts が実在する",
+            all(k in layout for k in keys) and all(layout.get(k) is True for k in keys),
+            layout,
+        )
+
+        raw_gid = st.get("gid")
+        check("共有 GID が解決できる", isinstance(raw_gid, int) and int(raw_gid) > 0, raw_gid)
+
+        # --- lease の排他
+        key = f"worktree:e2e-{stamp}"
+        sa, a = acquire(key, ACTOR_A)
+        leases.append(str(a.get("lease_id") or ""))
+        check("actor A が lease を取れる", sa == 200 and a.get("status") == "ok", a)
+        sb, b = acquire(key, ACTOR_B)
+        check("同時に取ろうとすると 409 busy", sb == 409 and b.get("status") == "busy", f"{sb} {b}")
+        check("409 に保持者と期限が乗る", b.get("held_by") == ACTOR_A and bool(b.get("expires_at")), b)
+        release(str(a.get("lease_id") or ""))
+        sc, c = acquire(key, ACTOR_B)
+        leases.append(str(c.get("lease_id") or ""))
+        check(
+            "解放後は B が取れる（generation が増える）",
+            sc == 200 and int(c.get("generation") or 0) > int(a.get("generation") or 0),
+            f"{c.get('generation')} > {a.get('generation')}",
+        )
+        release(str(c.get("lease_id") or ""))
+
+        # --- lease の無い exec は拒否
+        sd, d = call("/shared/exec", {"actor": ACTOR_A, "command": "id", "lease_id": "", "cwd": "/workspace"})
+        check("lease 無しの exec は 403", sd == 403, f"{sd} {d}")
+
+        # --- 非root / setgid
+        _, own = acquire(f"worktree:e2e-exec-{stamp}", ACTOR_A)
+        leases.append(str(own.get("lease_id") or ""))
+        probe = "id -u; id -g; mkdir -p worktrees/wt-shared-e2e && cd worktrees/wt-shared-e2e && touch probe.txt && stat -c '%a:%G' probe.txt"
+        se, e = execute(str(own.get("lease_id") or ""), ACTOR_A, probe)
+        lines = [x for x in tail(e).splitlines() if x.strip()]
+        check("lease 付き exec が通る", se == 200 and e.get("status") == "ok", e)
+        check("exec は非 root で動く", len(lines) >= 3 and lines[0] != "0", lines[:3])
+        group_name = str(st.get("group") or "agents")
+        check(
+            "新規ファイルに共有 group が継承される (setgid)",
+            len(lines) >= 3 and lines[-1].endswith(group_name),
+            lines[-1] if lines else "",
+        )
+
+        # --- 同一ファイルの同時編集が lease で直列化される
+        paint_key = f"worktree:e2e-paint-{stamp}"
+        paint = 'mkdir -p worktrees/wt-paint && cd worktrees/wt-paint && for i in $(seq 1 30); do printf "%s %s\\n" "$0" "$i" >> shared.txt; sleep 0.01; done'
+        _, pa = acquire(paint_key, ACTOR_A)
+        leases.append(str(pa.get("lease_id") or ""))
+        ra, pa_out = execute(str(pa.get("lease_id") or ""), ACTOR_A, paint)
+        blocked, blk = acquire(paint_key, ACTOR_B)  # A の保持中は取れない
+        release(str(pa.get("lease_id") or ""))
+        _, pb = acquire(paint_key, ACTOR_B)
+        leases.append(str(pb.get("lease_id") or ""))
+        rb, pb_out = execute(str(pb.get("lease_id") or ""), ACTOR_B, paint)
+        release(str(pb.get("lease_id") or ""))
+        _, pr = acquire(f"worktree:e2e-read-{stamp}", ACTOR_A)
+        leases.append(str(pr.get("lease_id") or ""))
+        _, readback = execute(str(pr.get("lease_id") or ""), ACTOR_A, "cat worktrees/wt-paint/shared.txt")
+        release(str(pr.get("lease_id") or ""))
+        owners = [line.split()[0] for line in tail(readback).splitlines() if line.strip()]
+        blocks = [o for i, o in enumerate(owners) if i == 0 or owners[i - 1] != o]
+        check("保持中の割り込みは 409", blocked == 409, f"{blocked} {blk}")
+        check(
+            "両 actor の書き込みが通る",
+            ra == 200 and rb == 200,
+            f"{ra} {rb} {pa_out.get('message') or ''} {pb_out.get('message') or ''}",
+        )
+        check(
+            "同一ファイルへの書き込みが交錯しない",
+            len(blocks) <= 2 and len(blocks) == len(set(blocks)),
+            " ".join(blocks),
+        )
+        check(
+            "両 actor の行が残る（消失なし）",
+            set(owners) == {ACTOR_A, ACTOR_B} and len(owners) == 60,
+            f"{len(owners)} lines / {sorted(set(owners))}",
+        )
+
+        # --- ワーカーは projects の正本へ書けない
+        _, ro = acquire(f"worktree:e2e-ro-{stamp}", ACTOR_A)
+        leases.append(str(ro.get("lease_id") or ""))
+        _, denied = execute(str(ro.get("lease_id") or ""), ACTOR_A, "touch projects/.e2e-probe 2>&1; echo rc=$?")
+        text = tail(denied)
+        check(
+            "ワーカーは projects（正本）に書けない",
+            "rc=0" not in text and ("Permission denied" in text or "Read-only" in text),
+            text[-200:],
+        )
+
+        # --- 期限切れ lease でプロセスグループが停止する
+        kill_key = f"worktree:e2e-kill-{stamp}"
+        _, kl = acquire(kill_key, ACTOR_A, ttl=2)
+        kill_lease = str(kl.get("lease_id") or "")
+        sr, run = call(
+            "/shared/run", {"actor": ACTOR_A, "command": "sleep 240", "lease_id": kill_lease, "cwd": "/workspace"}
+        )
+        raw_pgid = run.get("pgid")
+        pgid = raw_pgid if isinstance(raw_pgid, int) else 0
+        check("/shared/run が pgid を返す", bool(sr == 200 and pgid > 0), run)
+        assert isinstance(pgid, int)
+        still_active = True
+        deadline = time.time() + 60
+        while time.time() < deadline and still_active:
+            time.sleep(3)
+            _, listed = call("/shared/leases")
+            active = listed.get("leases")
+            items = [x for x in active if isinstance(x, dict)] if isinstance(active, list) else []
+            still_active = any(x.get("lease_id") == kill_lease for x in items)
+        check("期限切れ lease が active から外れる", not still_active, f"pgid={pgid}")
+        _, obs = acquire(f"worktree:e2e-obs-{stamp}", ACTOR_A)
+        leases.append(str(obs.get("lease_id") or ""))
+        _, gone = execute(str(obs.get("lease_id") or ""), ACTOR_A, f"kill -0 -{pgid} 2>/dev/null; echo rc=$?")
+        check(
+            "失効した lease のプロセスグループが消えている",
+            "rc=1" in tail(gone) or "rc=3" in tail(gone),
+            f"pgid={pgid} {tail(gone)[:120]}",
+        )
+
+        # --- 私的記憶へ迂回できない
+        probes = (
+            "ls /data 2>&1 | head -3",
+            "find / -maxdepth 4 -name 'memory.sqlite' 2>/dev/null | head -3",
+            "printenv | grep -c 'SANDBOX_MANAGER_TOKEN\\|NOUS_.*KEY' || true",
+        )
+        seen = []
+        for probe_cmd in probes:
+            _, out = execute(str(obs.get("lease_id") or ""), ACTOR_A, probe_cmd)
+            seen.append(tail(out))
+        joined = " | ".join(seen)
+        check(
+            "sandbox から DB・config が見えない",
+            "memory.sqlite" not in joined and "persona/" not in joined,
+            joined[:300],
+        )
+        check(
+            "sandbox は管理トークンを受け取っていない", joined.strip().endswith("0") or "| 0" in joined, joined[-160:]
+        )
+        api_status, api_body = call(f"/api/memories/{ACTOR_B}", None, url=STACK)
+        check(
+            f"{ACTOR_B} の私的記憶 API に認証なしで届かない", api_status in (401, 403, 404), f"{api_status} {api_body}"
+        )
+    finally:
+        for lease_id in [x for x in leases if x]:
+            release(lease_id)
+
+    failed = [x for x in RESULTS if not x[1]]
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} PASS")
+    for name, _, detail in failed:
+        print(f"  FAIL {name} — {detail}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

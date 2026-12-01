@@ -1,0 +1,89 @@
+# テスト用スタック（S6 共有 sandbox の e2e 用）。本番スタックと並走させる前提で、
+# 名前・ポート・DATA_ROOT・network・共有コンテナ名をすべて分ける。
+#
+#   docker compose -p nous-s6test -f docker-compose.s6test.yml up -d
+#
+# 本番（docker-compose.yml）とは別スタック。共有コンテナの名前固定は
+# SANDBOX_SHARED_CONTAINER で逃がす（同じホストで2つ目の nous が走ると衝突するため）。
+#
+# 使い方の実体は Portainer のスタック nous-s6test（このファイルを流し込む）。
+
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.19.0
+    container_name: nous-s6test-qdrant
+    volumes:
+      - ${DATA_ROOT}/qdrant:/qdrant/storage
+    networks:
+      - s6test-net
+    restart: unless-stopped
+
+  nous:
+    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
+    container_name: nous-s6test
+    ports:
+      - "26272:26262"
+    volumes:
+      - ${DATA_ROOT}/data:/data
+    networks:
+      - s6test-net
+    restart: unless-stopped
+    depends_on:
+      - qdrant
+    environment:
+      NOUS_QDRANT__URL: http://qdrant:6333
+      NOUS_CHAT_BACKEND: ${NOUS_CHAT_BACKEND:-pi}
+      NOUS_PI_AGENT_DIR: ${NOUS_PI_AGENT_DIR:-/data/pi/agent}
+      NOUS_PI_CWD: ${NOUS_PI_CWD:-/data/pi}
+      NOUS_WIKI__ENABLED: "false"
+      NOUS_SANDBOX_ENABLED: "true"
+      NOUS_SANDBOX_MANAGER_URL: http://sandbox-manager:8080
+      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
+      LANG: C.UTF-8
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:26262/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+
+  sandbox-manager:
+    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
+    container_name: nous-s6test-sandbox-manager
+    command: ["python", "-m", "nous.services.sandbox_manager"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${DATA_ROOT}/data:/data
+    networks:
+      - s6test-net
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      # e2e を手元から回すためだけに公開する。本番スタックは expose のみ。
+      - "18081:8080"
+    environment:
+      NOUS_DATA_ROOT: /data
+      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
+      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/solidlime/nous-sandbox:latest}
+      SANDBOX_NETWORK: s6test-net
+      SANDBOX_ALLOWED_NETWORKS: s6test-net
+      SANDBOX_SHARED_CONTAINER: nous-s6test-shared
+      SANDBOX_SHARED_GID: "2000"
+      SANDBOX_MEMORY: ${SANDBOX_MEMORY:-2g}
+      SANDBOX_IDLE_MINUTES: "30"
+      TZ: ${TZ:-Asia/Tokyo}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+networks:
+  s6test-net:
+    name: nous-s6test-net
+    driver: bridge

@@ -523,6 +523,21 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             MCP: (ToolParam("slug", "string", required=True),),
         },
     ),
+    "dev_workspace": ToolSpec(
+        name="dev_workspace",
+        summary="共有 sandbox（他ペルソナと共有の開発領域）を lease 付きで使う（lease 取得・解放・exec・run・状態/list）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("op", "string", required=True),
+                ToolParam("resource_key", "string", required=False),
+                ToolParam("command", "string", required=False),
+                ToolParam("cwd", "string", required=False),
+                ToolParam("lease_id", "string", required=False),
+                ToolParam("ttl_seconds", "number", required=False),
+            ),
+        },
+    ),
 }
 
 
