@@ -61,8 +61,14 @@ async def _tool_dev_workspace(
 
 
 def _envelope(result: dict[str, Any], op: str) -> str:
-    """クライアントの ``{"status": "error"}`` を envelope に写す（例外は投げない）。"""
-    if result.get("status") == "error":
+    """クライアントの ``{"status": "error"}`` を envelope に写す（例外は投げない）。
+
+    ``exit_code`` を持つ応答は「コマンドが走って非0で終わった」であってツールの失敗では
+    ない。潰すと stderr が消え、モデルは理由を見ないまま推測で書き換える（実測: pytest が
+    無いことを ``No module named pytest`` から読めず、INTERNAL だけを受け取って
+    「pytest 未検証のまま確定する」選択肢を並べ始めた）。
+    """
+    if result.get("status") == "error" and "exit_code" not in result:
         status = result.get("http_status")
         if status == 409:
             code = ToolErrorCode.DUPLICATE

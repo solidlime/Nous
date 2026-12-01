@@ -280,6 +280,22 @@ class TestDevWorkspaceTool:
         payload = await self._run(dev, op="exec", command="ls", lease_id="L1")
         assert payload["error"]["code"] == "VALIDATION_ERROR"
 
+    async def test_nonzero_exit_keeps_output_as_success(self) -> None:
+        """非0終了はツールの失敗ではない。stderr を潰すとモデルが理由を見られない。"""
+        dev = FakeDev(
+            {
+                "status": "error",
+                "exit_code": 1,
+                "stdout_tail": "",
+                "stderr_tail": "/usr/local/bin/python: No module named pytest\n",
+                "truncated": False,
+            }
+        )
+        payload = await self._run(dev, op="exec", command="python -m pytest -q", lease_id="L1")
+        assert payload["ok"] is True
+        assert payload["data"]["exit_code"] == 1
+        assert "No module named pytest" in payload["data"]["stderr_tail"]
+
     async def test_unknown_op_is_validation_error(self) -> None:
         payload = await self._run(FakeDev(), op="nope")
         assert payload["error"]["code"] == "VALIDATION_ERROR"
