@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from typing import TYPE_CHECKING, cast
 
 import pytest
+
 from nous.services.approvals import (
     AlreadyDecided,
     ApprovalNotFound,
@@ -17,10 +20,12 @@ from nous.services.approvals import (
     HashMismatch,
     NotApproved,
 )
-
 from nous.services.orchestrator import OrchestratorLedger
 
 pytestmark = pytest.mark.unit
+
+if TYPE_CHECKING:
+    from nous.application.use_cases import AppContext
 
 _BASE = "a" * 40
 
@@ -107,7 +112,9 @@ def test_expired_pending_is_confirmed_and_not_decidable(service):
     approval_id = _request(service, ttl_seconds=0)
 
     assert service.expire() == [approval_id]
-    assert service.get(approval_id)["status"] == "expired"  # type: ignore[index]
+    row = service.get(approval_id)
+    assert row is not None
+    assert row["status"] == "expired"
     with pytest.raises(Expired):
         service.decide(approval_id, "allow", "madam")
 
@@ -140,3 +147,46 @@ def test_pending_hides_rows_past_deadline(service):
     _request(service, "job-new")
 
     assert [row["job_id"] for row in service.pending("nous")] == ["job-new"]
+
+
+class TestToolApproval:
+    """モデル面の ``approval`` ツール（12.5.9: op の権限クラスをまたがない）。"""
+
+    async def _call(self, tmp_path, monkeypatch, op: str, **kwargs) -> dict:
+        from nous.api.mcp._tools_approval import _tool_approval
+
+        led = OrchestratorLedger(tmp_path / "orchestrator.sqlite")
+        monkeypatch.setattr("nous.services.orchestrator.get_ledger", lambda *a, **k: led)
+        raw: str = await _tool_approval(
+            cast("AppContext", None),  # request は ctx を使わない（型だけ満たす）
+            "011",
+            op,
+            job_id="job-1",
+            project="nous",
+            base_commit="a" * 40,
+            diff_hash="d" * 64,
+            tree_hash="t" * 40,
+            patch_ref="artifacts/job-1.patch",
+            summary="1行",
+            **kwargs,
+        )
+        body: dict = json.loads(raw)
+        return body
+
+    async def test_request_creates_approval(self, tmp_path, monkeypatch):
+        body = await self._call(tmp_path, monkeypatch, "request")
+
+        assert body["ok"] is True
+        assert len(body["data"]["approval_id"]) == 32
+
+    async def test_decide_is_refused_from_model_surface(self, tmp_path, monkeypatch):
+        """モデルから承認の判断は下せない（自分で承認する箱にしない）。"""
+        body = await self._call(tmp_path, monkeypatch, "decide", approval_id="x", decision="allow")
+
+        assert body["ok"] is False
+        assert body["error"]["code"] == "VALIDATION_ERROR"
+
+    async def test_unknown_op_is_refused(self, tmp_path, monkeypatch):
+        body = await self._call(tmp_path, monkeypatch, "merge")
+
+        assert body["ok"] is False

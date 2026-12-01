@@ -196,3 +196,21 @@ def test_run_worker_releases_lease_on_failure(env: Env, monkeypatch: pytest.Monk
     # lease が解放されているので次のタスクを受けられる（同時1の枠が開く）。
     second = dw.start_task(PERSONA, PROJECT, "次のタスク")
     assert second["job_id"] != out["job_id"]
+
+
+def test_run_worker_reacquires_lease_on_retry(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """1周目が失敗して lease を解放したあとの2周目も、同時1を守ったまま走る。"""
+    out = dw.start_task(PERSONA, PROJECT, "落ちるタスク")
+
+    def boom(*_args: object, **_kwargs: object) -> dict:
+        raise RuntimeError("pi が落ちた")
+
+    monkeypatch.setattr(dw, "_run_turn", boom)
+    with pytest.raises(RuntimeError):
+        dw.run_worker({"job_id": out["job_id"], "owner_id": PERSONA})
+
+    # 別のタスクが worker:dev を握った。再試行は黙って走らず WorkerBusy で止まる。
+    other = dw.start_task(PERSONA, PROJECT, "別のタスク")
+    with pytest.raises(dw.WorkerBusy):
+        dw.run_worker({"job_id": out["job_id"], "owner_id": PERSONA})
+    assert other["job_id"] != out["job_id"]

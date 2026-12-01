@@ -202,6 +202,7 @@ def run_worker(job: dict[str, Any]) -> dict[str, Any]:
     job_id = str(job["job_id"])
     state = _read_state(job_id)
     try:
+        _ensure_leases(state)
         turn = _run_turn(state, str(job.get("owner_id") or state["persona"]))
         if turn["error"]:
             return {"action": "worker_failed", "error": turn["error"][:500]}
@@ -220,6 +221,30 @@ def run_worker(job: dict[str, Any]) -> dict[str, Any]:
     finally:
         for lease_id in state.get("leases") or []:
             _release({"lease_id": lease_id})
+
+
+def _ensure_leases(state: dict[str, Any]) -> None:
+    """走る前に lease を確かめ、失効・解放済みなら取り直す。
+
+    1周目が失敗すると finally が lease を返す。再試行の2周目を lease 無しで走らせると
+    同時1（計画書 12.5.3）が黙って破れるので、ここで取り直す。取れなければ WorkerBusy。
+    """
+    actor = str(state["persona"])
+    held = [str(item) for item in state.get("leases") or []]
+    if held and all(ss._active_lease(lease_id, actor)[0] is None for lease_id in held):
+        return
+    for lease_id in held:
+        _release({"lease_id": lease_id})
+    fresh: list[str] = []
+    try:
+        fresh.append(str(_lease(WORKER_RESOURCE, actor)["lease_id"]))
+        fresh.append(str(_lease(f"worktree:{state['task']}", actor)["lease_id"]))
+    except BaseException:
+        for lease_id in fresh:
+            _release({"lease_id": lease_id})
+        raise
+    state["leases"] = fresh
+    _write_state(str(state["job_id"]), state)
 
 
 # ---------------------------------------------------------------- git
