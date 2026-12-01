@@ -31,9 +31,12 @@ ENV APP_HOME=/app \
 WORKDIR ${APP_HOME}
 
 # Install only runtime dependencies (curl for healthcheck, tzdata for timezone)
+# git: S6-4 の開発ワーカーが正本 repo を読み、manager が add/commit/diff/merge を実行する
+# （計画書 12.5.3）。これが無いと承認キューは何も承認できない。
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     curl \
+    git \
     tzdata \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
