@@ -31,8 +31,8 @@ const tabs = await page.$$eval(".tab-btn", (ns) =>
   ns.map((n) => n.dataset.tab),
 );
 check(
-  "5タブが並ぶ",
-  tabs.join(",") === "agents,dev,housing,wiki,config",
+  "6タブが並ぶ",
+  tabs.join(",") === "agents,dev,housing,timeline,wiki,config",
   tabs.join(","),
 );
 
@@ -160,7 +160,7 @@ check(
 );
 
 // --- 10. 他タブが生きている
-for (const tab of ["agents", "housing", "wiki", "config"]) {
+for (const tab of ["agents", "housing", "timeline", "wiki", "config"]) {
   await page.click(`.tab-btn[data-tab="${tab}"]`);
   await page.waitForTimeout(300);
   const bad = await page.$$eval(`[data-panel="${tab}"] .err`, (ns) =>
