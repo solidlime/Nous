@@ -43,6 +43,10 @@ LEASE_TTL_MAX_SECONDS = 86400.0
 KILL_GRACE_SECONDS = 5.0
 LEASE_DIR = "/run/nous-lease"
 PGID_WAIT_SECONDS = 2.0
+# 共有領域の umask。setgid で group は揃うが、umask 022 だと group 書込・実行の
+# ビットが落ちて他の actor が同じ worktree を触れない（0644 / 2755 になる）。
+# ディレクトリの mode は _ensure_layout が明示するのでここは中のファイル用。
+SHARED_UMASK = 0o002
 RESOURCE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9:_./-]{0,127}$")
 _CWD_ROOTS = ("/workspace", "/artifacts")
 
@@ -592,8 +596,9 @@ def shared_exec(req: SharedExecRequest) -> JSONResponse:
         "-k",
         "5",
         str(max(1, int(limit))),
-        "bash",
-        "-lc",
+        "sh",
+        "-c",
+        f'umask {SHARED_UMASK:03o}; exec bash -lc "$0"',
         req.command,
         timeout=limit + 10.0,
     )
@@ -635,7 +640,7 @@ def shared_run(req: SharedRunRequest) -> JSONResponse:
     pgid_path = f"{LEASE_DIR}/{req.lease_id}.pgid"
     # setsid 直後の $$ が pgid。失効時にこのグループごと落とす。command は
     # シェルに埋めず $0 で渡す（引用事故を作らない）。
-    script = f'echo $$ > {pgid_path}; exec bash -lc "$0"'
+    script = f'echo $$ > {pgid_path}; umask {SHARED_UMASK:03o}; exec bash -lc "$0"'
     ran, derr = sm._call(
         "exec",
         "-d",

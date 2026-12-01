@@ -158,6 +158,29 @@ def test_exec_drops_to_actor_uid(fake: FakeCall, monkeypatch: pytest.MonkeyPatch
     assert denied.status_code == 403
 
 
+def test_exec_and_run_force_shared_umask(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
+    """setgid は group を揃えるが、umask 022 だと group 書込ビットが落ちて
+    別 actor が同じ worktree を触れない（0644 になる）。"""
+    monkeypatch.setattr(
+        fake, "by_prefix", {"inspect --format": subprocess.CompletedProcess([], 0, "true 1", "")}, raising=False
+    )
+    monkeypatch.setattr(ss, "_wait_pgid", lambda name, path: 778)
+    lease = ss._acquire("worktree:t11", "herta", 60.0)
+    from fastapi.testclient import TestClient
+
+    client = TestClient(sm.app)
+    headers = {"X-Sandbox-Token": TOKEN}
+    for route, command in (("/shared/exec", "true"), ("/shared/run", "sleep 60")):
+        res = client.post(
+            route,
+            json={"actor": "herta", "command": command, "lease_id": lease["lease_id"], "cwd": "/workspace"},
+            headers=headers,
+        )
+        assert res.status_code == 200 and res.json()["status"] == "ok", (route, res.text)
+    joined = " | ".join(fake.ran())
+    assert joined.count("umask 002") == 2, joined
+
+
 def test_run_waits_for_pgid_and_records_it(fake: FakeCall, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         fake, "by_prefix", {"inspect --format": subprocess.CompletedProcess([], 0, "true 1", "")}, raising=False
