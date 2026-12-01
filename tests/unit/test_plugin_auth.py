@@ -263,6 +263,38 @@ class TestSelfAuthPathMatcher:
         assert not is_self_authenticated("/api/events/herta")
         assert not is_self_authenticated("/api/events/ingest/extra")
 
+
+class TestPublicHealth:
+    """strict モードで /health を 401 にすると healthcheck が永久に落ちる。"""
+
+    def test_health_is_not_middleware_gated(self, monkeypatch):
+        from nous.api.mcp.middleware import PersonaMiddleware
+
+        monkeypatch.setenv("NOUS_API_KEY", "k")
+        seen: list[int] = []
+
+        async def app(scope, receive, send):
+            seen.append(1)
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        middleware = PersonaMiddleware(app)
+        sent: list[dict] = []
+
+        async def send(msg):
+            sent.append(msg)
+
+        scope = {"type": "http", "path": "/health", "headers": [], "query_string": b""}
+
+        async def receive():
+            return {"type": "http.request", "body": b""}
+
+        import asyncio
+
+        asyncio.run(middleware(scope, receive, send))
+        assert seen == [1], sent
+        assert sent[0]["status"] == 200, sent
+
     def test_wiki_run_matches_persona_only(self):
         from nous.api.mcp.middleware import is_self_authenticated
 

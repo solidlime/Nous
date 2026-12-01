@@ -150,6 +150,33 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
             lines[-1] if lines else "",
         )
 
+        # --- 他 actor が作ったファイルにも書ける（umask 002 + setgid）
+        # setgid は group を揃えるだけ。umask が 022 のままだと 0644 になり、
+        # lease を取っても別 actor が追記できない（実機で踏んだ）。
+        shared_dir = f"worktrees/wt-umask-{stamp}"
+        _, um = acquire(f"worktree:e2e-umask-{stamp}", ACTOR_A)
+        leases.append(str(um.get("lease_id") or ""))
+        execute(
+            str(um.get("lease_id") or ""),
+            ACTOR_A,
+            f"mkdir -p {shared_dir} && cd {shared_dir} && printf 'a\\n' > note.txt",
+        )
+        release(str(um.get("lease_id") or ""))
+        _, ub = acquire(f"worktree:e2e-umask-b-{stamp}", ACTOR_B)
+        leases.append(str(ub.get("lease_id") or ""))
+        _, ubon = execute(
+            str(ub.get("lease_id") or ""),
+            ACTOR_B,
+            f"cd {shared_dir} && printf 'b\\n' >> note.txt; echo rc=$?; stat -c '%a' note.txt; cat note.txt",
+        )
+        release(str(ub.get("lease_id") or ""))
+        ubtext = tail(ubon)
+        check(
+            "別 actor が作ったファイルに追記できる（umask 002）",
+            "rc=0" in ubtext and "664" in ubtext and "b" in ubtext.split(),
+            ubtext[-200:],
+        )
+
         # --- 同一ファイルの同時編集が lease で直列化される
         paint_key = f"worktree:e2e-paint-{stamp}"
         # $0 は bash -lc だと 'bash' になるので、actor 名は env で明示的に渡す。
@@ -257,6 +284,28 @@ def main() -> int:  # noqa: PLR0915 - e2e は1本の流れとして読める方�
         check(
             f"{ACTOR_B} の私的記憶 API に認証なしで届かない", api_status in (401, 403, 404), f"{api_status} {api_body}"
         )
+
+        # --- 共有 sandbox の中から私的記憶へ迂回できない（G7）
+        # sandbox は nous と同じネットワークに居る。だから「マウントが無い」だけでは
+        # 足りず、HTTP の認証も実測する。管理トークンを持っていても同じ答えになること。
+        nous_inner = os.environ.get("NOUS_E2E_INNER_URL", "http://nous:26262")
+        probe_code = 'curl -s -o /dev/null -w "%{http_code}" --max-time 5'
+        for label, extra in (
+            ("認証なし", ""),
+            ("管理トークン(Bearer)", f'-H "Authorization: Bearer {TOKEN}"'),
+            ("管理トークン(X-Sandbox-Token)", f'-H "X-Sandbox-Token: {TOKEN}"'),
+        ):
+            _, pr = execute(
+                str(obs.get("lease_id") or ""),
+                ACTOR_A,
+                f"{probe_code} {extra} {nous_inner}/api/memories/{ACTOR_B} || true",
+            )
+            got = tail(pr).strip().splitlines()[-1:] or ["?"]
+            check(
+                f"sandbox から {ACTOR_B} の私的記憶に届かない（{label}）",
+                got[0] in ("000", "401", "403", "404"),
+                f"http={got[0]}",
+            )
     finally:
         for lease_id in [x for x in leases if x]:
             release(lease_id)

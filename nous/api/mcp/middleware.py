@@ -25,6 +25,9 @@ _PERSONA_PATTERN = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 # 不変条件: ここに入れたパスは、必ずルート側で plugin 鍵を検査すること。
 # 追加時は tests/unit/test_plugin_auth.py のペアリングテストに1行足す。
 _SELF_AUTH_EXACT = frozenset({"/api/events/ingest"})
+# 監視エンドポイント。秘密を返さず、docker healthcheck がヘッダを持てない。
+# strict モードでここを 401 にするとコンテナが永久に unhealthy になる。
+_PUBLIC_EXACT = frozenset({"/health"})
 # persona を path に持つ自己認証ルート。**前方一致にしない** — 将来この配下に
 # ゲート無しのルートが増えたとき、無言で除外される穴になる。
 _SELF_AUTH_RE = re.compile(r"^/api/wiki/run/[a-zA-Z0-9_-]{1,64}$")
@@ -259,6 +262,11 @@ class PersonaMiddleware:
             # 静的画面に秘密は無い（秘密は $DATA_ROOT 側）。
             path = str(scope.get("path", ""))
             if path.startswith(("/static/", "/static-next/")):
+                await self.app(scope, receive, send)
+                return
+            # 監視面は鍵を要求しない。healthcheck はヘッダを送れないので、strict モードで
+            # ここを 401 にするとコンテナが恒久的に unhealthy になる（実機で踏んだ）。
+            if path in _PUBLIC_EXACT:
                 await self.app(scope, receive, send)
                 return
             # 自己認証ルート: 鍵も persona も検査・解決しない（両方ルートが所有する）。
