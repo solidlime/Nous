@@ -168,10 +168,40 @@ def test_run_turn_drops_privilege(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     dev_worker._run_turn(state, "herta")
 
     config = captured["config"]
-    assert config.env_extra == {"HOME": "/home/herta", "PI_CODING_AGENT_DIR": "/agents/herta"}
+    # HOME/agentDir に加えて、Nous の鍵は空で上書きされる（計画書 11 章）
+    assert config.env_extra == {
+        "NOUS_API_KEY": "",
+        "NOUS_PLUGIN__API_KEY": "",
+        "HOME": "/home/herta",
+        "PI_CODING_AGENT_DIR": "/agents/herta",
+    }
     assert config.wrap_argv is not None
     assert config.wrap_argv(("pi",))[0] == "setpriv"
     assert captured["cleaned"] == "herta"
+
+
+def test_run_turn_never_hands_nous_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """降下が無効な構成でも、ワーカーには Nous の鍵を渡さない（G7 の迂回封じ）。
+
+    計画書 11 章:「アクセスは Pi 拡張経由に限り、開発ワーカーには Nous への経路も鍵も渡さない」。
+    ``_child_env`` は RCM から鍵を拾って無条件に入れるので、ここで空に上書きする。
+    """
+    from nous.services import dev_worker
+
+    captured: dict[str, Any] = {}
+
+    async def fake_awaitable(config: Any, persona: str, instruction: str) -> dict[str, Any]:
+        captured["config"] = config
+        return {"text": "", "error": None}
+
+    monkeypatch.setenv("NOUS_WORKER_DROP_USER", "0")
+    monkeypatch.setattr(dev_worker, "_turn_once", fake_awaitable)
+    dev_worker._run_turn({"worktree": str(tmp_path), "instruction": "x", "persona": "herta"}, "herta")
+
+    env_extra = captured["config"].env_extra
+    assert env_extra.get("NOUS_API_KEY") == ""
+    assert env_extra.get("NOUS_PLUGIN__API_KEY") == ""
+    assert captured["config"].wrap_argv is None
 
 
 def test_run_turn_refuses_when_drop_unprepared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

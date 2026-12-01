@@ -47,10 +47,19 @@ def test_set_title_missing_session_is_false():
     assert SessionManager.set_title(_db(), "herta", "nope", "x") is False
 
 
-def test_list_sessions_counts_dict_layout():
+def test_list_sessions_counts_list_nodes_layout():
+    """現行の実形式: ``{"nodes": [...]}`` — nodes は **list**。
+
+    dict と決め打ちして ``.values()`` を呼んでいたため、実機の
+    ``GET /api/chat/{p}/sessions`` が 500 になった（2026-12-02 の実測）。
+    """
     db = sqlite3.connect(":memory:")
-    msgs = '{"nodes": {"a": {"role": "user", "content": "新形式"}, "b": {"role": "assistant", "content": "x"}}, "active_leaf_id": "b"}'
-    db.execute(LEGACY)
+    msgs = (
+        '{"root_id": "a", "active_leaf_id": "b", "version": 1, "history_summary": "",'
+        ' "nodes": [{"id": "a", "role": "user", "content": "新形式"},'
+        '           {"id": "b", "role": "assistant", "content": "x"}]}'
+    )
+    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
     db.execute(
         "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
         ("herta", "main", msgs, "[]", "2026-12-02T03:00:00"),
@@ -58,3 +67,31 @@ def test_list_sessions_counts_dict_layout():
     out = SessionManager.list_sessions(db, "herta")
     assert out[0]["count"] == 2
     assert out[0]["title"] == "新形式"
+
+
+def test_list_sessions_counts_dict_nodes_layout():
+    """nodes が dict の形（id -> node）も読める（将来の schema 変更に耐える）。"""
+    db = sqlite3.connect(":memory:")
+    msgs = '{"nodes": {"a": {"role": "user", "content": "辞書形式"}}, "active_leaf_id": "a"}'
+    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    db.execute(
+        "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
+        ("herta", "main", msgs, "[]", "2026-12-02T03:00:00"),
+    )
+    out = SessionManager.list_sessions(db, "herta")
+    assert out[0]["count"] == 1
+    assert out[0]["title"] == "辞書形式"
+
+
+def test_list_sessions_handles_empty_nodes():
+    """nodes が空・欠落でも 500 にしない（履歴の無いセッション）。"""
+    db = sqlite3.connect(":memory:")
+    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    for i, raw in enumerate(['{"nodes": []}', '{}', "not json at all"]):
+        db.execute(
+            "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
+            ("herta", f"s{i}", raw, "[]", f"2026-12-02T0{i}:00:00"),
+        )
+    out = SessionManager.list_sessions(db, "herta")
+    assert [s["count"] for s in out] == [0, 0, 0]
+    assert all(s["title"] == "無題" for s in out)

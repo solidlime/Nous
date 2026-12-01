@@ -618,7 +618,14 @@ def _run_turn(state: dict[str, Any], persona: str) -> dict[str, Any]:
     from nous.application.chat.pi_rpc_bridge import PiRpcConfig
     from nous.services import worker_privilege as wp
 
-    config = replace(PiRpcConfig.from_env(), cwd=str(state["worktree"]))
+    config = replace(
+        PiRpcConfig.from_env(),
+        cwd=str(state["worktree"]),
+        # ワーカーに Nous の鍵を渡さない（計画書 11 章「開発ワーカーには Nous への経路も
+        # 鍵も渡さない」）。_child_env は RCM から鍵を拾って無条件に入れるので、
+        # env_extra で空に上書きする（env_extra は最後に適用される）。
+        env_extra={"NOUS_API_KEY": "", "NOUS_PLUGIN__API_KEY": ""},
+    )
     uid = wp.actor_uid(persona)
     if uid is not None and wp.drop_enabled():
         prepared = wp.prepare_actor_dir(persona, uid)
@@ -628,7 +635,12 @@ def _run_turn(state: dict[str, Any], persona: str) -> dict[str, Any]:
         config = replace(
             config,
             agent_dir=agent_dir,
-            env_extra={"HOME": home, "PI_CODING_AGENT_DIR": agent_dir},
+            env_extra={
+                "NOUS_API_KEY": "",
+                "NOUS_PLUGIN__API_KEY": "",
+                "HOME": home,
+                "PI_CODING_AGENT_DIR": agent_dir,
+            },
             wrap_argv=lambda argv: wp.wrap_argv(uid, argv),
         )
     try:

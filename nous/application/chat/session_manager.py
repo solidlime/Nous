@@ -265,9 +265,12 @@ class SessionManager:
                 msgs = json.loads(messages_raw)
             except Exception:
                 msgs = []
-            # 旧形式は list[dict]、現行は dict（nodes / active_leaf_id）。
+            # 旧形式は list[dict]、現行は dict（nodes は **list**）。
+            # 実測 (#210): nodes は list。dict と決め打ちして `.values()` を呼び、
+            # `/api/chat/{p}/sessions` が実機で 500 になっていた。
             if isinstance(msgs, dict):
-                msgs = list(msgs.get("nodes", {}).values())
+                nodes = msgs.get("nodes")
+                msgs = list(nodes.values()) if isinstance(nodes, dict) else list(nodes or [])
             out.append(
                 {
                     "session_id": session_id,

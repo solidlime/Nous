@@ -45,6 +45,11 @@ services:
       NOUS_SANDBOX_ENABLED: "true"
       NOUS_SANDBOX_MANAGER_URL: http://sandbox-manager:8080
       NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
+      # G7 の「管理トークンから私的記憶へ迂回不可」はこれが空だと成立しない。
+      # 空鍵は dev pass-through（Bearer をペルソナ名として扱う）で、**共有コンテナから
+      # 誰でも任意ペルソナの記憶を読み書きできる**（#196 の実測: トークン無しで
+      # doll03 の記憶に POST 201、herta の wiki に 200）。既定値を持たせずに必須にする。
+      NOUS_API_KEY: ${NOUS_API_KEY:?set NOUS_API_KEY (shared sandbox needs auth)}
       # dialog 往復の実測用（S5 フェーズ0）。スタック env は compose で参照しないと
       # コンテナに渡らないので、ここで明示する（既定は空 = 道具を出さない）。
       # これを忘れると、スタック env に 1 を入れても /proc/1/environ に現れず、
