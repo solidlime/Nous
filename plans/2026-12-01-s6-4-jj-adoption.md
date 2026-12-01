@@ -175,3 +175,22 @@ cc が 46 まで上がっていた。`_worker`/`_body`/`logger` はどれもモ�
 `tests/unit/test_dev_worker.py` に init の冪等・不正名・一覧フィルタの3本。
 **このルートには今まで1本もテストが無かった**（`grep -rn register_dev_routes tests/` は
 fixture の1行だけ）。
+
+## 実機（テストスタック内）で1周させて出た3件目
+
+コンテナに jj を置いて（`/usr/local/bin/jj`）、新しいブランチを clone し、
+`init_project → start_task → 編集 → collect_diff → 承認 → merge` を実物の lease と
+git 2.47.3 で流した。
+
+最初に落ちたのが **`git commit: Author identity unknown`**。`init_project` の初回 commit を
+素の `_git("commit", ...)` で呼んでいたため、git の global 設定が無いイメージでは
+必ず落ちる。ローカルのテストが緑だったのは、このホストに global 設定があるから。
+`merge` は `_COMMITTER` を渡していたのに、`init_project` だけ抜けていた。
+
+- 修正: `_git(*_COMMITTER, "commit", "-q", "-m", "init", cwd=repo)`。
+- 回帰: `test_init_project_needs_no_global_git_identity`（`GIT_CONFIG_GLOBAL=/dev/null`
+  で作者を消して呼ぶ）。修正前はこの条件で `Author identity unknown` になることを
+  コンテナで実測済み。
+
+教訓: 「テストが緑」は「環境が揃っている」ことの証明でしかない。作者・HOME・PATH の
+ように、開発機にだけある前提は3つ目が出る。

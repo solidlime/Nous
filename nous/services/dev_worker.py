@@ -112,7 +112,9 @@ def init_project(project: str) -> dict[str, Any]:
     _git("init", "-q", "-b", "main", cwd=repo)
     (repo / "README.md").write_text(f"# {project}\n", encoding="utf-8")
     _git("add", "-A", cwd=repo)
-    _git("commit", "-q", "-m", "init", cwd=repo)
+    # 作者を固定する。イメージには git の global 設定が無く、素の commit は
+    # "Author identity unknown" で必ず落ちる（実機で踏んだ）。
+    _git(*_COMMITTER, "commit", "-q", "-m", "init", cwd=repo)
     return {"project": project, "path": str(repo), "created": True}
 
 

@@ -250,3 +250,16 @@ def test_list_projects_shows_only_repos(env: Env) -> None:
     assert "not-a-repo" not in names
     item = next(i for i in dw.list_projects() if i["project"] == PROJECT)
     assert item["head"] == _head(env.repo)
+
+
+def test_init_project_needs_no_global_git_identity(env: Env, monkeypatch) -> None:
+    """イメージには git の global 設定が無い。作者を固定していないと
+    ``Author identity unknown`` で init_project が必ず落ちる（実機で踏んだ）。"""
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+    out = dw.init_project("noidentity")
+
+    assert out["created"] is True
+    assert len(_head(env.root / "shared" / "workspace" / "projects" / "noidentity")) == 40
