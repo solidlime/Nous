@@ -412,7 +412,7 @@ def _render_setup_page() -> str:
     and state are scoped per persona. Create one to get started.
   </p>
 
-  <form id="setup-form" onsubmit="return createPersona(event)">
+  <form id="setup-form">
     <label style="display:block;font-size:0.9rem;color:rgba(255,255,255,0.8);margin-bottom:6px">
       Persona name
     </label>
@@ -435,46 +435,6 @@ def _render_setup_page() -> str:
   </form>
 </div>
 
-<script>
-  if (typeof lucide !== "undefined") lucide.createIcons();
-  async function createPersona(e) {
-    e.preventDefault();
-    var name = document.getElementById('persona-name').value.trim();
-    var errEl = document.getElementById('error-msg');
-    var btn = document.getElementById('create-btn');
-    if (!name) return false;
-    btn.disabled = true;
-    btn.textContent = 'Creating...';
-    var ctrl = new AbortController();
-    var timer = setTimeout(function(){ ctrl.abort(); }, 60000);
-    try {
-      var res = await fetch('/api/personas', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({name: name}),
-        signal: ctrl.signal
-      });
-      clearTimeout(timer);
-      var data = await res.json();
-      if (!res.ok) {
-        errEl.textContent = data.error || 'Failed to create persona';
-        errEl.style.display = 'block';
-        btn.disabled = false;
-        btn.textContent = 'Create Persona';
-        return false;
-      }
-      window.location.href = '/dashboard/' + encodeURIComponent(name);
-    } catch (e) {
-      clearTimeout(timer);
-      errEl.textContent = e.name === 'AbortError'
-        ? 'Request timed out (60s). Is Qdrant running?'
-        : 'Network error: ' + e.message;
-      errEl.style.display = 'block';
-      btn.disabled = false;
-      btn.textContent = 'Create Persona';
-    }
-    return false;
-  }
-</script>
+<script src="/static/setup.js" defer></script>
 </body>
 </html>"""
