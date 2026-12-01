@@ -8,16 +8,13 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from nous.services import dev_worker as dw
 from nous.services import shared_sandbox as ss
 from nous.services.orchestrator import OrchestratorLedger
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 pytestmark = [
     pytest.mark.unit,
@@ -92,6 +89,25 @@ def test_start_task_creates_worktree_and_job(env: Env) -> None:
     assert (job["kind"], job["status"], job["owner_id"]) == ("dev", "pending", PERSONA)
     assert job["target_ref"] == str(worktree)
     assert (dw.artifacts_root() / "dev" / f"{out['job_id']}.json").is_file()
+
+
+def test_start_task_creates_the_layout_it_needs(env: Env) -> None:
+    """一度も sandbox を起こしていないデータ root でも worktree を作れること。
+
+    ``worktrees/`` を作るのは ``_ensure_layout`` で、以前は sandbox コンテナを
+    起こすときしか呼ばれなかった。実 HTTP で依頼を投げたら ``jj workspace add`` が
+    “Cannot access …: No such file or directory” で落ちたのがこれ。
+    """
+    worktrees = env.root / "shared" / "workspace" / "worktrees"
+    shutil.rmtree(worktrees)
+    assert not worktrees.exists()
+
+    out = dw.start_task(PERSONA, PROJECT, "layout を作りながら worktree を張る")
+
+    assert (worktrees / Path(out["worktree"]).name / "README.md").is_file()
+    assert worktrees.is_dir()
+    # 契約の mode（setgid）。ワーカーの group が揃わないと編集できない。
+    assert worktrees.stat().st_mode & 0o2000, "setgid が落ちている"
 
 
 def test_start_task_is_busy_while_worker_lease_is_held(env: Env) -> None:

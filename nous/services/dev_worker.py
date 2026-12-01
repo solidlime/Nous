@@ -133,6 +133,12 @@ def start_task(persona: str, project: str, instruction: str) -> dict[str, Any]:
     if not instruction.strip():
         raise ValueError("instruction が空")
 
+    # worktrees/ が無いと ``jj workspace add`` は「Cannot access …: No such file or
+    # directory」で落ちる。layout を作るのは sandbox コンテナを起こしたときだけなので、
+    # 一度も sandbox を踏んでいないデータ root ではここが空のままだった（実 HTTP で発見）。
+    # ``_ensure_layout`` は冪等で契約の mode（worktrees は 2775 = setgid）を揃える。
+    ss._ensure_layout()
+
     held: list[dict[str, Any]] = []
     try:
         held.append(_lease(WORKER_RESOURCE, actor))
