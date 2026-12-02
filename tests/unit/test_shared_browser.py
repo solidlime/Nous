@@ -299,3 +299,30 @@ def test_acquire_without_executable_returns_lease(data_root: Path, monkeypatch: 
     assert started["status"] == "error"
     sb._release(body["lease_id"])
     assert _acquire("doll03")["status"] == "ok"
+
+
+# ------------------------------------------------------------------ 解放時の待ち
+def test_release_waits_before_killing(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``Browser.close`` を送ったら**終わるのを待つ**。直後に SIGKILL すると cookie が消える。
+
+    実測（#197）: 送った直後に ``_alive`` を見ると、まだ後片付け中なので「生きている」
+    と判定され SIGKILL へ進む。cookie の書き戻しがそこで消え、同じ profile を借り直した
+    別 actor から cookie が見えなくなる。待ちを飛ばす実装に戻したらここで落ちる。
+    """
+    monkeypatch.setenv("NOUS_BROWSER_EXECUTABLE", "/usr/bin/true")
+    lease = sb._acquire("browser:herta", "herta", 3600.0)
+    with sb._db() as conn:
+        conn.execute(
+            "UPDATE browser_leases SET pgid = ? WHERE lease_id = ?",
+            (os.getpid(), lease["lease_id"]),  # 生きているグループ（自分自身）を騙る
+        )
+
+    calls: list[str] = []
+    monkeypatch.setattr(sb, "_close_browser", lambda url: calls.append("close") or True)
+    # 1回目は生きている（=まだ後片付け中）、2回目で終わった、という経過を作る。
+    states = iter([True, True, False])
+    monkeypatch.setattr(sb, "_alive", lambda pgid: next(states, False))
+    monkeypatch.setattr(sb, "_kill_group", lambda pgid: calls.append("kill"))
+
+    assert sb._release(lease["lease_id"]) is True
+    assert calls == ["close"], "待たずに殺した（または殺さなかった）"

@@ -320,16 +320,36 @@ def _release(lease_id: str) -> bool:
         row = conn.execute(
             "SELECT pgid, cdp_url FROM browser_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
         ).fetchone()
-    # まず正常終了を試す（cookie を永続化させる）。閉じなかった／閉じても
-    # グループが残っているなら、確実に止めるためグループごと落とす。
-    if row is not None and row["pgid"] and (not _close_browser(row["cdp_url"]) or _alive(int(row["pgid"]))):
-        _kill_group(int(row["pgid"]))
+    # まず正常終了を試す（cookie を永続化させる）。**終わるのを待つ**——
+    # `Browser.close` は「送った」だけで、Chromium はまだ後片付け中（cookie と
+    # LocalStorage をディスクへ書き戻す）に居る。直後に `_alive` を見ると生きている
+    # ので SIGKILL へ進み、書き戻しごと消える（実測: 同じ profile を借り直しても
+    # cookie が空になる）。閉じなかった／待っても残っているならグループごと落とす。
+    if row is not None and row["pgid"]:
+        pgid = int(row["pgid"])
+        if not _close_browser(row["cdp_url"]) or not _await_exit(pgid):
+            _kill_group(pgid)
     with _db() as conn:
         cursor = conn.execute(
             "UPDATE browser_leases SET status = 'released', released_at = ? WHERE lease_id = ? AND status = 'active'",
             (time.time(), lease_id),
         )
     return cursor.rowcount > 0
+
+
+def _await_exit(pgid: int, wait: float = 20.0) -> bool:
+    """グループが終わるのを待つ。終わったら True（残っていたら False）。
+
+    ``Browser.close`` を受けた Chromium は、cookie と LocalStorage を書き戻してから
+    終わる。共倒れで SIGKILL すると書き戻しが消える（#197 の実測）。待ちは指数
+    バックオフでなく固定間隔でよい——数秒の話で、待ちが長引くのは異常だから。
+    """
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if not _alive(pgid):
+            return True
+        time.sleep(0.2)
+    return not _alive(pgid)
 
 
 def _alive(pgid: int | None) -> bool:
@@ -391,7 +411,7 @@ def _expire_due(now: float | None = None) -> list[str]:
     moment = time.time() if now is None else now
     with _db() as conn:
         rows = conn.execute(
-            "SELECT lease_id, pgid, expires_at, status, created_at FROM browser_leases WHERE status = 'active'"
+            "SELECT lease_id, pgid, cdp_url, expires_at, status, created_at FROM browser_leases WHERE status = 'active'"
         ).fetchall()
     recovered: list[str] = []
     for row in rows:
@@ -406,7 +426,12 @@ def _expire_due(now: float | None = None) -> list[str]:
         if not (expired or crashed):
             continue
         if row["pgid"]:
-            _kill_group(int(row["pgid"]))
+            pgid = int(row["pgid"])
+            # 回収も正常終了を先に試す（cookie を残す）。$\\it{待つ}$——\\
+            # 直後に殺すと書き戻しが消え、同じ profile を借り直しても cookie が空になる
+            # （#197 の実測）。期限切れは客がもう居ないので、待ちは短くてよい。
+            if not _close_browser(row["cdp_url"]) or not _await_exit(pgid, wait=5.0):
+                _kill_group(pgid)
         status = "expired" if expired else "crashed"
         with _db() as conn:
             conn.execute(
