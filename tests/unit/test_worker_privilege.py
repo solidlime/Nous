@@ -168,10 +168,13 @@ def test_run_turn_drops_privilege(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     dev_worker._run_turn(state, "herta")
 
     config = captured["config"]
-    # HOME/agentDir に加えて、Nous の鍵は空で上書きされる（計画書 11 章）
+    # HOME/agentDir に加えて、Nous の鍵は空で上書きされ、承認ゲートは切られる
+    # （#204: ワーカーは人間と対話しないので、対話の承認は必ず timeout して
+    #  全ツールが拒否される。危険は後段の diff 承認が受ける）。
     assert config.env_extra == {
         "NOUS_API_KEY": "",
         "NOUS_PLUGIN__API_KEY": "",
+        "NOUS_APPROVAL_GATE": "off",
         "HOME": "/home/herta",
         "PI_CODING_AGENT_DIR": "/agents/herta",
     }
@@ -201,6 +204,9 @@ def test_run_turn_never_hands_nous_key(tmp_path: Path, monkeypatch: pytest.Monke
     env_extra = captured["config"].env_extra
     assert env_extra.get("NOUS_API_KEY") == ""
     assert env_extra.get("NOUS_PLUGIN__API_KEY") == ""
+    # 降下の有無に関わらず承認ゲートは切る（#204）。降下ブランチだけ off にすると、
+    # 降下無効の構成でワーカーの全ツールが timeout で拒否される。
+    assert env_extra.get("NOUS_APPROVAL_GATE") == "off"
     assert captured["config"].wrap_argv is None
 
 

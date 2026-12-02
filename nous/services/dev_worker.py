@@ -624,7 +624,15 @@ def _run_turn(state: dict[str, Any], persona: str) -> dict[str, Any]:
         # ワーカーに Nous の鍵を渡さない（計画書 11 章「開発ワーカーには Nous への経路も
         # 鍵も渡さない」）。_child_env は RCM から鍵を拾って無条件に入れるので、
         # env_extra で空に上書きする（env_extra は最後に適用される）。
-        env_extra={"NOUS_API_KEY": "", "NOUS_PLUGIN__API_KEY": ""},
+        #
+        # 承認ゲートは切る（#204）。ワーカーは人間と対話していないので、対話の
+        # 承認が必ず timeout して全ツールが拒否される。このターンの危険は後段の
+        # #190 の diff 承認キュー（人間が diff を見て許可する）が受ける。
+        env_extra={
+            "NOUS_API_KEY": "",
+            "NOUS_PLUGIN__API_KEY": "",
+            "NOUS_APPROVAL_GATE": "off",
+        },
     )
     uid = wp.actor_uid(persona)
     if uid is not None and wp.drop_enabled():
