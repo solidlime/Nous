@@ -314,7 +314,12 @@ def _expire_due(now: float | None = None) -> list[str]:
     recovered: list[str] = []
     for row in rows:
         expired = float(row["expires_at"]) < moment
-        crashed = not _alive(row["pgid"])
+        # pgid が NULL なのは「取得済みだがブラウザ起動中」。ここをクラッシュと
+        # みなすと、起動を待っている数秒の間に sweeper(5秒毎) が lease を回収し、
+        # 起動し終えたブラウザが即座に殺される（実機の G2 で踏んだ）。起動待ちは
+        # 起動側が責任を持つ（起動に失敗すれば _start が lease を返す）。
+        starting = row["pgid"] is None
+        crashed = (not starting) and (not _alive(row["pgid"]))
         if not (expired or crashed):
             continue
         if row["pgid"]:

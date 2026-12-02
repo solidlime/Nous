@@ -110,8 +110,17 @@ def test_crashed_lease_is_recovered(data_root: Path) -> None:
     """クラッシュ解放。ブラウザだけ死んだら（期限前でも）lease を返す。
 
     これが無いと、死んだブラウザの lease が期限まで残り、誰も借りられない。
+
+    **acquire 直後は pgid が NULL**（ブラウザはまだ起動していない）。その状態は
+    「起動中」であってクラッシュではないので、死んだ pgid を入れてから測る。
+    ``test_sweeper_does_not_reclaim_lease_being_started`` が裏面。
     """
     lease = _acquire("herta", ttl=3600.0)
+    with sb._db() as conn:
+        conn.execute(
+            "UPDATE browser_leases SET pgid = ? WHERE lease_id = ?",
+            (999_999, lease["lease_id"]),  # 存在しない pgid
+        )
     recovered = sb._expire_due()
     assert lease["lease_id"] in recovered
     assert _acquire("doll03")["status"] == "ok"
@@ -247,6 +256,23 @@ def test_start_clears_stale_singletons(tmp_path: Path) -> None:
 
     assert not list(profile.glob("Singleton*")), "残骸が残っている"
     assert (profile / "Preferences").exists(), "プロファイル本体まで消した"
+
+
+def test_sweeper_does_not_reclaim_lease_being_started(data_root: Path) -> None:
+    """起動中の lease（pgid が NULL）を sweeper が回収しない。
+
+    取得と起動の間には数秒の隙がある。その間 pgid は NULL で、``_alive(None)`` は
+    False を返す。これをクラッシュとみなすと 5 秒毎の sweeper が lease を回収し、
+    起動し終えたブラウザが即座に殺される（実機の G2 で踏んだ）。
+    """
+    lease = sb._acquire("browser:herta", "herta", 3600.0)
+    assert sb._expire_due() == [], "起動中の lease を回収した"
+    with sb._db() as conn:
+        row = conn.execute(
+            "SELECT status, pgid FROM browser_leases WHERE lease_id = ?", (lease["lease_id"],)
+        ).fetchone()
+    assert row["status"] == "active", "起動中の lease が active でない"
+    assert row["pgid"] is None, "前提が崩れた（起動前は pgid が NULL）"
 
 
 # ------------------------------------------------------------------ 起動失敗
