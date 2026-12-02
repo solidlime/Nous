@@ -243,6 +243,7 @@ def _dedupe_keep_best(results: list[SearchResult]) -> list[SearchResult]:
         keep = r if r.score > prev.score else prev
         if prev.lexical_score is not None or r.lexical_score is not None:
             keep.lexical_score = max(prev.lexical_score or 0.0, r.lexical_score or 0.0)
+        seen[keep.memory.key] = keep
     return sorted(seen.values(), key=lambda x: x.score, reverse=True)
 
 
