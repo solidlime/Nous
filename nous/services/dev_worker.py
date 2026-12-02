@@ -638,6 +638,7 @@ def _run_turn(state: dict[str, Any], persona: str) -> dict[str, Any]:
             env_extra={
                 "NOUS_API_KEY": "",
                 "NOUS_PLUGIN__API_KEY": "",
+                "NOUS_APPROVAL_GATE": "off",
                 "HOME": home,
                 "PI_CODING_AGENT_DIR": agent_dir,
             },

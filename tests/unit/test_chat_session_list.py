@@ -87,7 +87,7 @@ def test_list_sessions_handles_empty_nodes():
     """nodes が空・欠落でも 500 にしない（履歴の無いセッション）。"""
     db = sqlite3.connect(":memory:")
     db.execute(LEGACY)  # noqa: S608 — 定数の DDL
-    for i, raw in enumerate(['{"nodes": []}', '{}', "not json at all"]):
+    for i, raw in enumerate(['{"nodes": []}', "{}", "not json at all"]):
         db.execute(
             "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
             ("herta", f"s{i}", raw, "[]", f"2026-12-02T0{i}:00:00"),
