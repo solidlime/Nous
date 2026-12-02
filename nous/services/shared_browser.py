@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import secrets
@@ -380,10 +381,30 @@ def _start(lease_id: str, profile: str) -> dict[str, Any]:
         return _start_locked(lease_id, profile)
 
 
+def _clear_stale_singletons(profile_dir: str) -> None:
+    """プロファイルの Singleton* を消す。
+
+    Chromium を SIGKILL すると ``SingletonLock``（と Socket/Cookie）が残り、**次に同じ
+    プロファイルで起こしても即座に死ぬ**（実機の G2 で踏んだ。起動が「CDP が待受に
+    ならない」で失敗し続ける）。``browser:<profile>`` の lease は同時に1本しか active に
+    なれないので、起動時に見つかるこれらは必ず前の世代の残骸である——生きている
+    ブラウザのロックを外す心配は無い。
+    """
+    try:
+        names = os.listdir(profile_dir)
+    except OSError:
+        return
+    for name in names:
+        if name.startswith("Singleton"):
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(profile_dir, name))
+
+
 def _start_locked(lease_id: str, profile: str) -> dict[str, Any]:
     profile_dir = _profile_dir(profile)
     try:
         os.makedirs(profile_dir, exist_ok=True)
+        _clear_stale_singletons(profile_dir)
         port = _free_port()
         argv = _browser_cmd(profile_dir, port)
         proc = _spawn(argv, profile_dir)

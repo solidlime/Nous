@@ -229,6 +229,26 @@ def test_start_serialises_port_choice(data_root: Path, monkeypatch: pytest.Monke
     assert not errors, f"並行に走った: {errors}"
 
 
+def test_start_clears_stale_singletons(tmp_path: Path) -> None:
+    """SIGKILL されたブラウザの残骸を消してから起こす。
+
+    Chromium は ``SingletonLock`` を残したまま殺されると、同じプロファイルでの次の
+    起動が即死する。lease は1プロファイルに1本しか active になれないので、起動時に
+    見つかるこれらは必ず前の世代の残骸。実機の G2 でクラッシュ解放の直後から
+    「CDP が待受にならない」で永久に失敗した。
+    """
+    profile = tmp_path / "herta"
+    profile.mkdir()
+    for name in ("SingletonLock", "SingletonSocket", "SingletonCookie"):
+        (profile / name).write_bytes(b"")
+    (profile / "Preferences").write_text("{}")  # 消してはいけないもの
+
+    sb._clear_stale_singletons(str(profile))
+
+    assert not list(profile.glob("Singleton*")), "残骸が残っている"
+    assert (profile / "Preferences").exists(), "プロファイル本体まで消した"
+
+
 # ------------------------------------------------------------------ 起動失敗
 def test_acquire_without_executable_returns_lease(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """ブラウザを起こせない構成では lease を残さない（残すと期限まで誰も借りられない）。"""
