@@ -195,6 +195,22 @@ CREATE TABLE IF NOT EXISTS memory_links (
 );
 CREATE INDEX IF NOT EXISTS idx_links_source ON memory_links(source_key);
 CREATE INDEX IF NOT EXISTS idx_links_target ON memory_links(target_key);
+
+-- 12.5.7: 会話の相手ごとの関係。ペルソナ全体で1本の relationship_status では
+-- 相手が複数いる場面（S7-5）で誰への感情か混ざる。owner_id が本人、向きは片方向。
+-- trust/affinity は 0..100 の整数（ママ）。CHECK は SQLite でも効く。
+CREATE TABLE IF NOT EXISTS relationships (
+    owner_id         TEXT NOT NULL,
+    peer_id          TEXT NOT NULL,
+    trust            INTEGER NOT NULL DEFAULT 50 CHECK (trust BETWEEN 0 AND 100),
+    affinity         INTEGER NOT NULL DEFAULT 50 CHECK (affinity BETWEEN 0 AND 100),
+    status           TEXT NOT NULL DEFAULT '',
+    evidence_episode TEXT,
+    source_event_id  TEXT,
+    updated_at       TEXT NOT NULL,
+    PRIMARY KEY (owner_id, peer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_relationships_owner ON relationships(owner_id, updated_at DESC);
 """
 
 _INVENTORY_SCHEMA = """\

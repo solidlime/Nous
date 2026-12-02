@@ -65,6 +65,12 @@ class SessionConfig(BaseModel):
     retrieval_recency_weight: float = Field(default=0.3, description="記憶検索で新しさを重視する重み。")
     retrieval_importance_weight: float = Field(default=0.3, description="記憶検索で重要度を重視する重み。")
     retrieval_relevance_weight: float = Field(default=0.4, description="記憶検索で関連性を重視する重み。")
+    retrieval_structural_weight: float = Field(
+        default=0.15, description="記憶検索で構造シグナル（topic/人物/時刻）を加算する重み（0で無効）。"
+    )
+    retrieval_fragment_penalty: float = Field(
+        default=0.1, description="低 importance（0.35 未満）の断片記憶を減点する量（0で無効）。"
+    )
     # graph 信号（entity match + PPR spreading activation）の複合スコア加算上限。
     # 0 で無効化（H6 修正のロールバック）。
     retrieval_graph_boost_weight: float = Field(

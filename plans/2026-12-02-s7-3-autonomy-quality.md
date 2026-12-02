@@ -1,0 +1,177 @@
+# S7-3 自律の質（記憶の想起・日記・関係値・文体）— カード #207
+
+対象: 計画書 12.5.6（想起・日記） / 12.5.7（関係値）。**機能ではなく「らしさ」の中身**。
+4つを別々に閉じる。触るファイルを分けてあるので並列に進められる。
+
+---
+
+## 1. 想起の精度（構造シグナル）
+
+### 症状（2026-11-07 の実測、既知）
+汎用クエリ（「覚えてること話して」）で `auto_captured` の断片が上位に来る。
+複合スコアは `0.3*recency + 0.3*importance + 0.4*relevance + lexical/coverage/graph`。
+断片は relevance が高いだけで `0.3*1.0 + 0.03 + 0.4*0.9 = 0.69` まで届き、
+重要だが古い記憶（importance 0.9）を上回る。
+
+### 直し方
+`nous/application/chat/pipeline/memory_retriever.py` に**構造スコア**を足す。
+ベクトル（relevance）ではなく、記憶が元々持っている構造で並べ替える。
+
+```python
+def _structural_score(memory, *, peer: str | None, project_tags: set[str], now) -> float
+```
+| 信号 | 条件 | 値 |
+|---|---|---|
+| topic | `memory.tags` に `project_tags` のいずれか | 1.0 |
+| 人物 | `peer` が `memory.episodic_people` に居る | 1.0 |
+| 時刻 | `memory.episodic_time` の時刻が `now` と ±2h 以内 | 1.0（外れるほど線形に 0 へ） |
+
+合成は**加算**（`score + structural_weight * struct`）。乗算にすると relevance が
+低い正解記憶まで沈む。
+
+さらに断片の止血として、`source_type == "auto_captured"` かつ `importance < 0.35`
+の記憶を composite から `-0.1` する（実測メモの犯人がこれなので名指しで抑える）。
+
+- 追加する設定: `nous/domain/config/session_config.py` に
+  `retrieval_structural_weight: float = 0.15` と
+  `retrieval_fragment_penalty: float = 0.1`（0 で完全に無効＝旧挙動）。
+- `peer` は `ctx.user_id`（無ければ空）。`project_tags` は既存の
+  `_task_context_terms` のタグを集合にしたもの。**新しい検索経路は作らない**。
+
+### 完了の見え方
+`_search_memories` の `debug["results"]` に `structural` を足し、
+3例（汎用クエリ / 人物名入り / project 名入り）で「断片が落ち、正解が上がる」ことを
+fixture 上で示す。
+
+---
+
+## 2. 日記の自律判断（書く・書かない・翌日）
+
+### 症状
+`nous/application/wiki/journal.py:254` が `self._schedule_tomorrow(...)` を
+日記本体の直後に**無条件**で呼ぶ。書くかどうかを本人が決める余地がない。
+
+### 直し方
+日記本文を作る**前**に 1 回だけ短い判断を本人に聞く（既存の LLM 経路を使う。新しい
+呼び出し経路は作らない）。
+
+```text
+{"decision": "write" | "skip" | "defer", "reason": "一文"}
+```
+- `skip` → 本文を作らない。`session_events` に `journal.skipped`（理由つき）を1行。
+  `_schedule_tomorrow` は呼ばない。
+- `defer` → 本文を作らない。`session_events` に `journal.deferred`。**再試行の時刻を
+  ``jobs`` に積む**（12.5.7 の指示どおり新しい日記 DB は作らない）。
+- `write` → 現行どおり（`_schedule_tomorrow` も含む）。
+- 判断が読めない・LLM が落ちた → **`write` に倒す**（書けなくなるより、要らない日記が
+  1枚増える方がまし。日記は消せるが、書かなかった日は戻らない）。
+- 追加設定: `journal_decision_enabled: bool = True`（False で完全に旧挙動）。
+
+### 完了の見え方
+`journal.skipped` / `journal.deferred` / 通常の 3 状態が `session_events` に残り、
+`_schedule_tomorrow` が `write` のときだけ呼ばれることを unit で固定。
+
+---
+
+## 3. 関係値の注入（12.5.7）
+
+### 症状
+関係は `relationship_status` という**ペルソナ全体で1本の文字列**しかない
+（`_tools_persona` / `persona_crud`）。相手ごとの関係が持てない。
+
+### 直し方
+12.5.7 が決めた形をそのまま作る。**別名のテーブルを増やさない**。
+
+```sql
+CREATE TABLE IF NOT EXISTS relationships (
+  owner_id   TEXT NOT NULL,
+  peer_id    TEXT NOT NULL,
+  trust      INTEGER NOT NULL DEFAULT 50 CHECK (trust BETWEEN 0 AND 100),
+  affinity   INTEGER NOT NULL DEFAULT 50 CHECK (affinity BETWEEN 0 AND 100),
+  status     TEXT NOT NULL DEFAULT '',
+  evidence_episode TEXT,
+  source_event_id  TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (owner_id, peer_id)
+);
+```
+置き場は `persona/{p}/db/memory.sqlite`（ペルソナの私的記憶と同じ DB）。
+
+- リポジトリ: `nous/infrastructure/sqlite/relationship_repo.py`（新規）
+  `upsert(owner, peer, *, trust, affinity, status, evidence_episode, source_event_id)`
+  と `for_peer(owner, peer)` / `recent(owner, limit)`。
+- 注入: `build_injection_block` に `relationships` セクションを足す。
+  **現在の相手（`ctx.user_id`）の1件だけ**、2行まで。無ければセクションごと出さない。
+  載せすぎると「設定を読み上げる」不自然さが出るので、出すのは
+  `status` と、trust/affinity を言葉にした短句1つまで。
+- 更新は既存の `update_context` 経路から（新しい道具は作らない）。
+
+### 完了の見え方
+`peer` 別に2件作り、注入ブロックに**相手のぶんだけ**出ることを unit で固定。
+
+---
+
+## 4. 文体（人形ごとの口調の安定）
+
+### 直し方（測る）
+`scripts/style_drift.py` を新規。ペルソナの `session_events` から発話を取り、
+指標を出す: 文長の中央値、一人称の種類、語尾の上位5、相手の発話を引用する率。
+**長いセッションの前半と後半で指標がどう動くか**を出す（`--split`）。
+これは判定ではなく材料。最終判断は依頼者（「これは本人だ」と言えるか）。
+
+### 完了の見え方
+指標が出る。判断は依頼者に渡す（このカードの完了条件が人間の判断なので、
+機械で合格にはしない）。
+
+---
+
+## 触るファイル（担当を分ける）
+
+| 担当 | ファイル |
+|---|---|
+| 1. 想起 | `nous/application/chat/pipeline/memory_retriever.py`, `nous/domain/config/session_config.py`, `tests/unit/test_recall_structural.py`（新規） |
+| 2. 日記 | `nous/application/wiki/journal.py`, `tests/unit/test_journal_decision.py`（新規） |
+| 3. 関係値 | `nous/infrastructure/sqlite/relationship_repo.py`（新規）, `nous/application/chat/pipeline/injection.py`, `nous/application/chat/pipeline/prepare.py`, `tests/unit/test_relationship_injection.py`（新規） |
+| 4. 文体 | `scripts/style_drift.py`（新規） |
+
+`session_config.py` は 1 と 2 が別々の行に足す。**同じ行を触らない**。
+`injection.py` は 3 だけが触る。
+
+---
+
+## 実装の結果（2026-12-02）
+
+### 1. 想起 — 入れた。ただし「断片」の目印は当初の想定が間違っていた
+- `_structural_score`（topic / 人物 / 時刻）を composite に加算（既定 0.15）。
+- **`auto_captured` という `source_type` は存在しない**（`nous/domain/memory/entities.py:9` の
+  `VALID_SOURCE_TYPES` に無い）。計画時に私が recall の注記から読み違えたもの。
+  その条件で減点していたら**実データでは一度も発火しない死んだコード**だった。
+- 本番 herta の DB（2,329件）を実測して目印を決め直した:
+  `importance < 0.35` が 26 件、中身は `……ねえ、まだ覚えてる？` のような発話断片と
+  `last_emotion_abstraction: <timestamp>` の内部マーカー。**importance だけ**で判定する。
+- 未了: 3例の実地確認（本番の埋め込み検索が要るので、イメージを配ってから）。
+
+### 2. 日記 — 入れた。ただし `defer` の再試行は配線できていない
+- `_journal_decision` を本文生成の前に 1 回。`skip` / `defer` は書かない。
+  `journal.skipped` / `journal.deferred` を `session_events` に残す。
+- 判断が壊れたら `write` に倒す。`journal_decision_enabled=False` で完全な旧挙動。
+- **`defer` は翌日の定刻まで書かれない**。`jobs` に積んでも `journal` を拾う handler が
+  `main.py:_start_scheduler` に無く、「誰も起きないジョブ」が増えるだけなので配線しなかった。
+  ここは弱い。塞ぐなら scheduler に handler を足す別カード。
+- 設定の置き場は `WikiConfig`（`nous/config/settings.py:347` 付近）。日記の設定は
+  `WikiConfig` に集まっているので、`SessionConfig` に置くと分裂する。
+
+### 3. 関係値 — 入れた
+- `relationships` テーブル（`nous/infrastructure/sqlite/schema.py`）、
+  `RelationshipRepository`（`nous/infrastructure/sqlite/relationship_repo.py`）。
+- 注入は `<relationships>` に**現在の相手1件だけ**、2行まで。数字は読ませず語に落とす。
+  相手は `state_raw["user_info"]["name"]`（`ctx` に `user_id` は無い）。
+- 未了: `update_context` から関係を更新する経路はまだ繋いでいない（読むだけ）。
+
+### 4. 文体 — 測る道具だけ入れた
+- `scripts/style_drift.py`。`--split` で前半と後半を並べる。判定はしない。
+- 手元の herta DB には本人の発話が 4 件しか無く、これでは測れない。
+  本番の `session_events` が要る（`--data-root /data`）。
+
+### 判定
+依頼者（らうらう）の「これは本人だ」で決まる。材料は上記と、配布後の実地3例。

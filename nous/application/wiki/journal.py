@@ -153,6 +153,35 @@ _LIFE_PROMPT = """あなたは「{persona}」という人物の暮らしの記�
 - 出力は行だけ。見出し・説明文・時刻の補足は書かない。
 """
 
+#: 日記の判断（書く・書かない・翌日）— 計画書 2026-12-02-s7-3 §2。
+#: 本文の前に 1 回だけ聞く。材料は本文より短くてよい（書き時かを決めるだけ）。
+_DECISION_MEMORY_LINES = 20
+_DECISION_ACTIVITY_CHARS = 2000
+_DECISION_REASON_CHARS = 120
+#: 受け付ける判断。これ以外（未知の値・読めない応答）は write に倒す。
+_JOURNAL_DECISIONS = ("write", "skip", "defer")
+#: 判断 → session_events の event_type。
+_DECISION_EVENTS = {"skip": "journal.skipped", "defer": "journal.deferred"}
+
+_JOURNAL_DECISION_PROMPT = """あなたは日記を書く本人です。{day} の日記を、いま書くかどうかを決めてください。
+
+現在時刻: {now}
+
+材料（{day} の記憶）:
+{memories}
+
+材料（{day} の営み・時刻昇順）:
+{activity}
+
+判断:
+- write: 書く（その日の出来事・感想・決めたことがあり、書き残す価値がある）
+- skip: 書かない（材料が乏しい・書くことが無い）
+- defer: 今日のうちに書きたいが、いまは書かない（材料が揃っていない等）
+
+以下の JSON のみを返してください（説明文は不要）:
+{{"decision": "write" | "skip" | "defer", "reason": "一文"}}
+"""
+
 
 class JournalMixin:
     """日記の編纂と日記からの状態反映（``WikiWorker`` の mixin）。"""
@@ -162,6 +191,7 @@ class JournalMixin:
         _cfg: WikiConfig
         _settings: Settings
         _last_llm: dict | None
+        _chat_config: object | None
         vector_enabled: bool
 
         def _record_event(
@@ -196,6 +226,18 @@ class JournalMixin:
             # 本文を痩せさせない・状態を 2 度適用しない）。
             usable = [m for m in memories if not _is_pending_task(m)]
             if existed and not usable:
+                return []
+            # 本文を作る前に 1 回だけ「書くか」を本人に聞く（skip/defer の日は本文の LLM を
+            # 回さない・翌日ぶんも積まない）。判断が壊れていれば write に倒れる。
+            decision, reason = self._journal_decision(persona, day, now, memories, activity)
+            if decision in _DECISION_EVENTS:
+                self._record_event(
+                    ctx,
+                    persona,
+                    f"{decision} {slug}" + (f": {reason}" if reason else ""),
+                    {"slug": slug, "day": day.isoformat(), "reason": reason, **(self._last_llm or {})},
+                    event_type=_DECISION_EVENTS[decision],
+                )
                 return []
             # 人物設定から起こした暮らしを実ログに混ぜる（記憶にも sources にも入れない）。
             # 2 回目サイクルの判定より後に置くのは、暮らしの再生成で日記を書き換えないため。
@@ -400,6 +442,37 @@ class JournalMixin:
     def _build_state_prompt(self, memories: list[Memory], body: str) -> str:
         material = "\n".join(m.content[:_CONTENT_PREVIEW_CHARS] for m in memories)
         return _STATE_PROMPT.format(body=body, memories=material)
+
+    def _journal_decision(
+        self, persona: str, day: date, now: datetime, memories: list[Memory], activity: str
+    ) -> tuple[str, str]:
+        """日記を書くかを 1 回だけ本人に聞き、``(decision, reason)`` を返す。
+
+        既存の ``_ask_text`` をそのまま使う（新しい呼び出し経路は作らない）。
+        設定が False・設定が読めない・LLM が落ちる・応答が読めない — すべて write に倒す
+        （書かなかった日は戻らないが、要らない 1 枚は消せる）。
+        """
+        # 設定が読めない時は聞かない。判断は日記の設定（WikiConfig）で決まるものなので、
+        # 読めないまま LLM をもう 1 回叩くより旧挙動（書く）に倒す。
+        cfg = self._cfg
+        if cfg is None or not getattr(cfg, "journal_decision_enabled", True):
+            return "write", ""
+        try:
+            raw = self._ask_text(self._build_decision_prompt(day, now, memories, activity)) or ""
+        except Exception as e:
+            # 判断の失敗で cycle を落とさない（日記本体はまだ書ける）。
+            logger.warning("WikiWorker: journal decision failed: %s", e)
+            return "write", ""
+        return _parse_journal_decision(raw)
+
+    def _build_decision_prompt(self, day: date, now: datetime, memories: list[Memory], activity: str) -> str:
+        material = "\n".join(f"- {_clip(m.content, _CONTENT_PREVIEW_CHARS)}" for m in memories[:_DECISION_MEMORY_LINES])
+        return _JOURNAL_DECISION_PROMPT.format(
+            day=day.isoformat(),
+            now=now.isoformat(),
+            memories=material or "(なし)",
+            activity=activity[:_DECISION_ACTIVITY_CHARS] or "(なし)",
+        )
 
     def _schedule_tomorrow(self, ctx, persona: str, body: str, now: datetime) -> None:
         """日記から「明日やること」を起こし、時刻付きの ``agent:task`` として登録する（#63）。
@@ -943,6 +1016,20 @@ def _parse_json_object(text: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError("response is not a JSON object")
     return data
+
+
+def _parse_journal_decision(raw: str) -> tuple[str, str]:
+    """判断の応答から ``(decision, reason)``。読めない・未知の値は write に倒す。"""
+    try:
+        data = _parse_json_object(raw)
+    except ValueError:
+        return "write", ""
+    decision = data.get("decision")
+    value = decision.strip().lower() if isinstance(decision, str) else ""
+    if value not in _JOURNAL_DECISIONS:
+        return "write", ""
+    reason = data.get("reason")
+    return value, (" ".join(reason.split())[:_DECISION_REASON_CHARS] if isinstance(reason, str) else "")
 
 
 def _strip_code_fence(text: str) -> str:

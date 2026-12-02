@@ -159,6 +159,10 @@ class AppContext(VectorStackMixin, EventHandlersMixin, LifecycleMixin):
         self.persona_repo = SQLitePersonaRepository(self.connection)
         self.equipment_repo = SQLiteEquipmentRepository(self.connection)
         self.entity_repo = SQLiteEntityRepository(self.connection)
+        # 12.5.7: 相手ごとの関係。ペルソナ全体で1本の relationship_status とは別に持つ。
+        from nous.infrastructure.sqlite.relationship_repo import RelationshipRepository
+
+        self.relationship_repo = RelationshipRepository(self.connection)
 
         # Entity graph (optional — never blocks core memory operations)
         # Must be initialized before MemoryService so it can be injected

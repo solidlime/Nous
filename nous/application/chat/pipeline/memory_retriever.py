@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from nous.application.chat.pipeline.injection import (  # noqa: F401  (再輸出: prepare.py:24 のチェーン維持)
@@ -22,6 +24,73 @@ if TYPE_CHECKING:
     from nous.domain.config.chat_config import ChatConfig
 
 logger = get_logger(__name__)
+
+# 構造スコアの時刻信号: 2h 以内は満点、12h 差で 0（その間は線形）。
+_TIME_SIGNAL_FULL_HOURS = 2.0
+_TIME_SIGNAL_ZERO_HOURS = 12.0
+
+
+def _time_signal(memory, now: datetime) -> float:
+    """episodic_time と now の近さ（±2h で 1.0、12h 差で 0.0）。読めなければ 0.0。"""
+    raw = getattr(memory, "episodic_time", None)
+    if raw is None:
+        return 0.0
+    try:
+        ts = datetime.fromisoformat(str(raw))
+        # tz 有無が食い違うと引き算が落ちるので now 側に合わせる（生文字列はローカル時刻扱い）。
+        ts = ts.replace(tzinfo=None) if now.tzinfo is None else ts.replace(tzinfo=now.tzinfo)
+        delta_h = abs((now - ts).total_seconds()) / 3600.0
+    except Exception:
+        return 0.0
+    if delta_h <= _TIME_SIGNAL_FULL_HOURS:
+        return 1.0
+    if delta_h >= _TIME_SIGNAL_ZERO_HOURS:
+        return 0.0
+    return (_TIME_SIGNAL_ZERO_HOURS - delta_h) / (_TIME_SIGNAL_ZERO_HOURS - _TIME_SIGNAL_FULL_HOURS)
+
+
+def _people_signal(memory, peer: str | None) -> float:
+    """episodic_people（JSON 配列）に現在の相手が居るか。"""
+    if not peer:
+        return 0.0
+    raw = getattr(memory, "episodic_people", None)
+    if not raw:
+        return 0.0
+    try:
+        people = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        return 0.0
+    return 1.0 if isinstance(people, (list, tuple, set)) and peer in people else 0.0
+
+
+def _topic_signal(memory, project_tags: set[str]) -> float:
+    """記憶のタグが現在のタスク（project slug 等）と重なるか。"""
+    if not project_tags:
+        return 0.0
+    tags = getattr(memory, "tags", None) or []
+    return 1.0 if project_tags.intersection(tags) else 0.0
+
+
+def _structural_score(memory, *, peer: str | None, project_tags: set[str], now: datetime) -> float:
+    """記憶が元々持つ構造（topic / 人物 / 時刻）の一致度。0.0〜1.0（3信号の平均）。"""
+    signals = (
+        _topic_signal(memory, project_tags),
+        _people_signal(memory, peer),
+        _time_signal(memory, now),
+    )
+    return sum(signals) / len(signals)
+
+
+def _task_project_tags(ctx: AppContext) -> set[str]:
+    """active task_state 記憶のタグ（project slug 等）。失敗しても検索を落とさない。"""
+    try:
+        res = ctx.memory_service.get_by_tags(["task_state"])
+        if not isinstance(res, Success):
+            return set()
+        return {t for m in res.value for t in (getattr(m, "tags", None) or []) if t != "task_state"}
+    except Exception as e:
+        logger.debug("task project tags failed: %s", e)
+        return set()
 
 
 def _passes_min_score(item, min_score: float | None) -> bool:
@@ -128,7 +197,29 @@ async def _search_memories(
         for item in result_list:
             if item.memory.key not in best or item.score > best[item.memory.key].score:
                 best[item.memory.key] = item
-    ordered = sorted(best.values(), key=lambda r: r.score, reverse=True)
+    # 構造シグナル（topic/人物/時刻）を composite に加算し、低 importance の断片を
+    # 減点してから並べる。重み 0 で完全に旧挙動（score 順）。
+    #
+    # 断片の見分けは importance だけで行う（2026-12 の本番データ herta 2,329件で実測:
+    # importance<0.35 は 26 件、中身は ``……ねえ、まだ覚えてる？`` のような発話断片と
+    # ``last_emotion_abstraction: <timestamp>`` の内部マーカー）。
+    # 一時期 ``source_type == "auto_captured"`` を目印にしていたが、それは
+    # VALID_SOURCE_TYPES に存在しない値で、実データでは一度も発火しなかった。
+    structural_w = float(getattr(config, "retrieval_structural_weight", 0.15))
+    fragment_penalty = float(getattr(config, "retrieval_fragment_penalty", 0.1))
+    peer = getattr(ctx, "user_id", None)
+    project_tags = _task_project_tags(ctx)
+    now = get_now()
+    ranked: list[tuple[float, float, SearchResult]] = []
+    for r in best.values():
+        structural = _structural_score(r.memory, peer=peer, project_tags=project_tags, now=now)
+        adjusted = r.score + structural_w * structural
+        if float(getattr(r.memory, "importance", 0.5) or 0.0) < 0.35:
+            adjusted -= fragment_penalty
+        ranked.append((adjusted, structural, r))
+    ranked.sort(key=lambda t: t[0], reverse=True)
+    ordered = [t[2] for t in ranked]
+    structural_by_key = {t[2].memory.key: t[1] for t in ranked}
     # 注入済み key を除外してから top_k を切る（補充のための2巡検索はしない — 減件でよい）。
     if injected_keys is not None:
         ordered = [r for r in ordered if r.memory.key not in injected_keys]
@@ -154,6 +245,7 @@ async def _search_memories(
             "importance": round(float(getattr(r.memory, "importance", 0.5)), 2),
             "score": round(r.score, 4),
             "cosine": round(float(getattr(r, "cosine", 0.0) or 0.0), 4),
+            "structural": round(structural_by_key.get(r.memory.key, 0.0), 4),
         }
         for r in top
     ]

@@ -345,6 +345,10 @@ class WikiConfig(BaseModel):
     # 日記から「明日やること」を起こし、指定時刻に自分で走る予定（agent:task）として
     # 登録する（#63）。実行は ProspectiveWorker の毎時照合。
     journal_tomorrow_tasks: bool = True
+    # 日記の自律判断（計画書 12.5.6 / S7-3 #2）: 本文を作る前に write / skip / defer を
+    # 本人に 1 回聞く。False で完全な旧挙動（判断を呼ばず、常に書く）。
+    # 日記の設定はここに集める（SessionConfig と分裂させない）。
+    journal_decision_enabled: bool = True
     journal_tomorrow_max: int = 3
     # 矛盾整理（#39/#55）。編纂プロンプトの conflicts で拾い（追加呼び出しなし）、
     # 解消は resolved:true で質問を閉じる。記憶層の週次掃除は Zero Inbox で退役（#54）。
