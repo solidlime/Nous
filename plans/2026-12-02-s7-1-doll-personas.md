@@ -60,16 +60,37 @@ RuntimeError: chat error: （ごめん、APIキーが設定されてないみた
 | 完了条件 | 判定 | 実測 |
 | --- | --- | --- |
 | 人形の1体を nous のペルソナとして起動 | 合格 | 11 ペルソナ（`herta` / `doll03` / `persona` / `p1` + 取り込んだ7体）。`agent.yaml` の `model` が `set_model` で pi に渡る |
-| その思考が記憶に残る | 合格 | `oracle` の `session_events` に `chat.llm_response` / `tool.called`。`/data/persona/oracle/db/memory.sqlite` はペルソナ専用 |
+| その思考が記憶に残る | **合格（直した）** | 下の 4.1 |
 | 別ペルソナから inbox で相談できる | **合格（直した）** | `fixer → oracle` の consult が `pending` で届き、`oracle` のプロンプトに `fixer から相談が届いている` が注入された。返信は上記の修正後 |
-| タイムラインに現れる | 合格 | `GET /api/inbox/timeline` に `fixer → oracle` のスレッド。`persona.imported` が `activity:agents` セッションに残る（`人形を 7 体登録（既存 0）`） |
+| タイムラインに現れる | 合格 | `GET /api/inbox/timeline` に `fixer → oracle` のスレッド（consult と reply が 2 通の木になる）。`persona.imported` が `activity:agents` セッションに残る（`人形を 7 体登録（既存 0）`） |
 
 **取り込みの冪等性**: 2回目以降は `人形を 0 体登録（既存 7）`。
+
+### 4.1 4つ目の穴 — 相談の内側ターンが記憶に残らない
+
+「思考が記憶に残る」を測ったら、`oracle` の `memories` が **0 件**だった
+（`doll03` にあった 1 件は #196 の検査用 `G7-BYPASS-PROBE` で、私が仕込んだもの）。
+
+真因: 記憶化の入口は `turn.completed` だけで、それを作るのは **pi 拡張が HTTP で
+`/api/persona/{p}/events` へ投稿するとき**のみ（`routers/chat/events.py` の hook）。
+相談の内側ターンはイベントループをプロセス内で回す（`main._answer_consult`）ので、
+その投稿を通らない。ターン自体は `chat_sessions` に残るが、抽出 hook は一度も
+呼ばれない——**画面のチャットだけ記憶に残り、相談は残らない**。
+そのため `/data/persona/oracle/db/memory.sqlite` は 0 件だった。
+
+→ `_answer_consult` が `run_hook_extraction(ctx, persona, {"type": "turn.completed", "detail": {...}}, session_id)`
+を直接呼ぶようにした。待つ（fire-and-forget にしない）のは、相談ジョブが
+「記憶化まで終わって done」と言える方が検証と再試行の単位として正しいため。
+抽出の失敗は返信を止めない（配送 > 記憶）。回帰は
+`tests/unit/test_inbox_wakeup.py::test_answer_extracts_memory_from_the_inner_turn`
+と `::test_answer_still_replies_when_extraction_fails`。
 
 ## 5. 残したこと
 
 - **人形の遂行ログは「取り込み」だけが timeline に乗る。** 個々のターンの活動は
   `session_events`（ペルソナの私的記憶）にあり、共有 timeline には出していない。
   他人の私的記憶を共有面に流すのは 12.5.4 に反するので、意図してやらない。
+  ただし相談の相談・返信という**事実**は inbox 経由で共有 timeline に出る（宛先と本文は
+  `viewer` で絞られる）。
 - **`doll03` のロールが空文字**。取り込みではなく既存ペルソナ側の `agent.yaml` が
   空のため。表示だけの問題で、埋めるのは S7-2（画面）と一緒にやる。
