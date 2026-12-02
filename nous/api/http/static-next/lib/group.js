@@ -60,13 +60,22 @@ export function assignPatterns(ids) {
  * ハッシュ単体に落ちる —— 単発の表示（履歴の1件だけなど）では集合が無いので、
  * そのときはハッシュでよい。
  */
+/** 人間かどうか。``human:rausraus`` のような接頭辞付きの id も人間として扱う。
+ *  実データ（inbox）は ``human:＜名前＞`` を送ってくるので、``human`` 完全一致だけを
+ *  見ると画面に生 ID が出て「誰」が読めなくなる（実測で踏んだ）。
+ */
+export function isHumanId(id) {
+  const key = String(id ?? "");
+  return key === HUMAN || key === "human" || key === "user" || key.startsWith("human:");
+}
+
 export function speakerMark(id, patterns = null) {
   const key = String(id ?? "");
   return {
     pattern: patterns?.get(key) || PATTERNS[hash(key) % PATTERNS.length],
     monogram: monogramOf(key),
-    // 人間かどうかは「宛先を持たない側」ではなく id で決める（推測しない）。
-    human: key === HUMAN || key === "human" || key === "user",
+    // 人間かどうかは id で決める（推測しない）。
+    human: isHumanId(key),
   };
 }
 
@@ -74,8 +83,8 @@ export function speakerMark(id, patterns = null) {
 export function monogramOf(id) {
   const key = String(id ?? "").trim();
   if (!key) return "?";
-  if (key === HUMAN || key === "human" || key === "user") return "あ";
-  const doll = /^doll-(\d+)$/i.exec(key);
+  if (isHumanId(key)) return "あ";
+  const doll = /^doll-?(\d+)$/i.exec(key);
   if (doll) return doll[1];
   // 英字で始まる名前は頭文字。日本語名は1文字目をそのまま使う（読み手が知っている字）。
   return [...key][0].toUpperCase();
@@ -91,12 +100,47 @@ export function chipWidth(name, { many = false } = {}) {
   return { text: `${text.slice(0, limit - 1)}…`, clipped: true };
 }
 
-/** 宛先の表示。空・自分自身は出さない（「→ 自分」は情報ではない）。 */
+/** 宛先の表示。空・自分自身は出さない（「→ 自分」は情報ではない）。
+ *  宛先はカンマ区切りで複数受ける（扇状送信を1行に畳んだとき）。
+ */
 export function addresseeText(to, from) {
   const dst = String(to ?? "").trim();
   if (!dst) return "";
-  if (dst === String(from ?? "")) return "";
-  return `→ ${dst === HUMAN || dst === "human" ? HUMAN : displayName(dst)}`;
+  const names = dst
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s && s !== String(from ?? ""))
+    .map((s) => (isHumanId(s) ? HUMAN : displayName(s)));
+  if (!names.length) return "";
+  return `→ ${names.join("・")}`;
+}
+
+/** 扇状送信（同じ本文を複数の宛先へ）を 1 行に畳む。
+ *
+ * inbox は宛先ごとに1行なので、3人へ相談すると同じ本文が3回並ぶ。画面では
+ * 「1回の発言を3人が聞いた」と読ませたいので、発話者と本文が同じ行をまとめて
+ * 宛先を連結する（行を消すのではなく、見え方を変えるだけ）。
+ */
+export function collapseFanout(rows) {
+  const out = [];
+  const seen = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const key = `${row?.sender_id ?? ""}\u0000${row?.kind ?? ""}\u0000${row?.body_json ?? ""}`;
+    const hit = seen.get(key);
+    if (hit === undefined) {
+      seen.set(key, out.length);
+      out.push({ ...row, recipient_id: String(row?.recipient_id ?? "") });
+      continue;
+    }
+    const prev = out[hit];
+    const to = String(row?.recipient_id ?? "");
+    if (to && !prev.recipient_id.split(",").includes(to)) {
+      prev.recipient_id = prev.recipient_id ? `${prev.recipient_id},${to}` : to;
+    }
+    // 1つでも未処理があれば待ちのまま見せる（配信済みと未配信が混ざるので）。
+    if (String(row?.status ?? "") === "pending") prev.status = "pending";
+  }
+  return out;
 }
 
 /** 発話者チップ。名前・モノグラム・（あれば）宛先を持つ。 */
@@ -109,8 +153,7 @@ export function speakerChip({
   patterns = null,
 } = {}) {
   const mark = speakerMark(id, patterns);
-  const name = mark.human ? HUMAN : displayName(id, role);
-  const { text, clipped } = chipWidth(name, { many });
+  const name = mark.human ? HUMAN : displayName(id, role);  const { text, clipped } = chipWidth(name, { many });
 
   const face = mark.human
     ? el("span", { class: "grp-mono grp-mono-me", "aria-hidden": "true" }, mark.monogram)

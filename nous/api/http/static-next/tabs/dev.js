@@ -23,7 +23,7 @@ import {
 } from "../lib/chatmsg.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
-import { assignPatterns, fromInbox, legend } from "../lib/group.js";
+import { assignPatterns, collapseFanout, fromInbox, legend } from "../lib/group.js";
 import { isAbsent, setHeaderStatus, setSseState } from "../lib/shell.js";
 
 const METHOD_LABEL = {
@@ -284,12 +284,25 @@ function groupPanel() {
     const roles = Object.fromEntries(
       (state.personas || []).map((p) => [typeof p === "string" ? p : p.id, p.role || ""]),
     );
-    const crowd = new Set(people).size >= 5;
 
     const cards = threads.map((rows) => {
       const card = el("section", { class: "grp-thread glass" });
-      card.append(legend(people, { roles, many: crowd, patterns }));
-      for (const row of rows) {
+      // 凡例は「そのスレッドに出る人」だけ。全員分を各スレッドに繰り返すと、
+      // どの名前を追うべきかが見えなくなる（実測で 5 本 × 10 人になっていた）。
+      // 線種の割り当てだけは画面全体の集合で決めるので、別スレッドでも同じ形になる。
+      const threadPeople = rows.flatMap((r) => [
+        String(r.sender_id ?? ""),
+        String(r.recipient_id ?? ""),
+      ]);
+      card.append(
+        legend(threadPeople, {
+          roles,
+          many: new Set(threadPeople).size >= 5,
+          patterns,
+        }),
+      );
+      // 宛先ごとに1行ある台帳を、画面では「1回の発言」に畳んで読ませる。
+      for (const row of collapseFanout(rows)) {
         card.append(
           fromInbox(row, { kindLabels: KIND_LABEL, statusLabels: STATUS_LABEL_INBOX, roles, patterns }),
         );

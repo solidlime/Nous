@@ -3,7 +3,7 @@
  * ここで守るのは「色と左右に頼らずに誰が誰か読める」こと。だからテストも
  * 見た目ではなく**手掛かりの数と一貫性**を固定する。
  */
-import { PATTERNS, addresseeText, assignPatterns, chipWidth, clock, fromInbox, legend, monogramOf, pendingRow, speakerChip, speakerMark } from "./group.js";
+import { PATTERNS, addresseeText, assignPatterns, chipWidth, clock, collapseFanout, fromInbox, isHumanId, legend, monogramOf, pendingRow, speakerChip, speakerMark } from "./group.js";
 
 const CAST = ["herta", "ruan-mei", "doll-003", "doll-011", "あなた"];
 
@@ -165,5 +165,44 @@ describe("群像パネル（実データ形）", () => {
     expect(chips.map((c) => c.dataset.pattern).join(",")).toBe(
       ["herta", "doll-003", "あなた"].map((id) => patterns.get(id)).join(","),
     );
+  });
+});
+
+describe("実データの形（inbox）に耐える", () => {
+  it("human:＜名前＞ も人間として扱う（生 ID を画面に出さない）", () => {
+    expect(isHumanId("human:rausraus")).toBe(true);
+    expect(isHumanId("herta")).toBe(false);
+    // 生 ID が出ると「誰」が読めない。実測で踏んだ形をそのまま固定する。
+    const chip = speakerChip({ id: "human:rausraus", to: "herta" });
+    expect(chip.querySelector(".grp-name").textContent).toBe("あなた");
+    expect(chip.classList.contains("grp-chip")).toBe(true);
+  });
+
+  it("宛先が human:＜名前＞ なら「あなた」と出す", () => {
+    expect(addresseeText("human:rausraus", "herta")).toBe("→ あなた");
+  });
+
+  it("扇状送信は1行に畳み、宛先を連結する", () => {
+    const base = { sender_id: "herta", kind: "consult", body_json: JSON.stringify({ message: "同じ相談" }), status: "acked" };
+    const rows = [
+      { ...base, recipient_id: "doll-003" },
+      { ...base, recipient_id: "doll-042" },
+      { sender_id: "doll-003", kind: "reply", recipient_id: "herta", status: "pending",
+        body_json: JSON.stringify({ message: "返事" }) },
+    ];
+    const out = collapseFanout(rows);
+    expect(out.length).toBe(2);
+    expect(out[0].recipient_id).toBe("doll-003,doll-042");
+    expect(addresseeText(out[0].recipient_id, out[0].sender_id)).toBe("→ doll-003・doll-042");
+  });
+
+  it("扇状のうち1つでも未処理なら待ちのまま見せる", () => {
+    const base = { sender_id: "herta", kind: "consult", body_json: "{}" };
+    const out = collapseFanout([
+      { ...base, recipient_id: "doll-003", status: "acked" },
+      { ...base, recipient_id: "doll-042", status: "pending" },
+    ]);
+    expect(out.length).toBe(1);
+    expect(out[0].status).toBe("pending");
   });
 });
