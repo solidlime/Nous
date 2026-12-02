@@ -191,12 +191,16 @@ export function pendingRow({ id = "", role = "", to = "", many = false, patterns
   const name = mark.human ? HUMAN : displayName(id, role);
   const { text } = chipWidth(name, { many });
   const toText = addresseeText(to, id);
+  // 扇状送信を畳むと宛先が複数になる。そのとき「A,B が考えている」は嘘になる
+  // （考えているのは送った側で、待っているのは複数の相手）。誰も特定できないので
+  // 名前を出さず、行そのものが「待ち」だと分かる形にする。
+  const fanout = String(id ?? "").includes(",");
   return el(
     "div",
     { class: "grp-pending", "data-speaker": id, "data-pattern": mark.pattern, role: "status" },
-    speakerChip({ id, role, to, many, patterns }),
+    fanout ? null : speakerChip({ id, role, to, many, patterns }),
     el("span", { class: "grp-dots", "aria-hidden": "true" }, "•••"),
-    el("span", { class: "grp-pending-text" }, `${text} が考えている…`),
+    el("span", { class: "grp-pending-text" }, fanout ? "返事待ち…" : `${text} が考えている…`),
     toText ? el("span", { class: "muted" }, toText) : null,
   );
 }

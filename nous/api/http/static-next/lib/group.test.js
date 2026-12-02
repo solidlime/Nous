@@ -206,3 +206,16 @@ describe("実データの形（inbox）に耐える", () => {
     expect(out[0].status).toBe("pending");
   });
 });
+
+describe("待ちの主体", () => {
+  it("宛先が複数のときは名前を出さず『返事待ち』にする（考えているのは誰か特定できない）", () => {
+    const row = pendingRow({ id: "doll-003,doll-042" });
+    expect(row.querySelector(".grp-chip")).toBeNull();
+    expect(row.querySelector(".grp-pending-text").textContent).toBe("返事待ち…");
+  });
+
+  it("宛先が1人なら名前で出す（誰が考えているか言える）", () => {
+    const row = pendingRow({ id: "doll-003" });
+    expect(row.querySelector(".grp-pending-text").textContent).toBe("doll-003 が考えている…");
+  });
+});
