@@ -3,7 +3,7 @@
  * ここで守るのは「色と左右に頼らずに誰が誰か読める」こと。だからテストも
  * 見た目ではなく**手掛かりの数と一貫性**を固定する。
  */
-import { PATTERNS, addresseeText, assignPatterns, chipWidth, clock, legend, monogramOf, pendingRow, speakerChip, speakerMark } from "./group.js";
+import { PATTERNS, addresseeText, assignPatterns, chipWidth, clock, fromInbox, legend, monogramOf, pendingRow, speakerChip, speakerMark } from "./group.js";
 
 const CAST = ["herta", "ruan-mei", "doll-003", "doll-011", "あなた"];
 
@@ -116,5 +116,54 @@ describe("legend", () => {
   it("出ている人だけを重複なく並べる", () => {
     const box = legend(["herta", "doll-003", "herta"]);
     expect(box.querySelectorAll(".grp-chip").length).toBe(2);
+  });
+});
+
+
+const ROWS = [
+  { sender_id: "herta", recipient_id: "doll-003", kind: "consult", status: "pending",
+    body_json: JSON.stringify({ message: "lease を 30 秒で切る実装、どこに入れる？" }),
+    created_at: "2026-12-02T21:29:46+09:00" },
+  { sender_id: "doll-003", recipient_id: "herta", kind: "reply", status: "pending",
+    body_json: JSON.stringify({ message: "sandbox_manager の _kill_group の前段が小さいよ" }),
+    created_at: "2026-12-02T21:29:58+09:00" },
+  { sender_id: "あなた", recipient_id: "herta", kind: "consult", status: "pending",
+    body_json: JSON.stringify({ message: "並列で 3 体が同じ画面に出るの、どう見せる？" }),
+    created_at: "2026-12-02T21:30:14+09:00" },
+];
+
+describe("群像パネル（実データ形）", () => {
+  const people = ROWS.flatMap((r) => [r.sender_id, r.recipient_id]);
+  const patterns = assignPatterns(people);
+
+  it("3人が別々の線種になる", () => {
+    const uniq = new Set(["herta", "doll-003", "あなた"].map((id) => patterns.get(id)));
+    expect(uniq.size).toBe(3);
+  });
+
+  it("各行が発話者・宛先・本文を持つ", () => {
+    const nodes = ROWS.map((r) => fromInbox(r, { patterns, kindLabels: { consult: "相談", reply: "返答" } }));
+    expect(nodes[0].querySelector(".grp-name").textContent).toBe("ヘルタ");
+    expect(nodes[0].querySelector(".grp-to").textContent).toBe("→ doll-003");
+    expect(nodes[0].querySelector(".grp-body").textContent).toContain("lease");
+    expect(nodes[1].querySelector(".grp-to").textContent).toBe("→ ヘルタ");
+    expect(nodes[2].querySelector(".grp-name").textContent).toBe("あなた");
+    expect(nodes[2].classList.contains("grp-me")).toBe(true);
+  });
+
+  it("未返答の相談だけが『考えている』を出す", () => {
+    const consult = fromInbox(ROWS[0], { patterns });
+    expect(consult.querySelector(".grp-pending")).not.toBeNull();
+    const reply = fromInbox(ROWS[1], { patterns });
+    expect(reply.querySelector(".grp-pending")).toBeNull();
+  });
+
+  it("凡例は3人を並べ、線種をそれぞれ出す", () => {
+    const box = legend(people, { patterns });
+    const chips = [...box.querySelectorAll(".grp-chip")];
+    expect(chips.length).toBe(3);
+    expect(chips.map((c) => c.dataset.pattern).join(",")).toBe(
+      ["herta", "doll-003", "あなた"].map((id) => patterns.get(id)).join(","),
+    );
   });
 });
