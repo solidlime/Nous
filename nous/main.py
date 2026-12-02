@@ -263,6 +263,25 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
         # 空のまま ack すると、誰にも届かないまま行が消える（expire も unreplied も
         # pending しか見ないため取り戻せない）。例外にして再試行に乗せる。
         raise RuntimeError("consult への回答が空")
+    # 記憶化。Web チャットのターンは pi 拡張が `turn.completed` を HTTP で投稿し、
+    # `routers/chat/events.py` の hook がそれを拾う。相談の内側ターンはループを
+    # プロセス内で回すので**その投稿を通らない**——ここで同じ hook を直接呼ばないと、
+    # 人形が相談に答えた思考が記憶に残らない（S7-1 の実測で発見）。
+    # 返信の成否とは切り離す：抽出が落ちても返信は届ける。
+    try:
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        await run_hook_extraction(
+            ctx,
+            ctx.persona,
+            {
+                "type": "turn.completed",
+                "detail": {"user_text": _inbox_prompt(row), "assistant_text": answer},
+            },
+            session_id,
+        )
+    except Exception:
+        get_logger("scheduler").exception("inbox: memory extraction failed (message=%s)", row["message_id"])
     try:
         service.send(
             str(row["recipient_id"]),

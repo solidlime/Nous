@@ -211,3 +211,49 @@ def test_quiet_label_records_the_cause(tmp_path, monkeypatch):
 
 def _busy(_job):
     raise QuietHoursError("busy: user turn in progress")
+
+
+@pytest.mark.asyncio
+async def test_answer_extracts_memory_from_the_inner_turn(inbox, ctx, _patch, monkeypatch):
+    """相談の内側ターンも記憶化される。
+
+    Web チャットは pi 拡張が ``turn.completed`` を HTTP で投稿し、``routers/chat/events.py``
+    の hook が拾う。相談経路はループをプロセス内で回すのでその投稿を通らない。ここで
+    直接 hook を呼ばないと、人形が答えた思考が記憶に残らない（S7-1 の実測で発見）。
+    """
+    seen: list[dict] = []
+
+    async def _spy(ctx_, persona, event, session_id):
+        seen.append({"persona": persona, "event": event, "session_id": session_id})
+
+    monkeypatch.setattr("nous.application.hooks.memory_extraction.run_hook_extraction", _spy)
+    _EVENTS.extend([_sse({"type": "text_delta", "content": "2"}), _sse({"type": "done", "usage": {}})])
+    row = _row(inbox)
+
+    await _answer_consult(inbox, ctx, row)
+
+    assert len(seen) == 1, "相談1件につき抽出は1回"
+    assert seen[0]["persona"] == "b"
+    assert seen[0]["event"]["type"] == "turn.completed"
+    assert seen[0]["event"]["detail"]["assistant_text"] == "2"
+    assert "助言くれ" in seen[0]["event"]["detail"]["user_text"]
+    assert seen[0]["session_id"].startswith("activity:")
+
+
+@pytest.mark.asyncio
+async def test_answer_still_replies_when_extraction_fails(inbox, ctx, _patch, monkeypatch):
+    """抽出が落ちても返信は届ける（記憶より配送を優先）。"""
+
+    async def _boom(*_a, **_kw):
+        raise RuntimeError("extraction down")
+
+    monkeypatch.setattr("nous.application.hooks.memory_extraction.run_hook_extraction", _boom)
+    _EVENTS.extend([_sse({"type": "text_delta", "content": "2"}), _sse({"type": "done", "usage": {}})])
+    row = _row(inbox)
+
+    result = await _answer_consult(inbox, ctx, row)
+
+    assert result["action"] == "replied"
+    replies = [r for r in inbox.thread(row["correlation_id"]) if r["kind"] == "reply"]
+    assert replies and replies[0]["sender_id"] == "b"
+    assert json.loads(replies[0]["body_json"])["text"] == "2"
