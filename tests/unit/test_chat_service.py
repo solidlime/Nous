@@ -1390,3 +1390,64 @@ class TestToolOnlyFallback:
         assert assistant_calls, "assistant メッセージの保存呼び出しが存在すること"
         content = assistant_calls[0].args[1]
         assert content == "Found it!"
+
+
+class TestBackendSelection:
+    """バックエンドの選択は ``turn_events`` だけが持つ（2026-12-02 の実測）。
+
+    以前は画面経路（``chat_turn``）だけが ``NOUS_CHAT_BACKEND`` を見て、inbox の配達と
+    自発起床は ``chat()`` を直に呼んでいた。``pi`` 環境でも旧パイプラインが走り、
+    人格の ``api_key`` が空なので相談への返信が全件落ちていた（実機で確認）。
+    """
+
+    @pytest.mark.parametrize(
+        "backend,attr",
+        [("pi", "_pi_turn_events"), ("legacy", "chat")],
+    )
+    def test_turn_events_picks_backend(self, monkeypatch, backend, attr):
+        from nous.application.chat.service import ChatService
+
+        monkeypatch.setenv("NOUS_CHAT_BACKEND", backend)
+        called: list[str] = []
+
+        def fake(self, *a, **kw):
+            called.append("pi")
+            return iter(())
+
+        def fake_legacy(self, *a, **kw):
+            called.append("legacy")
+            return iter(())
+
+        monkeypatch.setattr(ChatService, "_pi_turn_events", fake)
+        monkeypatch.setattr(ChatService, "chat", fake_legacy)
+        model = ChatService.__new__(ChatService)
+        model.turn_events(MagicMock(), MagicMock(), "s", "m")
+
+        assert called == ["pi" if attr == "_pi_turn_events" else "legacy"]
+
+    def test_inbox_delivery_goes_through_turn_events(self):
+        """相談の配達が ``chat()`` を直に呼んでいないこと（同じ穴の再発防止）。
+
+        呼び先を間違えても上のテストは通り得る（どちらも *選択* は正しいため）。
+        ここは「配達の経路そのもの」を固定する。
+        """
+        import inspect
+
+        import nous.main as main_mod
+
+        src = inspect.getsource(main_mod._answer_consult)
+        assert "turn_events(" in src
+        assert ".chat(ctx" not in src
+
+    def test_proactive_and_activity_use_turn_events(self):
+        """自発側の2経路も同じ（``pi`` 環境で旧経路に落ちると無音で失敗する）。"""
+        import inspect
+
+        from nous.application.workers import activity_worker, proactive_worker
+
+        for mod, fn in (
+            (proactive_worker, proactive_worker.ProactiveWorker._deliberate),
+            (activity_worker, activity_worker.ActivityWorker._choose),
+        ):
+            src = inspect.getsource(fn)
+            assert "turn_events(" in src, mod.__name__

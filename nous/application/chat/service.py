@@ -232,6 +232,27 @@ def _empty_turn_text(error: str) -> str:
 
 
 class ChatService:
+    def turn_events(
+        self,
+        ctx: AppContext,
+        config: ChatConfig,
+        session_id: str,
+        user_message: str,
+        *,
+        debug: bool = False,
+        images: list[dict] | None = None,
+        turn_id: str | None = None,
+    ) -> AsyncIterator[str]:
+        """バックエンドを選んで1ターン分の SSE を返す。**選択はここだけ**。
+
+        ``chat_turn``（画面）と inbox の配達（``main._answer_consult``）の両方が
+        ここを通る。以前は配達側が ``chat()`` を直に呼んでいたため、``pi`` 環境でも
+        旧パイプラインが走り、人格の ``api_key`` が空で全件落ちていた（実測）。
+        """
+        if _chat_backend() == "pi":
+            return self._pi_turn_events(ctx, config, session_id, user_message, turn_id or "", images or [])
+        return self.chat(ctx, config, session_id, user_message, debug=debug, images=images or [], turn_id=turn_id)
+
     async def chat_turn(
         self,
         ctx: AppContext,
@@ -254,10 +275,8 @@ class ChatService:
 
         async def _consume() -> None:
             try:
-                events = (
-                    self._pi_turn_events(ctx, config, session_id, message, turn_id, images or [])
-                    if _chat_backend() == "pi"
-                    else self.chat(ctx, config, session_id, message, debug=debug, images=images or [], turn_id=turn_id)
+                events = self.turn_events(
+                    ctx, config, session_id, message, debug=debug, images=images or [], turn_id=turn_id
                 )
                 async for evt in events:
                     _turn_hub.publish(ctx.persona, evt)

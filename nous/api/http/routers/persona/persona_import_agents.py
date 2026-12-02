@@ -57,9 +57,7 @@ async def preview_import(_request: Request) -> JSONResponse:
                 "exists": persona in existing,
             }
         )
-    return JSONResponse(
-        {"agent_dir": agent_dir, "advisor": advisor, "count": len(rows), "agents": rows}
-    )
+    return JSONResponse({"agent_dir": agent_dir, "advisor": advisor, "count": len(rows), "agents": rows})
 
 
 async def import_definitions(_request: Request) -> JSONResponse:

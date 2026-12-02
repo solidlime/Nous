@@ -138,9 +138,7 @@ async def test_import_is_idempotent(agent_dir: Path, data_root: Path, monkeypatc
         calls.append(persona)
         return {"status": "ok", "persona": persona, "status_code": 201}
 
-    monkeypatch.setattr(
-        "nous.api.http.routers.persona.persona_crud._do_create_persona", fake_create
-    )
+    monkeypatch.setattr("nous.api.http.routers.persona.persona_crud._do_create_persona", fake_create)
     settings = _settings(data_root)
     first = await reg.import_agents(settings, agent_dir)
     assert first.created == ["fixer", "oracle"]
@@ -152,9 +150,7 @@ async def test_import_is_idempotent(agent_dir: Path, data_root: Path, monkeypatc
         calls.append(persona)
         return {"error": "already exists", "status_code": 409}
 
-    monkeypatch.setattr(
-        "nous.api.http.routers.persona.persona_crud._do_create_persona", fake_exists
-    )
+    monkeypatch.setattr("nous.api.http.routers.persona.persona_crud._do_create_persona", fake_exists)
     second = await reg.import_agents(settings, agent_dir)
     assert second.created == []
     assert second.existed == ["fixer", "oracle"]
@@ -169,9 +165,7 @@ async def test_one_failure_does_not_stop_the_rest(
             raise RuntimeError("boom")
         return {"status": "ok", "status_code": 201}
 
-    monkeypatch.setattr(
-        "nous.api.http.routers.persona.persona_crud._do_create_persona", flaky
-    )
+    monkeypatch.setattr("nous.api.http.routers.persona.persona_crud._do_create_persona", flaky)
     summary = await reg.import_agents(_settings(data_root), agent_dir)
     assert [f.persona for f in summary.failed] == ["fixer"]
     assert summary.created == ["oracle"], "1 体の失敗で残りを捨てている"
@@ -189,9 +183,7 @@ async def test_existing_agent_yaml_is_never_overwritten(
     async def created(persona: str) -> dict:
         return {"status": "ok", "status_code": 201}
 
-    monkeypatch.setattr(
-        "nous.api.http.routers.persona.persona_crud._do_create_persona", created
-    )
+    monkeypatch.setattr("nous.api.http.routers.persona.persona_crud._do_create_persona", created)
     await reg.import_agents(_settings(data_root), agent_dir)
     assert "手で直した" in path.read_text(encoding="utf-8")
 

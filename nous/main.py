@@ -238,7 +238,7 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
         parts: list[str] = []
         # 内部ターンの接頭辞は既存の語彙を使う（idle タイマーを自分でリセットしない）。
         session_id = f"{ACTIVITY_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
-        async for sse in ChatService().chat(ctx, ctx.config, session_id, _inbox_prompt(row)):
+        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, _inbox_prompt(row)):
             if not sse.startswith("data: "):
                 continue
             try:

@@ -290,7 +290,7 @@ class ActivityWorker:
         try:
             parts: list[str] = []
             usage: dict[str, Any] | None = None
-            async for sse in ChatService().chat(
+            async for sse in ChatService().turn_events(
                 ctx, config, f"{ACTIVITY_SESSION_PREFIX}{now.strftime('%Y-%m-%d')}", prompt
             ):
                 if not sse.startswith("data: "):

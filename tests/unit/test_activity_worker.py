@@ -70,13 +70,18 @@ def chat(monkeypatch):
     state = {"text": json.dumps({"action": "nothing", "reason": "用がない"})}
 
     class _FakeChat:
-        async def chat(self, ctx, config, session_id, user_message, **_kw):
+        def turn_events(self, ctx, config, session_id, user_message, **_kw):
             from nous.application.chat.events import TextDeltaSSE
 
             state["session_id"] = session_id
             state["prompt"] = user_message
-            if state["text"]:
-                yield TextDeltaSSE(content=state["text"]).to_sse()
+            text = state["text"]
+
+            async def gen():
+                if text:
+                    yield TextDeltaSSE(content=text).to_sse()
+
+            return gen()
 
     monkeypatch.setattr(activity_worker, "ChatService", _FakeChat)
     return state
@@ -381,9 +386,12 @@ class TestChooseFailureIsLogged:
 
     def _patch_chat(self, monkeypatch, sse_lines: list[str]) -> None:
         class _FakeChat:
-            async def chat(self, *a, **kw):
-                for line in sse_lines:
-                    yield line
+            def turn_events(self, *a, **kw):
+                async def gen():
+                    for line in sse_lines:
+                        yield line
+
+                return gen()
 
         monkeypatch.setattr(activity_worker, "ChatService", _FakeChat)
 

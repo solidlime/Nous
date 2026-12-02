@@ -218,7 +218,10 @@ class ProactiveWorker:
 
     async def _deliberate(self, ctx: AppContext, idle_minutes: float, now: datetime) -> str:
         """判断用のターンを回して本文を集める（SSE は捨てる）。"""
-        session_config = ctx.config.session_config  # type: ignore[union-attr]
+        config = ctx.config
+        if config is None:
+            return ""
+        session_config = config.session_config
         prompt = (
             f"今 {now.strftime('%Y-%m-%d %H:%M')}。{int(idle_minutes)}分話していない。"
             "自分から話しかけるなら1〜2文で書け。話すことがなければ "
@@ -239,7 +242,7 @@ class ProactiveWorker:
             return ""
         try:
             parts: list[str] = []
-            async for sse in ChatService().chat(ctx, ctx.config, session_id, prompt):  # type: ignore[arg-type]
+            async for sse in ChatService().turn_events(ctx, config, session_id, prompt):
                 if not sse.startswith("data: "):
                     continue
                 try:

@@ -144,9 +144,7 @@ def _write_definition(settings: Settings, definition: PinnedDefinition) -> str |
     return None
 
 
-async def import_agents(
-    settings: Settings, agent_dir: str | Path | None = None
-) -> RegistrationSummary:
+async def import_agents(settings: Settings, agent_dir: str | Path | None = None) -> RegistrationSummary:
     """pi の定義を全部ペルソナにする。何度呼んでも同じ結果になる。
 
     ペルソナの作成そのものは ``_do_create_persona`` に委ねる（ディレクトリ作成・
@@ -176,9 +174,7 @@ async def import_agents(
                 logger.info("imported agent.yaml only (persona existed): %s", persona)
             summary.existed.append(persona)
         else:
-            summary.failed.append(
-                RegistrationResult(persona, "failed", str(result.get("error") or result))
-            )
+            summary.failed.append(RegistrationResult(persona, "failed", str(result.get("error") or result)))
     logger.info(
         "import_agents: created=%d existed=%d failed=%d",
         len(summary.created),

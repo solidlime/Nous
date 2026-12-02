@@ -43,7 +43,7 @@ class _Hub:
 class _Chat:
     """``ChatService`` の差し替え。SSE の列をそのまま流すだけ。"""
 
-    def chat(self, ctx, config, session_id, prompt):
+    def turn_events(self, ctx, config, session_id, prompt):
         _PROMPTS.append(prompt)
         events = list(_EVENTS)
 
