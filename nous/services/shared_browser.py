@@ -422,6 +422,14 @@ def _start_locked(lease_id: str, profile: str) -> dict[str, Any]:
     except (OSError, RuntimeError) as exc:
         return {"status": "error", "message": f"ブラウザを起こせない: {exc}"}
     pgid = os.getpgid(proc.pid)
+    # **先に台帳へ書く。** _kill_group は「台帳にある pgid だけ」を落とすので、
+    # 書く前に失敗すると、自分が起こしたばかりのブラウザを殺せない（実機で踏んだ:
+    # 「browser lease kill を拒否: pgid=1122（台帳に無い）」でプロセスが残り続ける）。
+    with _db() as conn:
+        conn.execute(
+            "UPDATE browser_leases SET pgid = ? WHERE lease_id = ? AND status = 'active'",
+            (pgid, lease_id),
+        )
     # 待受が上がるまで待つ。上がらなければ起動失敗として lease を返す。
     url = f"http://127.0.0.1:{port}"
     if not _wait_port(port, timeout=15.0):
@@ -429,8 +437,8 @@ def _start_locked(lease_id: str, profile: str) -> dict[str, Any]:
         return {"status": "error", "message": "ブラウザの CDP が待受にならない（15秒）"}
     with _db() as conn:
         updated = conn.execute(
-            "UPDATE browser_leases SET pgid = ?, cdp_url = ? WHERE lease_id = ? AND status = 'active'",
-            (pgid, url, lease_id),
+            "UPDATE browser_leases SET cdp_url = ? WHERE lease_id = ? AND status = 'active'",
+            (url, lease_id),
         )
     if updated.rowcount == 0:
         _kill_group(pgid)
