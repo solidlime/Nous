@@ -58,10 +58,14 @@ const DOCK = {
     { id: "dock-sessions", title: "セッション一覧" },
     { id: "dock-ftree", title: "ファイルツリー" },
   ],
-  center: [{ id: "dock-chat", title: "チャット" }],
+  center: [
+    { id: "dock-chat", title: "チャット" },
+    // 群像は「誰が誰に」を読ませるのが仕事なので、幅の要る中央列に置く。
+    // 右列（340px）だと 3 体でチップと宛先が折り返して初見で追えなかった。
+    { id: "dock-group", title: "群像" },
+  ],
   right: [
     { id: "dock-kanban", title: "カンバン" },
-    { id: "dock-group", title: "群像" },
     { id: "dock-approvals", title: "承認キュー" },
   ],
 };
@@ -106,7 +110,7 @@ function agentsPanel(persona) {
         },
         el("img", {
           class: "avatar-img",
-          src: `/static-next/assets/char-${id}.webp`,
+          src: `/static-next/assets/char-${faceFor(id)}.webp`,
           alt: id,
           loading: "lazy",
         }),
