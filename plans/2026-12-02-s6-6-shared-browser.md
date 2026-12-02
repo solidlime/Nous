@@ -88,3 +88,83 @@ lease の枠組み（actor / resource_key / timeout / crash 解放）は変え�
   lease 待ちの間はプロセスを起こさない）
 - `--no-sandbox` を許容することの明記。**これは G2 の②に対する例外**であり、
   「強い敵対境界ではない」（12.5.3 の分離と同じ位置づけ）と計画書に書く必要がある
+
+## 4. 到達点（2026-12-02 夜）
+
+### 4.1 G2 の判定
+
+**不合格（②が構造的に不可）**。ただし不合格の理由が「イメージの選択ミス」ではなく
+**ホストカーネルの制約**（user namespace 無効、`unshare -U` が `EINVAL`）なので、
+別のブラウザ実装に替えても同じ。したがって計画書 12.5.8 の不合格時の代替に従い
+**Playwright（isolated + storage-state）で続行**した。lease の枠組みは steel-browser
+前提のまま通用した（actor / resource_key / timeout / crash）。
+
+①amd64 固定タグ・④常駐依存・⑤メモリは全て可だったので、**ブラウザを共有する設計自体は
+成立する**。落ちたのは Chromium の sandbox だけであり、これは 12.5.3 が既に
+「強い敵対境界ではない」と位置づけている分離の話であって、lease の話ではない。
+
+### 4.2 作ったもの
+
+`nous/services/shared_browser.py`（722行）+ `tests/unit/test_shared_browser.py`（22ケース）。
+
+- 台帳 `<data_root>/runtime/browser_leases.sqlite`（`shared_sandbox` と同じ骨格）
+- `POST /shared/browser/lease/acquire|release`、`POST /shared/browser/cdp`、`GET /shared/browser/leases`
+- `resource_key = browser:<profile>`。**profile ごとに `user_data_dir` を分ける**ので、
+  cookie は跨がない（actor 識別が壊れない）
+- 実体は lease 取得時に `setsid` で起こし、pgid を台帳に載せる。待機中はプロセスを起こさない
+- 同時数は 1（`resource_key` の partial unique index で表現。`status='active'` のみ一意）
+
+認証（`_auth`）は sandbox-manager のトークン判定を再利用している。規則を二重に持たない。
+
+### 4.3 実機で測ったこと（テストスタック `nous-s6test-v2`、10/10 PASS）
+
+`scripts/g2_shared_browser_probe.py` をコンテナ内で実行:
+
+1. lease 取得 → Chromium 起動 → CDP で `Page.navigate` と cookie 書き込みまで通る
+2. 別 actor の acquire は `409 busy`
+3. lease 無しの `/shared/browser/cdp` は 403
+4. **timeout 解放**: sweeper が失効 lease を回収し、pgid が死に、次の actor が借りられる
+5. **クラッシュ解放**: ブラウザを `kill -9` しても sweeper が `active` を回収して次の actor が借りられる
+6. プロセスグループごと死ぬ（`kill -9` 後の `_alive(pgid)` が偽）
+7. `_await_exit` が実際に待つ（0.40 秒で確認）
+8. profile を分けた2つの lease は衝突しない
+9. 解放後も CDP に繋がらない（`_close_browser` が効いている）
+10. 参考: steel-browser の `--no-sandbox` 実測（表 1）
+
+### 4.4 実測で見つかった穴: pgid は名前空間を跨がない
+
+**これは推測ではなく、実測で踏んだ。** 台帳は sandbox-manager と nous で共有している
+（同じ `/data`）。nous 側でブラウザを起こすと nous の名前空間での pgid（例 1347）が
+台帳に載る。sandbox-manager の sweeper はそれを見て**自分の**名前空間の 1347 の生死を
+確かめ、居なければ「クラッシュ」と判定して lease を回収した。
+
+実測の出力:
+
+```text
+acq ok
+start ok None
+before release {'status': 'crashed', 'pgid': 1347, 'cdp_url': 'http://127.0.0.1:9222'}
+alive True
+```
+
+nous 側では `alive True` なのに、台帳の状態は既に `crashed`。**動いているブラウザの
+cookie が消える**（profile を消すため）。同時に、別の名前空間の同じ番号の無関係な
+プロセスグループを `_kill_group` が撃ち得る。
+
+修正:
+
+- 台帳に `pid_ns` 列（`/proc/self/ns/pid`）を足す。既存 DB には `ALTER TABLE` で後付け
+- `_expire_due` は**別の名前空間の行を生死判定しない**（期限だけ見て回収する）
+- `_kill_group` の入口 `_known_pgid` も名前空間を見る（殺す経路を1箇所で塞ぐ）
+- 回帰テスト `test_expire_skips_rows_from_another_pid_namespace`:
+  別名前空間の行に対して `_alive` も `_kill_group` も**呼ばれない**ことを assert
+
+**残る限界**: 台帳の行を書いた側の名前空間が消えた場合（コンテナ再作成）、その行は
+期限まで回収されない。`created_at` からの経過で諦める掃除は入れていない（誤爆の方が
+高くつくため）。期限は既定 900 秒なので、最悪でも 15 分で自然に消える。
+
+### 4.5 同時数
+
+初期 1（計画書 11章の保守的な設計値）。`resource_key` の partial unique index で
+構造的に保証しているので、2 本目を許すときは index を外すのではなく
+`resource_key` にスロット番号を含める（`browser:default#2`）。

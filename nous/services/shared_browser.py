@@ -64,11 +64,28 @@ CREATE TABLE IF NOT EXISTS browser_leases (
   released_at REAL,
   pgid INTEGER,
   cdp_url TEXT,
+  pid_ns TEXT,
   created_at REAL NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS browser_leases_active
   ON browser_leases(resource_key) WHERE status = 'active';
 """
+
+
+def _pid_ns() -> str:
+    """このプロセスの PID 名前空間の id。
+
+    **pgid は名前空間の中でしか意味を持たない。** 台帳は sandbox-manager と nous で
+    共有している（同じ /data）ので、A が起こしたブラウザの pgid=1347 を、B が自分の
+    1347 と誤認し得る。実測（#197）: nous 側で起こしたブラウザを sandbox-manager の
+    sweeper が卽「クラッシュ」と判定して回収した。台帳には起こした側の名前空間を書き、
+    違う名前空間の行は**プロセスの生死を判定しない**（存在確認も殺しもしない）。
+    """
+    try:
+        return os.readlink("/proc/self/ns/pid")
+    except OSError:
+        return ""
+
 
 _guard = threading.Lock()
 
@@ -94,7 +111,20 @@ def _db() -> sqlite3.Connection:
     conn = sqlite3.connect(path, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """既存の台帳に後から足した列を入れる。
+
+    ``CREATE TABLE IF NOT EXISTS`` は既存の表に列を足さない。#197 で ``pid_ns`` を
+    増やしたので、前に作られた台帳のままだと INSERT が ``no such column`` で落ちる。
+    """
+    cols = {row["name"] for row in conn.execute("PRAGMA table_info(browser_leases)")}
+    if "pid_ns" not in cols:
+        conn.execute("ALTER TABLE browser_leases ADD COLUMN pid_ns TEXT")
+        conn.commit()
 
 
 def _ttl(raw: float | None) -> float:
@@ -155,9 +185,9 @@ def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
         expires_at = now + ttl
         conn.execute(
             "INSERT INTO browser_leases"
-            " (lease_id, resource_key, profile, owner_id, generation, status, expires_at, created_at)"
-            " VALUES (?, ?, ?, ?, ?, 'active', ?, ?)",
-            (lease_id, resource_key, _profile(resource_key), actor, generation, expires_at, now),
+            " (lease_id, resource_key, profile, owner_id, generation, status, expires_at, pid_ns, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)",
+            (lease_id, resource_key, _profile(resource_key), actor, generation, expires_at, _pid_ns(), now),
         )
         conn.execute("COMMIT")
     return {
@@ -213,10 +243,17 @@ def _kill_group(pgid: int) -> None:
 
 
 def _known_pgid(pgid: int) -> bool:
-    """自分が起こして台帳に書いた pgid か。"""
+    """自分が起こして台帳に書いた pgid か。
+
+    **名前空間も見る。** 台帳は sandbox-manager と nous で共有しているが、pgid は
+    名前空間の中でしか意味を持たない。別の名前空間の行を「自分の 1347」と認めると、
+    無関係のプロセスグループを撃つ（#197 の実測で、nous 側のブラウザを
+    sandbox-manager の sweeper が回収した）。
+    """
+    mine = _pid_ns()
     with _db() as conn:
-        row = conn.execute("SELECT 1 FROM browser_leases WHERE pgid = ? LIMIT 1", (pgid,)).fetchone()
-    return row is not None
+        row = conn.execute("SELECT pid_ns FROM browser_leases WHERE pgid = ? LIMIT 1", (pgid,)).fetchone()
+    return row is not None and (not row["pid_ns"] or row["pid_ns"] == mine)
 
 
 def _pgid_of(lease_id: str) -> int | None:
@@ -411,21 +448,26 @@ def _expire_due(now: float | None = None) -> list[str]:
     moment = time.time() if now is None else now
     with _db() as conn:
         rows = conn.execute(
-            "SELECT lease_id, pgid, cdp_url, expires_at, status, created_at FROM browser_leases WHERE status = 'active'"
+            "SELECT lease_id, pgid, cdp_url, expires_at, status, created_at, pid_ns FROM browser_leases"
+            " WHERE status = 'active'"
         ).fetchall()
+    mine = _pid_ns()
     recovered: list[str] = []
     for row in rows:
         expired = float(row["expires_at"]) < moment
+        # 違う名前空間で起こされた行は、こちらの pgid と意味が違う。期限だけ見て回収し、
+        # プロセスの生死は判定しない（殺すと無関係のプロセスを撃つ）。
+        foreign = bool(row["pid_ns"]) and row["pid_ns"] != mine
         # pgid が NULL なのは「取得済みだがブラウザ起動中」。ここを即クラッシュと
         # みなすと、起動を待っている数秒の間に sweeper(5秒毎) が lease を回収し、
         # 起動し終えたブラウザが即座に殺される（実機の G2 で踏んだ）。
         # ただし**取得したまま /start に来ない**客（取得と起動の間で死んだ）は
         # 回収しないと TTL まで資源が遊ぶ。猶予を過ぎたら回収する。
         starting = row["pgid"] is None and (moment - float(row["created_at"])) < START_GRACE_SECONDS
-        crashed = (not starting) and (not _alive(row["pgid"]))
+        crashed = (not foreign) and (not starting) and (not _alive(row["pgid"]))
         if not (expired or crashed):
             continue
-        if row["pgid"]:
+        if row["pgid"] and not foreign:
             pgid = int(row["pgid"])
             # 回収も正常終了を先に試す（cookie を残す）。$\\it{待つ}$——\\
             # 直後に殺すと書き戻しが消え、同じ profile を借り直しても cookie が空になる

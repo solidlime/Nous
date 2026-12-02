@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import sqlite3
 import time
 from pathlib import Path
 
@@ -326,3 +327,61 @@ def test_release_waits_before_killing(data_root: Path, monkeypatch: pytest.Monke
 
     assert sb._release(lease["lease_id"]) is True
     assert calls == ["close"], "待たずに殺した（または殺さなかった）"
+
+
+# --------------------------------------------------- 名前空間を跨いだ台帳の誤認
+def test_expire_skips_rows_from_another_pid_namespace(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """別の名前空間で起こした行は「クラッシュ」と判定しない。
+
+    台帳は sandbox-manager と nous で共有している（同じ /data）が、**pgid は
+    名前空間の中でしか意味を持たない**。実測（#197）: nous 側で起こしたブラウザを
+    sandbox-manager の sweeper が即座に「クラッシュ」で回収し、cookie が消えた。
+    生きているプロセスを別の番号で判定すると、無関係のプロセスを殺し得る。
+    """
+    lease = sb._acquire("browser:herta", "herta", 1.0)  # 期限切れにして回収対象にする
+    with sb._db() as conn:
+        conn.execute(
+            "UPDATE browser_leases SET pgid = ?, pid_ns = 'other-namespace' WHERE lease_id = ?",
+            (os.getpid(), lease["lease_id"]),
+        )
+
+    calls: list[str] = []
+    monkeypatch.setattr(sb, "_close_browser", lambda url: calls.append("close") or True)
+    monkeypatch.setattr(sb, "_kill_group", lambda pgid: calls.append("kill"))
+    monkeypatch.setattr(sb, "_alive", lambda pgid: calls.append("alive") or True)
+
+    recovered = sb._expire_due(now=time.time() + 10)
+    assert recovered == [lease["lease_id"]], "期限切れの回収そのものは行う"
+    assert "alive" not in calls, "別の名前空間の pgid を生死判定した"
+    assert "kill" not in calls, "別の名前空間の pgid を殺した"
+
+
+def test_migrate_adds_pid_ns_to_an_existing_ledger(data_root: Path) -> None:
+    """#197 以前に作られた台帳にも `pid_ns` が後付けされる。
+
+    `CREATE TABLE IF NOT EXISTS` は既存の表に列を足さない。後付けが無いと
+    acquire の INSERT が `no such column: pid_ns` で落ちる（旧台帳を持つ本番で
+    いきなり 500 になる）。
+    """
+    path = sb._db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = sqlite3.connect(path)
+    old.execute(
+        "CREATE TABLE browser_leases (lease_id TEXT PRIMARY KEY, resource_key TEXT NOT NULL,"
+        " profile TEXT NOT NULL, owner_id TEXT NOT NULL, generation INTEGER NOT NULL,"
+        " status TEXT NOT NULL, expires_at REAL NOT NULL, released_at REAL, pgid INTEGER,"
+        " cdp_url TEXT, created_at REAL NOT NULL)"
+    )
+    old.execute(
+        "INSERT INTO browser_leases VALUES ('old','browser:default','default','herta',1,'released',0,0,NULL,NULL,0)"
+    )
+    old.commit()
+    old.close()
+
+    lease = sb._acquire("browser:default", "herta", 60.0)  # 後付けが無ければ落ちる
+    assert lease["status"] == "ok"
+    with sb._db() as conn:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(browser_leases)")}
+        ns = conn.execute("SELECT pid_ns FROM browser_leases WHERE lease_id = ?", (lease["lease_id"],)).fetchone()
+    assert "pid_ns" in cols
+    assert ns["pid_ns"], "新規の行には名前空間が入る"
