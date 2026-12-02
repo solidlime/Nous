@@ -71,6 +71,10 @@ class SessionConfig(BaseModel):
     retrieval_fragment_penalty: float = Field(
         default=0.1, description="低 importance（0.35 未満）の断片記憶を減点する量（0で無効）。"
     )
+    retrieval_drop_state_markers: bool = Field(
+        default=True,
+        description="mental_state:/physical_state: の一時状態記憶を想起候補から外す（現在値は別経路で注入する）。",
+    )
     # graph 信号（entity match + PPR spreading activation）の複合スコア加算上限。
     # 0 で無効化（H6 修正のロールバック）。
     retrieval_graph_boost_weight: float = Field(

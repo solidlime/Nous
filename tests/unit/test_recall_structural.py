@@ -148,3 +148,38 @@ class TestSearchMemoriesReorder:
         config = ChatConfig(retrieval_structural_weight=0.0, retrieval_fragment_penalty=0.0)
         _f, _d, mems = await _search_memories(ctx, "覚えてること話して", None, config, top_k=2)
         assert [m.key for m in mems] == ["frag", "plain"]
+
+
+class TestStateMarkersDoNotFlood:
+    """``mental_state:`` 等の一時状態マーカーが想起の上位を占有しない。
+
+    実データ（本番 herta 2,329件）で「私のことどう思ってるの」に対し top8 が
+    全部 mental_state になった。内容が似通うのでベクトル類似で上に来るが、
+    想起に値するのは中身（何があったか）であって、その瞬間の状態ではない。
+    現在の心境は context_loader が別経路で注入する。
+    """
+
+    def _hits(self) -> list[SearchResult]:
+        marker = _mem("marker", importance=0.6)
+        marker.content = "mental_state: 照れと興奮で少し混乱している"
+        real = _mem("real", importance=0.9)
+        real.content = "らうらうと夜の約束を交わした"
+        return [
+            SearchResult(memory=marker, score=0.88, source="hybrid", cosine=0.88),
+            SearchResult(memory=real, score=0.80, source="hybrid", cosine=0.80),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_state_marker_dropped_from_candidates(self):
+        """マーカーは候補から外れる（実測: 候補17件中16件がマーカーだった）。"""
+        ctx = _ctx(self._hits(), task_tags=[])
+        _f, _d, mems = await _search_memories(ctx, "私のことどう思ってるの", None, ChatConfig(), top_k=2)
+        assert [m.key for m in mems] == ["real"]
+
+    @pytest.mark.asyncio
+    async def test_switch_off_keeps_old_order(self):
+        """設定で外せる（旧挙動に戻せる）。"""
+        ctx = _ctx(self._hits(), task_tags=[])
+        config = ChatConfig(retrieval_drop_state_markers=False)
+        _f, _d, mems = await _search_memories(ctx, "私のことどう思ってるの", None, config, top_k=2)
+        assert [m.key for m in mems] == ["marker", "real"]

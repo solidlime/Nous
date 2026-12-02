@@ -93,6 +93,17 @@ def _task_project_tags(ctx: AppContext) -> set[str]:
         return set()
 
 
+# 想起に混ぜると邪魔になる「その瞬間の状態」の内部マーカー。内容が似通うため
+# ベクトル類似で上位を占有しやすい（本番 herta 2,329件で mental_state 212・
+# physical_state 165。「私のことどう思ってるの」に対し候補 17 件中 16 件がこれだった）。
+# 現在値は context_loader が別経路で渡すので、想起からは外すのが正しい。
+_STATE_MARKER_PREFIXES = ("mental_state:", "physical_state:")
+
+
+def _is_state_marker(content: str) -> bool:
+    return content.lstrip().startswith(_STATE_MARKER_PREFIXES)
+
+
 def _passes_min_score(item, min_score: float | None) -> bool:
     """スコアが閾値以上か。スコアを持たない記憶（None / 欠損）は後方互換のため残す。"""
     if not min_score:
@@ -207,11 +218,14 @@ async def _search_memories(
     # VALID_SOURCE_TYPES に存在しない値で、実データでは一度も発火しなかった。
     structural_w = float(getattr(config, "retrieval_structural_weight", 0.15))
     fragment_penalty = float(getattr(config, "retrieval_fragment_penalty", 0.1))
+    drop_state_markers = bool(getattr(config, "retrieval_drop_state_markers", True))
     peer = getattr(ctx, "user_id", None)
     project_tags = _task_project_tags(ctx)
     now = get_now()
     ranked: list[tuple[float, float, SearchResult]] = []
     for r in best.values():
+        if drop_state_markers and _is_state_marker(r.memory.content or ""):
+            continue
         structural = _structural_score(r.memory, peer=peer, project_tags=project_tags, now=now)
         adjusted = r.score + structural_w * structural
         if float(getattr(r.memory, "importance", 0.5) or 0.0) < 0.35:
