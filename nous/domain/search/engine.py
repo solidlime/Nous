@@ -15,26 +15,47 @@ from __future__ import annotations
 import asyncio
 import re
 import threading
-import time
 from collections import OrderedDict
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Protocol
+from dataclasses import replace
+from typing import TYPE_CHECKING
 
-from nous.domain.memory import wiring_events
 from nous.domain.memory.felt import felt_match
+from nous.domain.search.cache import (  # noqa: F401  (再輸出: 呼び出し側とテストの経路維持)
+    _CACHE_MAX,
+    _CACHE_TTL_S,
+    _cache_get,
+    _cache_put,
+    _query_cache,
+    _query_lock,
+    invalidate_query_cache,
+)
+from nous.domain.search.decision import (  # noqa: F401  (再輸出: _BYPASS_WARN_MAX)
+    _BYPASS_WARN_MAX,
+    DecisionMixin,
+)
+from nous.domain.search.filters import FilterMixin
+from nous.domain.search.graph import GraphMixin
+from nous.domain.search.models import (  # noqa: F401  (再輸出: 21 箇所の import 経路維持)
+    ContentEncoder,
+    SearchQuery,
+    SearchResult,
+)
+from nous.domain.search.scoring import (
+    _DECISION_TIME_FLOOR,  # noqa: F401  (再輸出)
+    _dedupe_keep_best,
+    _effective_time_weight,
+    _query_terms,
+    final_rank_key,
+)
 from nous.domain.search.token_kind_gate import (
-    DEFAULT_INJECTION_MAX_BM25,
-    bar_for_tokens,
     passes_bm25_bar,
 )
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import (
-    compute_decision_time_decay,
     compute_recency_decay,
     get_now,
     parse_date_range,
 )
-from nous.domain.value_objects import normalize_emotion
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -44,7 +65,6 @@ if TYPE_CHECKING:
 
     from nous.domain.memory.entities import Memory
     from nous.domain.search.judge import DecisionJudge
-    from nous.domain.search.policy import RankPolicy
     from nous.domain.search.ranker import ResultRanker
     from nous.domain.search.strategies import (
         KeywordSearchStrategy,
@@ -53,73 +73,15 @@ if TYPE_CHECKING:
     from nous.domain.shared.errors import SearchError
     from nous.infrastructure.sqlite.mot_thoughts import MotThought
 
-    class ContentEncoder(Protocol):
-        """ランクポリシー段が使う埋め込み器の最小契約（EmbeddingModel と構造互換）。"""
-
-        async def async_encode_batch(self, texts: list[str], *, is_query: bool = False) -> np.ndarray: ...
-
-        # 判定 meta の sim_model（どの encoder のベクトルで測った cosine か）に使う。
-        # 偽 encoder / fail-open 経路では生えないので getattr で取る。
-        model_name: str
-
 
 from nous.infrastructure.logging.structured import get_logger
 
 logger = get_logger(__name__)
 
 # Query result cache: key -> (monotonic timestamp, results). TTL-only invalidation.
-_CACHE_TTL_S = 30.0
-_CACHE_MAX = 256
-
-# decision_bypass の warn 集約で覚えておく相関 ID の上限（LRU）。
-_BYPASS_WARN_MAX = 256
-# 判定ゲート**通過後**の時間減衰に持たせる下限。順位付けにだけ効かせるので、
-# 古い記憶が並べ替えだけで top_k から落ちる事故を防ぐ（最大 1/_DECISION_TIME_FLOOR 倍までしか沈めない）。
-_DECISION_TIME_FLOOR = 0.5
 # FTS OR fallback（設計書 or_fallback_design.md §2d）: AND プールがこの件数未満なら
 # OR で 1 回だけ追加探する。config 化は YAGNI。
 FTS_OR_FALLBACK_MIN = 3
-
-
-def _query_terms(text: str, limit: int = 8) -> list[str]:
-    """クエリの実質語（2 文字以上、重複除去、最大 limit 件）を返す。
-
-    rank_policy の被覆率項用。日本語は空白区切りが無いので、記号区切りで
-    分割できた語だけで評価する（無理な分解はしない）。
-    """
-    raw: list[str] = []
-    buf: list[str] = []
-    for ch in text:
-        if ch.isalnum():
-            buf.append(ch)
-        else:
-            if buf:
-                raw.append("".join(buf))
-                buf = []
-    if buf:
-        raw.append("".join(buf))
-    terms: list[str] = []
-    for word in raw:
-        lowered = word.lower()
-        if len(lowered) >= 2 and lowered not in terms:
-            terms.append(lowered)
-        if len(terms) >= limit:
-            break
-    return terms
-
-
-def _effective_time_weight(created_at: datetime | None) -> float:
-    """表示と順位付けで同じ実効値を返す（floor の二重管理を避ける）。"""
-    return max(_DECISION_TIME_FLOOR, compute_decision_time_decay(created_at))
-
-
-def final_rank_key(score: float, time_weight: float | None) -> float:
-    """engine の最終順位キー（``score * time_weight``）。
-
-    順位式をここ一箇所に置く。呼び手（engine のソート、``/api/search`` の
-    project ブースト後の並べ替え）が式を写すと、片方だけ直して無言で乖離する。
-    """
-    return score * (time_weight or 1.0)
 
 
 def _merge_fts_groups(
@@ -138,117 +100,13 @@ def _merge_fts_groups(
     return sorted(merged.values(), key=lambda x: x[1], reverse=True)
 
 
-_query_cache: dict[tuple, tuple[float, list[SearchResult]]] = {}
-_query_lock = threading.Lock()
+class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
+    """Orchestrates search strategies and produces ranked results.
 
-
-def _cache_get(key: tuple) -> list[SearchResult] | None:
-    """Return a shallow copy of cached results if fresh, else None."""
-    with _query_lock:
-        entry = _query_cache.get(key)
-        if entry is None:
-            return None
-        ts, results = entry
-        if time.monotonic() - ts > _CACHE_TTL_S:
-            _query_cache.pop(key, None)
-            return None
-    return [r for r in results]
-
-
-def _cache_put(key: tuple, results: list[SearchResult]) -> None:
-    """Store results under key, dropping all entries when at capacity."""
-    with _query_lock:
-        if len(_query_cache) >= _CACHE_MAX:
-            _query_cache.clear()
-        _query_cache[key] = (time.monotonic(), list(results))
-
-
-def invalidate_query_cache() -> None:
-    """Drop all cached query results (called on memory writes via event bus)."""
-    with _query_lock:
-        _query_cache.clear()
-
-
-@dataclass
-class SearchQuery:
-    """Search query parameters."""
-
-    text: str
-    mode: str = "hybrid"
-    top_k: int = 5
-    tags: list[str] | None = None
-    date_range: str | None = None
-    min_importance: float | None = None
-    emotion: str | None = None
-    importance_weight: float = 0.0
-    # 0.05: RRFRanker の**相対乗数**（タイブレーク方式）の重み。関連度が近い候補間で
-    # のみ新しさが順位を決める（multiplier 1.0..1.05）。HTTP/MCP 両経路で同一既定。
-    # MCP 側の単一定数は nous/api/mcp/_tools_memory.py:MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT。
-    recency_weight: float = 0.05
-    lifecycle_status: str | None = "active"
-    vector_weight: float = 1.0  # RRF weight for vector/semantic signal
-    # RRF weight for keyword (FTS5 + plain) signal. 0.5→1.0 に引き上げ（欠陥B）:
-    # semantic が 2 倍だと正解語がコーパスに存在しても keyword 候補が上位に来ない。
-    keyword_weight: float = 1.0
-    similarity_threshold: float = 0.85  # cosine similarity flag threshold
-    valid_at: datetime | None = None  # Only return memories valid at this timestamp
-    kind: str | None = None  # episodic / semantic / procedural / prospective
-    sort: str | None = None  # "updated_at" 指定時は updated_at 降順
-    # 真の recall 経路（chat）専用の最終スコア段。None なら従来の RRF/減衰段で完結。
-    # frozen で hashable な RankPolicy をそのままキャッシュキー要素に使う。
-    rank_policy: RankPolicy | None = None
-    # Jev 型判定ゲート / multi-hop 検索 (#011)。decision_enabled=False のとき gate は
-    # 完全 no-op（現行挙動を変えない）。rank_policy 同様 cache キー要素。request_id は
-    # イベント相関専用でキャッシュキーには含めない。
-    decision_enabled: bool = False
-    decision_model: str | None = None
-    decision_threshold: float = 0.55
-    max_hops: int = 1
-    request_id: str | None = None
-    # 発話単位の相関 ID（連鎖の境界は kind ではなくこの変わり目）。request_id と同じく
-    # イベント相関専用でキャッシュキーには含めない。
-    turn_id: str | None = None
-    # 判定ゲート通過後の並べ替えに掛ける時間減衰の重み（0.0 = 無効 = 既存挙動と完全一致）。
-    # 採否（jev >= threshold）には混ぜない — 順位付けのみ。
-    decision_time_weight: float = 0.0
-
-
-@dataclass
-class SearchResult:
-    """A single search result with score and source info."""
-
-    memory: Memory
-    score: float
-    source: str  # "semantic" | "keyword" | "fts" | "hybrid"
-    similarity_flag: bool = False  # True when cosine_similarity >= threshold
-    cosine: float | None = None  # rank_policy 適用時の生コサイン（clamp なし）
-    graph_boost: float | None = None  # rank_policy 適用時の graph 寄与（entity + PPR/SA、debug 可視性）
-    lexical_score: float | None = None  # rank_policy 適用時に使う 0-1 の語一致スコア。keyword/fts 由来のみ非 None
-    jev: float | None = None  # 判定ゲートが使った judge 確率（生値併記用。ゲート前に参照したら None）
-    time_weight: float | None = None  # gate 後ソートに使った時間重み（floor 適用後。無効時は None）
-
-
-def _dedupe_keep_best(results: list[SearchResult]) -> list[SearchResult]:
-    """key で dedup し高スコアを残す（スコア降順）。
-
-    keyword と fts が同一 key を別 SearchResult として持ち得るため、
-    生き残り（高スコア側）の ``lexical_score`` は両者の最大値を統合して保持する。
+    ``DecisionMixin`` と ``FilterMixin`` は S4 #206 で切り出した部分。``self`` を
+    共有するので状態の受け渡しは無く、``SearchEngine._filter_by_*`` も従来どおり
+    解決する（MRO 経由）。
     """
-    seen: dict[str, SearchResult] = {}
-    for r in results:
-        prev = seen.get(r.memory.key)
-        if prev is None:
-            seen[r.memory.key] = r
-            continue
-        keep = r if r.score > prev.score else prev
-        if prev.lexical_score is not None or r.lexical_score is not None:
-            keep.lexical_score = max(prev.lexical_score or 0.0, r.lexical_score or 0.0)
-        seen[keep.memory.key] = keep
-    return sorted(seen.values(), key=lambda x: x.score, reverse=True)
-
-
-class SearchEngine:
-    """Orchestrates search strategies and produces ranked results."""
 
     def __init__(
         self,
@@ -434,216 +292,6 @@ class SearchEngine:
                     r.time_weight = _effective_time_weight(r.memory.created_at)
                 filtered.sort(key=lambda r: final_rank_key(r.score, r.time_weight), reverse=True)
         return filtered[: query.top_k], sufficiency
-
-    async def _apply_decision_gate(
-        self,
-        candidates: list[SearchResult],
-        query: SearchQuery,
-        hop: int = 1,
-    ) -> tuple[list[SearchResult], float]:
-        """Jev 型判定ゲート: judge の確率 >= threshold の候補のみ残す。
-
-        judge 不在 / 失敗（None）は全採用で続行（fail-open、never blocks the
-        caller）。decision_pass / decision_reject を emit（try/except 折り）。
-        """
-        if not candidates:
-            self._emit_decision_bypass("no_candidates", query, hop)
-            return candidates, 1.0
-        if self._decision_judge is None:
-            self._emit_decision_bypass("judge_unavailable", query, hop)
-            return candidates, 1.0
-        payload = [{"key": r.memory.key, "content": r.memory.content or ""} for r in candidates]
-        verdict = await self._decision_judge.judge(query.text, payload, model=query.decision_model)
-        if verdict is None:
-            self._emit_decision_bypass("parse_failed", query, hop)
-            return candidates, 1.0
-        kept: list[SearchResult] = []
-        for r in candidates:
-            prob = verdict.probability(r.memory.key)
-            # 観測 carry は gate 内で可（ルアン・メェイ裁定 10b で許容）。gate 内で許されるのは
-            # (1) 観測値 carry (2) emit 呼び出し の 2 種のみ。kept の選別基準・しきい値比較・
-            # fail-open 分岐には触らない。削除すると生値併記が消えるので残すこと。
-            r.jev = prob  # 生値併記用（表示のみ。採否は prob >= threshold で決まる）
-            self._emit_decision(prob >= query.decision_threshold, r.memory.key, prob, query, hop, result=r)
-            if prob >= query.decision_threshold:
-                kept.append(r)
-        return kept, verdict.sufficiency
-
-    def _emit_decision_bypass(self, reason: str, query: SearchQuery, hop: int) -> None:
-        """fail-open で judge を通さなかった事実を残す（沈黙する事故の防止）。
-
-        warn は相関 ID 単位で初回のみ。並行 2 クエリ（同一 turn）の 2 本目以降は
-        debug に降格する。相関 ID が無い ad-hoc 経路は従来どおり毎回 warning する。
-        """
-        correlation = query.turn_id or query.request_id
-        count = 0
-        if correlation:
-            with self._bypass_warn_lock:
-                count = self._bypass_warned.get(correlation, 0) + 1
-                self._bypass_warned[correlation] = count
-                self._bypass_warned.move_to_end(correlation)
-                while len(self._bypass_warned) > _BYPASS_WARN_MAX:
-                    self._bypass_warned.popitem(last=False)
-        if count <= 1:
-            logger.warning("decision gate bypassed (%s): %s", reason, query.text[:80])
-        else:
-            logger.debug("decision gate bypassed (%s, count=%d): %s", reason, count, query.text[:80])
-        try:
-            wiring_events.emit(
-                "decision_bypass",
-                meta={
-                    "persona": self._persona_name(),
-                    "reason": reason,
-                    "hop": hop,
-                    "request_id": query.request_id,
-                    "turn_id": query.turn_id,
-                    "bypass_count": count,
-                },
-            )
-        except Exception:
-            logger.debug("wiring decision bypass emit failed", exc_info=True)
-
-    def _emit_decision(
-        self,
-        passed: bool,
-        key: str,
-        prob: float,
-        query: SearchQuery,
-        hop: int,
-        result: SearchResult | None = None,
-    ) -> None:
-        try:
-            meta: dict[str, object] = {
-                "persona": self._persona_name(),
-                "hop": hop,
-                "request_id": query.request_id,
-                "turn_id": query.turn_id,
-                "threshold": query.decision_threshold,
-                # 生値併記: 積だけでは「なぜ差が出たか」を復元できない。
-                "jev": prob,
-            }
-            if result is not None:
-                # keyword/fts 由来の cosine は None（未計測）。0 と混同させない。
-                meta["cosine"] = result.cosine
-                # cosine は Qdrant の Distance.COSINE。保証できるのはクエリ側 encoder 名だけ
-                # （移行中に stored vector が旧 encoder なら真の作成モデルは混合）。
-                enc = self._embedding_provider() if self._embedding_provider is not None else None
-                meta["sim_model"] = getattr(enc, "model_name", None)
-                if query.decision_time_weight > 0.0:
-                    # UI の time xN は「score に掛かった倍率」なので floor 後の実効値を出す。
-                    meta["time_weight"] = _effective_time_weight(result.memory.created_at)
-            wiring_events.emit(
-                "decision_pass" if passed else "decision_reject",
-                source=key,
-                weight=prob,
-                meta=meta,
-            )
-        except Exception:
-            logger.debug("wiring decision emit failed", exc_info=True)
-
-    def _emit_hop(
-        self, kind: str, hop: int, query: SearchQuery, *, reason: str | None = None, weight: float = 0.0
-    ) -> None:
-        try:
-            meta: dict[str, object] = {
-                "persona": self._persona_name(),
-                "hop": hop,
-                "request_id": query.request_id,
-                "turn_id": query.turn_id,
-            }
-            if reason is not None:
-                meta["reason"] = reason
-            wiring_events.emit(kind, weight=weight, meta=meta)
-        except Exception:
-            logger.debug("wiring hop emit failed", exc_info=True)
-
-    def _emit_propagate(
-        self,
-        new_keys: list[str],
-        accumulated: dict[str, SearchResult],
-        clues: list[SearchResult],
-        query: SearchQuery,
-        hop: int,
-    ) -> None:
-        """リンク伝搬ではなくクエリ媒介の拡散: 前 hop の採用記憶を手がかりにした新規獲得。
-
-        新規キー 1 件につき 1 件だけ emit（ペア全数は出さない）。source は
-        手がかり記憶（タグ重複最大、同点なら top-1）、根拠を via に残す。
-        """
-        if not clues:
-            return
-        top = clues[0].memory.key
-        for key in new_keys:
-            target = accumulated.get(key)
-            if target is None:
-                continue
-            tags = set(target.memory.tags or [])
-            source = top
-            best_overlap = -1
-            for clue in clues:
-                overlap = len(tags & set(clue.memory.tags or []))
-                if overlap > best_overlap:
-                    best_overlap = overlap
-                    source = clue.memory.key
-            try:
-                wiring_events.emit(
-                    "propagate",
-                    source=source,
-                    target=key,
-                    weight=target.score,
-                    meta={
-                        "persona": self._persona_name(),
-                        "hop": hop,
-                        "request_id": query.request_id,
-                        "turn_id": query.turn_id,
-                        "via": [source],
-                    },
-                )
-            except Exception:
-                logger.debug("wiring propagate emit failed", exc_info=True)
-
-    def _emit_converge(self, final: list[SearchResult], query: SearchQuery, *, hop: int, reason: str) -> None:
-        """探索の終端で「出力への確定」を 1 件ずつ emit（source = 各出力キー、target = 主座）。
-
-        reason は hop_stop と同じ語彙（sufficiency / max_hops / no_progress / no_candidates）。
-        """
-        if not final:
-            return
-        hub = final[0].memory.key
-        for r in final:
-            try:
-                wiring_events.emit(
-                    "converge",
-                    source=r.memory.key,
-                    target=hub,
-                    weight=r.score,
-                    meta={
-                        "persona": self._persona_name(),
-                        "hop": hop,
-                        "request_id": query.request_id,
-                        "turn_id": query.turn_id,
-                        "reason": reason,
-                    },
-                )
-            except Exception:
-                logger.debug("wiring converge emit failed", exc_info=True)
-
-    def _persona_name(self) -> str:
-        return self._semantic.persona if self._semantic is not None else "default"
-
-    @staticmethod
-    def _synth_next_query(query: SearchQuery, kept: list[SearchResult]) -> str:
-        """採用候補（上位3件）の tags + content 抜粋から次 hop のクエリを合成する。
-
-        追加の LLM 呼び出しはしない（Jev 方式の multi-hop 近似）。
-        """
-        fragments = [query.text]
-        for r in kept[:3]:
-            if r.memory.content:
-                fragments.append(r.memory.content[:100])
-            if r.memory.tags:
-                fragments.append(" ".join(r.memory.tags[:5]))
-        return "\n".join(f for f in fragments if f.strip())
 
     async def _retrieve_candidates(
         self,
@@ -835,115 +483,6 @@ class SearchEngine:
         ranked.sort(key=lambda r: r.score, reverse=True)
         return ranked
 
-    @staticmethod
-    def _filter_by_lifecycle(results: list[SearchResult], lifecycle_status: str) -> list[SearchResult]:
-        """lifecycle の完全一致で絞る（既定の検索は ``active`` のみ）。
-
-        archived は decay の忘却や wiki 編纂による吸収で「意図的に沈めた」状態なので、
-        既定（``SearchQuery.lifecycle_status="active"``）からは落とす。内部 API から
-        明示的に ``archived`` を渡せば従来どおり引ける（MCP / REST には導線が無い）。
-        ``"tombstoned"`` は ``_filter_out_tombstoned`` が先に全滅させるため到達しない。
-        """
-        return [r for r in results if getattr(r.memory, "lifecycle_status", "active") == lifecycle_status]
-
-    @staticmethod
-    def _filter_out_tombstoned(results: list[SearchResult]) -> list[SearchResult]:
-        """Drop logically deleted memories (tombstone is user-delete only, never recalled)."""
-        return [r for r in results if getattr(r.memory, "lifecycle_status", "active") != "tombstoned"]
-
-    @staticmethod
-    def _filter_by_min_importance(
-        results: list[SearchResult],
-        min_importance: float | None,
-    ) -> list[SearchResult]:
-        """重要度の下限で絞る（未指定なら素通し）。"""
-        if min_importance is None:
-            return results
-        return [r for r in results if r.memory.importance >= min_importance]
-
-    @staticmethod
-    def _filter_by_emotion(
-        results: list[SearchResult],
-        emotion: str | None,
-    ) -> list[SearchResult]:
-        """Post-filter results by emotion using normalized comparison."""
-        if emotion is None:
-            return results
-        target = normalize_emotion(emotion)
-        return [r for r in results if normalize_emotion(r.memory.emotion) == target]
-
-    @staticmethod
-    def _filter_by_kind(
-        results: list[SearchResult],
-        kind: str | None,
-    ) -> list[SearchResult]:
-        """Post-filter results by memory kind."""
-        if kind is None:
-            return results
-        from nous.domain.memory.entities import VALID_KINDS
-
-        if kind not in VALID_KINDS:
-            return []
-        return [r for r in results if r.memory.kind == kind]
-
-    @staticmethod
-    def _filter_by_tags(
-        results: list[SearchResult],
-        tags: list[str] | None,
-    ) -> list[SearchResult]:
-        """Post-filter results to only keep memories containing ALL specified tags."""
-        if not tags:
-            return results
-        required = set(tags)
-        return [r for r in results if required.issubset(set(r.memory.tags))]
-
-    @staticmethod
-    def _filter_by_valid_at(
-        results: list[SearchResult],
-        valid_at: datetime,
-    ) -> list[SearchResult]:
-        """Post-filter results to only include memories valid at the given timestamp.
-
-        A memory is valid at ``valid_at`` if:
-        - ``valid_from`` is None OR ``valid_from <= valid_at``
-        - ``valid_until`` is None OR ``valid_until > valid_at``
-
-        Non-datetime values (e.g. test doubles) are treated as unconstrained.
-        """
-        from datetime import datetime
-
-        def _includes(r: SearchResult) -> bool:
-            valid_from = r.memory.valid_from
-            valid_until = r.memory.valid_until
-            if valid_from is not None and not isinstance(valid_from, datetime):
-                valid_from = None
-            if valid_until is not None and not isinstance(valid_until, datetime):
-                valid_until = None
-            return (valid_from is None or valid_from <= valid_at) and (valid_until is None or valid_until > valid_at)
-
-        return [r for r in results if _includes(r)]
-
-    @staticmethod
-    def _to_search_results(
-        pairs: list[tuple[Memory, float]],
-        source: str,
-    ) -> list[SearchResult]:
-        """Convert (Memory, score) tuples from strategies into SearchResult objects.
-
-        ``semantic`` の score は qdrant の cosine（Distance.COSINE）なので、
-        ``cosine`` に carry して rank_policy 段の再 encode を省略する。
-        """
-        return [
-            SearchResult(
-                memory=m,
-                score=s,
-                source=source,
-                cosine=s if source == "semantic" else None,
-                lexical_score=s if source in ("keyword", "fts") else None,
-            )
-            for m, s in pairs
-        ]
-
     def _keyword_search(
         self, query: SearchQuery, date_from=None, date_to=None
     ) -> Result[list[SearchResult], SearchError]:
@@ -1107,179 +646,6 @@ class SearchEngine:
 
         # truncation しない: 件数は _finalize（post-filter → top_k）で決まる
         return Success(deduped)
-
-    def _resolved_rerank_enabled(self) -> bool:
-        """rerank 段の有効/無効（構築時上書き優先、既定は Settings の呼び出し時読み）。"""
-        if self._rerank_enabled is not None:
-            return self._rerank_enabled
-        try:
-            from nous.config.settings import get_settings  # noqa: PLC0415 — domain→config の遅延 import
-
-            return get_settings().search.rerank_enabled
-        except Exception:
-            return False
-
-    def _resolved_injection_max_bm25(self) -> dict[str, float]:
-        """bm25 バー（構築時上書き優先、既定は Settings の呼び出し時読み）。"""
-        if self._injection_max_bm25 is not None:
-            return self._injection_max_bm25
-        try:
-            from nous.config.settings import get_settings  # noqa: PLC0415 — domain→config の遅延 import
-
-            return get_settings().search.injection_max_bm25
-        except Exception:
-            return DEFAULT_INJECTION_MAX_BM25
-
-    def _or_fallback_bm25_bar(self, query_text: str) -> float | None:
-        """OR-fallback に適用する bm25 バー（正の大きさ）。mixed/未設定は None。"""
-        bars = self._resolved_injection_max_bm25()
-        if not bars:
-            return None
-        from nous.infrastructure.sqlite import fts_tokenize  # noqa: PLC0415 — Sudachi は lazy
-
-        tokens = [t for t in fts_tokenize.tokenize_for_fts(query_text).split() if t]
-        return bar_for_tokens(tokens, bars)
-
-    def _entity_linked_memory_keys(self, query: SearchQuery) -> set[str]:
-        """query text の entity に紐づく memory key 集合（entity boost の共有部品）。
-
-        ``_apply_entity_boost``（従来経路）と ``_compute_graph_signal``（rank_policy 経路）
-        の双方から使い、挙動を一致させる。
-        """
-        if self._entity_service is None:
-            return set()
-        query_entity_ids: set[str] = set()
-        try:
-            extracted = self._entity_service.extractor.extract(query.text)
-            for name, _ in extracted:
-                eid = name.lower().strip()
-                if eid:
-                    query_entity_ids.add(eid)
-        except Exception:
-            logger.debug("entity extraction failed for query: %s", query.text, exc_info=True)
-            return set()
-        if not query_entity_ids:
-            return set()
-        entity_linked_keys: set[str] = set()
-        for eid in query_entity_ids:
-            mem_keys_result = self._entity_service.find_related_memories(eid, limit=20)
-            if isinstance(mem_keys_result, Success):
-                entity_linked_keys.update(mem_keys_result.value)
-        return entity_linked_keys
-
-    def _apply_entity_boost(self, query: SearchQuery, deduped: list[SearchResult]) -> None:
-        """Boost results whose memory keys are linked to entities in the query text."""
-        if self._entity_service is None:
-            return
-        entity_linked_keys = self._entity_linked_memory_keys(query)
-        # Boost results that match entity-linked memories
-        if entity_linked_keys:
-            for r in deduped:
-                if r.memory.key in entity_linked_keys:
-                    r.score += 0.1
-            deduped.sort(key=lambda x: x.score, reverse=True)
-
-    def _spreading_activation_scores(self, seed_keys: list[str], request_id: str | None = None) -> dict[str, float]:
-        """seed から PPR/SA を伝播した activation 分布（spreading activation の共有部品）。
-
-        ``request_id`` は ppr_hit の相関用（無いと発火モードのフィルタで seed 点灯が死ぬ）。
-        """
-        if not self._link_repo or not seed_keys:
-            return {}
-        try:
-            all_links = self._link_repo.get_links_for_keys(seed_keys)
-            if all_links:
-                from nous.domain.search.spreading_activation import SpreadingActivation
-
-                # Seeds come from F2-filtered results (tombstone/validity already applied)
-                sa = SpreadingActivation(hops=2, reset_prob=0.15)
-                return sa.propagate(
-                    seed_keys,
-                    all_links,
-                    persona=getattr(self._semantic, "persona", None),
-                    request_id=request_id,
-                )
-        except Exception:
-            logger.warning("Spreading activation step failed, using pre-SA scores")
-        return {}
-
-    def _compute_graph_signal(self, query: SearchQuery, candidates: list[SearchResult]) -> dict[str, float]:
-        """entity match + PPR/SA を composite 加算用の graph_signal（0..1 scale）へ集約する。
-
-        - entity match: 1.0（現行 entity boost の +0.1 と weight=0.1 でスケール一致）
-        - PPR/SA: min(act * 2.0, 1.0)（現行 ``min(act * 0.2, 0.1)`` とスケール一致）
-        同一 key は合算する。entity_service / link_repo 不在・例外時は fail-open（空 dict）。
-        """
-        signal: dict[str, float] = {}
-        for key in self._entity_linked_memory_keys(query):
-            signal[key] = signal.get(key, 0.0) + 1.0
-        if self._link_repo and candidates:
-            seed_keys = [r.memory.key for r in candidates[:5]]
-            for key, act in self._spreading_activation_scores(seed_keys, query.request_id).items():
-                signal[key] = signal.get(key, 0.0) + min(act * 2.0, 1.0)
-        return signal
-
-    # Cross-encoder に渡す候補数の上限。deduped は最大 80 件（keyword 20 + FTS 40 +
-    # semantic 20）になり得るが、CPU 環境では全件 encode に 9〜12 秒かかる。
-    # 上位のみを rerank し（top_k 既定 10 より広めに 20 件）、残りは元スコアを保持する。
-    #
-    # ponytail: この「部分 rerank」が順位破壊の原因。cross-encoder の rerank スコアは
-    # 元の RRF スコアとスケールが全く違う（rerank 後 ~0.9 vs 未 rerank の RRF ~0.03）
-    # ため、rerank 済み head と未 rerank の tail を同一キーで sort すると両者が混ざる:
-    # head が tail に沈む／tail が head を追い越す（実測 ja_or_005 の top1 転落、
-    # all-term MRR 1.0→0.8704）。全件 rerank しない限り順位は保存されないので、本段は
-    # 既定で無効。明示的に有効化されたときのみ従来動作する。
-    _RERANK_CANDIDATES = 20
-
-    def _apply_reranker(self, query: SearchQuery, deduped: list[SearchResult]) -> None:
-        """Cross-encoder rerank refinement.
-
-        既定（unset = ``Settings.search.rerank_enabled`` の呼び出し時読み、既定 False）では
-        no-op —— rerank を一切呼ばない。明示有効化（構築時 ``rerank_enabled=True`` /
-        ``NOUS_SEARCH__RERANK_ENABLED=true``）のときのみ、上位 ``_RERANK_CANDIDATES``
-        件を rerank する（部分 rerank の順位破壊はクラス定数のコメント参照）。
-        reranker 未注入 / ``reranker.enabled=False`` も no-op。
-        """
-        if not self._resolved_rerank_enabled():
-            return
-        if self._reranker is None or not self._reranker.enabled:
-            return
-        if self._reranker.is_loaded:
-            head = deduped[: self._RERANK_CANDIDATES]
-            pairs = [(r.memory.key, r.score) for r in head]
-            contents = {r.memory.key: r.memory.content for r in head if r.memory.content}
-            if contents:
-                try:
-                    reranked = self._reranker.rerank(
-                        query.text,
-                        pairs,
-                        contents,
-                        top_k=len(pairs),
-                    )
-                    score_map = dict(reranked)
-                    for r in head:
-                        new_score = score_map.get(r.memory.key)
-                        if new_score is not None:
-                            r.score = new_score
-                    deduped.sort(key=lambda x: x.score, reverse=True)
-                except Exception:
-                    logger.warning("Reranker step failed, using pre-rerank scores")
-        elif not self._reranker_unloaded_warned:
-            self._reranker_unloaded_warned = True
-            logger.warning("Reranker not loaded; skipping rerank step")
-
-    def _apply_spreading_activation(self, deduped: list[SearchResult], request_id: str | None = None) -> None:
-        """Propagate activation through memory links; small capped score boost."""
-        if not self._link_repo or not deduped:
-            return
-        seed_keys = [r.memory.key for r in deduped[:5]]
-        activations = self._spreading_activation_scores(seed_keys, request_id)
-        if activations:
-            for r in deduped:
-                if r.memory.key in activations:
-                    # Cap absolute boost to prevent accumulation on hub nodes
-                    r.score += min(activations[r.memory.key] * 0.2, 0.1)
-            deduped.sort(key=lambda x: x.score, reverse=True)
 
     def set_persona(self, persona: str) -> None:
         """Set the persona for semantic search."""

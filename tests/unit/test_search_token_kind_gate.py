@@ -14,6 +14,7 @@ import pytest
 from nous.config.settings import SearchConfig, Settings
 from nous.domain.memory.entities import Memory
 from nous.domain.search import engine as engine_mod
+from nous.domain.search import graph as graph_mod
 from nous.domain.search import token_kind_gate as gate
 from nous.domain.search.engine import FTS_OR_FALLBACK_MIN, SearchEngine, SearchQuery
 from nous.domain.search.token_kind_gate import (
@@ -111,7 +112,10 @@ def _stub_tokenizer(monkeypatch):
     def fake(text: str) -> str:
         return " ".join(text.split())
 
-    monkeypatch.setattr(engine_mod, "bar_for_tokens", gate.bar_for_tokens)
+    # bar_for_tokens は S4 #206 で graph.py の _or_fallback_bm25_bar が使う。
+    # engine 側に patch すると名前が無く、あっても graph の束縛は変わらない
+    # （＝実物が動いて緑になる「繋がっていないテスト」になる）。
+    monkeypatch.setattr(graph_mod, "bar_for_tokens", gate.bar_for_tokens)
     from nous.infrastructure.sqlite import fts_tokenize
 
     monkeypatch.setattr(fts_tokenize, "tokenize_for_fts", fake)
