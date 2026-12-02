@@ -16,7 +16,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 import secrets
@@ -48,6 +47,9 @@ CDP_PORT = 9222
 # ブラウザの起動を直列化する（ポート選定の競合を閉じる）。
 _START_LOCK = threading.Lock()
 KILL_GRACE_SECONDS = 3.0
+#: 取得してからブラウザが起動するまでの猶予。sweeper はこの間だけ pgid=NULL を
+#: 「起動中」として見逃す。過ぎても pgid が入らない lease は客が死んだとみなす。
+START_GRACE_SECONDS = 30.0
 SWEEP_SECONDS = 5.0
 
 SCHEMA = """
@@ -309,16 +311,17 @@ def _expire_due(now: float | None = None) -> list[str]:
     moment = time.time() if now is None else now
     with _db() as conn:
         rows = conn.execute(
-            "SELECT lease_id, pgid, expires_at, status FROM browser_leases WHERE status = 'active'"
+            "SELECT lease_id, pgid, expires_at, status, created_at FROM browser_leases WHERE status = 'active'"
         ).fetchall()
     recovered: list[str] = []
     for row in rows:
         expired = float(row["expires_at"]) < moment
-        # pgid が NULL なのは「取得済みだがブラウザ起動中」。ここをクラッシュと
+        # pgid が NULL なのは「取得済みだがブラウザ起動中」。ここを即クラッシュと
         # みなすと、起動を待っている数秒の間に sweeper(5秒毎) が lease を回収し、
-        # 起動し終えたブラウザが即座に殺される（実機の G2 で踏んだ）。起動待ちは
-        # 起動側が責任を持つ（起動に失敗すれば _start が lease を返す）。
-        starting = row["pgid"] is None
+        # 起動し終えたブラウザが即座に殺される（実機の G2 で踏んだ）。
+        # ただし**取得したまま /start に来ない**客（取得と起動の間で死んだ）は
+        # 回収しないと TTL まで資源が遊ぶ。猶予を過ぎたら回収する。
+        starting = row["pgid"] is None and (moment - float(row["created_at"])) < START_GRACE_SECONDS
         crashed = (not starting) and (not _alive(row["pgid"]))
         if not (expired or crashed):
             continue
@@ -401,8 +404,11 @@ def _clear_stale_singletons(profile_dir: str) -> None:
         return
     for name in names:
         if name.startswith("Singleton"):
-            with contextlib.suppress(OSError):
-                os.unlink(os.path.join(profile_dir, name))
+            path = os.path.join(profile_dir, name)
+            try:  # noqa: SIM105 — suppress だと「例外処理なし」と読まれる（実体は同じ）
+                os.unlink(path)
+            except OSError:
+                pass
 
 
 def _start_locked(lease_id: str, profile: str) -> dict[str, Any]:

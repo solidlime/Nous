@@ -126,6 +126,21 @@ def test_crashed_lease_is_recovered(data_root: Path) -> None:
     assert _acquire("doll03")["status"] == "ok"
 
 
+def test_lease_never_started_is_reclaimed_after_grace(data_root: Path) -> None:
+    """取得したまま /start に来ない客は猶予の後に回収する。
+
+    ``pgid=NULL`` を無期限に見逃すと、取得と起動の間で死んだ客（HTTP 呼び出しが
+    落ちた等）が TTL まで資源を握る。実機で、前回の失敗が残した lease が
+    次の測定を busy で弾いた。
+    """
+    lease = _acquire("herta", ttl=3600.0)
+    # 猶予の内側では見逃す
+    assert sb._expire_due(now=time.time()) == []
+    # 猶予を過ぎたら回収する
+    later = time.time() + sb.START_GRACE_SECONDS + 1
+    assert lease["lease_id"] in sb._expire_due(now=later)
+
+
 def test_healthy_lease_survives_sweep(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """生きているブラウザの lease を sweep が横取りしない（誤爆の防止）。"""
     lease = _acquire("herta", ttl=3600.0)
