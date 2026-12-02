@@ -180,6 +180,55 @@ def test_alive_treats_zombie_group_as_dead() -> None:
             os.waitpid(pid, 0)
 
 
+def test_free_port_skips_listening_port() -> None:
+    """使用中のポートを返さない。
+
+    固定ポートだと profile が違う2本目が起動に失敗し、しかも待受の確認が**1本目の
+    ブラウザ**に当たって成功と誤認する（借りた相手のブラウザを操作する）。実機で踏んだ。
+    """
+    import socket
+
+    held = socket.socket()
+    held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    held.bind(("127.0.0.1", sb.CDP_PORT))
+    held.listen(1)
+    try:
+        assert sb._free_port() != sb.CDP_PORT, "使用中のポートを返した"
+    finally:
+        held.close()
+
+
+def test_start_serialises_port_choice(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """起動が直列化されている（2本が同じ空きポートを見てから bind する競合を閉じる）。"""
+    import threading
+
+    active: list[int] = []
+
+    def fake_start_locked(lease_id: str, profile: str) -> dict[str, object]:
+        active.append(1)
+        if len(active) > 1:
+            raise AssertionError("起動が並行に走った（ポート選定が競合する）")
+        time.sleep(0.05)
+        active.pop()
+        return {"status": "ok", "cdp_url": "http://127.0.0.1:9222"}
+
+    monkeypatch.setattr(sb, "_start_locked", fake_start_locked)
+    errors: list[BaseException] = []
+
+    def run(tag: str) -> None:
+        try:
+            sb._start(f"lease-{tag}", tag)
+        except BaseException as exc:  # noqa: BLE001 — スレッドの例外を集める
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, args=(f"p{i}",)) for i in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, f"並行に走った: {errors}"
+
+
 # ------------------------------------------------------------------ 起動失敗
 def test_acquire_without_executable_returns_lease(data_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """ブラウザを起こせない構成では lease を残さない（残すと期限まで誰も借りられない）。"""

@@ -44,6 +44,8 @@ LEASE_TTL_MAX_SECONDS = 3600.0
 PROFILE_RE = r"^[a-z0-9][a-z0-9_-]{0,39}$"
 #: ブラウザの待受ポート（コンテナ内）。lease ごとに変える。1 資源なので 1 本で足りる。
 CDP_PORT = 9222
+# ブラウザの起動を直列化する（ポート選定の競合を閉じる）。
+_START_LOCK = threading.Lock()
 KILL_GRACE_SECONDS = 3.0
 SWEEP_SECONDS = 5.0
 
@@ -328,7 +330,7 @@ def _expire_due(now: float | None = None) -> list[str]:
 
 
 # ------------------------------------------------------------------ ブラウザ
-def _browser_cmd(profile_dir: str) -> list[str]:
+def _browser_cmd(profile_dir: str, port: int) -> list[str]:
     exe = os.environ.get("NOUS_BROWSER_EXECUTABLE") or ""
     if not exe:
         raise RuntimeError("NOUS_BROWSER_EXECUTABLE が未設定（Chromium の実体を指す）")
@@ -339,7 +341,7 @@ def _browser_cmd(profile_dir: str) -> list[str]:
         # これは「強い敵対境界ではない」分離と同じ位置づけだと計画書に明記する。
         "--no-sandbox",
         "--disable-dev-shm-usage",
-        f"--remote-debugging-port={CDP_PORT}",
+        f"--remote-debugging-port={port}",
         f"--user-data-dir={profile_dir}",
         "about:blank",
     ]
@@ -351,19 +353,46 @@ def _profile_dir(profile: str) -> str:
     return os.path.join(root, profile)
 
 
+def _free_port() -> int:
+    """空いている CDP のポートを取る。
+
+    **1 本のポートを全員で使ってはいけない。** profile が違えば同時に2本以上が走るので、
+    固定ポートだと2本目は起動に失敗し、しかも ``_wait_port`` が**1本目のブラウザ**の
+    待受を見て成功と誤認する（借りた相手のブラウザを操作する事故になる。実機で踏んだ）。
+    """
+    import socket
+
+    for port in range(CDP_PORT, CDP_PORT + 100):
+        with socket.socket() as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if sock.connect_ex(("127.0.0.1", port)) != 0:
+                return port
+    raise RuntimeError(f"空きポートが無い（{CDP_PORT} から 100 個試した）")
+
+
 def _start(lease_id: str, profile: str) -> dict[str, Any]:
     """lease の持ち主のためにブラウザを1本起こす。"""
+    # ポートの選定と起動を直列化する。並行に走らせると、どちらも「空いている」と
+    # 判断してから片方が bind するので、同じポートを2本に割り当ててしまう
+    # （待受の確認が相手のブラウザに当たる）。ブラウザは同時に数本しか立てないので、
+    # 直列化のコストは問題にならない。
+    with _START_LOCK:
+        return _start_locked(lease_id, profile)
+
+
+def _start_locked(lease_id: str, profile: str) -> dict[str, Any]:
     profile_dir = _profile_dir(profile)
     try:
         os.makedirs(profile_dir, exist_ok=True)
-        argv = _browser_cmd(profile_dir)
+        port = _free_port()
+        argv = _browser_cmd(profile_dir, port)
         proc = _spawn(argv, profile_dir)
     except (OSError, RuntimeError) as exc:
         return {"status": "error", "message": f"ブラウザを起こせない: {exc}"}
     pgid = os.getpgid(proc.pid)
     # 待受が上がるまで待つ。上がらなければ起動失敗として lease を返す。
-    url = f"http://127.0.0.1:{CDP_PORT}"
-    if not _wait_port(CDP_PORT, timeout=15.0):
+    url = f"http://127.0.0.1:{port}"
+    if not _wait_port(port, timeout=15.0):
         _kill_group(pgid)
         return {"status": "error", "message": "ブラウザの CDP が待受にならない（15秒）"}
     with _db() as conn:
