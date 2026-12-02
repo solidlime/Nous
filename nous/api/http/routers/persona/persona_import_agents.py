@@ -43,6 +43,8 @@ async def preview_import(_request: Request) -> JSONResponse:
     agent_dir = resolve_agent_dir(os.environ.get("NOUS_PI_AGENT_DIR"))
     definitions = load_agents(agent_dir)
     existing = _existing_personas()
+    # ループの外で1回だけ解決する（毎回定義を読み直さない）。
+    advisor = advisor_persona(get_settings())
     rows = []
     for definition in definitions:
         persona = persona_id_for(definition)
@@ -52,11 +54,13 @@ async def preview_import(_request: Request) -> JSONResponse:
                 "display_name": definition.display_name,
                 "model": definition.model,
                 "role": definition.role,
-                "is_advisor": persona == advisor_persona(get_settings()),
+                "is_advisor": persona == advisor,
                 "exists": persona in existing,
             }
         )
-    return JSONResponse({"agent_dir": agent_dir, "count": len(rows), "agents": rows})
+    return JSONResponse(
+        {"agent_dir": agent_dir, "advisor": advisor, "count": len(rows), "agents": rows}
+    )
 
 
 async def import_definitions(_request: Request) -> JSONResponse:
