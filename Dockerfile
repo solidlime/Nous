@@ -114,6 +114,10 @@ COPY scripts/g2_shared_browser_probe.py ${APP_HOME}/scripts/
 # Copy global skill definitions (all skill dirs under data/skills/)
 COPY data/skills/ /data/skills/
 COPY data/skills/ /opt/nous/default-skills/
+# 人形の定義（pi の agents/*.md）を焼く（カード #199）。取り込み元がイメージに無いと
+# 何も入らない。実測: /data/pi/agent はホストのマウントで、agents/ を持っていなかった。
+# 正本は dotfiles 側のままで、ここは写し。
+COPY config/pi-agents/ /opt/nous/pi-agents/
 # Copy bundled workflow templates (data_root=/data 前提。workflow_source="local" の初期セットアップ用)
 COPY data/workflows/ /data/workflows/
 

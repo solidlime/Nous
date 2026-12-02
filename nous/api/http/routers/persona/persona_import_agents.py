@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
@@ -19,7 +18,7 @@ from nous.application.persona.registration import (
     advisor_persona,
     import_agents,
     persona_id_for,
-    resolve_agent_dir,
+    resolve_agents_dir,
 )
 from nous.application.use_cases import AppContextRegistry
 from nous.config.settings import get_settings
@@ -40,7 +39,7 @@ def _existing_personas() -> set[str]:
 
 async def preview_import(_request: Request) -> JSONResponse:
     """GET /api/personas/import/preview — 取り込み対象と、既に居るかを返す。"""
-    agent_dir = resolve_agent_dir(os.environ.get("NOUS_PI_AGENT_DIR"))
+    agent_dir = resolve_agents_dir(None)
     definitions = load_agents(agent_dir)
     existing = _existing_personas()
     # ループの外で1回だけ解決する（毎回定義を読み直さない）。

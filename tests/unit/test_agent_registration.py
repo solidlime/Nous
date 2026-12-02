@@ -184,3 +184,23 @@ def _settings(data_root: Path):
     from nous.config.settings import get_settings
 
     return get_settings().model_copy(update={"data_root": str(data_root)})
+
+
+# ------------------------------------------------- 取り込み元の解決（実機で踏んだ穴）
+def test_agents_dir_falls_back_to_bundled_copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """マウントされた agentDir に ``agents/`` が無ければ、焼いた写しを見る。
+
+    実機（/data/pi/agent はホストのマウント）に ``agents/`` が無く、取り込みが
+    静かに 0 体になった。空を「定義が無い」と解釈しない。
+    """
+    mounted = tmp_path / "mounted"
+    mounted.mkdir()
+    monkeypatch.setenv("NOUS_PI_AGENT_DIR", str(mounted))
+    assert reg.resolve_agents_dir() == reg.BUNDLED_AGENTS_DIR
+
+    (mounted / "agents").mkdir()
+    assert reg.resolve_agents_dir() == str(mounted / "agents"), "在るならマウント側が正"
+
+
+def test_agents_dir_explicit_wins(tmp_path: Path) -> None:
+    assert reg.resolve_agents_dir(tmp_path) == str(tmp_path)

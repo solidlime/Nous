@@ -40,12 +40,31 @@ logger = get_logger(__name__)
 # 同じ規則を一箇所に置く。
 DEFAULT_AGENT_DIR = "/data/pi/agent"
 
+#: イメージに焼いた写しの置き場（Dockerfile）。実機では agentDir がホストのマウントで
+#: ``agents/`` を持っていなかった（実測）。マウント側が空のときだけこちらを見る。
+BUNDLED_AGENTS_DIR = "/opt/nous/pi-agents"
+
 
 def resolve_agent_dir(explicit: str | Path | None = None) -> str:
     """pi の agentDir を決める（明示 → env → 既定）。"""
     if explicit:
         return str(explicit)
     return os.environ.get("NOUS_PI_AGENT_DIR") or DEFAULT_AGENT_DIR
+
+
+def resolve_agents_dir(explicit: str | Path | None = None) -> str:
+    """定義ファイル（``*.md``）が入っているディレクトリを決める。
+
+    agentDir 直下の ``agents/`` が正。無ければイメージに焼いた写しを使う。
+    マウントされているのに空のまま、という状態を「定義が無い」と解釈してしまうと、
+    取り込みが静かに 0 体になる（実測）。
+    """
+    if explicit:
+        return str(explicit)
+    base = os.path.join(resolve_agent_dir(None), "agents")
+    if os.path.isdir(base):
+        return base
+    return BUNDLED_AGENTS_DIR
 
 
 @dataclass(slots=True)
@@ -138,7 +157,7 @@ async def import_agents(
     from nous.api.http.routers.persona.persona_crud import _do_create_persona
 
     summary = RegistrationSummary()
-    for definition in load_agents(resolve_agent_dir(agent_dir)):
+    for definition in load_agents(resolve_agents_dir(agent_dir)):
         persona = persona_id_for(definition)
         try:
             # agent.yaml はペルソナ作成より先に置く。作成時にテンプレートへ落ちると、
@@ -176,7 +195,7 @@ def advisor_persona(settings: Settings) -> str:
     REVIEW の宛先を inbox の consult に一本化するとき、この id を使う。
     定義が無ければ空文字（呼び元が「未登録」として扱えるように）。
     """
-    for definition in load_agents(resolve_agent_dir(None)):
+    for definition in load_agents(resolve_agents_dir(None)):
         if definition.id == "oracle":
             return definition.id
     return ""
