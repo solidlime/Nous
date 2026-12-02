@@ -23,6 +23,7 @@ import {
 } from "../lib/chatmsg.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
+import { assignPatterns, fromInbox, legend } from "../lib/group.js";
 import { isAbsent, setHeaderStatus, setSseState } from "../lib/shell.js";
 
 const METHOD_LABEL = {
@@ -32,6 +33,24 @@ const METHOD_LABEL = {
   editor: "編集",
 };
 const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
+
+// inbox の種別・状態の表示名（群像パネル）。timeline.js と同じ語彙にする。
+const KIND_LABEL = {
+  consult: "相談",
+  reply: "返答",
+  report: "報告",
+  task: "依頼",
+  steer: "割込み",
+  "follow-up": "継続",
+  possess: "憑依",
+  chat: "雑談",
+};
+const STATUS_LABEL_INBOX = {
+  pending: "未処理",
+  acked: "受領",
+  expired: "期限切れ",
+  failed: "失敗",
+};
 // ドックの右列。承認キューはカンバンの下に置く（どちらも「人間の番」を並べる棚）。
 const DOCK = {
   left: [
@@ -42,6 +61,7 @@ const DOCK = {
   center: [{ id: "dock-chat", title: "チャット" }],
   right: [
     { id: "dock-kanban", title: "カンバン" },
+    { id: "dock-group", title: "群像" },
     { id: "dock-approvals", title: "承認キュー" },
   ],
 };
@@ -231,6 +251,55 @@ let livePending = null; // このモジュールが開いている購読（再�
 
 // ---- 承認キュー（S6-4 / #190）。依頼 → diff 固定 → 承認 → マージ をこの棚だけで閉じる。
 // マージは「表示している diff_hash をそのまま送る」。書き換えればサーバーが 409 で拒む。
+// ---- 群像（S7-5 / #211）。3体以上が同じ流れに出るときの見せ方。
+// チャットのログは「1ペルソナとの会話」なので、そこに他の人格は出ない。
+// 「誰が誰に話したか」は inbox の台帳にしか無いので、それを会話の形で並べる。
+// 読むだけで、ack も expire も走らせない（timeline.js と同じ規則）。
+function groupPanel() {
+  const box = el("div", { class: "grp-list" });
+  const note = el("p", { class: "muted" }, "読み込み中…");
+
+  const load = async () => {
+    const res = await get("/api/inbox/timeline");
+    if (!res.ok) {
+      note.textContent = `取得に失敗した: ${res.error}`;
+      return;
+    }
+    const threads = (res.data.threads || []).filter((t) => Array.isArray(t) && t.length);
+    if (!threads.length) {
+      box.replaceChildren();
+      note.textContent = "まだ誰も相談していない。";
+      return;
+    }
+    // 発話者の集合は「この画面に出る全員」。ここで線種を割り当てるので、
+    // 同じ画面の中では必ず別の形になる（ハッシュ単体だと衝突する）。
+    const people = threads.flatMap((rows) =>
+      rows.flatMap((r) => [String(r.sender_id ?? ""), String(r.recipient_id ?? "")]),
+    );
+    const patterns = assignPatterns(people.filter(Boolean));
+    const roles = Object.fromEntries(
+      (state.personas || []).map((p) => [typeof p === "string" ? p : p.id, p.role || ""]),
+    );
+    const crowd = new Set(people).size >= 5;
+
+    const cards = threads.map((rows) => {
+      const card = el("section", { class: "grp-thread glass" });
+      card.append(legend(people, { roles, many: crowd, patterns }));
+      for (const row of rows) {
+        card.append(
+          fromInbox(row, { kindLabels: KIND_LABEL, statusLabels: STATUS_LABEL_INBOX, roles, patterns }),
+        );
+      }
+      return card;
+    });
+    box.replaceChildren(...cards);
+    note.textContent = `${threads.length} 本の相関（読むだけ）`;
+  };
+
+  load();
+  return el("div", {}, note, box);
+}
+
 function approvalsPanel(persona) {
   const list = el("div", { class: "approvals" });
   const note = el("p", { class: "muted" }, "読み込み中…");
@@ -906,6 +975,7 @@ export async function loadDev(root, ctx) {
       "dock-chat": chatPanel,
       "dock-kanban": el("p", { class: "muted" }, "カンバンは S6 で繋ぐ。"),
       "dock-approvals": approvalsPanel(persona),
+      "dock-group": groupPanel(),
     },
     DOCK,
   );

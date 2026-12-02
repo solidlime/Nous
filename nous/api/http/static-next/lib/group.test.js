@@ -1,0 +1,120 @@
+/* 群像（カード #211 / S7-5）の固定。
+ *
+ * ここで守るのは「色と左右に頼らずに誰が誰か読める」こと。だからテストも
+ * 見た目ではなく**手掛かりの数と一貫性**を固定する。
+ */
+import { PATTERNS, addresseeText, assignPatterns, chipWidth, clock, legend, monogramOf, pendingRow, speakerChip, speakerMark } from "./group.js";
+
+const CAST = ["herta", "ruan-mei", "doll-003", "doll-011", "あなた"];
+
+describe("assignPatterns", () => {
+  it("画面に出る全員に別の線種を割り当てる（5人まで）", () => {
+    const p = assignPatterns(CAST);
+    expect(new Set(CAST.map((id) => p.get(id))).size).toBe(CAST.length);
+  });
+
+  it("同じ集合なら何度呼んでも同じ割り当て（画面ごとに変わらない）", () => {
+    const a = [...assignPatterns(CAST)];
+    const b = [...assignPatterns([...CAST].reverse())];
+    expect(new Map(a)).toEqual(new Map(b));
+  });
+
+  it("ハッシュ単体では衝突する実面子でも、集合割り当てなら分かれる", () => {
+    // herta / ruan-mei / doll-042 は hash % 6 が同じ dashed に落ちる（実測）。
+    const collide = ["herta", "ruan-mei", "doll-042"];
+    const naive = collide.map((id) => speakerMark(id).pattern);
+    expect(new Set(naive).size).toBeLessThan(collide.length);
+    const p = assignPatterns(collide);
+    expect(new Set(collide.map((id) => p.get(id))).size).toBe(collide.length);
+  });
+
+  it("型の数（6）を超えたら巡回する。落ちない・例外を投げない", () => {
+    const many = Array.from({ length: 11 }, (_, i) => `doll-${100 + i}`);
+    const p = assignPatterns(many);
+    expect(p.size).toBe(11);
+    for (const v of p.values()) expect(PATTERNS).toContain(v);
+  });
+});
+
+describe("monogramOf", () => {
+  it("人形は番号。全員 d になると区別できない", () => {
+    expect(monogramOf("doll-042")).toBe("042");
+    expect(monogramOf("doll-003")).toBe("003");
+  });
+
+  it("英字名は頭文字、人間は あ、空は ?", () => {
+    expect(monogramOf("herta")).toBe("H");
+    expect(monogramOf("あなた")).toBe("あ");
+    expect(monogramOf("")).toBe("?");
+    expect(monogramOf(null)).toBe("?");
+  });
+});
+
+describe("chipWidth", () => {
+  it("多人数のときは短く切る。切ったことは呼び出し側に伝える", () => {
+    expect(chipWidth("doll-003", { many: false })).toEqual({ text: "doll-003", clipped: false });
+    const tight = chipWidth("ルアン・メェイ長すぎる名前", { many: true });
+    expect(tight.clipped).toBe(true);
+    expect([...tight.text].length).toBeLessThanOrEqual(8);
+  });
+});
+
+describe("addresseeText", () => {
+  it("宛先は必ず → 名前。自分宛と空は出さない（情報ではない）", () => {
+    expect(addresseeText("doll-003", "herta")).toBe("→ doll-003");
+    // 既知の名前は displayName を通る（herta → ヘルタ）。id をそのまま出さない。
+    expect(addresseeText("herta", "doll-003")).toBe("→ ヘルタ");
+    expect(addresseeText("herta", "herta")).toBe("");
+    expect(addresseeText("", "herta")).toBe("");
+  });
+
+  it("人間の宛先は『あなた』に寄せる", () => {
+    expect(addresseeText("あなた", "herta")).toBe("→ あなた");
+    expect(addresseeText("human", "herta")).toBe("→ あなた");
+  });
+});
+
+describe("speakerChip", () => {
+  it("名前・モノグラム・線種・スクリーンリーダー用の名前を持つ（3重の手掛かり）", () => {
+    const chip = speakerChip({ id: "doll-003", to: "herta", patterns: assignPatterns(CAST) });
+    expect(chip.querySelector(".grp-name").textContent).toBe("doll-003");
+    expect(chip.querySelector(".grp-mono").textContent).toBe("003");
+    expect(chip.querySelector(".grp-rail").dataset.pattern).toBeTruthy();
+    expect(chip.querySelector(".sr-only").textContent).toContain("doll-003");
+    expect(chip.querySelector(".grp-to").textContent).toBe("→ ヘルタ");
+  });
+
+  it("宛先が無ければ grp-to を作らない", () => {
+    const chip = speakerChip({ id: "herta", patterns: assignPatterns(CAST) });
+    expect(chip.querySelector(".grp-to")).toBeNull();
+  });
+
+  it("人間は顔画像ではなくモノグラムだけ", () => {
+    const chip = speakerChip({ id: "あなた", patterns: assignPatterns(CAST) });
+    expect(chip.querySelector("img")).toBeNull();
+    expect(chip.querySelector(".grp-name").textContent).toBe("あなた");
+  });
+});
+
+describe("pendingRow", () => {
+  it("『名 + が考えている』で待ち手を名前と結びつける", () => {
+    const row = pendingRow({ id: "doll-003", patterns: assignPatterns(CAST) });
+    expect(row.getAttribute("role")).toBe("status");
+    expect(row.querySelector(".grp-pending-text").textContent).toBe("doll-003 が考えている…");
+  });
+});
+
+describe("clock", () => {
+  it("ISO を時:分に。壊れた値は空文字（Invalid Date を出さない）", () => {
+    expect(clock("2026-12-02T21:07:00+09:00")).toMatch(/^\d{2}:\d{2}$/);
+    expect(clock("not-a-date")).toBe("");
+    expect(clock(null)).toBe("");
+  });
+});
+
+describe("legend", () => {
+  it("出ている人だけを重複なく並べる", () => {
+    const box = legend(["herta", "doll-003", "herta"]);
+    expect(box.querySelectorAll(".grp-chip").length).toBe(2);
+  });
+});
