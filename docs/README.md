@@ -32,3 +32,6 @@
 | [decisions/ADR-001-appendix-language-resolver-design.md](decisions/ADR-001-appendix-language-resolver-design.md) | ADR-001 補遺: LanguageResolver の設計詳細 |
 | [decisions/ADR-002-tts-style-annotation.md](decisions/ADR-002-tts-style-annotation.md) | ADR-002: TTS スタイルアノテーション |
 | [decisions/ADR-003-recency-tiebreak-ranking.md](decisions/ADR-003-recency-tiebreak-ranking.md) | ADR-003: recency/importance の相対（乗数）方式 |
+| [ops/secrets-ssot.md](ops/secrets-ssot.md) | 秘密の正本はどこか（Portainer Stack env）と漏洩時の手順 |
+| [ops/image-tags.md](ops/image-tags.md) | イメージのタグ運用・本番が指すタグ・`NOUS_IMAGE_TAG` で切り戻す手順 |
+| [ops/image-secret-scan.md](ops/image-secret-scan.md) | 配布イメージに秘密が焼かれていないかを pull・起動なしで判定する |

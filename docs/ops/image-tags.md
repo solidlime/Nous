@@ -1,0 +1,94 @@
+# イメージのタグ運用と切り戻し
+
+Nous のイメージタグがどう増え、どう戻すかの決まり。事故のたびに「どのタグが本物か」を
+調べ直さないために書いておく。
+
+## タグの種類
+
+| タグ | 意味 | 備考 |
+|---|---|---|
+| `latest` | **作業タグの 1 つ**。ビルドの既定の行き先 | 本番が使っているとは限らない（下記） |
+| `s5-next` / `s6-next` / `s7-next` | フェーズの検証タグ | 検証中の版 |
+| `<commit sha>` の先頭 8 桁（`e9bdf88f` など） | 不変。特定の版を指す | 追跡と切り戻しに使う |
+
+**選ぶのは `NOUS_IMAGE_TAG` ひとつ。** `docker-compose.yml` の `nous` と `sandbox-manager` は
+どちらも `image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}` を参照するので、
+この 1 変数で両方が一緒に動く。片方だけ古い版で動く状態は作らない
+（manager と nous の API が食い違うと sandbox の起動が失敗する）。
+
+## 現在の状態（2026-12-02 時点の実測）
+
+| スタック | `NOUS_IMAGE_TAG` | 実際のイメージ | revision ラベル |
+|---|---|---|---|
+| 37 `nous`（本番） | `s5-next` | `ghcr.io/solidlime/nous:s5-next` | `c609e839`（2026-11-30T23:10Z ビルド） |
+| 83 `nous-s6test-v2` | `e9bdf88f` | `ghcr.io/solidlime/nous:e9bdf88f` | — |
+
+**本番は `latest` ではない。** `NOUS_IMAGE_TAG=s5-next` を明示している。
+なので「`latest` を push したから本番が更新される」ことはない。逆に言えば、
+`latest` は今どのスタックの正でもない。
+
+ノード上のタグ（2026-12-02 実測）:
+
+```text
+ghcr.io/solidlime/nous:e9bdf88f  sha256:f2c6344f...  1時間前
+ghcr.io/solidlime/nous:s7-1c     sha256:a0a630bb...  3時間前
+ghcr.io/solidlime/nous:s7-1b     sha256:d790fbf5...  5時間前
+ghcr.io/solidlime/nous:s7-1      sha256:88622c9b...  6時間前
+ghcr.io/solidlime/nous:s6-next   sha256:a4d59afd...  8時間前
+ghcr.io/solidlime/nous:latest    sha256:e87ae1e0...  9時間前
+ghcr.io/solidlime/nous:s5-next   sha256:8baf6740...  37時間前  ← 本番
+```
+
+`s7-1` / `s7-1b` / `s7-1c` のように、**同じフェーズで連番のタグが増える**。
+これは検証のやり直しのたびにタグを切っているため。連番タグは使い捨てで、
+参照が終わったら消す（下記「掃除」）。
+
+## タグは動く。digest は動かない
+
+```bash
+docker inspect nous --format '{{.Config.Image}} {{index .RepoDigests 0}}'
+crane digest ghcr.io/solidlime/nous:s5-next
+```
+
+`*` タグは同じ名前のまま中身が変わる。**何が動いていたかを後から特定するには digest か
+commit sha しかない。** 実際 `nous` コンテナのラベルには
+`org.opencontainers.image.revision=c609e83926662d5e05f01be3699a1a224f0643fc` と
+`org.opencontainers.image.created=2026-11-30T23:10:22.494Z` が残っていて、
+これで「その時ビルドした commit」を辿れる。
+
+## 切り戻し
+
+**env 1 個で戻す。** `NOUS_IMAGE_TAG` を前の値（commit sha が最も確実）に変えて再デプロイする。
+
+```bash
+# 1. 直前の版を知る（コンテナのラベル、または GHCR のタグ一覧）
+docker inspect nous --format '{{index .Config.Labels "org.opencontainers.image.revision"}}'
+crane ls ghcr.io/solidlime/nous | tail -20
+
+# 2. Portainer で NOUS_IMAGE_TAG を差し替えて再デプロイ
+#    portainer_stack_update(stack_id=37, env={"NOUS_IMAGE_TAG": "<旧sha>"}, pull_image=True)
+
+# 3. 確認
+docker inspect nous --format '{{.Config.Image}}'
+```
+
+`pull_image=True` を忘れると、ノードにある古いイメージがそのまま使われる。
+
+DB のスキーマ変更が入った版から戻す場合は、**戻す前にバックアップを取る**。
+migration を伴う変更は前方互換ではないので、イメージを戻しても DB は戻らない。
+
+## タグを動かすときの手順
+
+1. `s?-next` または commit sha でテストスタック（83）に配り、実測で検証する
+2. 検証が通った commit sha を `NOUS_IMAGE_TAG` に入れてスタック 37 を更新する
+3. デプロイ後、コンテナのラベル `revision` が期待した commit であることを確認する
+
+`latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
+「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で
+本番は `s5-next`、テストは commit sha を指しており、`latest` は誰も参照していない。
+
+## 掃除
+
+使わなくなった `s?-next` は GHCR に残り続ける。四半期に一度、
+`crane ls` で一覧を出し、本番・テストが参照していないタグを消す。
+**commit sha タグは消さない**（切り戻し先が無くなる）。
