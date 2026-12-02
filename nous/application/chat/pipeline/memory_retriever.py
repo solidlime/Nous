@@ -12,6 +12,7 @@ from nous.application.chat.pipeline.injection import (  # noqa: F401  (再輸出
     _format_memory_hint,
     format_memory_lines,
 )
+from nous.domain.memory.entities import is_state_marker as _is_state_marker
 from nous.domain.memory.query_service import resolve_decision_config
 from nous.domain.search.engine import SearchQuery, SearchResult
 from nous.domain.search.policy import RankPolicy
@@ -93,15 +94,8 @@ def _task_project_tags(ctx: AppContext) -> set[str]:
         return set()
 
 
-# 想起に混ぜると邪魔になる「その瞬間の状態」の内部マーカー。内容が似通うため
-# ベクトル類似で上位を占有しやすい（本番 herta 2,329件で mental_state 212・
-# physical_state 165。「私のことどう思ってるの」に対し候補 17 件中 16 件がこれだった）。
-# 現在値は context_loader が別経路で渡すので、想起からは外すのが正しい。
-_STATE_MARKER_PREFIXES = ("mental_state:", "physical_state:")
-
-
-def _is_state_marker(content: str) -> bool:
-    return content.lstrip().startswith(_STATE_MARKER_PREFIXES)
+# 想起に混ぜると邪魔になる「その瞬間の状態」は domain 側の 1 箇所で判定する。
+# 保存側（memory_extractor）と共有しないと、片方だけ直して再発する（#215）。
 
 
 def _passes_min_score(item, min_score: float | None) -> bool:

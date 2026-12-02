@@ -255,3 +255,44 @@ qdrant 側の近傍がマーカーで埋まるので、**取得段で気づけ�
 2. 「関係」のような抽象的な問いは、ベクトルではなく `relationships` 表から先に引く\n3. A が 0 件なのは qdrant の近傍不足（`indexed_vectors_count: 0` で HNSW 未構築の可能性）
 
 未了は上記 3 点と、日記の `defer`、関係値の更新経路。
+
+### 続報（#215、2026-12-03）— 3 点のうち 2 点を閉じ、1 点は前提が誤りだった
+
+**1. 状態の記録を記憶と別の欄に分ける → 閉じた（再発経路を遮断）**
+
+「書き手は既に ``persona_state`` へ移っている」ので新規には増えないが、
+**抽出 LLM が ``mental_state: …`` を fact として返すと記憶に戻る**経路が残っていた
+（プロンプトの ``context_update`` 見本がその形を教えている）。
+
+- 判定を `nous/domain/memory/entities.py` の `is_state_marker` に 1 つだけ置き、
+  保存側（`memory_extractor`）と想起側（`memory_retriever`）が**同じ関数**を使う。
+  片方だけ直すと再発するのでテストで同一性を固定した。
+- `_save_extracted_facts` はマーカーを保存しない（`_saved=False` で捨てる）。
+- 既存 377 件は `scripts/cleanup-mental-state-memories.py` で tombstone できる（本番未実行）。
+
+**2. 抽象的な問いは relationships 表から先に引く → 前提が半分誤りだった**
+
+読み手（`injection.relationship_lines`）は**既にあった**。無かったのは**書き手**で、
+`relationships` には誰も 1 行も書いていなかった（`repo.upsert` の呼び出しがコードベースに 0 件）。
+だから「関係の記憶が想起で実在しない」のはベクトルの問題ではなく、**単に行が無かった**。
+
+- `_apply_context_update` が `relationship_status` を書いたターンに `relationships` へも upsert する。
+- 相手は `user_info.name`（注入側と同じ解決順）。特定できなければ書かない
+  （`owner`+空文字の幽霊行を作らない）。失敗しても turn は落とさない。
+
+これで関係は**想起ではなく注入**（`<relationships>` セクション）から毎ターン載る。
+ベクトルに頼らないので、近傍が埋まっていても影響を受けない。
+
+**3. `indexed_vectors_count: 0` は HNSW 未構築 → **誤り**。仕様どおりだった**
+
+qdrant の `indexing_threshold` 既定は 20,000 kB（1kB = 256 次元）。
+1,687 点 × 1024 次元 = 6,748 kB なので**閾値未満 = 未構築が正常**。
+未構築時の探索は総当たりで**厳密**（近似ではない）ので、近傍は偏らない。
+近傍がマーカーで埋まっていたのは 1 の理由であって、HNSW のせいではない。
+閾値を跨ぐのは約 5,000 点から。**張り直しは不要**。
+
+ただし別の穴が 1 つ見つかった: `scripts/cleanup_orphan_vectors.py` は「SQLite に
+対応行が無い point」しか孤児扱いせず、**tombstone された行の point を残していた**。
+行は `_filter_out_tombstoned` で検索から落ちるのに、qdrant の近傍はその point で
+埋まったまま——「取得段では回避できない」の実体はこれ。`_sqlite_keys` を
+「tombstone を孤児扱い」に直した（NULL lifecycle は生存扱い、他の値も生存扱い）。

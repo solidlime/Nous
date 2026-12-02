@@ -58,13 +58,20 @@ async def _delete_points(mgr, collection: str, point_ids: list) -> None:
 
 
 def _sqlite_keys(db_path: Path) -> set[str]:
-    """memories テーブルに存在する全 key（tombstone 含む — 行がある限り孤児ではない）。"""
+    """検索に載り得る memories の key。
+
+    tombstone された行の point は**孤児扱いで消す**。行は検索から除外される
+    （``_filter_out_tombstoned``）のに point は残り、ベクトル近傍の top_k を
+    食べ続ける。これが #215 の「取得段では回避できない」の実体 —— SQLite 側で
+    候補から外しても、qdrant 側の近傍はマーカーで埋まったままだった。
+    空の ``lifecycle_status``（旧スキーマ）は生きているものとして残す。
+    """
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = con.execute("SELECT key FROM memories").fetchall()
+        rows = con.execute("SELECT key, COALESCE(lifecycle_status, 'active') FROM memories").fetchall()
     finally:
         con.close()
-    return {str(k) for (k,) in rows}
+    return {str(k) for k, lifecycle in rows if lifecycle != "tombstoned"}
 
 
 async def cleanup_persona(mgr, settings, persona: str, apply: bool) -> tuple[int, int]:
@@ -84,7 +91,7 @@ async def cleanup_persona(mgr, settings, persona: str, apply: bool) -> tuple[int
     sqlite_keys = _sqlite_keys(db_path)
 
     orphans = [(pid, key) for pid, key in points.items() if key not in sqlite_keys]
-    print(f"  [{persona}] points={len(points)} sqlite_rows={len(sqlite_keys)} orphans={len(orphans)}")
+    print(f"  [{persona}] points={len(points)} live_rows={len(sqlite_keys)} orphans={len(orphans)}")
     for pid, key in orphans[:20]:
         print(f"    orphan: {key or '(payload に key 無し)'} ({pid})")
     if len(orphans) > 20:

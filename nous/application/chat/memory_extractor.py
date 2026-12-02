@@ -11,7 +11,7 @@ from nous.application.chat.memory_prompts import (
     _ITEM_LLM_PROMPT,
 )
 from nous.domain.language import LanguageResolver
-from nous.domain.memory.entities import VALID_KINDS
+from nous.domain.memory.entities import VALID_KINDS, is_state_marker
 from nous.domain.memory.felt import felt_tag
 from nous.domain.persona.places import find_place
 from nous.domain.search.engine import SearchQuery
@@ -487,6 +487,13 @@ async def _save_extracted_facts(ctx: AppContext, persona: str, facts: list) -> N
         felt = felt_tag(fact.get("felt"))
         if felt:
             tags.append(felt)
+        # 瞬間の状態は記憶にしない（#215）。LLM が ``mental_state: 眠い`` のような
+        # fact を返すと状態が記憶表に戻り、ベクトル近傍を占めて実記憶を押し出す。
+        # 状態は persona_state の欄にあり、context_loader が別経路で注入する。
+        if is_state_marker(content):
+            logger.debug("MemoryLLM: dropping state marker fact persona=%s: %s", persona, content[:60])
+            fact["_saved"] = False
+            continue
         save_kwargs: dict = {}
         # audit L3: honor the extractor's kind instead of always defaulting to semantic
         raw_kind = str(fact.get("kind") or "").strip().lower()
@@ -511,6 +518,21 @@ async def _save_extracted_facts(ctx: AppContext, persona: str, facts: list) -> N
             fact["_saved"] = False
     if facts:
         logger.info("MemoryLLM: processed %d facts for persona=%s", len(facts), persona)
+
+
+def _peer_id(ctx: AppContext, persona: str) -> str:
+    """関係の相手（``relationships.peer_id``）を現在の user_info から取る。
+
+    ``injection.relationship_lines`` と同じ解決順（name → nickname）に揃える。
+    違う順で取ると、書いた行を読む側が引けずに無言で空になる。
+    """
+    try:
+        res = ctx.persona_service.get_context(persona)
+        state = getattr(res, "value", None) if isinstance(res, Success) else None
+        user_info = getattr(state, "user_info", None) or {}
+        return str(user_info.get("name") or user_info.get("nickname") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 async def _apply_context_update(
@@ -589,6 +611,18 @@ async def _apply_context_update(
         ctx.persona_service.update_physical_state(persona, **state_fields)
     if rel_val is not None:
         ctx.persona_service.update_relationship(persona, rel_val.strip())
+        # ペルソナ全体の1本だけでなく、相手ごとにも残す（#215）。
+        # ``relationships`` は読む道（injection.relationship_lines）だけがあり、書く側が
+        # 一人も居なかったので常に空だった。関係を尋ねられても想起からは何も出ず、
+        # 注入の <relationships> も空のままになる（実測で「関係の記憶が実在しない」）。
+        # 相手は user_info.name（注入側と同じ解決順）、無ければ書かない。
+        _peer = _peer_id(ctx, persona)
+        _repo = getattr(ctx, "relationship_repo", None)
+        if _peer and _repo is not None:
+            try:
+                _repo.upsert(persona, _peer, status=rel_val.strip())
+            except Exception:  # noqa: BLE001 — 関係の記録で turn を落とさない
+                logger.debug("relationship upsert failed", exc_info=True)
     if env_val is not None:
         # 場所は移動と同じ経路（生理コスト + ``place.moved``）。ここで直接 state に
         # 書くと滞在時間の起点が残らず、ダッシュボードが「新しい場所 + 古い到着時刻」を出す。

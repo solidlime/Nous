@@ -7,6 +7,20 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 VALID_KINDS = frozenset(["episodic", "semantic", "procedural", "prospective"])
+
+# 瞬間の状態を表す内部マーカー（kanban #215）。これは**記憶ではない**。
+# 状態は ``persona_state`` の欄にあり、``context_loader`` が別経路で注入する。
+# 同じ記憶表に座ると、短文で内容が似通うためベクトル近傍を埋めて実記憶を押し出す
+# （本番 herta 2,329 件で 377 件＝16%。「私のことどう思ってるの」の候補 17 件中
+# 16 件がこれだった）。保存側と想起側の両方が同じ判定を使う（片方だけ直すと再発する）。
+STATE_MARKER_PREFIXES = ("mental_state:", "physical_state:")
+
+
+def is_state_marker(content: str) -> bool:
+    """瞬間の状態を表す内部マーカーか（記憶として保存・想起してはいけない）。"""
+    return str(content or "").lstrip().startswith(STATE_MARKER_PREFIXES)
+
+
 VALID_SOURCE_TYPES = frozenset(
     [
         "user_stated",
