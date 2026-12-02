@@ -1,4 +1,4 @@
-// approval-policy.test.ts — 承認範囲と要約の判定（プロセスを起動しない純関数）
+// approval-policy.test.ts — 承認範囲と要約（pi/extensions/approval-gate.ts の純関数）
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,7 +7,7 @@ import {
   decodeToolArgs,
   needsApproval,
   summarize,
-} from "../pi/extensions/approval-policy";
+} from "../pi/extensions/approval-gate";
 
 describe("needsApproval", () => {
   it("危険なツールは承認が要る", () => {
@@ -22,11 +22,11 @@ describe("needsApproval", () => {
     }
   });
 
-  it("未知のツールは通す（既知の危険だけ止める）", () => {
+  it("既知でないツールは通す（既知の危険だけ止める）", () => {
     expect(needsApproval("some_future_tool")).toBe(false);
   });
 
-  it("mcp の記憶ツールは止めない（読み書きは nous 側の認可で守る）", () => {
+  it("mcp の記憶ツールは止めない（nous 側の認可で守る）", () => {
     expect(needsApproval("mcp__nous__memory_create")).toBe(false);
   });
 
