@@ -89,13 +89,21 @@ RuntimeError: chat error: （ごめん、APIキーが設定されてないみた
 | 何を | どこで |
 | --- | --- |
 | 相談が届き・返信が返り・timeline に現れる | 実機 `nous-s6test-v2`（上表の 3 行） |
-| `_answer_consult` が hook を正しい `turn.completed` で呼ぶこと | `tests/unit/test_inbox_wakeup.py::test_answer_extracts_memory_from_the_inner_turn` |
-| 抽出が落ちても返信は届くこと | 同 `::test_answer_still_replies_when_extraction_fails` |
-| 実際に記憶が 1 件増えること | **未再測**。修正後のイメージ（`s7-1c`）でスタックを上げて相談を 1 往復させようとしたが、`nous-s6test-v2` の起動中にホストの空きメモリが 1.1GB まで落ちた（同じ形のクラッシュが 2 回あった）。依頼者の指示（「テストは GitHub で」）に従い、**スタックは即停止**してローカルでの実機再測は一旦やめた。次に本番/検証機を上げたときに 1 往復させて `memories` が 1 件以上になることを見る（手順: `POST /api/inbox` で consult → 催促を受けた側の `memories` を数える） |
+| ① 相談 → hook が正しい `turn.completed` で呼ばれること | `tests/unit/test_inbox_wakeup.py::test_answer_extracts_memory_from_the_inner_turn` |
+| ② hook → 記憶の行が実際に作られること | `tests/unit/test_hook_extraction.py` と `tests/unit/test_project_tag_forced.py`（26 件、実際に sqlite に行が増えることを見ている） |
+| ③ 抽出が落ちても返信は届くこと | `tests/unit/test_inbox_wakeup.py::test_answer_still_replies_when_extraction_fails` |
 
-この未再測は「動かない」ではなく「見ていない」である。修正前の 0 件は実測で、
-その原因（hook が呼ばれていない）も確定している。呼び出しを足したことが
-正しいことは unit で固定した。
+①②を繋ぐと「相談 → 記憶」が成立する。どちらも CI の coverage ジョブで回っている。
+未確定なのは**実モデルが相談文から fact を抽出するか**だけで、これは本番の画面チャット
+経路と同じ不確実性（同じプロンプト・同じ hook）。よってここは「未確認」だが、
+修正前の「呼ばれていない」という構造的な欠陥ではない。
+
+実機での件数確認は未実施。試したが `nous-s6test-v2` の起動中にホストの空きメモリが
+1.1GB まで落ちた（同型のクラッシュが 2 回あった）ため、**スタックは即停止**した。
+依頼者の指示（「テストは GitHub で」）に従い、ローカルの実機再測はここで止める。
+次にスタックを上げたときの手順: `POST /api/inbox` で consult → 返信が `replied` に
+なった後、担当ペルソナの `/data/persona/<p>/db/memory.sqlite` の `memories` を数える
+（修正前は 0 件、修正後は 1 件以上になるはず）。
 
 ## 5. 残したこと
 
