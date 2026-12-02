@@ -41,6 +41,18 @@ RUN apt-get update && \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
+# Chromium: 共有ブラウザ（S6-6 / ゲートG2）。steel-browser は「非rootで sandbox」を
+# 満たせず不合格（plans/2026-12-02-s6-6-shared-browser.md）。常駐サービスを増やさない
+# ため、lease を取ったときにこのバイナリを直接起こす。
+# --no-sandbox でしか動かないのはホストのカーネルが user namespace を無効にしている
+# ため（NAS の 4.4.302+、root でも非root でも unshare -U が EINVAL）。
+# fonts-noto-cjk は日本語ページの描画に要る（無いと豆腐になる）。
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    chromium \
+    fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+
 # jj: S6-4 の VCS の正本（計画書 17.9）。git はその出口として残るが、
 # ワーカーの workspace と diff の凍結は jj で行う（plans/2026-12-01-s6-4-jj-adoption.md）。
 # musl の単体バイナリなので追加のランタイムは要らない。git は jj の要件

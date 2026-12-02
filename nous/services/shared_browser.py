@@ -1,0 +1,466 @@
+"""共有ブラウザ（actor/lease 付き）の管理。S6-6 の判定は plans/2026-12-02-s6-6-shared-browser.md。
+
+ゲート G2 の実測で steel-browser は「非rootで Chromium sandbox」を満たせなかった
+（ホストの NAS カーネル 4.4.302+ が user namespace を無効にしているため、どのイメージでも
+``--no-sandbox`` しか選べない）。そこで計画書 12.5.8 の不合格時の代替に従い Playwright 側へ
+切り替える。**lease の枠組みは変えない** —— ここが受け持つのは
+
+- 1つの資源（``browser:<profile>``）を1つの actor が握る
+- lease の無い操作は拒否する
+- timeout とクラッシュの**両方**で解放される
+- profile ごとに認証状態を分ける（全員の cookie を混ぜない）
+
+ブラウザの実体は「lease を取ったときに actor の uid で起こす1本の Chromium」。
+常駐させないのは、待っている間のメモリを払わないため（実測 558MiB/セッション）。
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from typing import TYPE_CHECKING, Any
+
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from nous.infrastructure.logging.structured import get_logger
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+logger = get_logger(__name__)
+
+#: 資源の名前空間。``browser:<profile>`` の profile 部分が認証状態の単位になる。
+RESOURCE_PREFIX = "browser:"
+#: 既定の profile。用途ごとに分けるのは呼び出し側の責任（計画書 12.5.3）。
+DEFAULT_PROFILE = "default"
+LEASE_TTL_SECONDS = 600.0
+LEASE_TTL_MAX_SECONDS = 3600.0
+PROFILE_RE = r"^[a-z0-9][a-z0-9_-]{0,39}$"
+#: ブラウザの待受ポート（コンテナ内）。lease ごとに変える。1 資源なので 1 本で足りる。
+CDP_PORT = 9222
+KILL_GRACE_SECONDS = 3.0
+SWEEP_SECONDS = 5.0
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS browser_leases (
+  lease_id TEXT PRIMARY KEY,
+  resource_key TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  generation INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  expires_at REAL NOT NULL,
+  released_at REAL,
+  pgid INTEGER,
+  cdp_url TEXT,
+  created_at REAL NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS browser_leases_active
+  ON browser_leases(resource_key) WHERE status = 'active';
+"""
+
+_guard = threading.Lock()
+
+
+# ------------------------------------------------------------------ 設定
+def _auth(x_sandbox_token: str = Header(default="")) -> None:
+    """manager のトークン判定を使い回す（規則を二重に持たない）。"""
+    from nous.services.sandbox_manager import _auth as manager_auth
+
+    manager_auth(x_sandbox_token)
+
+
+def _db_path() -> Path:
+    """lease の台帳。共有 sandbox と同じ runtime に置く（バックアップの単位を分けない）。"""
+    from nous.services import sandbox_manager as sm
+
+    return sm._data_root() / "runtime" / "browser_leases.sqlite"
+
+
+def _db() -> sqlite3.Connection:
+    path = _db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path, timeout=10.0)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def _ttl(raw: float | None) -> float:
+    if raw is None:
+        return LEASE_TTL_SECONDS
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return LEASE_TTL_SECONDS
+    if value <= 0:
+        return LEASE_TTL_SECONDS
+    return min(value, LEASE_TTL_MAX_SECONDS)
+
+
+def _actor(raw: str) -> str:
+    from nous.services import sandbox_manager as sm
+
+    if not sm.PERSONA_RE.fullmatch(str(raw or "")):
+        raise HTTPException(status_code=400, detail=f"actor が不正: {raw!r}")
+    return str(raw)
+
+
+def _resource_key(raw: str) -> str:
+    """``browser:<profile>`` に正規化する。素の profile 名も受ける。"""
+    text = str(raw or "").strip()
+    if not text:
+        text = DEFAULT_PROFILE
+    if not text.startswith(RESOURCE_PREFIX):
+        text = RESOURCE_PREFIX + text
+    profile = text[len(RESOURCE_PREFIX) :]
+    if not re.fullmatch(PROFILE_RE, profile):
+        raise HTTPException(status_code=400, detail=f"profile が不正: {profile!r}")
+    return text
+
+
+def _profile(resource_key: str) -> str:
+    return resource_key[len(RESOURCE_PREFIX) :]
+
+
+# ------------------------------------------------------------------ lease
+def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
+    """1資源を1 actor に貸す。取れなければ busy（409）。"""
+    now = time.time()
+    with _guard, _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        held = conn.execute(
+            "SELECT owner_id, expires_at FROM browser_leases WHERE resource_key = ? AND status = 'active'",
+            (resource_key,),
+        ).fetchone()
+        if held is not None:
+            conn.execute("ROLLBACK")
+            return {"status": "busy", "held_by": held[0], "expires_at": _iso(held[1])}
+        generation = conn.execute(
+            "SELECT COALESCE(MAX(generation), 0) + 1 FROM browser_leases WHERE resource_key = ?",
+            (resource_key,),
+        ).fetchone()[0]
+        lease_id = secrets.token_hex(16)
+        expires_at = now + ttl
+        conn.execute(
+            "INSERT INTO browser_leases"
+            " (lease_id, resource_key, profile, owner_id, generation, status, expires_at, created_at)"
+            " VALUES (?, ?, ?, ?, ?, 'active', ?, ?)",
+            (lease_id, resource_key, _profile(resource_key), actor, generation, expires_at, now),
+        )
+        conn.execute("COMMIT")
+    return {
+        "status": "ok",
+        "lease_id": lease_id,
+        "profile": _profile(resource_key),
+        "generation": generation,
+        "expires_at": _iso(expires_at),
+    }
+
+
+def _check(lease_id: str, actor: str) -> tuple[str | None, float]:
+    """(拒否理由, 失効時刻)。理由が None なら操作してよい。"""
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT owner_id, status, expires_at FROM browser_leases WHERE lease_id = ?", (lease_id,)
+        ).fetchone()
+    if row is None:
+        return "lease が無い", 0.0
+    expires_at = float(row["expires_at"])
+    if row["status"] != "active":
+        return f"lease は {row['status']}", expires_at
+    if row["owner_id"] != actor:
+        return "lease の所有者が違う", expires_at
+    if expires_at < time.time():
+        return "lease が期限切れ", expires_at
+    return None, expires_at
+
+
+def _kill_group(pgid: int) -> None:
+    """ホストのプロセスグループを落とす（ブラウザは nous と同じ名前空間で走る）。
+
+    **``os.killpg`` を丸ごと信用しない。** pgid は HTTP の応答にも載るので、
+    自分のプロセスや init を撃たせないよう「このモジュールの台帳に載っている pgid」だけを
+    落とす。メモリ上の集合ではなく DB を見るのは、**再起動を跨いで有効**にするため
+    （メモリだけだと、再起動後の失効 sweep が黙って何も殺さなくなる）。
+    """
+    if int(pgid) <= 1 or not _known_pgid(int(pgid)):
+        logger.warning("browser lease kill を拒否: pgid=%s（台帳に無い）", pgid)
+        return
+    import signal
+
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(int(pgid), sig)
+        except ProcessLookupError:
+            return
+        except PermissionError:
+            logger.warning("browser lease kill の権限が無い: pgid=%s", pgid)
+            return
+        if sig == signal.SIGTERM:
+            time.sleep(KILL_GRACE_SECONDS)
+
+
+def _known_pgid(pgid: int) -> bool:
+    """自分が起こして台帳に書いた pgid か。"""
+    with _db() as conn:
+        row = conn.execute("SELECT 1 FROM browser_leases WHERE pgid = ? LIMIT 1", (pgid,)).fetchone()
+    return row is not None
+
+
+def _release(lease_id: str) -> bool:
+    """lease を返す。**返す前にブラウザを止める**（止めずに返すと次の actor と交錯する）。"""
+    with _db() as conn:
+        row = conn.execute(
+            "SELECT pgid FROM browser_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
+        ).fetchone()
+    if row is not None and row["pgid"]:
+        _kill_group(int(row["pgid"]))
+    with _db() as conn:
+        cursor = conn.execute(
+            "UPDATE browser_leases SET status = 'released', released_at = ? WHERE lease_id = ? AND status = 'active'",
+            (time.time(), lease_id),
+        )
+    return cursor.rowcount > 0
+
+
+def _alive(pgid: int | None) -> bool:
+    """プロセスグループがまだ居るか。居なければ「クラッシュ」と見なす。"""
+    if not pgid:
+        return False
+    try:
+        os.killpg(int(pgid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # 居るが自分のものではない。起こしたのは自分なので通常は起きない。
+        return True
+    return True
+
+
+def _expire_due(now: float | None = None) -> list[str]:
+    """期限切れと**クラッシュ**の両方を回収する。返り値は回収した lease_id。
+
+    クラッシュ側が要る理由: lease が active のままブラウザだけ死ぬと、期限が来るまで
+    誰も借りられない。``pgid`` を見て先に回収する。
+    """
+    moment = time.time() if now is None else now
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT lease_id, pgid, expires_at, status FROM browser_leases WHERE status = 'active'"
+        ).fetchall()
+    recovered: list[str] = []
+    for row in rows:
+        expired = float(row["expires_at"]) < moment
+        crashed = not _alive(row["pgid"])
+        if not (expired or crashed):
+            continue
+        if row["pgid"]:
+            _kill_group(int(row["pgid"]))
+        status = "expired" if expired else "crashed"
+        with _db() as conn:
+            conn.execute(
+                "UPDATE browser_leases SET status = ?, released_at = ? WHERE lease_id = ? AND status = 'active'",
+                (status, time.time(), row["lease_id"]),
+            )
+        logger.info("browser lease %s: %s", status, row["lease_id"])
+        recovered.append(row["lease_id"])
+    return recovered
+
+
+# ------------------------------------------------------------------ ブラウザ
+def _browser_cmd(profile_dir: str) -> list[str]:
+    exe = os.environ.get("NOUS_BROWSER_EXECUTABLE") or ""
+    if not exe:
+        raise RuntimeError("NOUS_BROWSER_EXECUTABLE が未設定（Chromium の実体を指す）")
+    return [
+        exe,
+        "--headless=new",
+        # G2②の実測で sandbox は張れない（ホストのカーネルが userns を無効にしている）。
+        # これは「強い敵対境界ではない」分離と同じ位置づけだと計画書に明記する。
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        f"--remote-debugging-port={CDP_PORT}",
+        f"--user-data-dir={profile_dir}",
+        "about:blank",
+    ]
+
+
+def _profile_dir(profile: str) -> str:
+    """profile（=認証状態の単位）ごとの user-data-dir。全員で混ぜない。"""
+    root = os.environ.get("NOUS_BROWSER_PROFILE_ROOT") or "/data/browser-profiles"
+    return os.path.join(root, profile)
+
+
+def _start(lease_id: str, profile: str) -> dict[str, Any]:
+    """lease の持ち主のためにブラウザを1本起こす。"""
+    profile_dir = _profile_dir(profile)
+    try:
+        os.makedirs(profile_dir, exist_ok=True)
+        argv = _browser_cmd(profile_dir)
+        proc = _spawn(argv, profile_dir)
+    except (OSError, RuntimeError) as exc:
+        return {"status": "error", "message": f"ブラウザを起こせない: {exc}"}
+    pgid = os.getpgid(proc.pid)
+    # 待受が上がるまで待つ。上がらなければ起動失敗として lease を返す。
+    url = f"http://127.0.0.1:{CDP_PORT}"
+    if not _wait_port(CDP_PORT, timeout=15.0):
+        _kill_group(pgid)
+        return {"status": "error", "message": "ブラウザの CDP が待受にならない（15秒）"}
+    with _db() as conn:
+        updated = conn.execute(
+            "UPDATE browser_leases SET pgid = ?, cdp_url = ? WHERE lease_id = ? AND status = 'active'",
+            (pgid, url, lease_id),
+        )
+    if updated.rowcount == 0:
+        _kill_group(pgid)
+        return {"status": "error", "message": "起動前に lease が失効した（ブラウザは停止した）"}
+    return {"status": "ok", "cdp_url": url, "pid": proc.pid}
+
+
+def _spawn(argv: list[str], cwd: str) -> Any:
+    """別プロセスグループで起こす（lease 失効時にグループごと落とすため）。"""
+    import subprocess
+
+    return subprocess.Popen(  # noqa: S603 — argv は _browser_cmd が組み立てる定数
+        argv,
+        cwd=cwd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+
+
+def _wait_port(port: int, timeout: float) -> bool:
+    import socket
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with socket.socket() as sock:
+            sock.settimeout(0.5)
+            if sock.connect_ex(("127.0.0.1", port)) == 0:
+                return True
+        time.sleep(0.2)
+    return False
+
+
+# ------------------------------------------------------------------ HTTP
+router = APIRouter(dependencies=[Depends(_auth)])
+
+
+class AcquireRequest(BaseModel):
+    resource_key: str = DEFAULT_PROFILE
+    actor: str
+    ttl_seconds: float | None = None
+
+
+class LeaseRef(BaseModel):
+    lease_id: str
+    actor: str
+
+
+@router.post("/browser/lease/acquire")
+def acquire(req: AcquireRequest) -> JSONResponse:
+    """lease を取り、そのままブラウザを起こす（借りた瞬間から操作できる）。"""
+    actor = _actor(req.actor)
+    key = _resource_key(req.resource_key)
+    body = _acquire(key, actor, _ttl(req.ttl_seconds))
+    if body["status"] != "ok":
+        return JSONResponse(body, status_code=409)
+    started = _start(body["lease_id"], body["profile"])
+    if started["status"] != "ok":
+        # 起こせなかった lease を残さない（残すと期限まで誰も借りられない）。
+        _release(body["lease_id"])
+        return JSONResponse(started, status_code=503)
+    body.update(started)
+    return JSONResponse(body)
+
+
+@router.post("/browser/lease/release")
+def release(req: LeaseRef) -> JSONResponse:
+    actor = _actor(req.actor)
+    denied, _ = _check(req.lease_id, actor)
+    if denied and denied != "lease が期限切れ":
+        return JSONResponse({"status": "error", "message": denied}, status_code=403)
+    if not _release(req.lease_id):
+        return JSONResponse({"status": "error", "message": "active な lease が無い"}, status_code=404)
+    return JSONResponse({"status": "ok"})
+
+
+@router.get("/browser/leases")
+def leases() -> dict:
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT resource_key, lease_id, owner_id, generation, expires_at, cdp_url"
+            " FROM browser_leases WHERE status = 'active' ORDER BY resource_key"
+        ).fetchall()
+    return {"leases": [dict(row) for row in rows]}
+
+
+@router.get("/browser/status")
+def status() -> dict:
+    """lease の有無と、生きているブラウザの数。"""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT lease_id, owner_id, profile, expires_at, pgid, cdp_url FROM browser_leases WHERE status = 'active'"
+        ).fetchall()
+    items = []
+    for row in rows:
+        items.append(
+            {
+                "lease_id": row["lease_id"],
+                "owner_id": row["owner_id"],
+                "profile": row["profile"],
+                "expires_at": _iso(row["expires_at"]),
+                "alive": _alive(row["pgid"]),
+                "cdp_url": row["cdp_url"],
+            }
+        )
+    return {"active": items, "sweep_seconds": SWEEP_SECONDS}
+
+
+def _iso(ts: float) -> str:
+    from datetime import UTC, datetime
+
+    return datetime.fromtimestamp(ts, UTC).isoformat()
+
+
+# ------------------------------------------------------------------ sweeper
+_sweep_task: Any = None
+
+
+async def _sweep_loop() -> None:
+    import asyncio
+
+    while True:
+        await asyncio.sleep(SWEEP_SECONDS)
+        try:
+            await asyncio.to_thread(_expire_due)
+        except Exception:
+            # 1 回の失敗で sweeper を止めない（止まると lease が永久に解放されない）。
+            logger.warning("browser lease sweep failed", exc_info=True)
+
+
+def start_sweeper() -> None:
+    global _sweep_task
+    import asyncio
+
+    if _sweep_task is None or _sweep_task.done():
+        _sweep_task = asyncio.create_task(_sweep_loop())
+
+
+def stop_sweeper() -> None:
+    global _sweep_task
+    if _sweep_task is not None:
+        _sweep_task.cancel()
+        _sweep_task = None
+
+
+def register_routes(app: FastAPI) -> None:
+    app.include_router(router)

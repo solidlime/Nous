@@ -800,10 +800,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     task = asyncio.create_task(_idle_loop())
     # 共有 sandbox の lease sweeper。失効させないと、死んだ actor のプロセスグループが残る。
     shared_sandbox.start_sweeper()
+    # 共有ブラウザの lease sweeper。**timeout とクラッシュの両方**を回収する
+    # （クラッシュ側が無いと、ブラウザが死んでも期限まで誰も借りられない）。
+    shared_browser.start_sweeper()
     try:
         yield
     finally:
         shared_sandbox.stop_sweeper()
+        shared_browser.stop_sweeper()
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -813,9 +817,13 @@ app = FastAPI(title="nous-sandbox-manager", lifespan=lifespan)
 
 # 共有 sandbox のルートは本モジュールの helpers に依存する（循環 import になる）ので
 # 末尾で読む。lifespan 内の参照は呼出時に解決されるため、ここでの束縛で足りる。
-from nous.services import shared_sandbox  # noqa: E402
+from nous.services import (  # noqa: E402
+    shared_browser,
+    shared_sandbox,
+)
 
 shared_sandbox.register_routes(app)
+shared_browser.register_routes(app)
 
 
 class ExecRequest(BaseModel):
