@@ -538,6 +538,42 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             ),
         },
     ),
+    "inbox": ToolSpec(
+        name="inbox",
+        summary="他のエージェントと相互通信する（send / poll / ack / thread / unreplied）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("op", "string", required=True),
+                ToolParam("recipient_ids", "array|null", required=False),
+                ToolParam("kind", "string", required=False),
+                ToolParam("body", "object|null", required=False),
+                ToolParam("message_id", "string", required=False),
+                ToolParam("in_reply_to", "string", required=False),
+                ToolParam("correlation_id", "string", required=False),
+                ToolParam("peeking", "boolean", required=False),
+            ),
+        },
+    ),
+    "approval": ToolSpec(
+        name="approval",
+        summary="承認キューに自分の作業を出す（モデル面は request のみ。decide/merge は管理側）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("op", "string", required=True),
+                ToolParam("job_id", "string", required=False),
+                ToolParam("project", "string", required=False),
+                ToolParam("base_commit", "string", required=False),
+                ToolParam("diff_hash", "string", required=False),
+                ToolParam("tree_hash", "string", required=False),
+                ToolParam("patch_ref", "string", required=False),
+                ToolParam("summary", "string", required=False),
+                ToolParam("approval_id", "string", required=False),
+                ToolParam("decision", "string", required=False),
+            ),
+        },
+    ),
 }
 
 
