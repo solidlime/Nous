@@ -7,7 +7,8 @@
     python scripts/style_drift.py herta --data-root /data --split --limit 400
 
 読むのは ``persona/{p}/db/memory.sqlite`` の ``session_events``。本人の発話は
-``chat.llm_response`` の ``detail.content``（``chat.message`` は人間側なので使わない）。
+``chat.llm_response`` の ``detail.content`` と ``turn.completed`` の ``detail.assistant_text``。
+``chat.message`` は人間側なので使わない。
 """
 
 from __future__ import annotations
@@ -32,17 +33,24 @@ _QUOTE = re.compile(r"[「『\"](.+?)[」』\"]")
 
 def load_utterances(db: Path, limit: int | None) -> list[str]:
     """本人の発話だけを古い順に返す。"""
+    # (event_type, detail から取り出すキー) の組。prompt._utterances と同じ対応。
+    # 片方だけ拾うと計測が偏るので両方読む。chat.message は人間側なので使わない。
+    sources = {"chat.llm_response": "content", "turn.completed": "assistant_text"}
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
         rows = conn.execute(
-            "SELECT detail FROM session_events WHERE event_type = 'chat.llm_response' ORDER BY id"
+            "SELECT event_type, detail FROM session_events "
+            "WHERE event_type IN ('chat.llm_response', 'turn.completed') ORDER BY id"
         ).fetchall()
     finally:
         conn.close()
     texts: list[str] = []
-    for (detail,) in rows:
+    for event_type, detail in rows:
+        key = sources.get(str(event_type or ""))
+        if not key:
+            continue
         try:
-            content = str(json.loads(detail or "{}").get("content") or "").strip()
+            content = str(json.loads(detail or "{}").get(key) or "").strip()
         except (ValueError, AttributeError):
             continue
         if content:
