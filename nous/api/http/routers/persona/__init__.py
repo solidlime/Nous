@@ -10,6 +10,7 @@ from nous.api.http.routers.persona.persona_dashboard import (
 )
 from nous.api.http.routers.persona.persona_dashboard_v2 import register_persona_v2_routes
 from nous.api.http.routers.persona.persona_health import health, list_personas
+from nous.api.http.routers.persona.persona_import_agents import import_definitions, preview_import
 
 __all__ = ["register_persona_routes"]
 
@@ -31,4 +32,8 @@ def register_persona_routes(mcp) -> None:
     mcp.custom_route("/api/personas/{persona}", methods=["DELETE"])(delete_persona)
     # d5: card.png削除（内部使用ゼロ）。profile PUTはscripts/seed.pyが使用中のため残す。
     mcp.custom_route("/api/personas/{persona}/profile", methods=["PUT"])(update_persona_profile)
+    # カード #199: pi の人形定義（agents/*.md）をペルソナとして取り込む。
+    # 外向きの副作用が大きいのでプレビューを先に置く。再実行しても同じ結果。
+    mcp.custom_route("/api/personas/import", methods=["POST"])(import_definitions)
+    mcp.custom_route("/api/personas/import/preview", methods=["GET"])(preview_import)
     register_persona_v2_routes(mcp)
