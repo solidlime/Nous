@@ -794,6 +794,10 @@ def _journal_setup(
         repo.save(m)
     ctx = SimpleNamespace(memory_repo=repo, connection=conn)
     worker = WikiWorker(_settings(tmp_path))
+    # 日記の自律判断は LLM を 1 回余分に叩くので、日記本体・状態反映を見る既存の
+    # テストでは切る（応答列で順番を指定しているものが多い）。判断そのものは
+    # tests/unit/test_journal_decision.py が見る。
+    worker._cfg = worker._cfg.model_copy(update={"journal_decision_enabled": False})
     if cfg_update:
         worker._cfg = worker._cfg.model_copy(update=cfg_update)
     worker.vector_enabled = False
@@ -1202,7 +1206,12 @@ class TestJournalIsolation:
         conn, worker, ctx = _journal_setup(tmp_path, memories + memory_topic, None)
         order: list[str] = []
         worker._compile_journal = lambda *a, **k: order.append("journal") or []  # type: ignore[func-returns-value]
-        worker._compile_topic = lambda *a, **k: order.append("topic")
+
+        def _compose_topic(*a: object, **k: object) -> list[dict]:
+            order.append("topic")
+            return []
+
+        worker._compile_topic = _compose_topic
         worker._repair_links = lambda *a, **k: order.append("repair") or 0  # type: ignore[func-returns-value]
         worker._cfg = worker._cfg.model_copy(update={"journal_enabled": True})
         try:
