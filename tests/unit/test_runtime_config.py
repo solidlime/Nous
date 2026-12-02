@@ -302,6 +302,39 @@ def test_get_effective_value_override_source(tmp_data_dir: Path):
     assert value == "Europe/Berlin"
 
 
+def test_blank_api_key_override_does_not_beat_env(tmp_data_dir: Path, monkeypatch):
+    """空文字の ``general.api_key`` override は env を潰さない（kanban #214）。
+
+    空鍵は dev pass-through（Bearer がペルソナ名として通る）なので、override が
+    env を空で上書きできると compose の ``:?`` 必須化が意味を失う。既存デプロイに
+    残っている ``{"general": {"api_key": ""}}`` を手作業なしで無効化できること。
+    """
+    monkeypatch.setenv("NOUS_API_KEY", "env-side-key-0123456789")
+    path = tmp_data_dir / "config" / "config_overrides.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"general": {"api_key": ""}}))
+
+    mgr = RuntimeConfigManager()
+    value, source = mgr.get_effective_value("general", "api_key")
+    assert value == "env-side-key-0123456789"
+    assert source == "env"
+    # 空値で保存しても override は残らない（再起動しても pass-through に戻らない）。
+    mgr.update("general", "api_key", "")
+    assert json.loads(path.read_text()).get("general", {}).get("api_key") is None
+
+
+def test_blank_non_api_key_override_is_kept(tmp_data_dir: Path):
+    """api_key 以外の空 override は従来どおり有効（意図的に空にする用途がある）。"""
+    path = tmp_data_dir / "config" / "config_overrides.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"wiki": {"api_key": ""}}))
+
+    mgr = RuntimeConfigManager()
+    value, source = mgr.get_effective_value("wiki", "api_key")
+    assert value == ""
+    assert source == "override"
+
+
 # ──────────────────────────────────────────────
 # get_all details
 # ──────────────────────────────────────────────

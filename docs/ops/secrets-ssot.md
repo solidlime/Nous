@@ -9,7 +9,7 @@ Nous が使う共有トークン・鍵を、**どこが正本で、どこが写�
 |---|---|---|---|
 | `NOUS_SANDBOX_MANAGER_TOKEN` | **Portainer スタック 37 の Stack env** | スタック 83（s6test）の Stack env。値は別 | 環境ごとに別の値。共有しない。2026-12-02 に本番をローテーション済み（下記） |
 | `NOUS_*__API_KEY`（LiteLLM 鍵） | スタック 37 の Stack env | スタック 83 の Stack env。値は別 | |
-| `NOUS_API_KEY` | スタック 37 の Stack env | スタック 83 の Stack env | 83 は必須化済み（`:?`）。**37 は環境変数自体が無く、nous が無認証で公開 IF に listen している**（#214）。health が `security.warn=public_bind_without_api_key` を返す |
+| `NOUS_API_KEY` | スタック 37 の Stack env | スタック 83（s6test）の Stack env。値は別 | 両方とも `:?` で必須化（#214）。空鍵は dev pass-through で、Bearer がペルソナ名として通る |
 | Persona 毎の上書き | `/data/config/config_overrides.json`（ボリューム） | — | 中に LLM の鍵が入り得る |
 | `auth.json`（pi のモデル認証） | `/data/pi/agent/auth.json`（ボリューム） | — | 0600 root |
 | リポジトリに入る設定 | `.env.example`（**値は例示だけ**） | — | 実値は入れない |
@@ -59,6 +59,58 @@ compose を更新するときだけ使う（マスクされた compose は保存
 2. スタック 37 / 83 の Stack env を更新して再デプロイ
 3. `git log -S<旧値>` で履歴に入っていないか確認。入っていたら履歴ごと書き換えるのではなく、
    **その値を失効させる**（履歴の書き換えは共同作業者全員の clone を壊す）
+
+## 空鍵のままの既存デプロイを必須化へ移行する（2026-12-02、#214）
+
+本番 compose の `NOUS_API_KEY` を `${NOUS_API_KEY:?...}` に変えた。
+**空のまま再デプロイするとスタックは起動しない**（`:?` は未設定だけでなく
+空文字でも deploy を止める — busybox の使い捨てスタックで実測）。
+
+### 手順
+
+```bash
+# 1. 鍵を作る（16文字以上 — admin の下限に合わせる）
+KEY=$(openssl rand -hex 32)
+
+# 2. スタック 37 の Stack env に NOUS_API_KEY=$KEY を入れて再デプロイ
+#    （compose が要求するので、先に入れないと起動しない）
+
+# 3. config_overrides.json に空の api_key が残っていないか確認
+#    残っていてもコードが読み込み時に落とすが、ファイルも消しておく
+python3 - <<'EOF'
+import json, pathlib
+p = pathlib.Path("/data/config/config_overrides.json")
+d = json.loads(p.read_text())
+d.get("general", {}).pop("api_key", None)
+p.write_text(json.dumps(d, indent=2, ensure_ascii=False))
+EOF
+```
+
+### なぜ override も消すのか
+
+`general.api_key` の**空文字 override は最優先**で、env より勝っていた
+（本番の `/data/config/config_overrides.json` がまさに `{"general":{"api_key":""}}`）。
+つまり compose で `:?` を満たしても、起動後に override が pass-through へ戻す。
+ランタイム側で「空文字の `api_key` override は未設定として扱う」ように直したので
+（`nous/config/runtime_config.py` の `_drop_blank_api_key_override`）、
+手作業の掃除を忘れても穴は開かない。api_key 以外の空 override は従来どおり有効。
+
+### 移行後、必ず測る
+
+| 何を | 期待 |
+|---|---|
+| `GET /api/memories/herta` に `Bearer herta` | **401**（以前は 200） |
+| 同上に `Bearer $KEY` | 200 |
+| `POST /api/events/ingest`（plugin 鍵） | 200（別平面なので影響なし） |
+| GUI を `?token=$KEY` で開く | 全タブが読める |
+
+### 鍵を変えたときに壊れるもの（無言で壊れるので先に直す）
+
+- `~/.pi/agent/nous.json` の `apiKey` — 検索と MCP が 401 になる
+- sandbox 内の Pi 拡張の `NOUS_API_KEY` / `NOUS_PLUGIN__API_KEY`
+- `nous/services/dev_worker.py` は意図的に `NOUS_API_KEY: ""` を子へ渡す
+  （ワーカーに鍵を渡さない設計）。strict 化でこの空が効くようになるので、
+  **ワーカーから Nous への経路は閉じたまま**が正しい
 
 ## 実際にやったローテーション（2026-12-02、#216）
 

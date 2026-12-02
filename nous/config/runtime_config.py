@@ -340,6 +340,22 @@ class RuntimeConfigManager:
             except Exception:
                 logger.exception("Failed to load config overrides")
                 self._overrides = {}
+        self._drop_blank_api_key_override()
+
+    def _drop_blank_api_key_override(self) -> None:
+        """``general.api_key`` の空文字 override を落とす（kanban #214）。
+
+        空鍵は dev pass-through（Bearer がペルソナ名として受理される）なので、
+        override が env に勝って空に戻ると ``NOUS_API_KEY`` を必須にしても意味が無い。
+        既存デプロイの ``{"general": {"api_key": ""}}`` を手作業なしで無効化するため、
+        読み込みと保存の両方で落とす。api_key 以外は「意図的に空にする」用途が
+        あるので触らない。
+        """
+        general = self._overrides.get("general")
+        if isinstance(general, dict) and not str(general.get("api_key") or "").strip():
+            general.pop("api_key", None)
+            if not general:
+                self._overrides.pop("general", None)
 
     def _save_overrides(self) -> None:
         """Persist overrides to JSON file (atomic tmp+replace)."""
@@ -424,6 +440,8 @@ class RuntimeConfigManager:
             self._overrides[category] = {}
         previous = self._overrides[category].get(key)
         self._overrides[category][key] = coerced
+        if category == "general" and key == "api_key":
+            self._drop_blank_api_key_override()
         try:
             self._save_overrides()
         except OSError:
@@ -433,6 +451,8 @@ class RuntimeConfigManager:
                 self._overrides[category].pop(key, None)
             else:
                 self._overrides[category][key] = previous
+                # 巻き戻した値が空の api_key なら、それも落とす（#214）。
+                self._drop_blank_api_key_override()
             return {"success": False, "error": f"Failed to save {category}.{key} to disk"}
         return None
 
