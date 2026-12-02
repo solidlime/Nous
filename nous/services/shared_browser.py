@@ -287,6 +287,8 @@ def _close_browser(cdp_url: str | None) -> bool:
     import urllib.request
 
     try:
+        # nosec B310 — cdp_url は自分たちの sandbox コンテナ内の Chromium（http://127.0.0.1:9222）。
+        # 外部入力の URL ではない。
         with urllib.request.urlopen(f"{cdp_url}/json/version", timeout=3) as resp:
             ws_url = json.load(resp).get("webSocketDebuggerUrl")
         if not ws_url:
@@ -331,8 +333,10 @@ def _ws_send_json(ws_url: str, payload: dict[str, Any], timeout: float = 5.0) ->
             head += chunk
         if b" 101 " not in head.split(b"\r\n")[0]:
             raise RuntimeError(f"WS handshake 失敗: {head.split(chr(13).encode())[0]!r}")
+        # usedforsecurity=False: SHA1 は WebSocket のハンドシェイク鍵（RFC 6455）が定める
+        # 方式で、ここの強度は仕様が決めている。機密のハッシュには使わない。
         expected = base64.b64encode(
-            hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+            hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode(), usedforsecurity=False).digest()
         ).decode()
         if expected.encode() not in head.lower().replace(b" ", b"") and expected.encode() not in head:
             # 受け入れキーの照合は厳密でなくてよい（相手は手元の Chromium）。

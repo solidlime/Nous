@@ -10,6 +10,7 @@ lease は共有 sandbox のもの（worker:dev は同時1）を使う。新し�
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -588,7 +589,11 @@ def _hand_to_actor(worktree: Path, actor: str) -> None:
             if path.is_symlink():
                 os.lchown(path, uid, gid)
                 continue
-            os.chown(path, uid, gid)
+            # chown は root でなければ失敗する（GitHub runner・開発機）。そこで抜けると
+            # **chmod が巻き添えになり group 書込が残る**——非特権環境ほど穴が空く、
+            # という最悪の形だった（CI が先に検知）。chmod は必ず通す。
+            with contextlib.suppress(OSError):
+                os.chown(path, uid, gid)
             # git の作業コピーはディレクトリもファイルも actor 以外に渡さない。
             # 実行ビットは元の値を保つ（.sh 等を殺さない）。
             mode = path.stat().st_mode & 0o777

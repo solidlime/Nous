@@ -126,7 +126,10 @@ def _seed_settings(agent_dir: Path, uid: int) -> bool:
         tmp = target.with_name(f".{name}.tmp")
         try:
             tmp.write_bytes(data)
-            os.chown(tmp, uid, _gid())
+            # chown は root のときだけ効く。非 root（テスト・開発機）では既に自分所有なので
+            # 失敗を許す。ここで諦めると chmod まで巻き添えになり、鍵が 0644 で残る。
+            with contextlib.suppress(OSError):
+                os.chown(tmp, uid, _gid())
             # auth.json だけ 0600。models/settings は actor が読めればよい。
             os.chmod(tmp, 0o600 if name == "auth.json" else 0o644)
             os.replace(tmp, target)

@@ -19,6 +19,9 @@ from nous.services import shared_sandbox as ss
 @pytest.fixture
 def tmp_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("NOUS_SHARED_ROOT", str(tmp_path / "shared"))
+    # 台帳は NOUS_DATA_ROOT 側に落ちる。設定しないと /data を見に行き、非 root では
+    # PermissionError（CI で発覚）、root では**本物の台帳**を壊す（ローカルが危なかった）。
+    monkeypatch.setenv("NOUS_DATA_ROOT", str(tmp_path))
     (tmp_path / "shared").mkdir()
     return tmp_path
 

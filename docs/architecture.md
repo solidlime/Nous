@@ -160,6 +160,9 @@ PostProcessStep（記憶抽出・状態更新）
 | | `wiki_grep` | 本文を行単位の正規表現で grep |
 | | `wiki_write` | ページを書く（slug 規約 `project-<slug>-<topic>` / `<persona>-<topic>`、`sources` に根拠記憶 key） |
 | | `wiki_delete` | ページ削除（`index` は拒否、検索索引からも削除） |
+| **承認** | `approval` | 差分の承認要求 `request` / 判断 `decide` / マージ `merge`。`merge` は `approval_id` と `diff_hash` の一致を要求する（差分が変われば失効） |
+| **開発** | `dev_workspace` | 開発ワーカーの依頼（`start`）と状態確認。worktree を切って Pi を1ターンだけ actor uid で走らせる |
+| **相互通信** | `inbox` | ペルソナ間の consult / reply / task / note。`send` / `poll` / `ack` / `thread` |
 
 MCP として公開しないチャット組み込みツール（`move` / `invoke_skill` / `list_skills` / `search_tools` / `image_generate`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。
 
