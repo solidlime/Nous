@@ -289,7 +289,7 @@ def _close_browser(cdp_url: str | None) -> bool:
     try:
         # nosec B310 — cdp_url は自分たちの sandbox コンテナ内の Chromium（http://127.0.0.1:9222）。
         # 外部入力の URL ではない。
-        with urllib.request.urlopen(f"{cdp_url}/json/version", timeout=3) as resp:
+        with urllib.request.urlopen(f"{cdp_url}/json/version", timeout=3) as resp:  # nosec B310
             ws_url = json.load(resp).get("webSocketDebuggerUrl")
         if not ws_url:
             return False

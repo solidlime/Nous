@@ -395,8 +395,9 @@ class OrchestratorLedger:
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with closing(self._connect()) as conn:
             # pi-lens-ignore: python-sql-injection — where は静的な節の連結で、値は params にバインド
-            # nosec B608 — 同上。clauses はリテラル節だけを積み、値は params。
-            rows = conn.execute(f"SELECT * FROM jobs{where} ORDER BY created_at", params).fetchall()
+            # nosec B608 — clauses はリテラル節だけを積み、値は params。
+            # pi-lens-ignore: python-sql-injection — 同じ理由（where は静的な節のみ）。
+            rows = conn.execute(f"SELECT * FROM jobs{where} ORDER BY created_at", params).fetchall()  # nosec B608
         return [dict(row) for row in rows]
 
     # ---------------------------------------------------------------- leases

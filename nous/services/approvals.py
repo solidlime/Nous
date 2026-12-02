@@ -171,9 +171,9 @@ class ApprovalService:
             params.append(project)
         with closing(self.ledger._connect()) as conn:
             # pi-lens-ignore: python-sql-injection — where は静的な節の連結で、値は params にバインド
-            # nosec B608 — 同上。clauses はリテラル節だけを積み、値は第二引数の params。
+            # nosec B608 — clauses はリテラル節だけを積み、値は第二引数の params。
             rows = conn.execute(
-                f"SELECT * FROM approvals WHERE {' AND '.join(clauses)} ORDER BY created_at, rowid",
+                f"SELECT * FROM approvals WHERE {' AND '.join(clauses)} ORDER BY created_at, rowid",  # nosec B608
                 tuple(params),
             ).fetchall()
         return [dict(row) for row in rows]
