@@ -34,6 +34,8 @@ _MAX_RECENT = 50
 _RECENT_CONTENT_CHARS = 200
 _READING_LIMIT = 5
 _TRUE = ("1", "true", "yes")
+_RELATIONSHIP_LIMIT = 10
+_MAX_RELATIONSHIPS = 50
 
 
 def _slim_memory(d: dict) -> dict:
@@ -99,6 +101,46 @@ def _images(persona: str, ctx) -> dict:
     }
 
 
+def _relationships(persona: str, ctx, limit: int) -> dict:
+    """相手ごとの関係値（12.5.7）。
+
+    ``relationships`` 表は #215 まで**書き手が誰も居らず**常に空だったので、
+    画面を作っても空を見せるだけになる。ここでは読むだけにし、
+    書くのはターン中の ``_apply_context_update``（関係が動いた瞬間）に任せる。
+    誰との関係かは ``peer_id``。人が書いたものではなく、会話から抽出された値。
+    """
+    repo = getattr(ctx, "relationship_repo", None)
+    if repo is None:
+        return {"persona": persona, "relationships": [], "peer": None}
+    try:
+        rows = repo.recent(persona, limit)
+    except Exception:
+        logger.debug("v2 relationships: read failed", exc_info=True)
+        return {"persona": persona, "relationships": [], "peer": None}
+    # 「今の相手」を先頭に印を付ける。注入側（relationship_lines）と同じ解決順。
+    current = ""
+    try:
+        info = ctx.persona_service.get_context(persona).value.user_info or {}
+        current = str(info.get("name") or "").strip()
+    except Exception:
+        logger.debug("v2 relationships: current peer unresolved", exc_info=True)
+    return {
+        "persona": persona,
+        "peer": current or None,
+        "relationships": [
+            {
+                "peer_id": r.get("peer_id"),
+                "trust": r.get("trust"),
+                "affinity": r.get("affinity"),
+                "status": r.get("status") or "",
+                "updated_at": r.get("updated_at"),
+                "current": bool(current) and r.get("peer_id") == current,
+            }
+            for r in rows
+        ],
+    }
+
+
 def _handler(build):
     """persona 解決 → セクション構築 → JSON。v1 と同じ 404/500 の扱い。"""
 
@@ -123,6 +165,18 @@ items = _handler(lambda request, persona, ctx: {"persona": persona, "items": _bu
 images = _handler(lambda request, persona, ctx: _images(persona, ctx))
 
 
+def _relationships_route(request: Request, persona: str, ctx) -> dict:
+    raw = request.query_params.get("limit") or _RELATIONSHIP_LIMIT
+    try:
+        limit = int(raw)
+    except (TypeError, ValueError):
+        limit = _RELATIONSHIP_LIMIT
+    return _relationships(persona, ctx, max(1, min(limit, _MAX_RELATIONSHIPS)))
+
+
+relationships = _handler(_relationships_route)
+
+
 def register_persona_v2_routes(mcp) -> None:
     """分割 API（/api/v2/...）。"""
     mcp.custom_route("/api/v2/overview/{persona}", methods=["GET"])(overview)
@@ -130,3 +184,4 @@ def register_persona_v2_routes(mcp) -> None:
     mcp.custom_route("/api/v2/equipment/{persona}", methods=["GET"])(equipment)
     mcp.custom_route("/api/v2/items/{persona}", methods=["GET"])(items)
     mcp.custom_route("/api/v2/images/{persona}", methods=["GET"])(images)
+    mcp.custom_route("/api/v2/relationships/{persona}", methods=["GET"])(relationships)

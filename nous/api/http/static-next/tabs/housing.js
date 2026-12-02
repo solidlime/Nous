@@ -18,16 +18,73 @@ const DEFAULT_AREAS = [
   { name: "ドック", left: 4, top: 79, width: 90, height: 16 },
 ];
 
-function loadAreas() {
+export function defaultAreas() {
+  // 必ず複製を返す。同じ配列を返すと、ドラッグが DEFAULT_AREAS を直に書き換えて
+  // 「初期配置に戻す」がドラッグ後の値を復元する（実ブラウザで踏んだ）。
+  return DEFAULT_AREAS.map((a) => ({ ...a }));
+}
+
+export function loadAreas() {
   try {
     const raw = JSON.parse(localStorage.getItem(AREAS_KEY) || "null");
-    return Array.isArray(raw) && raw.length ? raw : DEFAULT_AREAS;
+    return Array.isArray(raw) && raw.length ? raw : defaultAreas();
   } catch {
-    return DEFAULT_AREAS;
+    return defaultAreas();
   }
 }
 
-// 顔の絵は assets/ に居る分だけ。居ないペルソナは頭文字に落とす（404 を踏ませない）。
+function saveAreas(areas) {
+  try {
+    localStorage.setItem(AREAS_KEY, JSON.stringify(areas));
+  } catch {
+    // 保存できない（プライベートモード等）ときはこの画面だけ動く。次回は初期値に戻る。
+  }
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// ドラッグで動かし、右下のつまみで大きさを変える。編集は「割り当て」画面の仕事で、
+// 見るだけのときは触れない（誤操作で配置が壊れないように）。
+function makeDraggable(node, area, onCommit) {
+  node.addEventListener("pointerdown", (ev) => {
+    const host = node.parentElement.getBoundingClientRect();
+    if (!host.width || !host.height) return;
+    const resize = ev.target.classList.contains("area-resize");
+    const startX = ev.clientX;
+    const startY = ev.clientY;
+    const start = { left: area.left, top: area.top, width: area.width, height: area.height };
+    node.setPointerCapture(ev.pointerId);
+    node.classList.add("dragging");
+    ev.preventDefault();
+
+    const move = (e) => {
+      const dx = ((e.clientX - startX) / host.width) * 100;
+      const dy = ((e.clientY - startY) / host.height) * 100;
+      if (resize) {
+        area.width = clamp(Math.round(start.width + dx), 6, 100 - area.left);
+        area.height = clamp(Math.round(start.height + dy), 6, 100 - area.top);
+      } else {
+        area.left = clamp(Math.round(start.left + dx), 0, 100 - area.width);
+        area.top = clamp(Math.round(start.top + dy), 0, 100 - area.height);
+      }
+      node.style.left = `${area.left}%`;
+      node.style.top = `${area.top}%`;
+      node.style.width = `${area.width}%`;
+      node.style.height = `${area.height}%`;
+    };
+    const up = () => {
+      node.removeEventListener("pointermove", move);
+      node.removeEventListener("pointerup", up);
+      node.removeEventListener("pointercancel", up);
+      node.classList.remove("dragging");
+      onCommit();
+    };
+    node.addEventListener("pointermove", move);
+    node.addEventListener("pointerup", up);
+    node.addEventListener("pointercancel", up);
+  });
+}
+
 const FACES = ["herta", "ruan-mei", "doll-001", "doll-009", "doll-011", "doll-042", "doll-057"];
 function faceFor(id) {
   return FACES.includes(id) ? id : "doll-001";
@@ -45,29 +102,74 @@ export async function loadHousing(root) {
   if (!state.personas.length) return render(root, el("p", { class: "muted" }, "ペルソナがまだ無い。"));
 
   const areas = loadAreas();
+  let editing = false;
   // 背景はモックと同じ住居画像（assets/ に同梱）。無ければ CSS の単色に落ちる。
   const bg = el("div", { class: "residence", style: "background-image:url(/static-next/assets/residence.webp)" });
   const actors = el("div", { class: "actors" });
   bg.append(actors);
 
-  for (const [i, a] of areas.entries()) {
-    bg.append(
-      el(
+  const redraw = () => {
+    bg.querySelectorAll(".area").forEach((n) => n.remove());
+    for (const [i, a] of areas.entries()) {
+      const node = el(
         "div",
-        { class: "area", "data-area": i, style: `left:${a.left}%;top:${a.top}%;width:${a.width}%;height:${a.height}%` },
+        {
+          class: editing ? "area editing" : "area",
+          "data-area": i,
+          style: `left:${a.left}%;top:${a.top}%;width:${a.width}%;height:${a.height}%`,
+        },
         el("span", { class: "area-name" }, a.name),
-      ),
-    );
-  }
+        editing ? el("span", { class: "area-resize", title: "ドラッグで大きさを変える" }) : null,
+      );
+      if (editing) makeDraggable(node, a, () => saveAreas(areas));
+      bg.insertBefore(node, actors);
+    }
+  };
+
+  const editBtn = el(
+    "button",
+    {
+      class: "btn ghost",
+      type: "button",
+      onclick: () => {
+        editing = !editing;
+        editBtn.textContent = editing ? "編集を終える" : "エリアを割り当てる";
+        editBtn.classList.toggle("on", editing);
+        hint.textContent = editing
+          ? "枠をドラッグで移動、右下の■ で大きさ。変更はこのブラウザに保存される。"
+          : "";
+        redraw();
+      },
+    },
+    "エリアを割り当てる",
+  );
+  const resetBtn = el(
+    "button",
+    {
+      class: "btn ghost",
+      type: "button",
+      onclick: () => {
+        areas.splice(0, areas.length, ...defaultAreas());
+        saveAreas(areas);
+        redraw();
+      },
+    },
+    "初期配置に戻す",
+  );
+  const hint = el("p", { class: "muted" });
 
   const unplaced = el("ul", { class: "unplaced" });
 
   render(
     root,
     el("h2", {}, "住居"),
+    el("div", { class: "housing-tools" }, editBtn, resetBtn),
+    hint,
     el("div", { class: "housing" }, bg),
     unplaced,
   );
+
+  redraw();
 
   const ids = state.personas;
   const res = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));

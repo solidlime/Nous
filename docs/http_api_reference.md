@@ -136,6 +136,28 @@ Overview タブの初回描画用。KPI・state memories・wiki 要約だけを�
 `generated_images` は最大20件で、`url` は
 `/api/chat/{persona}/persona/images/{filename}`。
 
+### `GET /api/v2/relationships/{persona}`
+
+相手ごとの信頼・親密。`?limit=`（既定10・1〜50 に丸める）。
+
+```json
+{
+  "persona": "herta",
+  "peer": "らうらう",
+  "relationships": [
+    {"peer_id": "らうらう", "trust": 82, "affinity": 91,
+     "status": "長く信頼している相手", "updated_at": "...", "current": true}
+  ]
+}
+```
+
+`peer` は「今の相手」— `user_info.name`、無ければ `nickname`（注入側
+`injection.relationship_lines` と同じ解決順）。特定できなければ `null`。
+`current` はその行が `peer` と一致するか。
+
+行が無い・読めない・`relationship_repo` が無い、のいずれでも空配列を返す（500 にしない）。
+表は #215 まで書き手が居らず常に空だったので、「空」は異常ではない。
+
 ---
 
 ## Memory Browsing

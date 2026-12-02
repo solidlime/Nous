@@ -71,6 +71,54 @@ function openWiki(id) {
   else location.hash = "#wiki";
 }
 
+// 0..100 の値を横棒で見せる。数値だけだと 82 と 91 の差が読めない。
+function meter(value, label) {
+  const v = typeof value === "number" ? Math.max(0, Math.min(100, value)) : null;
+  return el(
+    "div",
+    { class: "meter", title: `${label}: ${v ?? "—"}` },
+    el("span", { class: "meter-label" }, label),
+    el("span", { class: "meter-track" }, el("span", { class: "meter-fill", style: `width:${v ?? 0}%` })),
+    el("span", { class: "meter-value" }, v ?? "—"),
+  );
+}
+
+/** 相手ごとの関係（12.5.7）。読み取りだけ — 書くのはターン中の抽出。 */
+function relationCard(id, data) {
+  if (!data?.relationships?.length) {
+    return el(
+      "article",
+      { class: "card relation", "data-relation": id },
+      el("header", { class: "agent-name" }, id),
+      el("p", { class: "muted" }, "関係の記録はまだ無い。会話の中で関係が動くと、そのターンに書かれる。"),
+    );
+  }
+  return el(
+    "article",
+    { class: "card relation", "data-relation": id },
+    el("header", { class: "agent-name" }, id),
+    el(
+      "div",
+      { class: "relation-rows" },
+      data.relationships.map((r) =>
+        el(
+          "div",
+          { class: r.current ? "relation-row current" : "relation-row" },
+          el(
+            "div",
+            { class: "relation-head" },
+            el("span", { class: "relation-peer" }, r.peer_id),
+            r.current ? el("span", { class: "badge" }, "今の相手") : null,
+          ),
+          r.status ? el("div", { class: "relation-status muted" }, r.status) : null,
+          meter(r.trust, "信頼"),
+          meter(r.affinity, "親密"),
+        ),
+      ),
+    ),
+  );
+}
+
 export async function loadAgents(root) {
   render(root, skeleton(4));
   const res = await get("/api/personas");
@@ -85,6 +133,10 @@ export async function loadAgents(root) {
   if (!ids.length) return render(root, empty("ペルソナがまだ居ない。"));
 
   const overviews = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
+  // 関係は overview に載せていない（相手の数だけ増えるので初回描画を重くする）。
+  const relations = await Promise.all(
+    ids.map((id) => get(`/api/v2/relationships/${encodeURIComponent(id)}`)),
+  );
   render(
     root,
     el("h2", {}, "エージェント"),
@@ -97,6 +149,17 @@ export async function loadAgents(root) {
           model: models[id] || "",
         }),
       ),
+    ),
+    el("h2", {}, "関係"),
+    el(
+      "p",
+      { class: "muted" },
+      "相手ごとの信頼と親密。ターン中に抽出された値で、画面からは編集しない。",
+    ),
+    el(
+      "div",
+      { class: "cards tight" },
+      ids.map((id, i) => relationCard(id, relations[i].ok ? relations[i].data : null)),
     ),
   );
 }

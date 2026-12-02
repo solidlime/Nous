@@ -120,6 +120,28 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 
+/* 関係（12.5.7）。数値の比較が目的なので、棒の長さを値に比例させる。 */
+.relation-rows { display: grid; gap: 12px; margin-top: 10px; }
+.relation-row { display: grid; gap: 4px; padding: 8px; border-radius: 8px; border: 1px solid transparent; }
+.relation-row.current { border-color: var(--line); background: rgba(122, 162, 255, 0.06); }
+.relation-head { display: flex; gap: 8px; align-items: center; }
+.relation-peer { font-weight: 600; font-size: 13px; }
+.relation-status { font-size: 12px; }
+
+.badge {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+}
+
+.meter { display: grid; grid-template-columns: 34px 1fr 28px; gap: 6px; align-items: center; font-size: 11px; }
+.meter-label, .meter-value { color: var(--muted); }
+.meter-value { text-align: right; font-variant-numeric: tabular-nums; }
+.meter-track { height: 6px; border-radius: 999px; background: #1a1f2e; overflow: hidden; }
+.meter-fill { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+
 .actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
 
 .btn {
@@ -390,6 +412,27 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   border-radius: 10px;
   background: rgba(122, 162, 255, 0.05);
 }
+
+/* 編集モード。触れることが見た目で分かるようにする（見るだけのときは触れない）。 */
+.housing-tools { display: flex; gap: 8px; margin-bottom: 8px; }
+.area.editing {
+  cursor: move;
+  border-color: var(--accent);
+  background: rgba(122, 162, 255, 0.1);
+  touch-action: none;
+}
+.area.dragging { background: rgba(122, 162, 255, 0.2); z-index: 2; }
+.area-resize {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--accent);
+  cursor: nwse-resize;
+}
+.btn.on { background: var(--accent); color: #08101f; }
 
 .area-name {
   position: absolute;
