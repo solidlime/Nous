@@ -214,6 +214,23 @@ def _known_pgid(pgid: int) -> bool:
     return row is not None
 
 
+def _pgid_of(lease_id: str) -> int | None:
+    """lease が起こしたブラウザの pgid（実測とデバッグ用）。"""
+    with _db() as conn:
+        row = conn.execute("SELECT pgid FROM browser_leases WHERE lease_id = ?", (str(lease_id),)).fetchone()
+    return int(row[0]) if row is not None and row[0] else None
+
+
+def _expired_rows() -> list[dict[str, Any]]:
+    """active でない行（expired/crashed/released）。sweeper の結果を見るため。"""
+    with _db() as conn:
+        rows = conn.execute(
+            "SELECT lease_id, profile, owner_id, status, released_at FROM browser_leases"
+            " WHERE status != 'active' ORDER BY created_at DESC LIMIT 50"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
 def _release(lease_id: str) -> bool:
     """lease を返す。**返す前にブラウザを止める**（止めずに返すと次の actor と交錯する）。"""
     with _db() as conn:

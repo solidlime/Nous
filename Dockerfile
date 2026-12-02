@@ -108,6 +108,8 @@ COPY pyproject.toml ${APP_HOME}/
 # デプロイ検証スクリプト(kanban #181)。HTTP 200 は「拡張が読まれた」ことを意味しないので、
 # 実機で道具呼び出しまで確かめる手段をイメージに同梱する(stdlib のみ)。
 COPY scripts/verify_deploy.py ${APP_HOME}/scripts/
+# G2 の実機実測（S6-6）。コンテナの中でしか測れないので一緒に焼く。
+COPY scripts/g2_shared_browser_probe.py ${APP_HOME}/scripts/
 
 # Copy global skill definitions (all skill dirs under data/skills/)
 COPY data/skills/ /data/skills/

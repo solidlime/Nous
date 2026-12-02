@@ -82,6 +82,9 @@ services:
       - s6test-net
     restart: unless-stopped
     stop_grace_period: 30s
+    # Chromium 用に /dev/shm を広げる（コンテナ既定の 64MiB だとレンダラが落ちる）。
+    # --disable-dev-shm-usage でも逃げられるが、画像を伴うページで遅くなる。
+    shm_size: 1gb
     cap_drop:
       - ALL
     security_opt:
@@ -100,6 +103,11 @@ services:
       SANDBOX_SHARED_GID: "2000"
       SANDBOX_MEMORY: ${SANDBOX_MEMORY:-2g}
       SANDBOX_IDLE_MINUTES: "30"
+      # 共有ブラウザ（S6-6 / G2）。lease を取ったときにこの実体を起こす。
+      # 常駐させないので、待っている間のメモリは払わない（実測 558MiB/1セッション）。
+      NOUS_BROWSER_EXECUTABLE: /usr/bin/chromium
+      # 認証 profile の置き場。profile 名ごとに分かれ、別 actor と混ざらない。
+      NOUS_BROWSER_PROFILE_ROOT: /data/browser-profiles
       TZ: ${TZ:-Asia/Tokyo}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
