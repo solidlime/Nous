@@ -1,19 +1,10 @@
+"""互換の再輸出。定義は ``nous.models.session`` に移した（S4 / kanban #206）。
+
+新しいコードは ``from nous.models import SessionEvent`` を使う。
+"""
+
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any
+from nous.models.session import SessionEvent
 
-
-@dataclass
-class SessionEvent:
-    """Represents a recorded session event (tool call, chat message, etc.)."""
-
-    session_id: str
-    persona: str
-    event_type: str  # 'tool.called', 'chat.message', 'chat.llm_response', 'session.started', 'session.compact', 'events.ingested'
-    summary: str  # human-readable one-liner (e.g., "memory_create: パパが疲れている")
-    timestamp: datetime = field(default_factory=datetime.now)
-    detail: str | None = None  # optional longer detail
-    metadata: dict[str, Any] | None = None  # optional JSON metadata
-    id: int | None = None  # assigned by DB
+__all__ = ["SessionEvent"]
