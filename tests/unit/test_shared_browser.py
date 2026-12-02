@@ -10,17 +10,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
 from nous.services import shared_browser as sb
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 @pytest.fixture
@@ -143,6 +141,43 @@ def test_alive_distinguishes_dead_group() -> None:
     assert sb._alive(None) is False
     # 確実に居ない pgid。プロセスが居ないので ProcessLookupError。
     assert sb._alive(2**22 + 12345) is False
+
+
+@pytest.mark.skipif(not Path("/proc").is_dir(), reason="Linux の /proc が要る")
+def test_alive_treats_zombie_group_as_dead() -> None:
+    """ゾンビだけのグループは「死んでいる」。
+
+    ``killpg(pgid, 0)`` は**ゾンビにも成功する**ので、それだけでは足りない。Chromium の
+    子らは親が死ぬと init の子になり、回収されないままゾンビで残る（このコンテナの
+    PID 1 は python で、SIGCHLD を回収しない）。これを生きていると誤認すると、
+    クラッシュした lease が期限まで解放されない（#197 の実機で踏んだ）。
+    """
+    # fork した子を **reap しない**。回収しない限りゾンビで残るので、外部の都合
+    # （init が reap するかどうか）に左右されない。子は setsid で自分のグループを作る。
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover — 子プロセス
+        os.setsid()
+        os._exit(0)
+    try:
+        deadline = time.monotonic() + 5
+        state = ""
+        while time.monotonic() < deadline:
+            try:
+                state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[-1].split()[0]
+            except OSError:
+                state = ""
+            if state in {"Z", "X"}:
+                break
+            time.sleep(0.02)
+        assert state == "Z", f"子がゾンビにならない: state={state!r}"
+        # 前提確認: シグナルは届く（素朴な killpg(0) だけなら「生きている」になる）
+        os.killpg(pid, 0)
+        assert sb._alive(pid) is False, "ゾンビを生きたグループと誤認した"
+    finally:
+        with contextlib.suppress(OSError):
+            os.killpg(pid, 9)
+        with contextlib.suppress(ChildProcessError):
+            os.waitpid(pid, 0)
 
 
 # ------------------------------------------------------------------ 起動失敗

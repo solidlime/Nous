@@ -248,7 +248,13 @@ def _release(lease_id: str) -> bool:
 
 
 def _alive(pgid: int | None) -> bool:
-    """プロセスグループがまだ居るか。居なければ「クラッシュ」と見なす。"""
+    """グループが**生きている**か。ゾンビは死んでいる扱い。
+
+    ``os.killpg(pgid, 0)`` だけでは足りない：Chromium の子らは親が死ぬと init(PID 1)
+    の子になり、回収されないまま **ゾンビ（state=Z）で残る**。シグナルは届くので
+    ``killpg`` は成功し、「生きている」と誤認する（#197 の実測で踏んだ）。
+    ゾンビしか居ないグループは、誰も仕事をしていないので停止済みとみなす。
+    """
     if not pgid:
         return False
     try:
@@ -256,9 +262,39 @@ def _alive(pgid: int | None) -> bool:
     except ProcessLookupError:
         return False
     except PermissionError:
-        # 居るが自分のものではない。起こしたのは自分なので通常は起きない。
         return True
-    return True
+    return _has_live_member(int(pgid))
+
+
+def _has_live_member(pgid: int) -> bool:
+    """この pgid に非ゾンビのプロセスが1つでも居るか（Linux の /proc を見る）。"""
+    import os as _os
+
+    try:
+        pids = [int(p) for p in _os.listdir("/proc") if p.isdigit()]
+    except OSError:
+        # /proc が無い環境では従来の判定に戻す（この関数は Linux 前提）。
+        return True
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as fh:
+                stat = fh.read().decode("utf-8", "replace")
+        except OSError:
+            continue
+        # 形式: pid (comm) state ppid pgrp ...  comm に空白や括弧が入りうるので
+        # 最後の ')' の後ろで切る。
+        tail = stat.rsplit(")", 1)[-1].strip().split()
+        if len(tail) < 3:
+            continue
+        state, pgrp = tail[0], tail[2]
+        if state in {"Z", "X"}:
+            continue
+        try:
+            if int(pgrp) == pgid:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def _expire_due(now: float | None = None) -> list[str]:
