@@ -25,14 +25,17 @@ logger = get_logger(__name__)
 # frontmatter は先頭の ``---`` で囲まれた YAML。pi のローダーと同じ形。
 _FRONTMATTER = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
-# 人形は番号で呼ぶ（AGENTS.md）。pi の説明の先頭に ``#011 — 実装・修正。`` の形で入る。
-_NUMBER = re.compile(r"#(\d{3})")
+# 人形は番号で呼ぶ（AGENTS.md）。pi の説明の**先頭**に ``#011 — 実装・修正。`` の形で入る。
+# 文中の ``#042`` を拾ってはいけない——実測: Oracle の説明 "…は #042 librarian に委ねること"
+# から 042 を拾い、ルアン・メェイが「ヘルタ人形#042」になった。人形でないものを人形と呼ぶな。
+_NUMBER = re.compile(r"\A#(\d{3})")
 
-#: 計画書の表記は「ヘルタ人形#NNN」（改訂4）。番号が拾えない定義（アドバイザーなど）は
-#: この接頭辞を付けない——人形でないものを人形と呼ばない。
+#: 番号の無い定義は「名前 — 説明」の形（Oracle）。名前はその前半。
+_PERSON_SEP = " — "
+
+#: 計画書改訂4の表示は「{名前} - {ロール}」（例「ヘルタ人形#011 - 実装役」）。
 DOLL_NAME = "ヘルタ人形"
-DOLL_ROLE_PREFIX = "人形"
-DOLL_ROLE_SEP = " / "
+DOLL_ROLE_SEP = " - "
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,9 +67,11 @@ def _role_from(description: str) -> str:
     """説明の先頭（``#011 — 実装・修正。`` の部分）を role として拾う。
 
     専用のキーが pi 側に無いので、説明からしか取れない。取れなければ空。
+    番号の無い定義は ``名前 — 説明`` の形（Oracle）なので、名前の側を捨てる。
     """
-    head = description.split("。")[0]
-    return head.strip()
+    head = description.split("。")[0].strip()
+    _, sep, tail = head.partition(_PERSON_SEP)
+    return tail.strip() if sep else head
 
 
 def parse_agent_file(path: Path) -> PinnedDefinition | None:

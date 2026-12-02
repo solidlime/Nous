@@ -89,7 +89,7 @@ def test_doll_name_and_role_follow_the_plan(agent_dir: Path) -> None:
     fixer = next(a for a in ad.load_agents(agent_dir) if a.id == "fixer")
     definition = reg.agent_definition_for(fixer, "fixer")
     assert definition.name == "ヘルタ人形#011"
-    assert definition.role == "ヘルタ人形#011 / 実装・修正", definition.role
+    assert definition.role == "ヘルタ人形#011 - 実装・修正", definition.role
     assert "#011" not in definition.role.replace("ヘルタ人形#011", "")
 
 
@@ -98,6 +98,22 @@ def test_advisor_keeps_its_own_name(agent_dir: Path) -> None:
     definition = reg.agent_definition_for(oracle, "oracle")
     assert "人形" not in definition.name, "人形でないものを人形と呼ばない"
     assert definition.name == "Oracle"
+    # 説明に「〜は #042 librarian に委ねること」と書かれていても、番号を拾わない。
+    # 実機でルアン・メェイが「ヘルタ人形#042」になった原因がこれ。
+    assert oracle.number == ""
+
+
+def test_number_in_the_middle_of_description_is_ignored(agent_dir: Path) -> None:
+    """文中の ``#042`` を人形番号と誤認しない（先頭だけを見る）。"""
+    _write(
+        agent_dir,
+        "Oracle2",
+        "---\ndescription: 'ルアン・メェイ — 助言者。公式仕様は #042 librarian に委ねること'\n"
+        "display_name: Oracle2\n---\n本文\n",
+    )
+    agent = next(a for a in ad.load_agents(agent_dir) if a.id == "oracle2")
+    assert agent.number == ""
+    assert reg.agent_definition_for(agent, "oracle2").name == "Oracle2"
 
 
 # ------------------------------------------------------------------ 取り込み
