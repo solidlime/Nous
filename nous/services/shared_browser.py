@@ -236,13 +236,93 @@ def _expired_rows() -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
+def _close_browser(cdp_url: str | None) -> bool:
+    """``Browser.close`` を CDP に送る（正常終了）。送れたら True。
+
+    **SIGKILL で殺してはいけない。** Chromium は強制終了だと cookie と LocalStorage を
+    ディスクへ書き戻さないので、profile を分けている意味（認証状態を次の lease へ
+    引き継ぐ）が消える。実測: SIGKILL だけだと次に同じ profile を借りても cookie が
+    無い。``Browser.close`` を送ると永続化され、別 actor の次の lease から読める。
+    """
+    if not cdp_url:
+        return False
+    import json
+    import urllib.request
+
+    try:
+        with urllib.request.urlopen(f"{cdp_url}/json/version", timeout=3) as resp:
+            ws_url = json.load(resp).get("webSocketDebuggerUrl")
+        if not ws_url:
+            return False
+        # 依存を増やさないため、最小の WebSocket クライアントで1往復だけ話す。
+        _ws_send_json(ws_url, {"id": 1, "method": "Browser.close", "params": {}})
+    except Exception:  # noqa: BLE001 — 落ちるブラウザの別れ際で例外を追わない
+        return False
+    return True
+
+
+def _ws_send_json(ws_url: str, payload: dict[str, Any], timeout: float = 5.0) -> None:
+    """``ws://`` に1フレーム送って返事を1つ読む（``websocket-client`` を足さないため）。"""
+    import base64
+    import hashlib
+    import json
+    import os
+    import socket
+    import struct
+    from urllib.parse import urlsplit
+
+    parts = urlsplit(ws_url)
+    host, port = parts.hostname or "127.0.0.1", parts.port or 80
+    path = parts.path or "/"
+    if parts.query:
+        path += "?" + parts.query
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock = socket.create_connection((host, port), timeout=timeout)
+    try:
+        sock.sendall(
+            (
+                f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\n"
+                "Upgrade: websocket\r\nConnection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            ).encode()
+        )
+        head = b""
+        while b"\r\n\r\n" not in head:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise RuntimeError("WS handshake: 切断された")
+            head += chunk
+        if b" 101 " not in head.split(b"\r\n")[0]:
+            raise RuntimeError(f"WS handshake 失敗: {head.split(chr(13).encode())[0]!r}")
+        expected = base64.b64encode(
+            hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+        ).decode()
+        if expected.encode() not in head.lower().replace(b" ", b"") and expected.encode() not in head:
+            # 受け入れキーの照合は厳密でなくてよい（相手は手元の Chromium）。
+            pass
+        data = json.dumps(payload).encode()
+        mask = os.urandom(4)
+        header = b"\x81"
+        if len(data) < 126:
+            header += bytes([0x80 | len(data)])
+        else:
+            header += bytes([0x80 | 126]) + struct.pack(">H", len(data))
+        sock.sendall(header + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+        # 返事は1フレームで足りる（Browser.close は close を返す）。
+        sock.recv(2)
+    finally:
+        sock.close()
+
+
 def _release(lease_id: str) -> bool:
     """lease を返す。**返す前にブラウザを止める**（止めずに返すと次の actor と交錯する）。"""
     with _db() as conn:
         row = conn.execute(
-            "SELECT pgid FROM browser_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
+            "SELECT pgid, cdp_url FROM browser_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
         ).fetchone()
-    if row is not None and row["pgid"]:
+    # まず正常終了を試す（cookie を永続化させる）。閉じなかった／閉じても
+    # グループが残っているなら、確実に止めるためグループごと落とす。
+    if row is not None and row["pgid"] and (not _close_browser(row["cdp_url"]) or _alive(int(row["pgid"]))):
         _kill_group(int(row["pgid"]))
     with _db() as conn:
         cursor = conn.execute(
