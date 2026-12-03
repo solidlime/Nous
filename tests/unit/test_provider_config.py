@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
 from nous.domain.config.provider_config import ProviderConfig
 
@@ -92,5 +93,6 @@ class TestProviderConfigCost:
         assert cfg.estimate_cost({"prompt_tokens": junk, "completion_tokens": junk}) == 0.0
 
     def test_negative_prices_rejected(self):
-        with pytest.raises(Exception):
+        # ``ge=0.0`` は pydantic の検証なので、型を特定して固定する。
+        with pytest.raises(ValidationError):
             ProviderConfig(price_input_per_1m=-1.0)
