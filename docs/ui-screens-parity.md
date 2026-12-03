@@ -89,13 +89,16 @@ HTTP サーバー、`~/.pi/kanban/token`、GUI は `http://127.0.0.1:8789/`）�
 
 ## 6. 旧 `/dashboard` の可観測性タブの移植（8章 削除ゲート 5群）— **設計だけ**
 
-8章の5群のうち、1（承認キュー）は #194/#190 で閉じ、5（可観測性）が未了。
+8章の5群のうち、5（可観測性）が 2/4 で未了。**1（承認キュー）も閉じていない**——
+UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙が無く、
+`request_approval` を呼ぶのは旧 `nous/application/chat/pipeline/inference.py:473` だけ（2026-12-03 実測）。
 旧画面の `activity`（活動フィード）・metrics・関係グラフ・プロジェクト文脈にあたる。
+5群全体の実測値は `scripts/parity_dashboard.py` で再現できる。
 
 - 活動フィード: `nous/api/http/routers/inbox.py` と `tabs/timeline.js` があり、
   **タイムラインタブとして動いている**（新画面の `timeline`）。
 - metrics: `routers/metrics.py` はあるが、`/next` に表示する画面が無い。
-- 関係グラフ: 「関係」節（3番）が表形式で出している。グラフ描画は無い。
+- 関係グラフ: `agents.js:138` が `/api/v2/relationships/{persona}` を表形式で出している。グラフ描画は無い。
 - プロジェクト文脈: `chat/project_context.py` はあるが画面が無い。
 
 **設計だけにした理由**: 8章の方針は「5群が全部新画面で動いたら旧画面を削除」であり、

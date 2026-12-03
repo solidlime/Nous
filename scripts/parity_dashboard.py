@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""旧 /dashboard の削除ゲートを実測する（計画書 8章 改訂23）。
+
+5群の各操作について「新画面（`static-next`）がその API を呼んでいるか」を静的に調べる。
+計画書の判定基準はこれで、テストが緑かどうかでは判定しない。
+
+    python scripts/parity_dashboard.py
+
+1群でも欠ければ「残す」が正しい答え。出力の最後にその判定を出す。
+
+限界（これは計器であって証明ではない）:
+- 経路の**参照**しか見ない。呼んだ結果が画面に出るかは見ない。
+- メソッドは経路の直前 240 文字から推定する。取り違えれば誤検出しうる。
+- 「サーバーが要求を出すか」（1群の pi 経路）は別の検査で、ここでは
+  承認の語彙が pi 経路にあるかだけを見る。
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+NEXT = ROOT / "nous" / "api" / "http" / "static-next"
+LEGACY_PIPELINE = ROOT / "nous" / "application" / "chat" / "pipeline" / "inference.py"
+PI_BRIDGE = ROOT / "nous" / "application" / "chat" / "pi_rpc_bridge.py"
+
+# 呼び出しのヘルパ名（core.js の get/post/put/del/upload）
+_CALL_RE = re.compile(r"\b(get|post|put|del|upload)\s*\(\s*$")
+_PATH_RE = re.compile(r"[\"'`](/api/[^\"'`]*)")
+_LOOKBACK = 240
+
+
+@dataclass(frozen=True)
+class Operation:
+    """1つの操作。`path` はルート宣言の雛形。"""
+
+    group: str
+    name: str
+    method: str
+    path: str
+    note: str = ""
+
+
+REQUIRED: tuple[Operation, ...] = (
+    # 1群 承認キュー。UI は #194 で入った。サーバー側（pi 経路）は別検査。
+    Operation("1 承認キュー", "承認への応答", "POST", "/api/chat/{persona}/approval"),
+    # 2群 記憶の運用
+    Operation("2 記憶の運用", "一覧", "GET", "/api/memories/{persona}"),
+    Operation("2 記憶の運用", "新規", "POST", "/api/memories/{persona}"),
+    Operation("2 記憶の運用", "編集", "PUT", "/api/memories/{persona}/{key}"),
+    Operation("2 記憶の運用", "削除", "DELETE", "/api/memories/{persona}/{key}"),
+    Operation("2 記憶の運用", "高度検索", "GET", "/api/search/{persona}"),
+    Operation("2 記憶の運用", "観測の一覧", "GET", "/api/observations/{persona}"),
+    Operation("2 記憶の運用", "関係グラフ", "GET", "/api/graph/{persona}"),
+    # 3群 セッションの修復
+    Operation("3 セッションの修復", "履歴", "GET", "/api/chat/{persona}/sessions/{session_id}"),
+    Operation("3 セッションの修復", "削除", "DELETE", "/api/chat/{persona}/sessions/{session_id}"),
+    Operation("3 セッションの修復", "名前の変更", "PUT", "/api/chat/{persona}/sessions/{session_id}/title"),
+    Operation("3 セッションの修復", "ロールバック", "POST", "/api/chat/{persona}/sessions/{session_id}/rollback"),
+    Operation(
+        "3 セッションの修復",
+        "メッセージ編集",
+        "PUT",
+        "/api/chat/{persona}/sessions/{session_id}/messages/{msg_id}",
+    ),
+    # 4群 設定の書き込み
+    Operation("4 設定の書き込み", "設定の保存", "PUT", "/api/settings"),
+    Operation("4 設定の書き込み", "診断", "GET", "/api/settings/diagnostics"),
+    Operation("4 設定の書き込み", "状態", "GET", "/api/settings/status"),
+    Operation("4 設定の書き込み", "ペルソナ別チャット設定", "POST", "/api/chat/{persona}/config"),
+    # 5群 可観測性
+    Operation("5 可観測性", "活動フィード", "GET", "/api/inbox/timeline"),
+    Operation("5 可観測性", "使用量メトリクス", "GET", "/api/metrics/{persona}"),
+    Operation("5 可観測性", "関係グラフ", "GET", "/api/v2/relationships/{persona}"),
+    Operation("5 可観測性", "プロジェクト文脈", "GET", "/api/project/{persona}/{slug}/context"),
+)
+
+GROUP_ORDER = ("1 承認キュー", "2 記憶の運用", "3 セッションの修復", "4 設定の書き込み", "5 可観測性")
+
+
+def _segments(path: str) -> list[str]:
+    """経路をセグメントに割り、パラメータを `*` に潰す。
+
+    `${encodeURIComponent(x)}` と `{persona}` を同じ記号に寄せるのが目的。
+    """
+    path = path.split("?")[0].strip()
+    path = re.sub(r"\$\{[^}]*\}", "*", path)
+    path = re.sub(r"\{[^}]*\}", "*", path)
+    return [s for s in path.split("/") if s != ""]
+
+
+def _compatible(a: list[str], b: list[str]) -> bool:
+    return len(a) == len(b) and all(x == y or x == "*" or y == "*" for x, y in zip(a, b, strict=True))
+
+
+def _calls() -> list[tuple[str, str, str, int]]:
+    """`static-next` の API 呼び出しを (method, path, file, line) で返す。"""
+    found: list[tuple[str, str, str, int]] = []
+    for f in sorted(NEXT.rglob("*.js")):
+        if f.name.endswith(".test.js"):
+            continue
+        text = f.read_text(encoding="utf-8")
+        for m in _PATH_RE.finditer(text):
+            before = text[max(0, m.start() - _LOOKBACK) : m.start()]
+            helper = _CALL_RE.search(before)
+            method = {
+                "get": "GET",
+                "post": "POST",
+                "put": "PUT",
+                "del": "DELETE",
+                "upload": "POST",
+            }.get(helper.group(1) if helper else "", "?")
+            line = text.count("\n", 0, m.start()) + 1
+            found.append((method, m.group(1), str(f.relative_to(ROOT)), line))
+    return found
+
+
+def _server_side_approval() -> tuple[bool, str]:
+    """1群のサーバー側: 旧経路だけが承認を要求していないか。"""
+    legacy = LEGACY_PIPELINE.read_text(encoding="utf-8") if LEGACY_PIPELINE.exists() else ""
+    pi = PI_BRIDGE.read_text(encoding="utf-8") if PI_BRIDGE.exists() else ""
+    legacy_asks = "request_approval" in legacy
+    pi_asks = "approval" in pi or "request_approval" in pi
+    if pi_asks:
+        return True, "pi 経路に承認の語彙がある"
+    if legacy_asks:
+        return False, "旧経路(pipeline/inference.py)だけが request_approval を呼ぶ"
+    return False, "どこも request_approval を呼んでいない"
+
+
+def main() -> int:
+    calls = _calls()
+    print(f"新画面（static-next）の API 呼び出し: {len(calls)} 件\n")
+
+    verdict: dict[str, list[bool]] = {g: [] for g in GROUP_ORDER}
+    for op in REQUIRED:
+        want = _segments(op.path)
+        hits = [c for c in calls if _compatible(_segments(c[1]), want)]
+        exact = [c for c in hits if c[0] == op.method]
+        ok = bool(exact)
+        verdict[op.group].append(ok)
+        mark = "OK  " if ok else "MISS"
+        where = f"{exact[0][2]}:{exact[0][3]}" if exact else ""
+        if not ok and hits:
+            where = f"経路は在るが method 違い: {hits[0][0]} {hits[0][2]}:{hits[0][3]}"
+        print(f"  {mark} [{op.group}] {op.name:16s} {op.method:6s} {op.path}  {where}")
+
+    ok, why = _server_side_approval()
+    verdict["1 承認キュー"].append(ok)
+    print(f"  {'OK  ' if ok else 'MISS'} [1 承認キュー] サーバー側の承認要求  — {why}")
+
+    print("\n群ごとの判定:")
+    complete = 0
+    for g in GROUP_ORDER:
+        results = verdict[g]
+        done = sum(results)
+        total = len(results)
+        if done == total:
+            complete += 1
+        print(f"  {'PASS' if done == total else 'FAIL'} {g}: {done}/{total}")
+
+    print()
+    if complete == len(GROUP_ORDER):
+        print("全5群が揃った。削除ゲートは開く（最後の実測から1週間の保留を置く）。")
+        return 0
+    print(f"{complete}/{len(GROUP_ORDER)} 群しか揃っていない。計画書の規定どおり旧画面は残す。")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
