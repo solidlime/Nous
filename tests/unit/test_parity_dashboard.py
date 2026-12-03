@@ -71,18 +71,13 @@ def test_all_five_groups_stay_satisfied(pd):
     以下では REQUIRED の群を GROUP_ORDER と突き合わせ、どの群も空でないことを見る。
     """
     calls = pd._calls()
+    results = pd.evaluate(calls)
     satisfied_by_group: dict[str, int] = {}
     for group in pd.GROUP_ORDER:
-        ops = [op for op in pd.REQUIRED if op.group == group]
-        satisfied = sum(
-            1
-            for op in ops
-            if any(c[0] == op.method and pd._compatible(pd._segments(c[1]), pd._segments(op.path)) for c in calls)
-        )
+        satisfied_by_group[group] = sum(1 for op, ok, _ in results if op.group == group and ok)
         # 1群は「サーバーが承認を要求するか」も含むので、行の数と検査の数が違う
         if group == "1 承認キュー" and pd._server_side_approval()[0]:
-            satisfied += 1
-        satisfied_by_group[group] = satisfied
+            satisfied_by_group[group] += 1
 
     assert satisfied_by_group == {
         "1 承認キュー": 2,
@@ -128,3 +123,94 @@ def test_href_counts_as_get(pd, tmp_path, monkeypatch):
         (sandbox / "x.js").unlink(missing_ok=True)
         sandbox.rmdir()
     assert [(m, p) for m, p, _f, _l in calls] == [("GET", "/api/chat/${p}/avatar/model")]
+
+
+def test_draws_catches_call_without_drawing(pd, tmp_path, monkeypatch):
+    """API を呼ぶだけで描かない画面を MISS にすること（#223 の穴）。
+
+    旧計器は関係グラフを 4/4 と判定したが、画面は辺の本数を並べるだけで
+    グラフを描いていなかった。この検査が効かなければ同じ見逃しが再発する。
+    """
+    sandbox = Path(pd.ROOT) / ".tmp-parity-draws"
+    sandbox.mkdir(exist_ok=True)
+    # 呼んでいるが描いていない（まさに #223 で見逃した形）
+    flat = sandbox / "flat.js"
+    flat.write_text(
+        "const r = await get(`/api/graph/${persona}?limit=200`);\n"
+        "box.replaceChildren(el('p', {}, `辺 ${r.data.edge_count} 本`));\n",
+        encoding="utf-8",
+    )
+    try:
+        monkeypatch.setattr(pd, "NEXT", sandbox)
+        calls = pd._calls()
+        op = next(o for o in pd.REQUIRED if o.name == "関係グラフ" and o.group.startswith("2"))
+        monkeypatch.setattr(pd, "REQUIRED", (op,))
+        (_, ok, why) = pd.evaluate(calls)[0]
+    finally:
+        flat.unlink(missing_ok=True)
+        sandbox.rmdir()
+
+    assert ok is False, "描画の証拠が無いのに PASS している"
+    assert "描かない" in why
+
+
+def test_draws_passes_when_canvas_is_used(pd, tmp_path, monkeypatch):
+    """canvas に描いて wiring を購読していれば PASS。
+
+    「描画の証拠を要求する」方針が厳しすぎて正直な実装を落とさないことの釣り合い。
+    """
+    sandbox = Path(pd.ROOT) / ".tmp-parity-draws-ok"
+    sandbox.mkdir(exist_ok=True)
+    drawn = sandbox / "drawn.js"
+    drawn.write_text(
+        "const r = await get(`/api/graph/${persona}?limit=200`);\n"
+        "const g = canvas.getContext('2d');\n"
+        "g.beginPath(); g.arc(x, y, 3, 0, 6.28); g.fill();\n"
+        "requestAnimationFrame(tick);\n"
+        "new EventSource('/api/memory/wiring/stream');\n",
+        encoding="utf-8",
+    )
+    try:
+        monkeypatch.setattr(pd, "NEXT", sandbox)
+        calls = pd._calls()
+        op = next(o for o in pd.REQUIRED if o.name == "関係グラフ" and o.group.startswith("2"))
+        monkeypatch.setattr(pd, "REQUIRED", (op,))
+        (_, ok, why) = pd.evaluate(calls)[0]
+    finally:
+        drawn.unlink(missing_ok=True)
+        sandbox.rmdir()
+
+    assert ok is True, f"描いているのに MISS: {why}"
+
+
+def test_relative_import_counts_as_drawing(pd, tmp_path, monkeypatch):
+    """実装が `lib/` に出ていても詰めないこと。
+
+    `tabs/` から描画ヘルパを import する形は普通なので、
+    相対 import の1段だけでも中身を見る。
+    """
+    sandbox = Path(pd.ROOT) / ".tmp-parity-draws-lib"
+    lib = sandbox / "lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / "g.js").write_text("g.beginPath(); g.arc(0,0,3,0,6);\n", encoding="utf-8")
+    (sandbox / "t.js").write_text(
+        "import { draw } from './lib/g.js';\n"
+        "const r = await get(`/api/graph/${persona}`);\n"
+        "canvas.getContext('2d'); requestAnimationFrame(draw);\n",
+        encoding="utf-8",
+    )
+    try:
+        monkeypatch.setattr(pd, "NEXT", sandbox)
+        calls = pd._calls()
+        op = next(o for o in pd.REQUIRED if o.name == "関係グラフ" and o.group.startswith("2"))
+        monkeypatch.setattr(pd, "REQUIRED", (op,))
+        (_, ok, why) = pd.evaluate(calls)[0]
+    finally:
+        (sandbox / "t.js").unlink(missing_ok=True)
+        (lib / "g.js").unlink(missing_ok=True)
+        lib.rmdir()
+        sandbox.rmdir()
+
+    # wiring 購読はこのフィクスチャに無いので、それで落ちるのは正しい挙動。
+    assert ok is False
+    assert "wiring/stream" in why

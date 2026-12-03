@@ -10,6 +10,10 @@
 
 限界（これは計器であって証明ではない）:
 - 経路の**参照**しか見ない。呼んだ結果が画面に出るかは見ない。
+- ただし「絵が本体」の操作には `Operation.draws` で描画の証拠を要求できる。
+  関係グラフがこれで、canvas 描画と wiring 購読の語を要求する。これが無かった
+  ために「API は呼ぶがグラフを描かない」を 4/4 と誤判定した（#223）。
+- 描画の検査も**語の有無**であって、実際に絵が出るかは見ない。
 - メソッドは経路の直前 240 文字から推定する。取り違えれば誤検出しうる。
 - 「サーバーが要求を出すか」（1群の pi 経路）は別の検査で、ここでは
   承認の語彙が pi 経路にあるかだけを見る。
@@ -42,13 +46,21 @@ _LOOKBACK = 240
 
 @dataclass(frozen=True)
 class Operation:
-    """1つの操作。`path` はルート宣言の雛形。"""
+    """1つの操作。`path` はルート宣言の雛形。
+
+    `draws` は「この操作は絵を伴う」と宣言する欄。指定すると、呼び出し元の
+    ファイル（と相対 import 先）にその文字列が**全部**無ければ MISS にする。
+    これが無いと「API を呼んでいるが描いていない」を見逃す。実際に
+    関係グラフで見逃した（#223）: 旧計器は `GET /api/graph` の参照だけを見て
+    4/4 と判定したが、画面は辺の本数を並べるだけでグラフを描いていなかった。
+    """
 
     group: str
     name: str
     method: str
     path: str
     note: str = ""
+    draws: tuple[str, ...] = ()
 
 
 REQUIRED: tuple[Operation, ...] = (
@@ -61,7 +73,15 @@ REQUIRED: tuple[Operation, ...] = (
     Operation("2 記憶の運用", "削除", "DELETE", "/api/memories/{persona}/{key}"),
     Operation("2 記憶の運用", "高度検索", "GET", "/api/search/{persona}"),
     Operation("2 記憶の運用", "観測の一覧", "GET", "/api/observations/{persona}"),
-    Operation("2 記憶の運用", "関係グラフ", "GET", "/api/graph/{persona}"),
+    # 関係グラフは「絵」が本体。canvas に描いて初めて操作が成立するので、
+    # 呼び出しだけでなく描画と発火の購読までを検査する（#223 の穴）。
+    Operation(
+        "2 記憶の運用",
+        "関係グラフ",
+        "GET",
+        "/api/graph/{persona}",
+        draws=("getContext", ".arc(", "requestAnimationFrame", "/api/memory/wiring/stream"),
+    ),
     # 3群 セッションの修復
     Operation("3 セッションの修復", "履歴", "GET", "/api/chat/{persona}/sessions/{session_id}"),
     Operation("3 セッションの修復", "削除", "DELETE", "/api/chat/{persona}/sessions/{session_id}"),
@@ -168,21 +188,56 @@ def _server_side_approval() -> tuple[bool, str]:
     return False, "pi 経路に承認点が無い"
 
 
-def main() -> int:
-    calls = _calls()
-    print(f"新画面（static-next）の API 呼び出し: {len(calls)} 件\n")
+def _draws_ok(hit: tuple[str, str, str, int], needles: tuple[str, ...]) -> tuple[bool, str]:
+    """呼び出し元のファイル（と相対 import 先）に、描画の証拠が全部あるか。
 
-    verdict: dict[str, list[bool]] = {g: [] for g in GROUP_ORDER}
+    import 先まで見るのは、実装が `tabs/` から `lib/` へ出るのが普通だから。
+    見るのは1段だけ（追いかけると計器が重くなり、循環 import で止まる）。
+    """
+    if not needles:
+        return True, ""
+    rel, line = hit[2], hit[3]
+    path = ROOT / rel
+    text = path.read_text(encoding="utf-8")
+    # 相対 import の1段
+    for m in re.finditer(r"from\s+[\"'](\.{1,2}/[^\"']+)[\"']", text):
+        dep = (path.parent / m.group(1)).resolve()
+        if dep.is_file():
+            text += "\n" + dep.read_text(encoding="utf-8")
+    missing = [n for n in needles if n not in text]
+    if missing:
+        return False, f"{rel}:{line} は API を呼ぶが描かない（欠け: {', '.join(missing)}）"
+    return True, f"{rel}:{line}"
+
+
+def evaluate(calls: list[tuple[str, str, str, int]]) -> list[tuple[Operation, bool, str]]:
+    """各操作の合否を返す。**判定はここだけ**（写経すると検査を足したときに
+     test 側だけ古いままで、緑のまま穴が残る。実際に draws で踏んだ）。
+    """
+    out: list[tuple[Operation, bool, str]] = []
     for op in REQUIRED:
         want = _segments(op.path)
         hits = [c for c in calls if _compatible(_segments(c[1]), want)]
         exact = [c for c in hits if c[0] == op.method]
         ok = bool(exact)
+        where = f"{exact[0][2]}:{exact[0][3]}" if exact else ""
+        if ok and op.draws:
+            ok, why = _draws_ok(exact[0], op.draws)
+            where = why if not ok else f"{where} + 描画"
+        if not ok and hits and not op.draws:
+            where = f"経路は在るが method 違い: {hits[0][0]} {hits[0][2]}:{hits[0][3]}"
+        out.append((op, ok, where))
+    return out
+
+
+def main() -> int:
+    calls = _calls()
+    print(f"新画面（static-next）の API 呼び出し: {len(calls)} 件\n")
+
+    verdict: dict[str, list[bool]] = {g: [] for g in GROUP_ORDER}
+    for op, ok, where in evaluate(calls):
         verdict[op.group].append(ok)
         mark = "OK  " if ok else "MISS"
-        where = f"{exact[0][2]}:{exact[0][3]}" if exact else ""
-        if not ok and hits:
-            where = f"経路は在るが method 違い: {hits[0][0]} {hits[0][2]}:{hits[0][3]}"
         print(f"  {mark} [{op.group}] {op.name:16s} {op.method:6s} {op.path}  {where}")
 
     ok, why = _server_side_approval()

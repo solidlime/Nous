@@ -4,14 +4,15 @@
  *   記憶  — /api/memories/{persona}  全件（offset ページング）。作成・編集・削除もここ
  *   探索  — /api/search/{persona}    語彙検索。結果はスコア付きで出す
  *   観測  — /api/observations/{persona}  直近のフィード（page ページング）
- *   関係  — /api/graph/{persona}     語の共起。グラフそのものは描かず、辺の数を嘘なく出す
+ *   関係  — /api/graph/{persona}     力学モデルを canvas に描く。書込みに合わせて光る
  *   文脈  — /api/project/{persona}/{slug}/context  プロジェクト単位の集約
  *
- * グラフを SVG の力学モデルで描くと、ノード 200 件で初期表示に数秒かかる。旧画面は
- * vis.js で描いていたが、ここで欲しいのは「どの語が繋がっているか」であって
- * 見た目ではない。だから辺の本数と上位の語を並べる（嘘をつかない範囲で軽い）。
+ * 関係グラフは旧画面（vis-network を unpkg の CDN から読んでいた）の置き換え。
+ * 依存を持たない自前の力学モデルで描く（lib/graph.js）。理由は #223:
+ * CDN 依存はオフラインで絵が出ない、フィルタとドラッグは使っていなかった。
  */
-import { del, el, empty, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
+import { apiToken, del, el, empty, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
+import { FLASH_MS, edgeIndex, fitToCanvas, flashKeys, hitTest, nodeColor, nodeRadius, seedPositions, stepLayout } from "../lib/graph.js";
 
 const PER_PAGE = 20;
 
@@ -286,31 +287,194 @@ async function viewObservations(root, persona) {
   await load();
 }
 
-async function viewGraph(root, persona) {
+async function viewGraph(root, persona, ctx) {
   const note = el("p", { class: "muted" }, "読み込み中…");
-  const box = el("div", {});
+  const canvas = el("canvas", { class: "graph-canvas" });
+  const detail = el(
+    "aside",
+    { class: "graph-detail" },
+    el("p", { class: "muted" }, "ノードを押すと本文が出る。"),
+  );
+  const wrap = el("div", { class: "graph-wrap" }, canvas, detail);
 
-  const load = async () => {
-    const res = await get(`/api/graph/${encodeURIComponent(persona)}?limit=200`);
-    if (!res.ok) {
-      note.textContent = `取得に失敗した: ${res.error}`;
-      return;
+  const res = await get(`/api/graph/${encodeURIComponent(persona)}?limit=200`);
+  if (!res.ok) {
+    render(root, el("h2", {}, "関係"), el("p", { class: "muted" }, `取得に失敗した: ${res.error}`));
+    return;
+  }
+
+  const nodes = Array.isArray(res.data?.nodes) ? res.data.nodes : [];
+  const edges = edgeIndex(nodes, Array.isArray(res.data?.edges) ? res.data.edges : []);
+  const sum = summarizeGraph(res.data);
+  const legend = sum.topTags.length
+    ? el(
+        "div",
+        { class: "cards tight" },
+        sum.topTags.map(([tag, n]) => el("div", { class: "card" }, el("strong", {}, tag), badge(`${n} 件`))),
+      )
+    : null;
+
+  render(root, el("h2", {}, "関係"), note, wrap, legend);
+
+  const g2d = canvas.getContext?.("2d");
+  if (!nodes.length) {
+    note.textContent = "繋がりがまだ無い。";
+    wrap.replaceChildren(empty("記憶が溜まるとここに形が出る。"));
+    return;
+  }
+  if (!g2d) {
+    // canvas が使えない環境。黙って空にせず、要約だけ残す。
+    note.textContent = `${sum.nodes} ノード / ${sum.edges} 辺（この環境では canvas が使えない）`;
+    wrap.replaceChildren();
+    return;
+  }
+
+  // 実寸は CSS が決める。描画前に一度測る（0 なら既定値で退避）。
+  const W = canvas.clientWidth || 720;
+  const H = canvas.clientHeight || 460;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  g2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  let pos = seedPositions(nodes, { width: W, height: H });
+
+  // 配置は最初に同期的に落ち着かせる。rAF のフレーム数に任せると、
+  // タブを開いた瞬間の速度や裏タブでの間引きで**回数が変わり**、同じデータでも
+  // 絵が違う（実測: テストは 120 回、ブラウザは 70 回で止まって中央に塌縮した）。
+  // 200 ノードでも 200×200×回数なので、数十 ms で終わる。
+  //
+  // 温度（alpha）を回数で決めるので、何度開いても同じ形になる。
+  const SETTLE = Math.min(160, 40 + nodes.length * 2);
+  let a = 1;
+  for (let i = 0; i < SETTLE; i++) {
+    pos = stepLayout(pos, edges, { width: W, height: H, alpha: a });
+    a *= 0.955;
+  }
+  // 力学モデルは等方なので、横長のままだと絵が円くなって左右が余る。
+  // 形は変えずに一様倍率だけで収める。
+  pos = fitToCanvas(pos, { width: W, height: H });
+
+  const flashUntil = new Map(); // ノード添字 -> 消える時刻
+  let raf = 0;
+  let stopped = false;
+
+  const draw = () => {
+    const now = performance.now();
+    g2d.clearRect(0, 0, W, H);
+
+    // 辺。太さと色は固定（ノードの光を邪魔しない）。
+    g2d.strokeStyle = "rgba(122,162,255,0.18)";
+    g2d.lineWidth = 1;
+    g2d.beginPath();
+    for (const e of edges) {
+      const a = pos[e.source];
+      const b = pos[e.target];
+      if (!a || !b) continue;
+      g2d.moveTo(a.x, a.y);
+      g2d.lineTo(b.x, b.y);
     }
-    const sum = summarizeGraph(res.data);
-    note.textContent = `${sum.nodes} ノード / ${sum.edges} 辺。語の共起で繋いだもの。`;
-    box.replaceChildren(
-      sum.topTags.length
-        ? el(
-            "div",
-            { class: "cards tight" },
-            sum.topTags.map(([tag, n]) => el("div", { class: "card" }, el("strong", {}, tag), badge(`${n} 件`))),
-          )
-        : empty("繋がりがまだ無い。"),
-    );
+    g2d.stroke();
+
+    for (let i = 0; i < pos.length; i++) {
+      const p = pos[i];
+      const r = nodeRadius(nodes[i]);
+      const lit = (flashUntil.get(i) || 0) > now;
+      if (lit) {
+        // 発火は「外側の輪」で出す。ノード自体を大きくすると配置が崩れて見える。
+        g2d.beginPath();
+        g2d.arc(p.x, p.y, r + 6, 0, Math.PI * 2);
+        g2d.fillStyle = "rgba(255,255,255,0.22)";
+        g2d.fill();
+      }
+      g2d.beginPath();
+      g2d.arc(p.x, p.y, r, 0, Math.PI * 2);
+      g2d.fillStyle = lit ? "#ffffff" : nodeColor(nodes[i]);
+      g2d.fill();
+    }
   };
 
-  render(root, el("h2", {}, "関係"), note, box);
-  await load();
+  const tick = () => {
+    if (stopped) return;
+    draw();
+    // 発火が残っている間だけ回す。配置はもう動かない。
+    const flashing = [...flashUntil.values()].some((t) => t > performance.now());
+    raf = flashing ? requestAnimationFrame(tick) : 0;
+  };
+
+  const wake = () => {
+    if (!raf && !stopped) raf = requestAnimationFrame(tick);
+  };
+
+  note.textContent = `${sum.nodes} ノード / ${sum.edges} 辺。押すと本文が出る。書込みに合わせて光る。`;
+  draw();
+  if ([...flashUntil.values()].length) wake();
+
+  // 押した位置に一番近いノードを出す。
+  canvas.addEventListener("click", (ev) => {
+    const rect = canvas.getBoundingClientRect();
+    const i = hitTest(pos, nodes, ev.clientX - rect.left, ev.clientY - rect.top);
+    if (i < 0) return;
+    const n = nodes[i];
+    flashUntil.set(i, performance.now() + FLASH_MS);
+    wake();
+    detail.replaceChildren(
+      el("h3", {}, n.key),
+      el("p", {}, String(n.content || "（本文なし）")),
+      n.tags?.length ? el("p", { class: "muted" }, n.tags.join(" / ")) : null,
+    );
+  });
+
+  // 発火の購読。記憶の書込みに合わせてノードを光らせる。
+  // EventSource はヘッダを送れないので鍵は ?token= で渡す（lib/events.js と同じ）。
+  //
+  // 設定 `brain_graph_flash_enabled` が false なら購読しない。旧画面はこれを
+  // 読んでいた（features/graph.js:246）ので、新画面が読まないと旧画面の削除で
+  // 孤児になる。発光は「あってもなくてもグラフは読める」程度の装飾なので、
+  // 既定は ON のまま（session_config.py:191 の default=True）。
+  const at = new Map();
+  nodes.forEach((n, i) => at.set(n.key, i));
+  const q = new URLSearchParams({ persona });
+  const token = apiToken();
+  if (token) q.set("token", token);
+  let es = null;
+  const subscribe = async () => {
+    const cfg = await get(`/api/chat/${encodeURIComponent(persona)}/config`);
+    // 取れなかったときは購読する。装飾が消えるより、光るほうが元の姿に近い。
+    if (cfg.ok && cfg.data?.brain_graph_flash_enabled === false) {
+      note.textContent += "（発火の表示は設定で切られている）";
+      return;
+    }
+    try {
+      es = new EventSource(`/api/memory/wiring/stream?${q}`);
+      es.addEventListener("wiring", (msg) => {
+        let ev;
+        try {
+          ev = JSON.parse(msg.data);
+        } catch {
+          return;
+        }
+        let hit = false;
+        for (const key of flashKeys(ev)) {
+          const i = at.get(key);
+          if (i === undefined) continue;
+          flashUntil.set(i, performance.now() + FLASH_MS);
+          hit = true;
+        }
+        if (hit) wake();
+      });
+    } catch {
+      // 購読できなくてもグラフは見える。発火だけが無い。
+    }
+  };
+  await subscribe();
+
+  ctx?.onLeave?.(() => {
+    stopped = true;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+    es?.close();
+  });
 }
 
 async function viewProject(root, persona) {
@@ -377,7 +541,7 @@ const VIEWS = [
   { id: "project", label: "文脈", load: viewProject },
 ];
 
-export async function loadMemory(root) {
+export async function loadMemory(root, ctx) {
   const persona = await ensurePersona();
   if (!persona) {
     render(root, empty("ペルソナがまだ居ない。"));
@@ -390,7 +554,7 @@ export async function loadMemory(root) {
     for (const b of nav.querySelectorAll("button")) b.classList.toggle("active", b.dataset.view === id);
     body.replaceChildren(el("div", { class: "sk" }));
     const view = VIEWS.find((v) => v.id === id);
-    await view.load(body, persona);
+    await view.load(body, persona, ctx);
   };
 
   for (const v of VIEWS) {
