@@ -13,6 +13,9 @@
 - メソッドは経路の直前 240 文字から推定する。取り違えれば誤検出しうる。
 - 「サーバーが要求を出すか」（1群の pi 経路）は別の検査で、ここでは
   承認の語彙が pi 経路にあるかだけを見る。
+  pi 経路の承認点は橋（`pi_rpc_bridge.py`）ではなく Pi の `tool_call` フック
+  （`pi/extensions/approval-gate.ts`, #204）に置かれている。橋に語が無いことを
+  もって「承認点が無い」と判定すると偽の閉ゲートになる。
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NEXT = ROOT / "nous" / "api" / "http" / "static-next"
 LEGACY_PIPELINE = ROOT / "nous" / "application" / "chat" / "pipeline" / "inference.py"
 PI_BRIDGE = ROOT / "nous" / "application" / "chat" / "pi_rpc_bridge.py"
+PI_APPROVAL_GATE = ROOT / "pi" / "extensions" / "approval-gate.ts"
 
 # 呼び出しのヘルパ名（core.js の get/post/put/del/upload）
 _CALL_RE = re.compile(r"\b(get|post|put|del|upload)\s*\(\s*$")
@@ -119,16 +123,18 @@ def _calls() -> list[tuple[str, str, str, int]]:
 
 
 def _server_side_approval() -> tuple[bool, str]:
-    """1群のサーバー側: 旧経路だけが承認を要求していないか。"""
+    """1群のサーバー側: pi 経路に危険なツール実行を止める承認点があるか。
+
+    判定は「`tool_call` を block する拡張が在るか」。語の有無だけを見ると、
+    実装の置き場所が変わったときに偽陰性になる（#204 で実際に踏んだ）。
+    """
+    gate = PI_APPROVAL_GATE.read_text(encoding="utf-8") if PI_APPROVAL_GATE.exists() else ""
+    if 'pi.on("tool_call"' in gate and "block: true" in gate:
+        return True, "pi 経路に承認点がある（approval-gate.ts の tool_call フック）"
     legacy = LEGACY_PIPELINE.read_text(encoding="utf-8") if LEGACY_PIPELINE.exists() else ""
-    pi = PI_BRIDGE.read_text(encoding="utf-8") if PI_BRIDGE.exists() else ""
-    legacy_asks = "request_approval" in legacy
-    pi_asks = "approval" in pi or "request_approval" in pi
-    if pi_asks:
-        return True, "pi 経路に承認の語彙がある"
-    if legacy_asks:
+    if "request_approval" in legacy:
         return False, "旧経路(pipeline/inference.py)だけが request_approval を呼ぶ"
-    return False, "どこも request_approval を呼んでいない"
+    return False, "pi 経路に承認点が無い"
 
 
 def main() -> int:

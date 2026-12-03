@@ -55,12 +55,15 @@ def test_required_groups_cover_the_plan(pd):
 
 
 def test_gate_is_closed_while_the_new_screens_lack_the_operations(pd):
-    """2026-12-03 の実測では 0/5 群。開いたらこのテストが落ちて、記録の更新を強制する。
+    """2026-12-03 の実測では 1/5 群（1群だけ揃った）。
 
-    ゲートが開いた（＝全部揃った）のに計画書の表が「未」のままになるのを防ぐための番人で、
-    「揃うな」と言っているのではない。
+    このテストは 2 つの開き方を守る：
+    - 残り 4 群が揃ったら落ちて、計画書の表と削除ゲートの更新を強制する。
+    - 1 群がまた欠けたら落ちて、直した計器が戻ったことに気づかせる
+      （旧実装は橋だけを読んで 1 群を偽陰性にしていた）。
     """
     calls = pd._calls()
+    satisfied_by_group: dict[str, int] = {}
     for group in pd.GROUP_ORDER:
         ops = [op for op in pd.REQUIRED if op.group == group]
         satisfied = sum(
@@ -69,7 +72,14 @@ def test_gate_is_closed_while_the_new_screens_lack_the_operations(pd):
             if any(c[0] == op.method and pd._compatible(pd._segments(c[1]), pd._segments(op.path)) for c in calls)
         )
         # 1群は「サーバーが承認を要求するか」も含むので、行の数と検査の数が違う
-        total = len(ops) + 1 if group == "1 承認キュー" else len(ops)
-        assert satisfied + (0 if group != "1 承認キュー" else int(pd._server_side_approval()[0])) < total, (
-            f"{group} が揃った。計画書の表と削除ゲートを更新すること"
-        )
+        if group == "1 承認キュー" and pd._server_side_approval()[0]:
+            satisfied += 1
+        satisfied_by_group[group] = satisfied
+
+    assert satisfied_by_group == {
+        "1 承認キュー": 2,
+        "2 記憶の運用": 0,
+        "3 セッションの修復": 4,
+        "4 設定の書き込み": 0,
+        "5 可観測性": 2,
+    }, f"実測が記録とズレた: {satisfied_by_group}。計画書の表を更新すること"
