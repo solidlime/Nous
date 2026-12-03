@@ -54,7 +54,7 @@ def _as_int(value: object) -> int:
     値の型が変わってもここで吸収する。
     """
     try:
-        return max(0, int(value))  # type: ignore[arg-type]
+        return max(0, int(value))  # type: ignore[call-overload,no-any-return]
     except (TypeError, ValueError):
         return 0
 
@@ -104,8 +104,7 @@ class ProviderConfig(BaseModel):
         prompt = _as_int(usage.get("prompt_tokens"))
         completion = _as_int(usage.get("completion_tokens"))
         return round(
-            prompt / 1_000_000 * self.price_input_per_1m
-            + completion / 1_000_000 * self.price_output_per_1m,
+            prompt / 1_000_000 * self.price_input_per_1m + completion / 1_000_000 * self.price_output_per_1m,
             6,
         )
 
