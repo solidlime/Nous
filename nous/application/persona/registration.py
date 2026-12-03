@@ -25,7 +25,7 @@ from nous.application.persona.agent_definitions import (
     PinnedDefinition,
     load_agents,
 )
-from nous.domain.config.agent_yaml import AGENT_DEFAULTS_DIR, AgentDefinition, load_agent_yaml, save_agent_yaml
+from nous.domain.config.agent_yaml import AgentDefinition, load_agent_yaml, save_agent_yaml
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -195,8 +195,3 @@ def advisor_persona(settings: Settings) -> str:
         if definition.id == "oracle":
             return definition.id
     return ""
-
-
-def agent_defaults_dir() -> Path:
-    """同梱テンプレートの置き場（呼び元が存在確認に使う）。"""
-    return AGENT_DEFAULTS_DIR

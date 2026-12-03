@@ -104,7 +104,3 @@ def _emit_timeline(summary) -> None:
         )
     except Exception:
         logger.warning("timeline emit failed (取り込み自体は成功)", exc_info=True)
-
-
-def settings_data_root() -> str:
-    return get_settings().data_root

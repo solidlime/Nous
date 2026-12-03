@@ -115,12 +115,6 @@ export function el(tag, attrs, ...kids) {
   return n;
 }
 
-export const frag = (...kids) => {
-  const f = document.createDocumentFragment();
-  for (const kid of kids.flat()) if (kid != null && kid !== false) f.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
-  return f;
-};
-
 export function skeleton(rows = 3) {
   return el("div", { class: "glass" }, Array.from({ length: rows }, () => el("div", { class: "sk" })));
 }

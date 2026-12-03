@@ -51,7 +51,7 @@ export function safeHref(raw) {
 const INLINE =
   /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(~~[^~\n]+~~)|(\[[^\]\n]*\]\([^)\s]+\))/g;
 
-export function inlineInto(parent, src) {
+function inlineInto(parent, src) {
   const s = String(src ?? "");
   let last = 0;
   for (const m of s.matchAll(INLINE)) {

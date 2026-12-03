@@ -22,7 +22,7 @@ import { displayName, faceFor } from "./chatmsg.js";
 export const PATTERNS = ["solid", "dashed", "dotted", "double", "groove", "ridge"];
 
 // 人間は「あなた」1人だけ。ペルソナと同じ扱いにすると宛先が読めなくなる。
-export const HUMAN = "あなた";
+const HUMAN = "あなた";
 
 /** 文字列 → 安定した非負整数。暗号強度は要らない（見た目の割り当てだけ）。 */
 export function hash(s) {
@@ -213,7 +213,7 @@ export function pendingRow({ id = "", role = "", to = "", many = false, patterns
  * - ``kindLabel``: consult / reply / report / chat … の表示名（辞書は呼び出し側が持つ）
  * - ``at``: 時刻。Date か ISO 文字列
  */
-export function groupRow({
+function groupRow({
   from = "",
   to = "",
   text = "",
@@ -276,7 +276,7 @@ export function fromInbox(row, { kindLabels = {}, statusLabels = {}, roles = {},
 }
 
 /** `body_json` から本文を取り出す。JSON が壊れていても文字列として出す。 */
-export function inboxText(raw) {
+function inboxText(raw) {
   if (!raw) return "";
   if (typeof raw !== "string") return String(raw.message ?? raw.text ?? JSON.stringify(raw));
   let data;

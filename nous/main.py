@@ -665,6 +665,14 @@ def _shutdown() -> None:
     except Exception:
         logger.exception("Shutdown: close_all_async failed")
 
+    # pi RPC の子プロセスを畳む。呼ばれていなかったため停止後も残っていた。
+    try:
+        from nous.application.chat.pi_rpc_bridge import shutdown_bridge
+
+        asyncio.run(shutdown_bridge())
+    except Exception:
+        logger.exception("Shutdown: pi rpc bridge shutdown failed")
+
 
 def _bind_session_loop() -> None:
     """SessionManager にサーバーのイベントループを教える (kanban #86)。

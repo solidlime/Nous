@@ -63,7 +63,7 @@ function dpanel(id, title, body) {
 }
 
 // ---- 保存・復元。モックの saveDock/loadDock と同じ形（cols[].panels は id の配列）。
-export function saveDock() {
+function saveDock() {
   const out = { cols: [], panels: {} };
   for (const [name, col] of Object.entries(cols)) {
     out.cols.push({
@@ -90,7 +90,7 @@ export function saveDock() {
   }
 }
 
-export function loadDock() {
+function loadDock() {
   let saved = null;
   try {
     saved = JSON.parse(localStorage.getItem(DOCK_KEY) || "null");
