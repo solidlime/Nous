@@ -147,7 +147,7 @@ def _config_vocabulary() -> set[str]:
 # 効かない。挙動を変えないのがカード #206 の条件なので、ここでは検出だけして
 # 記録に止める（修正は別カード: TODO(drive-by) tts.py:382）。
 _KNOWN_MISSING_KEYS = {
-    "nous/api/http/routers/media/tts.py:382": "irodori_first_sentence_chunk_min_chars",
+    ("nous/api/http/routers/media/tts.py", "irodori_first_sentence_chunk_min_chars"),
 }
 
 
@@ -185,15 +185,17 @@ def test_getattr_defaults_match_config_vocabulary() -> None:
     vocabulary = _config_vocabulary()
     assert len(vocabulary) > 200, f"語彙が小さすぎる（抽出が壊れている）: {len(vocabulary)}"
 
-    found: dict[str, str] = {}
+    # 行番号で持たない: 上のブロックを1行足しただけで落ちる（実際に落ちた）。
+    # 「どのファイルの、どのキーか」で同定する。
+    found: dict[tuple[str, str], int] = {}
     for path in (REPO_ROOT / "nous").rglob("*.py"):
         for lineno, key in _getattr_offenders(path, vocabulary):
             rel = path.relative_to(REPO_ROOT).as_posix()
-            found[f"{rel}:{lineno}"] = key
+            found[(rel, key)] = lineno
 
-    unexpected = {where: key for where, key in found.items() if _KNOWN_MISSING_KEYS.get(where) != key}
+    unexpected = {pair: line for pair, line in found.items() if pair not in _KNOWN_MISSING_KEYS}
     assert not unexpected, "config の語彙に無いキーを getattr している（黙って既定値に倒れる）:\n" + "\n".join(
-        f"{w}  {k}" for w, k in sorted(unexpected.items())
+        f"{rel}:{line}  {key}" for (rel, key), line in sorted(unexpected.items())
     )
 
     # 既知の例外が消えたら（＝直されたら）この allowlist も消す。

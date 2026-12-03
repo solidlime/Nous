@@ -5,11 +5,11 @@ S4 で 800 行超のモジュールを分割するとき、守るべきなのは
 **外から見た振る舞い**。分割で関数が別ファイルへ移っても、ここが緑なら
 意味は変わっていない。
 
-対象は S4 が実際に割る4モジュール（計画書 フェーズ1 / #206）:
-  - `nous/domain/search/engine.py`（1371行）
-  - `nous/application/workers/wiki_worker.py`（1073行）
-  - `nous/application/wiki/journal.py`（1071行）
-  - `nous/services/sandbox_manager.py`（1042行）
+対象は S4 が実際に割る4モジュール（計画書 フェーズ1 / #206）。行数は分割**前**:
+  - `nous/domain/search/engine.py`（1371 → 738）
+  - `nous/application/workers/wiki_worker.py`（1073 → 527）
+  - `nous/application/wiki/journal.py`（1071 → 696）
+  - `nous/services/sandbox_manager.py`（1042 → 702）
 
 書き方の規約:
   - 純関数を直に叩く。DB・LLM・ネットワークを使わない。

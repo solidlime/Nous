@@ -5,17 +5,65 @@
 ``WikiWorker`` が継承する。``_cfg`` / ``_settings`` / ``vector_enabled`` / ``_last_llm`` と
 ``_record_event`` / ``_ask_text`` はホスト（``WikiWorker``）側が提供する。
 移設のみでロジックは変えていない。
+
+定数とプロンプト雛形は :mod:`nous.application.wiki.journal_prompts`、補助関数は
+:mod:`nous.application.wiki.journal_helpers` へ分割した。本モジュールは既存の import 経路を
+保つ互換の再輸出シムも兼ねる（``__all__`` 参照）。
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import re
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import TYPE_CHECKING
 
 from nous.application.wiki import vector_index
+from nous.application.wiki.journal_helpers import (
+    _activity_line,
+    _apply_quiet_hours,
+    _aware,
+    _clip,
+    _create_carry,
+    _create_scheduled,
+    _frontmatter_bytes,
+    _hash_of,
+    _is_pending_task,
+    _journal_day,
+    _merge_activity,
+    _normalize_task,
+    _parse_journal_decision,
+    _parse_json_object,
+    _parse_life,
+    _parse_sleep_window,
+    _plan_tomorrow,
+    _section_lines,
+    _strip_code_fence,
+)
+from nous.application.wiki.journal_prompts import (
+    _CARRY_MAX,
+    _CARRY_SECTION,
+    _CARRY_TAG,
+    _CARRY_TTL_DAYS,
+    _CHARACTER_CHARS,
+    _CONTENT_PREVIEW_CHARS,
+    _DECISION_ACTIVITY_CHARS,
+    _DECISION_EVENTS,
+    _DECISION_MEMORY_LINES,
+    _DECISION_REASON_CHARS,
+    _EXISTING_LIST_LIMIT,
+    _JOURNAL_DECISION_PROMPT,
+    _JOURNAL_DECISIONS,
+    _JOURNAL_PROMPT,
+    _JOURNAL_SLUG_PREFIX,
+    _LIFE_LINE_CHARS,
+    _LIFE_PROMPT,
+    _STATE_PROMPT,
+    _TASK_PROMPT_MAX,
+    _TODO_TAG,
+    _TOMORROW_BODY_CHARS,
+    _TOMORROW_PROMPT,
+)
 from nous.application.wiki.questions import find_open_questions
 from nous.domain.memory.cue import time_cue_tag
 from nous.domain.shared.result import Failure, Success
@@ -29,158 +77,52 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: 日記ページの slug 接頭辞（``journal-YYYY-MM-DD``）。topic 編纂の巡回対象外。
-_JOURNAL_SLUG_PREFIX = "journal-"
-#: LLM に渡す記憶本文の切り詰め長。
-_CONTENT_PREVIEW_CHARS = 300
-#: 暮らしの 1 行の上限（プロンプトで「40 文字以内」と言っている値と揃える）。
-_LIFE_LINE_CHARS = 40
-#: 明日やること（日記由来）の印。実行後も ``agent:task`` は外れるがこのタグは残る。
-_TODO_TAG = "journal:todo"
-#: 既存予定としてプロンプトに列挙する上限（重複判定は全件で行う）。
-_EXISTING_LIST_LIMIT = 20
-#: 保存する予定本文の上限（指示は 60 文字以内だが、長文をそのまま自走させない）。
-_TASK_PROMPT_MAX = 200
-#: 日記の「伝えたいこと」を次の対話まで運ぶ記憶のタグ（#147）。topic 編纂からは除外する。
-_CARRY_TAG = "journal:carry"
-#: その記憶の寿命（日）。過ぎたものは context_loader が読まない＝リポジトリは触らない。
-_CARRY_TTL_DAYS = 3
-#: 1 ページあたりの上限（プロンプトの「最大 3 行」と揃える）。
-_CARRY_MAX = 3
-#: 節見出し（パース側の唯一の定義）。
-_CARRY_SECTION = "伝えたいこと"
-
-_JOURNAL_PROMPT = """あなたは日記を書く記録係です。{day} の記憶と営みを材料に、その日の記録を Markdown で書いてください。
-
-現在時刻: {now}
-
-書き方:
-- 見出しは必ず次の 7 つだけを、この順・この表記で使う:
-  ## 活動
-  ## やったこと
-  ## 感想
-  ## 決めたこと
-  ## 引っかかったこと
-  ## 未解決
-  ## 伝えたいこと
-- ## 活動 は「その日の本人が何をしていたか」の記録。各行は `- HH:MM [プロジェクト名] 何をしたか`
-  の形で時刻の順に並べる（暮らしの動きはプロジェクト名を省略してよい）。
-  [プロジェクト名] は材料の各行の本文先頭に付くマーカーで、その作業の対象プロジェクト（角括弧は 1 重）。
-  マーカーの無い会話の行も、その時間に話していたこと・進めていたこととして拾う。
-  会話や材料の文をそのまま写さず、本人が何をしたかの記録に書き直す。
-  研究や片づけ、移動、休憩といった暮らしの動きも材料にあるぶんだけ同じ時間軸に混ぜ、
-  仕事と暮らしが連続するその人の一日として書く。どちらかに偏らせない。
-- 営みの材料には、本人の会話・移動に加えて、人物設定から起こした暮らし（研究・料理・手入れなど）も入る。
-  どちらも本人が実際に過ごしたこととして扱う。
-- **各見出しは、その見出しに書ける材料が無ければ省略してよい**（空見出しを並べない）。
-  行数は材料にある事実の数まで。材料が少ない日に埋め草を書かない。
-- 場所・天気・相手など、材料に書かれていない設定は書かない（推測で補わない）。
-- ## 未解決 には下の「未解決の問い」をそのまま列挙する（答えを創作しない）。1 件も無ければ見出しごと省略。
-- ## 伝えたいこと は、次にユーザーと会ったとき伝えたいことを 1 行 1 件・最大 3 行・体言止めで簡潔に書く。無ければ「なし」（推測でひねり出さない）。
-- ## やったこと は活動に書いた行を繰り返さず、成果と学びだけをまとめる。
-- ## 感想 は「その日に起きたことに対して何を感じたか・どう思ったか」を本人の口調で書く。事実の列挙にはしない。
-- 材料に無い事実は書かない（推測・脚色・一般論での補完は禁止）。
-- {length_hint}
-- 既存ページへは [[slug]] 形式でリンクしてよい（存在しない slug はプレーンテキストに落ちる）:
-{pages}
-- 本文は {max_bytes} バイト以内。
-
-材料（{day} の記憶）:
-{memories}
-
-材料（{day} の営み・時刻昇順）:
-{activity}
-
-未解決の問い（{question_count} 件・回答は書かない）:
-{questions}
-
-JSON ではなく Markdown 本文だけを返してください（説明文は不要）。
-"""
-
-_STATE_PROMPT = """以下はある人物の今日の日記とその材料です。この日の出来事を経て、いまの感情・体調・精神状態を推定してください。
-
-日記:
-{body}
-
-材料:
-{memories}
-
-以下の JSON のみを返してください（説明文は不要。推定できない項目は省略）:
-{{"emotion": "喜/怒/哀/楽 などの一語", "emotion_intensity": 0.0〜1.0, "physical_state": "体の状態の短文", "mental_state": "精神状態の短文", "body_state": {{"fatigue": 0.0〜1.0}}}}
-"""
-
-#: 明日やること生成に渡す日記本文の切り詰め長（日記は 8KB まであり得る）。
-_TOMORROW_BODY_CHARS = 4000
-
-_TOMORROW_PROMPT = """以下はある人物の今日の日記です。この日記から、明日の自分が実行することを {n} 件まで選び、
-実行する時刻と一緒に JSON で返してください。
-
-日記:
-{body}
-
-既に予定として登録済み（重複させない）:
-{existing}
-
-ルール:
-- 明日中に実行できる具体的な行動だけを選ぶ（未解決の問い・決めたこと・引っかかったことの続き）。
-- 日記に書かれていないことを創作しない。感想の繰り返しや雑務の書き写しは選ばない。
-- 1 件も無ければ tasks は空配列。
-- when は 24 時間表記の "HH:MM"（09:00〜23:00）。prompt は 60 文字以内の日本語。
-- sleep は明日の自分が眠る帯を一つだけ。日記の手がかり（昨夜何時に寝たか、起きるのが早い日か、
-  疲れているか）から本人らしく決める。創作しない。判断できなければ null。
-- sleep の from/to は 24 時間表記の "HH:MM"。to が from より小さいのは日跨ぎとして正しい。
-{{"tasks": [{{"when": "09:30", "prompt": "..."}}], "sleep": {{"from": "02:00", "to": "08:30"}}}}
-"""
-
-
-#: 日記の暮らし生成に渡す人物設定の上限。system_prompt は会話用に長いことがある。
-_CHARACTER_CHARS = 1500
-
-_LIFE_PROMPT = """あなたは「{persona}」という人物の暮らしの記録を作る。人物設定と、{day} に実際にあった営みを読み、
-この人物がその日に過ごしていた暮らしの営みを {n} 行で書いてください。
-
-人物設定:
-{character}
-
-その日の実際の営み（会話・移動。時刻昇順）:
-{activity}
-
-書き方:
-- 1 行 1 件、`- HH:MM 本文` の形式。時刻は昇順。
-- 本文は 40 文字以内。具体的な物・場所・小さな失敗や感想を 1 つ入れる（抽象語だけにしない）。
-- 人物設定にある仕事・趣味・性格から自然に出る活動を選ぶ（研究、料理、読書、手入れ、散歩、片づけなど）。
-- 実際の営みと同じ時刻に別の場所へ行かない。実際の営みで起きたことを繰り返さない。
-- 出力は行だけ。見出し・説明文・時刻の補足は書かない。
-"""
-
-#: 日記の判断（書く・書かない・翌日）— 計画書 2026-12-02-s7-3 §2。
-#: 本文の前に 1 回だけ聞く。材料は本文より短くてよい（書き時かを決めるだけ）。
-_DECISION_MEMORY_LINES = 20
-_DECISION_ACTIVITY_CHARS = 2000
-_DECISION_REASON_CHARS = 120
-#: 受け付ける判断。これ以外（未知の値・読めない応答）は write に倒す。
-_JOURNAL_DECISIONS = ("write", "skip", "defer")
-#: 判断 → session_events の event_type。
-_DECISION_EVENTS = {"skip": "journal.skipped", "defer": "journal.deferred"}
-
-_JOURNAL_DECISION_PROMPT = """あなたは日記を書く本人です。{day} の日記を、いま書くかどうかを決めてください。
-
-現在時刻: {now}
-
-材料（{day} の記憶）:
-{memories}
-
-材料（{day} の営み・時刻昇順）:
-{activity}
-
-判断:
-- write: 書く（その日の出来事・感想・決めたことがあり、書き残す価値がある）
-- skip: 書かない（材料が乏しい・書くことが無い）
-- defer: 今日のうちに書きたいが、いまは書かない（材料が揃っていない等）
-
-以下の JSON のみを返してください（説明文は不要）:
-{{"decision": "write" | "skip" | "defer", "reason": "一文"}}
-"""
+__all__ = [
+    "JournalMixin",
+    # 定数・プロンプト雛形（journal_prompts）
+    "_CARRY_MAX",
+    "_CARRY_SECTION",
+    "_CARRY_TAG",
+    "_CARRY_TTL_DAYS",
+    "_CHARACTER_CHARS",
+    "_CONTENT_PREVIEW_CHARS",
+    "_DECISION_ACTIVITY_CHARS",
+    "_DECISION_EVENTS",
+    "_DECISION_MEMORY_LINES",
+    "_DECISION_REASON_CHARS",
+    "_EXISTING_LIST_LIMIT",
+    "_JOURNAL_DECISION_PROMPT",
+    "_JOURNAL_DECISIONS",
+    "_JOURNAL_PROMPT",
+    "_JOURNAL_SLUG_PREFIX",
+    "_LIFE_LINE_CHARS",
+    "_LIFE_PROMPT",
+    "_STATE_PROMPT",
+    "_TASK_PROMPT_MAX",
+    "_TODO_TAG",
+    "_TOMORROW_BODY_CHARS",
+    "_TOMORROW_PROMPT",
+    # 補助関数（journal_helpers）
+    "_activity_line",
+    "_apply_quiet_hours",
+    "_aware",
+    "_clip",
+    "_create_carry",
+    "_create_scheduled",
+    "_frontmatter_bytes",
+    "_hash_of",
+    "_is_pending_task",
+    "_journal_day",
+    "_merge_activity",
+    "_normalize_task",
+    "_parse_json_object",
+    "_parse_journal_decision",
+    "_parse_life",
+    "_parse_sleep_window",
+    "_plan_tomorrow",
+    "_section_lines",
+    "_strip_code_fence",
+]
 
 
 class JournalMixin:
@@ -752,320 +694,3 @@ class JournalMixin:
             memories="\n".join(memory_lines) or "(なし)",
             activity=activity or "(なし)",
         )
-
-
-def _journal_day(now: datetime, run_at_hour: int) -> date:
-    """日記の対象日。直近の定刻で閉じた日＝``now`` から ``run_at_hour`` 時間だけ戻した日付。
-
-    日記は定刻（既定 23:00）に「その日」を書く。サイクルが失敗して再試行が日付を跨ぐと
-    ``now.date()`` では翌日の空っぽい日記を作ってしまう（#158）。定刻ぶん戻して数えれば、
-    同じ夜の再試行は同じ日に行き着く。``run_at_hour < 0``（interval 方式）は暦日。
-    """
-    if run_at_hour < 0:
-        return now.date()
-    return (now - timedelta(hours=run_at_hour)).date()
-
-
-def _parse_sleep_window(raw: object) -> tuple[str, str] | None:
-    """LLM の sleep 候補を検証して ("HH:MM", "HH:MM") を返す。不正なら None。"""
-    if not isinstance(raw, dict):
-        return None
-    hhmm = re.compile(r"\d{1,2}:\d{2}")
-    parts = []
-    for key in ("from", "to"):
-        value = raw.get(key)
-        if not isinstance(value, str) or not hhmm.fullmatch(value):
-            return None
-        hour, minute = (int(x) for x in value.split(":"))
-        if hour > 23 or minute > 59:
-            return None
-        parts.append(f"{hour:02d}:{minute:02d}")
-    if parts[0] == parts[1]:
-        return None
-    from nous.domain.config.session_config import parse_quiet_hours
-
-    if parse_quiet_hours(f"{parts[0]}-{parts[1]}") is None:
-        return None
-    return parts[0], parts[1]
-
-
-def _apply_quiet_hours(persona: str, window: tuple[str, str], data_root: str) -> str | None:
-    """persona の config.json の autonomy_quiet_hours を更新する。変更したら新値を返す。"""
-    # chat_config は pydantic 一式を引くため、循環を避けて遅延 import（既存の流儀）。
-    from nous.domain.config.chat_config import ChatConfigFileRepository
-
-    value = f"{window[0]}-{window[1]}"
-    repo = ChatConfigFileRepository(data_root)
-    cfg = repo.get(persona)
-    if cfg.autonomy_quiet_hours == value:
-        return None
-    cfg.autonomy_quiet_hours = value
-    repo.save(cfg)
-    return value
-
-
-def _plan_tomorrow(items: object, existing: set[str], now: datetime, limit: int) -> list[tuple[datetime, str]]:
-    """LLM が返した tasks を検証し、(due, 本文) を返す。時刻は HH:MM のみ受け付け、過期は翌日送り。"""
-    if not isinstance(items, list):
-        return []
-    out: list[tuple[datetime, str]] = []
-    seen: set[str] = set()
-    for item in items:
-        if len(out) >= limit:
-            break
-        if not isinstance(item, dict):
-            continue
-        when, prompt = item.get("when"), item.get("prompt")
-        if not isinstance(when, str) or not re.fullmatch(r"\d{1,2}:\d{2}", when):
-            continue
-        hour, minute = (int(v) for v in when.split(":"))
-        if hour > 23 or minute > 59 or not isinstance(prompt, str):
-            continue
-        text = " ".join(prompt.split())
-        if len(text) > _TASK_PROMPT_MAX:
-            continue
-        key = _normalize_task(text)
-        if not key or key in existing or key in seen:
-            continue
-        seen.add(key)
-        # 日記は前日ぶん。当日内の時刻は「今日」、過ぎていれば翌日にする。
-        due = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if due <= now:
-            due += timedelta(days=1)
-        out.append((due, text))
-    return out
-
-
-def _normalize_task(text: str) -> str:
-    """本文の照合キー（登録側・既存側で同じ関数を使う）。先頭 60 文字で比べる。"""
-    return " ".join(text.split())[:60]
-
-
-def _is_pending_task(memory: Memory) -> bool:
-    """未実行の予定（``agent:task``）か。消化対象から外し、発火前の物理削除を防ぐ。"""
-    from nous.application.chat.tools.schedule import AGENT_TASK_TAG
-
-    return AGENT_TASK_TAG in memory.tags
-
-
-def _section_lines(body: str, heading: str) -> list[str]:
-    """Markdown の節（## heading）の箇条書きを 1 行 1 項目で返す（次の見出しで終わる）。"""
-    out: list[str] = []
-    inside = False
-    for line in body.splitlines():
-        text = line.strip()
-        if text.startswith("## "):
-            inside = text[3:].strip() == heading
-            continue
-        item = " ".join(text.lstrip("-*・ ").split())
-        if inside and item and item != "なし":
-            out.append(item)
-    return out
-
-
-async def _create_carry(service, lines: list[str], valid_until: datetime) -> int:
-    """carry 記憶を登録し、成功件数を返す（失敗は warning・日記本体は成功扱い）。"""
-    created = 0
-    for line in lines:
-        result = await service.create_memory(
-            content=line,
-            importance=0.6,
-            emotion="neutral",
-            tags=[_CARRY_TAG],
-            kind="prospective",
-            source_type="llm_inferred",
-            confidence=0.7,
-            skip_duplicate_check=True,
-            valid_until=valid_until,
-        )
-        if getattr(result, "is_ok", False):
-            created += 1
-        else:
-            logger.warning("WikiWorker: journal carry create failed: %s", getattr(result, "error", None))
-    return created
-
-
-async def _create_scheduled(service, planned: list[tuple[datetime, str, list[str]]]) -> list[tuple[datetime, str]]:
-    """予定を 1 ループで登録し、成功した ``(期限, 本文)`` だけ返す（失敗は warning）。"""
-    created: list[tuple[datetime, str]] = []
-    for due, prompt, tags in planned:
-        result = await service.create_memory(
-            content=prompt,
-            importance=0.7,
-            emotion="neutral",
-            tags=tags,
-            skip_duplicate_check=True,
-        )
-        if getattr(result, "is_ok", False):
-            created.append((due, prompt))
-        else:
-            logger.warning("WikiWorker: tomorrow task create failed: %s", getattr(result, "error", None))
-    return created
-
-
-def _clip(text: str, limit: int) -> str:
-    """空白を潰して 1 行にする。``limit`` を超えたら末尾を切る（材料の膨張を防ぐ）。"""
-    flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[: max(0, limit - 1)] + "…"
-
-
-def _aware(ts: datetime, tz: tzinfo | None) -> datetime:
-    """naive な timestamp にも tz を当てて比較可能にする。
-
-    ``session_events.timestamp`` は hook が UTC の ``Z``、``nous/api/http/routers/events.py``
-    がクライアント省略時に ``datetime.now()``（naive・ローカル）を書くため混在する。
-    naive と aware を混ぜて ``sorted`` すると ``TypeError`` で日記が丸ごと落ちる。
-    """
-    if ts.tzinfo is None and tz is not None:
-        return ts.replace(tzinfo=tz)
-    return ts
-
-
-def _activity_line(event, tz: tzinfo | None) -> str:
-    """session_event 1 件を「HH:MM 何をしていたか」の 1 行にする（取れなければ空）。"""
-    detail = event.detail
-    if isinstance(detail, str):
-        try:
-            detail = json.loads(detail)
-        except ValueError:
-            detail = None
-    if not isinstance(detail, dict):
-        detail = {}
-    ts = event.timestamp
-    if ts is None:
-        return ""
-    clock = _aware(ts, tz).astimezone(tz).strftime("%H:%M") if tz is not None else ts.strftime("%H:%M")
-    if event.event_type == "turn.completed":
-        parts = [str(detail.get(k) or "").strip() for k in ("user_text", "assistant_text")]
-        body = " / ".join(p for p in parts if p)
-        project = detail.get("project")
-        if isinstance(project, str) and project.strip():
-            body = f"[{project.strip()}] {body}"
-    elif event.event_type == "place.moved":
-        to = str(detail.get("to") or "").strip()
-        body = f"{to} へ移動" if to else ""
-    elif event.event_type == "activity.acted":
-        body = str(event.summary or "").strip()
-    else:
-        name = str(detail.get("name") or "").strip()
-        project = str(detail.get("project") or "").strip()
-        if not name and not project:
-            return ""  # 情報ゼロの行で営みの枠を埋めない
-        body = "セッション開始" + f"（{name}{'/' + project if project else ''}）"
-    return f"- {clock} {body}" if body else ""
-
-
-def _parse_life(text: str, limit: int) -> list[str]:
-    """LLM が返した暮らしの行から ``- HH:MM 本文`` だけ採用して時刻順に整える。
-
-    壊れた行・範囲外の時刻・空の本文は捨てる（日記の材料を汚さない）。
-    """
-    rows: list[tuple[str, str]] = []
-    for line in text.splitlines():
-        m = re.match(r"^\s*[-・]\s*(\d{1,2}):(\d{2})\s+(.+)$", line)
-        if not m:
-            continue
-        hour, minute, body = int(m.group(1)), int(m.group(2)), " ".join(m.group(3).split())
-        if hour > 23 or minute > 59 or not body:
-            continue
-        rows.append((f"{hour:02d}:{minute:02d}", body[:_LIFE_LINE_CHARS]))
-    rows.sort()
-    out: list[str] = []
-    seen: set[tuple[str, str]] = set()
-    for clock, body in rows:
-        if (clock, body) in seen:
-            continue
-        seen.add((clock, body))
-        out.append(f"- {clock} {body}")
-        if len(out) >= limit:
-            break
-    return out
-
-
-def _merge_activity(*chunks: str) -> str:
-    """営みの行を時刻昇順に統合する（実ログと生成した暮らしを混ぜる）。
-
-    時刻が読めない行は末尾に回す（捨てない）。
-    """
-    rows: list[tuple[str, str]] = []
-    for line in (part for chunk in chunks for part in chunk.splitlines() if part.strip()):
-        m = re.match(r"^\s*-\s*(\d{1,2}):(\d{2})", line)
-        clock = f"{int(m.group(1)):02d}:{m.group(2)}" if m else "99:99"
-        rows.append((clock, line.strip()))
-    rows.sort(key=lambda r: (r[0], r[1]))
-    return "\n".join(line for _clock, line in rows)
-
-
-def _parse_json_object(text: str) -> dict:
-    """LLM 応答から最初の JSON オブジェクトを取り出す（コードフェンス・前後説明文を許容）。"""
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        # フェンスだけを外す。strip("`") は本文末尾のバッククォートまで剥ぐ（kanban #88）。
-        stripped = stripped[3:]
-        if stripped.startswith("json"):
-            stripped = stripped[4:]
-        if stripped.rstrip().endswith("```"):
-            stripped = stripped.rstrip()[:-3]
-    start, end = stripped.find("{"), stripped.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("no JSON object found in response")
-    try:
-        data = json.loads(stripped[start : end + 1])
-    except ValueError as e:
-        raise ValueError(f"invalid JSON: {e}") from e
-    if not isinstance(data, dict):
-        raise ValueError("response is not a JSON object")
-    return data
-
-
-def _parse_journal_decision(raw: str) -> tuple[str, str]:
-    """判断の応答から ``(decision, reason)``。読めない・未知の値は write に倒す。"""
-    try:
-        data = _parse_json_object(raw)
-    except ValueError:
-        return "write", ""
-    decision = data.get("decision")
-    value = decision.strip().lower() if isinstance(decision, str) else ""
-    if value not in _JOURNAL_DECISIONS:
-        return "write", ""
-    reason = data.get("reason")
-    return value, (" ".join(reason.split())[:_DECISION_REASON_CHARS] if isinstance(reason, str) else "")
-
-
-def _strip_code_fence(text: str) -> str:
-    """LLM 本文のコードフェンス（markdown の 3 連バックティック）を剥がす。
-
-    閉じフェンスより後ろ（説明文など）は捨てる。閉じフェンスが無ければ全部本文。
-    """
-    stripped = text.strip()
-    if not stripped.startswith("```"):
-        return stripped
-    lines = stripped.splitlines()[1:]
-    for i, line in enumerate(lines):
-        if line.strip() == "```":
-            lines = lines[:i]
-            break
-    return "\n".join(lines).strip()
-
-
-def _frontmatter_bytes(slug: str, title: str, sources: tuple[str, ...], tag: str) -> int:
-    """frontmatter の実測バイト数（本文予算 = max_page_bytes - これ）。"""
-    from nous.infrastructure.wiki.store import WikiPage, render_page
-
-    page = WikiPage(
-        slug=slug,
-        title=title,
-        body="",
-        project=None,
-        sources=tuple(sources),
-        tags=("journal", tag),
-        updated="",
-        links=(),
-    )
-    return len(render_page(page).encode("utf-8"))
-
-
-def _hash_of(title: str, body: str) -> str:
-    from nous.infrastructure.wiki.store import page_hash
-
-    return page_hash(title, body)

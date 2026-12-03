@@ -11,7 +11,6 @@ import contextlib
 import os
 import re
 import secrets
-import subprocess
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -19,8 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import Depends, FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from fastapi import FastAPI, Header, HTTPException
 
 from nous.infrastructure.logging.structured import get_logger
 
@@ -207,250 +205,9 @@ def _inspect_data_mount() -> Path | None:
     return Path(source)
 
 
-def _container(persona: str) -> str:
-    return f"{persona}-sandbox"
-
-
-# shell.py と同じ切り詰め。あちらの _tail を import すると chat ツール一式
-# （builtin/definitions 経由で約 2.6 秒）をこのサービスに引き込むので写している。
-def _tail(text: str, limit: int) -> tuple[str, bool]:
-    lines = text.splitlines()
-    if len(lines) <= limit:
-        return text, False
-    return "\n".join(lines[-limit:]), True
-
-
-def _docker(*args: str, timeout: float = 60.0) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=timeout, check=False)
-
-
-def _call(*args: str, timeout: float = 60.0) -> tuple[subprocess.CompletedProcess[str] | None, str | None]:
-    """_docker を包んで、docker 未導入 / タイムアウトをエラーメッセージに落とす。"""
-    try:
-        return _docker(*args, timeout=timeout), None
-    except FileNotFoundError:
-        return None, "docker が見つからない（未導入、または PATH に無い）"
-    except OSError as exc:
-        return None, f"docker を実行できない: {exc}"
-    except subprocess.TimeoutExpired:
-        return None, f"docker {args[0]} が {timeout:.0f} 秒でタイムアウトした"
-
-
-def _missing(stderr: str) -> bool:
-    """docker が「そのコンテナは無い」と言っているか（権限エラーと混ぜない）。"""
-    text = stderr.lower()
-    return "no such object" in text or "no such container" in text
-
-
-DNS_CHECK_TIMEOUT_SECONDS = 10.0
-
-
-def _check_dns(container: str, timeout: float = DNS_CHECK_TIMEOUT_SECONDS) -> str | None:
-    """コンテナ内から nous を名前解決できるか。できなければ理由を返す。
-
-    既定 bridge では Docker の埋め込み DNS が効かず、nous は引けない。
-    引けないまま exec を返すと「繋がらない」だけの静かな壊れ方になるので、
-    ensure の段階で理由を返す（``SANDBOX_DNS_CHECK=0`` で skip）。
-    """
-    proc, err = _call("exec", container, "getent", "hosts", "nous", timeout=timeout)
-    if proc is None:
-        return err or "docker exec failed"
-    if proc.returncode == 0:
-        return None
-    detail = (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}").splitlines()[0]
-    return f"{container} から nous を名前解決できない（SANDBOX_NETWORK を確認する）: {detail}"
-
-
-def _mount_specs(root: Path, persona: str) -> list[tuple[Path, str, bool]]:
-    """sandbox に見せるディレクトリ。(host, target, read_only)
-
-    ペルソナが読める場所だけを見せる。memory.sqlite や config.json は見せない
-    （壊されると復旧できない）。media は nous が書く生成物なので ro。
-    host 側の既存データは動かさず、/root 集約は /mnt/nous/* への symlink で行う
-    （plans/2026-11-20-sandbox-root-home.md）。
-    """
-    p = root / "persona" / persona
-    return [
-        (p / "root", "/root", False),
-        (p / "workspace", "/mnt/nous/workspace", False),
-        (p / "wiki", "/mnt/nous/wiki", False),
-        (p / "uploads", "/mnt/nous/uploads", False),
-        (p / "skills", "/mnt/nous/skills", False),
-        (p / "media", "/mnt/nous/media", True),
-        (root / "skills", "/mnt/nous/global-skills", True),
-    ]
-
-
-# /root 配下に張る symlink（link, target）。target は _mount_specs の /mnt/nous 側。
-_SANDBOX_LINKS: tuple[tuple[str, str], ...] = (
-    ("/root/workspace", "/mnt/nous/workspace"),
-    ("/root/wiki", "/mnt/nous/wiki"),
-    ("/root/uploads", "/mnt/nous/uploads"),
-    ("/root/.agents/skills", "/mnt/nous/skills"),
-    ("/root/media", "/mnt/nous/media"),
-    ("/root/.agents/global-skills", "/mnt/nous/global-skills"),
-)
-
-
-def _link_home_dirs(container: str) -> str | None:
-    """/root 配下に /mnt/nous/* への symlink を張り直す。dangling なら理由を返す。
-
-    run / start のたびに張り直す（手で壊されても次回の ensure で戻る）。
-    マウント漏れがあると dangling symlink になり「ファイルが無い」に化けるので、
-    全 target の実在を同じ exec で確かめる。
-    """
-    # dangling チェックの対象は _SANDBOX_LINKS から導く（二重管理しない）。
-    # MISS は全本数を溜めてから落とす（1 本で即抜けだと残りが静かに
-    # 漏れる）。検査が先でマウント漏れなら 1 本も触らずに返る。
-    targets = " ".join(sorted({t.rsplit("/", 1)[-1] for _, t in _SANDBOX_LINKS}))
-    parts = [
-        f'miss=0; for t in {targets}; do [ -e "/mnt/nous/$t" ] || {{ echo "MISS:$t"; miss=1; }}; done; [ "$miss" -eq 0 ]',
-        "mkdir -p /root/.agents",
-    ]
-    # ln -sfn は実ディレクトリに負ける。ペルソナが過去に mkdir した場合
-    # （移行直後の /root 残り含む）は退避してから張る。衝突で止めると
-    # 「.pre-link が残る限り二度と起動できない」恒久故障になるので、
-    # .pre-link.1, .pre-link.2 … と追い番で退避し MOVED: で知らる。
-    for link, target in _SANDBOX_LINKS:
-        parts.append(
-            f'([ ! -e "{link}" ] || [ -L "{link}" ] || {{ d="{link}.pre-link"; i=0; while [ -e "$d" ] || [ -L "$d" ]; do i=$((i+1)); d="{link}.pre-link.$i"; done; mv -- "{link}" "$d" && echo "MOVED:$d"; }}) && ln -sfn {target} "{link}"'
-        )
-    script = " && ".join(parts)
-    # profile に exit を書かれるとリンク 0 本のまま成功扱いになるので読み
-    # 込ませない（ペルソナの bash とは違い、ここは manager の処理）。
-    proc, err = _call("exec", "-u", "0", container, "bash", "--noprofile", "--norc", "-c", script, timeout=30.0)
-    if proc is None:
-        # symlink 無しではペルソナが何も読めない。警告で済ませず run を殺す。
-        return err or "docker exec failed"
-    # MISSING の拾い取りは戻り値判定より先（MISS 時は検査群が非 0 で
-    # 鎖が切れるため、exit code では区別できない）。
-    missing = [line.removeprefix("MISS:") for line in proc.stdout.splitlines() if line.startswith("MISS:")]
-    if missing:
-        logger.error("sandbox %s のマウントが見えない: %s", container, ", ".join(missing))
-        return f"マウントが見えない（dangling symlink になる）: {', '.join(missing)}"
-    moved = [line.removeprefix("MOVED:") for line in proc.stdout.splitlines() if line.startswith("MOVED:")]
-    if moved:
-        # 無言で退避すると「ワークスペースが空」と誤認して作り直す。
-        logger.warning("sandbox %s: 旧データを退避した（手で統合する）: %s", container, ", ".join(moved))
-    if proc.returncode != 0:
-        detail = (proc.stderr.strip() or f"exit {proc.returncode}")[:300]
-        return f"symlink 張りに失敗: {detail}"
-    return None
-
-
 # 旧 uid 運用（1026:100）のコンテナは root 前提の操作で書けない場所がある。
 # 毎 exec ではなく、コンテナごとに 1 回だけ警告する。
 _user_warned: set[str] = set()
-
-
-def _warn_non_root(container: str, user: str | None) -> None:
-    spec = (user or "").strip()
-    if not spec or spec in {"0", "0:0"} or container in _user_warned:
-        return
-    _user_warned.add(container)
-    logger.warning(
-        "sandbox が root で動いていない（root 前提の運用では書けない場所がある）: %s user=%s", container, spec
-    )
-
-
-def _post_start_check(container: str) -> str | None:
-    if _env("SANDBOX_DNS_CHECK", "1") in {"0", "false", "no"}:
-        return None
-    return _check_dns(container)
-
-
-APT_EXTRA_TIMEOUT_SECONDS = 300.0
-_PACKAGE_RE = re.compile(r"[a-z0-9][a-z0-9+.-]{0,63}")
-
-
-def _apt_extra() -> list[str]:
-    """イメージに焼いていないパッケージ（``SANDBOX_APT_EXTRA``、カンマ区切り）。"""
-    raw = os.environ.get("SANDBOX_APT_EXTRA", "")
-    names = [p.strip() for p in raw.split(",") if p.strip()]
-    valid = [p for p in names if _PACKAGE_RE.fullmatch(p)]
-    if len(valid) != len(names):
-        # apt に余計な引数を解釈させない（オプションを紛れ込ませない）。
-        logger.warning("SANDBOX_APT_EXTRA に不正なパッケージ名: %s", [p for p in names if p not in valid])
-    return valid
-
-
-def _install_missing(container: str, packages: list[str]) -> list[str]:
-    """コンテナに無いパッケージだけ apt で足す。失敗は警告に落とす（run は殺さない）。
-
-    全部を焼くとイメージの rebuild が重くなるので、変化の速いものだけ起動時に足す。
-    全部入っていれば dpkg を叩くだけで終わる。
-    """
-    missing: list[str] = []
-    for pkg in packages:
-        proc, err = _call("exec", container, "dpkg", "-s", pkg, timeout=15.0)
-        if proc is not None and proc.returncode == 0:
-            continue
-        if proc is None:
-            logger.warning("dpkg -s %s in %s failed: %s", pkg, container, err)
-        missing.append(pkg)
-    if not missing:
-        return []
-    script = (
-        "export DEBIAN_FRONTEND=noninteractive; "
-        "apt-get update && apt-get install -y --no-install-recommends " + " ".join(missing)
-    )
-    # 旧 1026 コンテナも動くので、apt は uid に依らず root で打つ。profile に
-    # exit を書かれると黙って失敗扱いになるので読み込ませない（_link_home_dirs 同様）。
-    proc, err = _call(
-        "exec", "-u", "0", container, "bash", "--noprofile", "--norc", "-c", script, timeout=APT_EXTRA_TIMEOUT_SECONDS
-    )
-    if proc is None:
-        logger.warning("sandbox apt install failed (%s): %s", container, err)
-        return []
-    if proc.returncode != 0:
-        lines = proc.stderr.strip().splitlines()
-        detail = lines[0] if lines else f"exit {proc.returncode}"
-        logger.warning("sandbox apt install failed (%s): %s", container, detail[:300])
-        return []
-    logger.info("sandbox apt install (%s): %s", container, ", ".join(missing))
-    return missing
-
-
-def _apply_timezone(container: str) -> None:
-    """/etc/timezone と /etc/localtime を Nous 設定の TZ に揃える（新規作成時のみ）。
-
-    ``-e TZ=`` だけだと /etc/timezone を読む物が Etc/UTC 扱いになる
-    （requirements-herta §3 の「静かに壊れる」系）。zoneinfo が無ければ
-    silent skip — 失敗は警告で済み、run は殺さない（_install_missing と同じ方針）。
-    """
-    zone = _tz()
-    script = (
-        f'[ -f "/usr/share/zoneinfo/{zone}" ] '
-        rf'&& printf "%s\n" "{zone}" > /etc/timezone '
-        f'&& ln -sf "/usr/share/zoneinfo/{zone}" /etc/localtime'
-    )
-    proc, err = _call("exec", "-u", "0", container, "bash", "--noprofile", "--norc", "-c", script, timeout=15.0)
-    if proc is None:
-        logger.warning("sandbox tz setup failed (%s): %s", container, err)
-        return
-    if proc.returncode != 0:
-        detail = (proc.stderr or "").strip()[:300]
-        logger.warning("sandbox tz setup failed (%s): %s", container, detail or f"exit {proc.returncode}")
-
-
-def _post_run(container: str) -> str | None:
-    """run 直後の面倒。戻り値に載るのは symlink と DNS の失敗だけ（tz・apt は警告で済ませる）。"""
-    # run 直後は必ず新規コンテナ。外部の docker rm で作り直された場合も
-    # ここを通るので、root 以外の警告キャッシュはここで捨てる。
-    _user_warned.discard(container)
-    # /root 集約の symlink。dangling は「何も読めないマシン」なので先に殺す。
-    link_err = _link_home_dirs(container)
-    if link_err:
-        return link_err
-    # DNS 失敗でも tz は付けておく（新規作成はここを 1 回しか通らない）。
-    _apply_timezone(container)
-    dns_err = _post_start_check(container)
-    if dns_err:
-        return dns_err
-    extra = _apt_extra()
-    if extra:
-        _install_missing(container, extra)
-    return None
 
 
 def _persona(raw: str) -> str:
@@ -825,218 +582,121 @@ from nous.services import (  # noqa: E402
 shared_sandbox.register_routes(app)
 shared_browser.register_routes(app)
 
+# 以下は #206 S4 の分割で別モジュールへ移した名前の再輸出。
+# 既存の import 経路（from nous.services.sandbox_manager import X）を保つためのシム。
+from nous.services.sandbox_api import (  # noqa: E402
+    SNAPSHOT_TIMEOUT_SECONDS,
+    ExecRequest,
+    PersonaRequest,
+    RestoreRequest,
+    exec_in_sandbox,
+    health,
+    list_sandboxes,
+    register_routes,
+    restore_sandbox,
+    snapshot_sandbox,
+    touch_sandbox,
+)
+from nous.services.sandbox_docker import (  # noqa: E402
+    DNS_CHECK_TIMEOUT_SECONDS,
+    _call,
+    _check_dns,
+    _container,
+    _docker,
+    _missing,
+    _tail,
+)
+from nous.services.sandbox_provision import (  # noqa: E402
+    _PACKAGE_RE,
+    _SANDBOX_LINKS,
+    APT_EXTRA_TIMEOUT_SECONDS,
+    _apply_timezone,
+    _apt_extra,
+    _install_missing,
+    _link_home_dirs,
+    _mount_specs,
+    _post_run,
+    _post_start_check,
+    _warn_non_root,
+)
 
-class ExecRequest(BaseModel):
-    persona: str
-    command: str
-    cwd: str | None = None
-    timeout_seconds: float | None = None
-    image: str | None = None
-    network: str | None = None
-    memory: str | None = None
-    idle_minutes: float | None = None
+register_routes(app)
 
-
-class PersonaRequest(BaseModel):
-    persona: str
-    image: str | None = None
-    network: str | None = None
-    memory: str | None = None
-    idle_minutes: float | None = None
-
-
-class RestoreRequest(BaseModel):
-    persona: str
-    # 必須にすると FastAPI が 422 を返し {status:"error"} 契約を破る。空は _IMAGE_RE が弾く。
-    image: str = ""
-    # 消す前の network/memory を引き継がないと、復元直後に既定値で run し直すことになる。
-    network: str | None = None
-    memory: str | None = None
-
-
-@app.post("/exec", dependencies=[Depends(_auth)])
-def exec_in_sandbox(req: ExecRequest) -> dict:
-    persona = _persona(req.persona)
-    if not req.command.strip():
-        raise HTTPException(status_code=400, detail="command が空")
-    # 実行中に idle 掃除が SIGTERM を打たないよう、ensure より先に印を付ける。
-    if req.idle_minutes and req.idle_minutes > 0:
-        _idle_override[persona] = max(1.0, min(600.0, req.idle_minutes))
-    mine = time.time()
-    _last_used[persona] = mine
-    _enter(persona)
-    try:
-        err = _ensure(persona, image=req.image, network=req.network, memory=req.memory)
-        if err:
-            # 記録は消さず期限切れ扱いにする。消すと stop と交差した際に、
-            # start で戻したコンテナが idle 判定から外れる（次スイープが stop → pop）。
-            # 0.0 は mine がまだ現値のときだけ書く。ensure の遅い間に並行 exec が
-            # 新しい時刻を書いていたら、そちらを壊さない。
-            # shortcut: compare と代入は不可分でない。潰れるのは並行 exec の新値だが、
-            # stop/start 1回で済むので全永続運用では無害。厳密に守るなら全 writer を lock する。
-            if _last_used.get(persona) == mine:
-                _last_used[persona] = 0.0
-            return _failure(err)
-        args = ["exec"]
-        if req.cwd:
-            args += ["-w", req.cwd]
-        limit = _exec_timeout(req.timeout_seconds, _idle_override.get(persona, _idle_minutes()))
-        # 外側の subprocess timeout だけだとコンテナ内のプロセスが残る。
-        # 内側で timeout(1) を噛ませ、打ち切ったら exit 124 で返す。
-        args += [
-            _container(persona),
-            "timeout",
-            "-k",
-            "5",
-            str(max(1, int(limit))),
-            "bash",
-            "-lc",
-            req.command,
-        ]
-        proc, err = _call(*args, timeout=limit + 10.0)
-    finally:
-        _leave(persona)
-    if proc is None:
-        return _failure(f"{err or 'docker exec failed'}（コンテナ内では継続中の可能性がある）")
-
-    stdout_tail, out_cut = _tail(proc.stdout, TAIL_LINES)
-    stderr_tail, err_cut = _tail(proc.stderr, TAIL_LINES)
-    _last_used[persona] = time.time()
-    return {
-        "status": "ok" if proc.returncode == 0 else "error",
-        "exit_code": proc.returncode,
-        "stdout_tail": stdout_tail,
-        "stderr_tail": stderr_tail,
-        "truncated": out_cut or err_cut,
-        "log_path": _write_log(persona, req.command, proc.stdout, proc.stderr),
-    }
-
-
-SNAPSHOT_TIMEOUT_SECONDS = 300.0
-
-
-@app.post("/snapshot", dependencies=[Depends(_auth)])
-def snapshot_sandbox(req: PersonaRequest) -> dict:
-    persona = _persona(req.persona)
-    name = _container(persona)
-    cid, err = _container_id(name)
-    if err:
-        return _failure(err)
-    if cid is None:
-        # snapshot は「実在するマシンの状態保存」。無ければ作らない。
-        return _failure(f"{name} が無い（snapshot は実在するコンテナにだけ取れる）")
-    base = req.image or _env("SANDBOX_IMAGE", "ubuntu:24.04")
-    if not _IMAGE_RE.fullmatch(base):
-        return _failure(f"image {base!r} が不正")
-    repo = _image_repo(base)
-    # repo が空・末尾 / だと commit は失敗する方向にしか倒れないので、ここで止める。
-    if not repo or repo.endswith("/"):
-        return _failure(f"image {base!r} の repository 部が不正")
-    image = f"{repo}:{persona}-snap-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S-%f')}"
-    # --pause=false: commit 中も exec を止めない。瞬間の整合性は保証しない（docs 参照）。
-    proc, err = _call("commit", "--pause=false", cid, image, timeout=SNAPSHOT_TIMEOUT_SECONDS)
-    if proc is None:
-        return _failure(err or "docker commit failed")
-    if proc.returncode != 0:
-        return _failure(proc.stderr.strip() or "docker commit failed")
-    return {"status": "ok", "image": image}
-
-
-@app.post("/restore", dependencies=[Depends(_auth)])
-def restore_sandbox(req: RestoreRequest) -> dict:
-    persona = _persona(req.persona)
-    if not _IMAGE_RE.fullmatch(req.image or ""):
-        return _failure(f"image {req.image!r} が不正")
-    name = _container(persona)
-    # idle 掃除が復元途中のコンテナを stop しに来ないよう、先に利用時刻を入れる。
-    _last_used[persona] = time.time()
-    # restore は rm と run をまたぐので、exec のような並行実行を原子に拒否する必要がある。
-    if not _enter_exclusive(persona):
-        return _failure(f"{persona} は実行中（exec の終了後に restore する）")
-    try:
-        with _ensure_lock(persona):
-            cid, err = _container_id(name)
-            if err:
-                return _failure(err)
-            if cid is not None:
-                # 名前でなく ID で消す（inspect と rm の間に同名で作り直されても消さない）。
-                proc_rm, rerr = _call("rm", "-f", cid)
-                if proc_rm is None:
-                    return _failure(rerr or "docker rm failed")
-                if proc_rm.returncode != 0 and not _missing(proc_rm.stderr):
-                    return _failure(proc_rm.stderr.strip() or "docker rm failed")
-            # _ensure だとロックを二重取得するので _ensure_inner を直に呼ぶ。
-            eerr = _ensure_inner(persona, image=req.image, network=req.network, memory=req.memory)
-            if eerr:
-                return _failure(eerr)
-            # 事後検証: 実際に要求イメージで動いているか（既存 running を掴む競合の保険）。
-            state, ierr = _call(
-                "inspect",
-                "--format",
-                '{{.Config.Image}} {{index .Config.Labels "com.nous.sandbox"}}',
-                name,
-                timeout=30.0,
-            )
-            if state is None:
-                return _failure(ierr or "docker inspect failed")
-            if state.returncode != 0:
-                # コンテナ消滅 / sock の権限エラーを「ラベルが無い」と誤診しない。
-                return _failure(f"inspect 失敗: {state.stderr.strip()[:200]}")
-            actual, _, label = state.stdout.strip().partition(" ")
-            if label.strip() != "1":
-                return _failure(f"{name} は nous の sandbox ではない（com.nous.sandbox ラベルが無い）")
-            if actual != req.image:
-                return _failure(f"復元できなかった（{actual} で稼働中）")
-        _last_used[persona] = time.time()
-        return {"status": "ok"}
-    finally:
-        _leave(persona)
-
-
-@app.get("/list", dependencies=[Depends(_auth)])
-def list_sandboxes() -> dict:
-    proc, err = _call("ps", "-a", "--filter", "label=com.nous.sandbox=1", "--format", "{{.Names}}\t{{.State}}")
-    if proc is None or proc.returncode != 0:
-        return {"sandboxes": [], "error": err or (proc.stderr.strip() if proc else "docker ps failed")}
-    sandboxes = []
-    for line in proc.stdout.splitlines():
-        name, _, state = line.partition("\t")
-        if not name.endswith("-sandbox"):
-            continue
-        persona = name[: -len("-sandbox")]
-        sandboxes.append(
-            {
-                "persona": persona,
-                "container": name,
-                "running": state.strip() == "running",
-                "last_used": _iso(_last_used.get(persona)),
-            }
-        )
-    return {"sandboxes": sandboxes}
-
-
-@app.post("/touch", dependencies=[Depends(_auth)])
-def touch_sandbox(req: PersonaRequest) -> dict:
-    _last_used[_persona(req.persona)] = time.time()
-    return {"status": "ok"}
-
-
-@app.get("/health")
-def health() -> dict:
-    # HTTP が上がっているだけでは意味がない。sock が死んでいれば degraded を返す。
-    proc, err = _call("version", "--format", "{{.Server.Version}}", timeout=5.0)
-    if proc is None or proc.returncode != 0:
-        return {"status": "degraded", "docker": err or (proc.stderr.strip() if proc else "unavailable")}
-    return {"status": "ok", "docker": proc.stdout.strip()}
-
-
-if __name__ == "__main__":
-    import uvicorn
-
-    # compose ネットワーク内にだけ出す（host 公開はしない）。ホストで直接動かすなら
-    # SANDBOX_MANAGER_HOST=127.0.0.1 を渡す。
-    uvicorn.run(
-        app,
-        host=os.environ.get("SANDBOX_MANAGER_HOST", "0.0.0.0"),  # nosec B104 - コンテナ内待ち受け。ホスト公開はしない。
-        port=8080,
-    )
+# 分割前のモジュール面をそのまま公開する（import 経路の互換）。
+__all__ = [
+    "APT_EXTRA_TIMEOUT_SECONDS",
+    "CONTAINER_WORKSPACE",
+    "DNS_CHECK_TIMEOUT_SECONDS",
+    "EXEC_TIMEOUT_MAX",
+    "EXEC_TIMEOUT_SECONDS",
+    "ExecRequest",
+    "IDLE_CHECK_SECONDS",
+    "LOG_DIR",
+    "PERSONA_RE",
+    "PersonaRequest",
+    "RESTART_GRACE_SECONDS",
+    "RestoreRequest",
+    "SNAPSHOT_TIMEOUT_SECONDS",
+    "TAIL_LINES",
+    "TOKEN_HEADER",
+    "_DEFAULT_NETWORKS",
+    "_FORBIDDEN_NETWORKS",
+    "_IMAGE_RE",
+    "_PACKAGE_RE",
+    "_SANDBOX_LINKS",
+    "_TZ_RE",
+    "_allowed_networks",
+    "_apply_timezone",
+    "_apt_extra",
+    "_auth",
+    "_call",
+    "_check_dns",
+    "_container",
+    "_container_id",
+    "_data_root",
+    "_docker",
+    "_ensure",
+    "_ensure_inner",
+    "_ensure_lock",
+    "_ensure_locks",
+    "_ensure_locks_guard",
+    "_enter",
+    "_enter_exclusive",
+    "_env",
+    "_exec_timeout",
+    "_failure",
+    "_forget_stopped",
+    "_host_data_root",
+    "_host_root",
+    "_idle_minutes",
+    "_idle_override",
+    "_image_repo",
+    "_in_flight",
+    "_in_flight_guard",
+    "_inspect_data_mount",
+    "_install_missing",
+    "_iso",
+    "_last_used",
+    "_leave",
+    "_link_home_dirs",
+    "_load_existing",
+    "_missing",
+    "_mount_specs",
+    "_persona",
+    "_post_run",
+    "_post_start_check",
+    "_stop_idle",
+    "_tail",
+    "_tz",
+    "_user_warned",
+    "_warn_non_root",
+    "_write_log",
+    "app",
+    "exec_in_sandbox",
+    "health",
+    "list_sandboxes",
+    "logger",
+    "restore_sandbox",
+    "snapshot_sandbox",
+    "touch_sandbox",
+]
