@@ -25,6 +25,18 @@ import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
 import { assignPatterns, collapseFanout, fromInbox, legend } from "../lib/group.js";
 import { isAbsent, setHeaderStatus, setSseState } from "../lib/shell.js";
+import { audioSrc } from "./media.js";
+import {
+  chunkSrc,
+  clampVolume,
+  createPlayer,
+  createVoiceConfig,
+  parseTtsEvent,
+  playSequence,
+  shouldAutoPlay,
+  shouldStream,
+  speechText,
+} from "../lib/voice.js";
 
 const METHOD_LABEL = {
   select: "選択",
@@ -686,6 +698,66 @@ export async function loadDev(root, ctx) {
     tools.clear();
   };
 
+  // ---- 読み上げ（#222）。応答が終わってから、設定が許すときだけ読む。 ----
+  const voiceConfig = createVoiceConfig(get, persona);
+  let playing = null; // 今の再生（createPlayer / playSequence）。次の読み上げで止める。
+
+  const speakIfEnabled = async (rawText) => {
+    const config = await voiceConfig.load();
+    if (!shouldAutoPlay(config)) return;
+    const text = speechText(rawText);
+    if (!text) return;
+    const volume = clampVolume(config.voice_volume);
+
+    playing?.stop();
+    if (!shouldStream(config)) return speakWhole(text, volume);
+
+    // 逐次再生。文ができた端から鳴らすので、長い応答でも待たされない。
+    let player = null;
+    try {
+      const res = await fetch(`/api/tts/${encodeURIComponent(persona)}/stream`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+      if (!res.ok || !res.body) return speakWhole(text, volume);
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const evt = parseTtsEvent(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+          const src = evt?.type === "tts_chunk" ? chunkSrc(evt.audio_base64) : null;
+          if (!src) continue;
+          // 最初の chunk が来た時点で鳴らし始める（全部揃うのを待たない）。
+          if (!player) {
+            player = createPlayer({ volume });
+            playing = player;
+          }
+          player.push(src);
+        }
+      }
+    } catch {
+      // 途中で切れた。鳴っている分はそのまま終わらせる。
+    }
+    if (player) player.close();
+    else await speakWhole(text, volume);
+  };
+
+  /** 分割せず一括で合成して鳴らす（逐次が切られたときの後退先）。 */
+  const speakWhole = async (text, volume) => {
+    const res = await post(`/api/tts/${encodeURIComponent(persona)}`, { text });
+    if (!res.ok) return; // 読み上げは本務ではないので、失敗は黙って捨てる。
+    const src = audioSrc(res.data);
+    if (!src) return;
+    playing = playSequence([src], { volume });
+  };
+
   const onEvent = (evt) => {
     switch (evt.type) {
       case "turn_started":
@@ -743,7 +815,11 @@ export async function loadDev(root, ctx) {
       case "done":
         if (turn) {
           if (evt.usage) turn.setUsage(evt.usage);
+          // 本文は closeTurn の前にとる（finalize がテキストノードを Markdown の
+          // ノードに差し替えるので、後では読めない）。
+          const spoken = textSeg?.text || "";
           closeTurn("done");
+          void speakIfEnabled(spoken);
         }
         status.textContent = "待機";
         setHeaderStatus("待機");

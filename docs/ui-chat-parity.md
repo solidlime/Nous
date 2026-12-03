@@ -99,6 +99,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | ファイル閲覧 / Git diff プレビュー | 未了（開発タブ側で S6-4 の承認 diff として一部あり） |
 | subagents の進行ビュー | 未了 |
 | 通知（承認待ち・相談の到着） | 実装済み（ブラウザ通知） | `dev.js` `notify()` が `dialog_request` / `approval_requested` で出す。`document.hidden` のときだけ（見ているときはバッジで足りる）。許可はその場で一度だけ取る |
+| 読み上げ（自動再生・音量） | 実装済み | `lib/voice.js`。設定（`voice_enabled` / `voice_auto_play` / `voice_volume` / `voice_streaming`）を `GET /api/chat/{persona}/config` から直接読む。旧画面は DOM 要素（`#chat-voice-auto-play` 等）経由だったので、新画面にはその経路が無く、`voice_*` の半分が旧 static の削除で死ぬところだった（#222）。逐次再生は `/api/tts/{persona}/stream` の `tts_chunk` を届いた順に鳴らす |
 
 ---
 

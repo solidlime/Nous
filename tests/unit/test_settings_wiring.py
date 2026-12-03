@@ -49,18 +49,13 @@ _SETTINGS_PASSTHROUGH_FILES = _EXCLUDE_RELATIVE_FILES | {
 }
 _SCAN_SUFFIXES = (".py", ".js")
 
-# フロント専用キー → (実際に値を読む JS ファイル, その DOM element id)。
-# apply-groups.js が config → DOM 要素を反映し、この JS が要素を読んで再生に使う。
-_FRONTEND_DOM_CONSUMED: dict[str, tuple[str, str]] = {
-    "voice_auto_play": (
-        "nous/api/http/static/chat/send/turn-events.js",
-        "chat-voice-auto-play",
-    ),
-    "voice_volume": (
-        "nous/api/http/static/chat/chat-tts.js",
-        "chat-voice-volume",
-    ),
-}
+# フロント専用キー → (実際に値を読む JS ファイル, その中に必ず現れる文字列)。
+#
+# #222/#223 で音声 2 キー（`voice_auto_play` / `voice_volume`）がここから
+# 卒業した。新画面の `static-next/lib/voice.js` がキー名を直接参照するので、
+# もう「受け渡しコードにしか現れない」キーではない。空のままにしてあるのは、
+# 将来フロント専用のキーができたときに登録先を残すため。
+_FRONTEND_DOM_CONSUMED: dict[str, tuple[str, str]] = {}
 
 
 def _is_excluded_dir(rel_parts: tuple[str, ...]) -> bool:
@@ -128,9 +123,9 @@ def test_frontend_dom_consumed_keys_have_a_real_reading_consumer() -> None:
         consumer_rel, dom_id = consumer
         consumer_text = texts.get(consumer_rel)
         assert consumer_text is not None, f"{name}: コンシューマ {consumer_rel} が存在しない"
-        assert dom_id in consumer_text, f"{name}: コンシューマ {consumer_rel} が DOM id {dom_id!r} を参照していない"
+        assert dom_id in consumer_text, f"{name}: コンシューマ {consumer_rel} が {dom_id!r} を参照していない"
         front_only.append(name)
-    # 現状のフロント専用キーは音声再生 2 キーのみ。増えたら配線 or 登録を検討する。
+    # 登録したキーは必ず実際にフロント専用だと確認する（登録が腐るとテストが黙る）。
     assert set(front_only) == set(_FRONTEND_DOM_CONSUMED), "フロント専用キー集合が想定とずれた: " + ", ".join(
         sorted(front_only)
     )
