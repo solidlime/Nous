@@ -61,6 +61,31 @@ PARTIAL_TESTS = [
             "test_dashboard_renders_search_box",
         ],
     ),
+    (
+        "tests/integration/test_http_routers.py",
+        [
+            # 旧画面自身（/dashboard/{persona} とその shell）を見るもの。
+            "TestDashboardEndpoints",
+            "TestDashboardStateRestoration",
+            # /api/chat/{p}/layout は旧 chat.chunk.js 専用。
+            "TestChatLayout",
+            # /static/ の実ファイル前提（package.json を配信して確かめる）。
+            "TestStaticServingSecurity",
+        ],
+    ),
+    ("tests/integration/test_dashboard_e2e.py", ["test_dashboard_html_loads"]),
+]
+
+# 旧画面を指しているルート。ハンドラを残すと、呼ばれた瞬間に ImportError で
+# 500 になる（関数内 import なので起動時には気づけない）。
+# (ハンドラのファイル, 関数名, 登録側のファイル, 登録行に含まれる文字列)
+DEAD_ROUTES = [
+    (
+        "nous/api/http/routers/chat/chat_management.py",
+        "get_chat_layout",
+        "nous/api/http/routers/chat/__init__.py",
+        "/api/chat/{persona}/layout",
+    ),
 ]
 
 # モジュール先頭で旧画面を import しているファイル。この1行を消さないと、
@@ -166,26 +191,61 @@ def _drop_constant(path: Path, name: str) -> bool:
     return True
 
 
-def _drop_test_fn(path: Path, name: str) -> bool:
-    """`def name():` から次の def/class までを消す。"""
+def _drop_defs(path: Path, names: list[str]) -> list[str]:
+    """トップレベルの def / class を名前で消す。消せなかった名前を返す。
+
+    ast で行範囲を取る。テキストのインデント推測だと、メソッドと同名の
+    関数を取り違えてクラスの中身を削る事故が起きる（実際に起きた）。
+    """
+    import ast as _ast
+
     text = path.read_text(encoding="utf-8")
-    marker = f"def {name}("
-    idx = text.find(marker)
-    if idx == -1:
+    tree = _ast.parse(text)
+    spans: list[tuple[int, int]] = []
+    found: set[str] = set()
+    for node in tree.body:
+        if not isinstance(node, (_ast.ClassDef, _ast.FunctionDef, _ast.AsyncFunctionDef)):
+            continue
+        if node.name not in names:
+            continue
+        first = min([node.lineno] + [d.lineno for d in node.decorator_list])
+        spans.append((first, node.end_lineno or node.lineno))
+        found.add(node.name)
+
+    if not spans:
+        return list(names)
+
+    lines = text.splitlines(keepends=True)
+    drop: set[int] = set()
+    for a, b in spans:
+        # 1-indexed の行番号を 0-indexed に。直前の空行も1つ飲む。
+        for ln in range(a - 1, b):
+            drop.add(ln)
+        if a - 2 >= 0 and not lines[a - 2].strip():
+            drop.add(a - 2)
+
+    kept = [ln for i, ln in enumerate(lines) if i not in drop]
+    path.write_text(_drop_trailing_blank("".join(kept)), encoding="utf-8")
+    return [n for n in names if n not in found]
+
+
+def _drop_route_registration(path: Path, needle: str) -> bool:
+    """`mcp.custom_route(...)(handler)` の1行と、その handler の import 名を消す。"""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept: list[str] = []
+    handler = ""
+    for ln in lines:
+        if needle in ln and "custom_route" in ln:
+            # `...)(get_chat_layout)` から名前を拾う。
+            if ")(" in ln:
+                handler = ln.rsplit(")(", 1)[1].rstrip().rstrip(")").strip()
+            continue
+        kept.append(ln)
+    if not handler:
         return False
-    # 行頭の `def` だけ拾う。メソッド（インデントあり）を切ると、
-    # 別のクラスの中身を静かに削ることになる。
-    # `text[line_start:idx].strip()` で判定してはいけない——
-    # インデントは strip すると空文字になるので、メソッドが通ってしまう。
-    if idx != 0 and text[idx - 1] != "\n":
-        return False
-    rest = text[idx:]
-    cut = len(rest)
-    for tok in ("\ndef ", "\nasync def ", "\nclass ", "\n# ─"):
-        j = rest.find(tok, 1)
-        if j != -1:
-            cut = min(cut, j)
-    path.write_text(text[:idx] + rest[cut:].lstrip("\n"), encoding="utf-8")
+    # import 一覧からも外す（残すと F401 で ruff が落ちる）。
+    kept = [ln for ln in kept if ln.strip() != f"{handler},"]
+    path.write_text("".join(kept), encoding="utf-8")
     return True
 
 
@@ -250,8 +310,18 @@ def main() -> int:
         if not path.exists():
             continue
         for name in names:
-            if not _drop_test_fn(path, name):
+            missing = _drop_defs(path, [name])
+            if missing:
                 print(f"  注意: {rel} の {name} が見当たらない（既に無い？）")
+    for handler_file, handler_name, route_file, needle in DEAD_ROUTES:
+        rp = ROOT / route_file
+        if not rp.exists():
+            continue
+        if not _drop_route_registration(rp, needle):
+            print(f"  注意: {route_file} に {needle} の登録が無い")
+        hp = ROOT / handler_file
+        if hp.exists() and _drop_defs(hp, [handler_name]):
+            print(f"  注意: {handler_file} に {handler_name} が無い")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
     # まず機械的に直せるもの（消した import の残骸・並び順）を直す。
@@ -265,14 +335,15 @@ def main() -> int:
 
     print("\n検証中（pytest --collect-only と ruff）…")
     problems: list[str] = []
-    c = subprocess.run(
-        [sys.executable, "-m", "pytest", "tests/unit", "--collect-only", "-q"],
-        capture_output=True,
-        text=True,
-        cwd=ROOT,
-    )
-    if c.returncode != 0:
-        problems.append("pytest が collect できない:\n" + (c.stdout or "")[-3000:])
+    for suite in ("tests/unit", "tests/integration"):
+        c = subprocess.run(
+            [sys.executable, "-m", "pytest", suite, "--collect-only", "-q"],
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+        )
+        if c.returncode != 0:
+            problems.append(f"{suite} が collect できない:\n" + (c.stdout or "")[-3000:])
     r2 = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "nous", "tests", "scripts"],
         capture_output=True,
@@ -291,6 +362,7 @@ def main() -> int:
 
     print("OK: collect も ruff も通った。次にやること:")
     print("  .venv/bin/python -m pytest tests/unit -q")
+    print("  .venv/bin/python -m pytest tests/integration -q")
     print("  ./node_modules/.bin/vitest run")
     print("  実ブラウザで / と 0 人環境を確認（tests/e2e/next-verify.mjs）")
     return 0

@@ -51,40 +51,6 @@ class TestHold:
         assert e.value.code == 1
 
 
-class TestDropTestFunction:
-    def test_removes_only_the_named_function(self, tmp_path):
-        p = tmp_path / "t.py"
-        p.write_text(
-            "def keep_before():\n    return 1\n"
-            "\n\n"
-            "def drop_me():\n"
-            "    from nous.api.http.dashboard import render_dashboard\n"
-            "    return render_dashboard('x')\n"
-            "\n\n"
-            "def keep_after():\n    return 2\n",
-            encoding="utf-8",
-        )
-        assert retire._drop_test_fn(p, "drop_me") is True
-        text = p.read_text(encoding="utf-8")
-        assert "drop_me" not in text
-        assert "render_dashboard" not in text
-        assert "keep_before" in text
-        assert "keep_after" in text
-
-    def test_missing_name_reports_false(self, tmp_path):
-        p = tmp_path / "t.py"
-        p.write_text("def other():\n    pass\n", encoding="utf-8")
-        assert retire._drop_test_fn(p, "nope") is False
-
-    def test_indented_same_name_is_not_cut(self, tmp_path):
-        # メソッド（インデントあり）は触らない。部分一致で切り始めると
-        # 別の関数の中身を削って、静かにテストを消すことになる。
-        p = tmp_path / "t.py"
-        p.write_text("class T:\n    def drop_me(self):\n        pass\n", encoding="utf-8")
-        assert retire._drop_test_fn(p, "drop_me") is False
-        assert "drop_me" in p.read_text(encoding="utf-8")
-
-
 class TestDropConstant:
     def test_removes_multiline_assignment(self, tmp_path):
         p = tmp_path / "t.py"
@@ -133,6 +99,79 @@ class TestDropImportLine:
         assert "import sys" in text
 
 
+class TestDropDefs:
+    def test_removes_top_level_function(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text(
+            "def keep_before():\n    return 1\n\n\ndef drop_me():\n    return 2\n\n\ndef keep_after():\n    return 3\n",
+            encoding="utf-8",
+        )
+        assert retire._drop_defs(p, ["drop_me"]) == []
+        text = p.read_text(encoding="utf-8")
+        assert "drop_me" not in text
+        assert "keep_before" in text and "keep_after" in text
+
+    def test_removes_class_with_decorator(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text(
+            "import pytest\n\n\n"
+            "@pytest.mark.integration\n"
+            "class DropMe:\n"
+            "    def test_a(self):\n        pass\n\n\n"
+            "class Keep:\n    pass\n",
+            encoding="utf-8",
+        )
+        assert retire._drop_defs(p, ["DropMe"]) == []
+        text = p.read_text(encoding="utf-8")
+        assert "DropMe" not in text
+        assert "class Keep" in text
+        assert "pytest.mark.integration" not in text
+        assert "import pytest" in text
+
+    def test_removes_async_function(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text(
+            "async def drop_me():\n    return 1\n\n\nclass Keep:\n    pass\n",
+            encoding="utf-8",
+        )
+        assert retire._drop_defs(p, ["drop_me"]) == []
+        assert "drop_me" not in p.read_text(encoding="utf-8")
+
+    def test_indented_same_name_is_not_cut(self, tmp_path):
+        # メソッドはトップレベルではないので消さない。
+        p = tmp_path / "t.py"
+        p.write_text("class T:\n    def drop_me(self):\n        pass\n", encoding="utf-8")
+        assert retire._drop_defs(p, ["drop_me"]) == ["drop_me"]
+        assert "drop_me" in p.read_text(encoding="utf-8")
+
+    def test_multiple_names(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text("def a():\n    pass\n\n\ndef b():\n    pass\n\n\ndef c():\n    pass\n", encoding="utf-8")
+        assert retire._drop_defs(p, ["a", "c"]) == []
+        text = p.read_text(encoding="utf-8")
+        assert "def b" in text
+        assert "def a" not in text and "def c" not in text
+
+
+class TestDropRouteRegistration:
+    def test_drops_route_and_import(self, tmp_path):
+        p = tmp_path / "r.py"
+        p.write_text(
+            "from x import (\n    get_chat_layout,\n    other,\n)\n"
+            "\n"
+            "def register(mcp):\n"
+            '    mcp.custom_route("/api/chat/{persona}/layout", methods=["GET"])(get_chat_layout)\n'
+            '    mcp.custom_route("/api/chat/{persona}/ok", methods=["GET"])(other)\n',
+            encoding="utf-8",
+        )
+        assert retire._drop_route_registration(p, "/api/chat/{persona}/layout") is True
+        text = p.read_text(encoding="utf-8")
+        assert "/layout" not in text
+        assert "get_chat_layout," not in text
+        assert "other" in text
+        assert "/ok" in text
+
+
 class TestTargetsExist:
     """削除**前**の repo でだけ意味を持つ検査。
 
@@ -157,7 +196,18 @@ class TestTargetsExist:
                 continue
             text = path.read_text(encoding="utf-8")
             for name in names:
-                assert f"def {name}(" in text, f"{rel}: {name} が無い"
+                assert f"def {name}(" in text or f"class {name}:" in text, f"{rel}: {name} が無い"
+
+    def test_dead_routes_exist(self):
+        if not retire.STATIC.exists():
+            pytest.skip("削除済み。対象が無いのが正しい")
+        for handler_file, handler_name, route_file, needle in retire.DEAD_ROUTES:
+            hp = ROOT / handler_file
+            if hp.exists():
+                assert f"def {handler_name}(" in hp.read_text(encoding="utf-8"), handler_file
+            rp = ROOT / route_file
+            if rp.exists():
+                assert needle in rp.read_text(encoding="utf-8"), route_file
 
     def test_dead_imports_and_constants_exist(self):
         if not retire.STATIC.exists():
