@@ -3,16 +3,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from datetime import datetime
 
     from nous.domain.memory.contradiction import ContradictionDetector
     from nous.domain.memory.entities import Memory
+    from nous.domain.memory.graph import EntityService
     from nous.domain.memory.repository import (
         MemoryAuxiliaryRepository,
-        MemoryRepository,
+        MemoryQueryRepository,
     )
     from nous.domain.search.engine import SearchEngine
     from nous.infrastructure.llm.memory_enricher import MemoryEnricher
@@ -26,6 +27,7 @@ from nous.domain.shared.errors import (
     DomainError,
     MemoryNotFoundError,
     MemoryValidationError,
+    RepositoryError,
 )
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import get_now
@@ -57,8 +59,8 @@ class MemoryService:
 
     def __init__(
         self,
-        repo: MemoryRepository,
-        entity_service: object | None = None,
+        repo: MemoryQueryRepository,
+        entity_service: EntityService | None = None,
         enricher: MemoryEnricher | None = None,
         link_repo: object | None = None,
         search_engine: SearchEngine | None = None,
@@ -100,8 +102,11 @@ class MemoryService:
     # Simple repository wrappers
     # ------------------------------------------------------------------
 
-    def save_memory(self, mem: Memory) -> Result[Memory, DomainError]:
-        """Save a pre-constructed memory entity directly to the repository."""
+    def save_memory(self, mem: Memory) -> Result[str, RepositoryError]:
+        """Save a pre-constructed memory entity directly to the repository.
+
+        Returns the memory key on success (repository contract).
+        """
         return self._repo.save(mem)
 
     # ------------------------------------------------------------------
@@ -126,7 +131,7 @@ class MemoryService:
         confidence: float = 1.0,
         skip_duplicate_check: bool = False,
         session_id: str | None = None,
-        **extra_fields: object,
+        valid_until: datetime | None = None,
     ) -> Result[Memory, DomainError]:
         """Create and persist a new memory entry.
 
@@ -143,6 +148,8 @@ class MemoryService:
 
         session_id: If provided, enables session-scoped Hebbian linking via
         the session_event table.
+
+        valid_until: 時間的有効期限の終端（bitemporal）。None なら無期限。
         """
         if not content or not content.strip():
             return Failure(MemoryValidationError("Content must not be empty"))
@@ -178,7 +185,7 @@ class MemoryService:
             episodic_place=place,
             source_type=source_type,
             confidence=confidence,
-            **extra_fields,
+            valid_until=valid_until,
         )
 
         # ── 5. Persist ──
@@ -228,7 +235,7 @@ class MemoryService:
     # update_memory — stays in Facade (versioning consistency)
     # ------------------------------------------------------------------
 
-    def update_memory(self, key: str, **updates: object) -> Result[Memory, DomainError]:
+    def update_memory(self, key: str, **updates: Any) -> Result[Memory, DomainError]:
         """Update fields of an existing memory."""
         existing = self._repo.find_by_key(key)
         if isinstance(existing, Failure):

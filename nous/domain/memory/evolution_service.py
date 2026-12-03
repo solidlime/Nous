@@ -6,11 +6,13 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from nous.domain.memory.repository import MemoryRepository
+    from nous.domain.memory.repository import MemoryQueryRepository
     from nous.domain.search.engine import SearchEngine
+    from nous.infrastructure.llm.memory_enricher import MemoryEnricher
 
 from nous.config.settings import get_settings
 from nous.domain.memory.contradiction import ContradictionType
+from nous.domain.shared.result import Failure, Success
 from nous.domain.shared.time_utils import get_now
 from nous.domain.value_objects import normalize_importance
 
@@ -32,8 +34,8 @@ class MemoryEvolutionService:
     def __init__(
         self,
         search_engine_ref: list,
-        repo: MemoryRepository,
-        enricher: object | None,
+        repo: MemoryQueryRepository,
+        enricher: MemoryEnricher | None,
         link_repo: object | None,
         contradiction_detector: object | None,
     ) -> None:
@@ -91,7 +93,7 @@ class MemoryEvolutionService:
                     similarity_threshold=0.8,
                 )
             )
-            if not similar.is_ok or not similar.value:
+            if not isinstance(similar, Success) or not similar.value:
                 return
 
             # --- audit M1: interference (+1 on the *existing* side) ---
@@ -145,7 +147,7 @@ class MemoryEvolutionService:
                             if updates:
                                 # 事前に既存記憶を取得し、更新前スナップショットを保存
                                 existing_mem = self._repo.find_by_key(result.existing_memory_key)
-                                if existing_mem.is_ok and existing_mem.value is not None:
+                                if isinstance(existing_mem, Success) and existing_mem.value is not None:
                                     old = existing_mem.value
                                     snapshot = {
                                         "content": old.content,
@@ -153,9 +155,9 @@ class MemoryEvolutionService:
                                         "emotion": old.emotion,
                                         "tags": old.tags,
                                     }
-                                    ver = self._repo.get_latest_version_number(result.existing_memory_key)  # type: ignore[attr-defined]
-                                    next_ver = (ver.value + 1) if ver.is_ok else 1
-                                    self._repo.save_version(  # type: ignore[attr-defined]
+                                    ver = self._repo.get_latest_version_number(result.existing_memory_key)
+                                    next_ver = (ver.value + 1) if isinstance(ver, Success) else 1
+                                    self._repo.save_version(
                                         memory_key=result.existing_memory_key,
                                         version=next_ver,
                                         content=old.content,
@@ -182,8 +184,11 @@ class MemoryEvolutionService:
                         # INDEPENDENT: do nothing, both coexist
 
             # --- Existing evolution logic (skip invalidated) ---
-            for result in similar.value:
-                existing = result.memory
+            # 変数名は ``match`` にする。``result`` はこの上で
+            # ContradictionResult | None として使っており、同じ名前で回すと
+            # 型が吸い替えられて None 検査が崩れる（mypy が指摘する）。
+            for match in similar.value:
+                existing = match.memory
                 if existing.key == new_memory_key or existing.key in invalidated_keys:
                     continue
 
@@ -197,8 +202,11 @@ class MemoryEvolutionService:
                 )
 
                 # 2. Create or strengthen Hebbian link
-                if self._link_repo is not None:
-                    self._link_repo.upsert(new_memory_key, existing.key, "semantic")
+                # link_repo は duck-typed（実装は entity_repo の upsert_link）。
+                # 持たない実装では何もしない — link_service と同じ扱い。
+                upsert_link = getattr(self._link_repo, "upsert_link", None)
+                if upsert_link is not None:
+                    upsert_link(new_memory_key, existing.key, "semantic")
 
                 # 3. Update summary_ref on existing memory (record that
                 #    newer information exists about this topic)
@@ -241,7 +249,7 @@ class MemoryEvolutionService:
         clamped to [0, 1]. Never blocks the caller and never feeds ranking."""
         try:
             res = self._repo.find_by_key(memory_key)
-            if not res.is_ok or res.value is None:
+            if not isinstance(res, Success) or res.value is None:
                 return
             current = res.value.confidence
             new_value = min(1.0, max(0.0, current * factor + delta))
@@ -260,7 +268,7 @@ class MemoryEvolutionService:
         try:
             old_res = self._repo.find_by_key(old_key)
             new_res = self._repo.find_by_key(new_key)
-            if not old_res.is_ok or not new_res.is_ok:
+            if isinstance(old_res, Failure) or isinstance(new_res, Failure):
                 return
             old = old_res.value
             new = new_res.value
@@ -276,9 +284,9 @@ class MemoryEvolutionService:
                 "emotion": old.emotion,
                 "tags": old.tags,
             }
-            ver = self._repo.get_latest_version_number(old_key)  # type: ignore[attr-defined]
-            next_ver = (ver.value + 1) if ver.is_ok else 1
-            self._repo.save_version(  # type: ignore[attr-defined]
+            ver = self._repo.get_latest_version_number(old_key)
+            next_ver = (ver.value + 1) if isinstance(ver, Success) else 1
+            self._repo.save_version(
                 memory_key=old_key,
                 version=next_ver,
                 content=old.content,
@@ -286,7 +294,7 @@ class MemoryEvolutionService:
                 changed_by="evolution",
                 change_type="superseded",
             )
-            self._repo.update_validity_window(  # type: ignore[attr-defined]
+            self._repo.update_validity_window(
                 memory_key=old_key,
                 valid_until=valid_from,
                 superseded_by=new_key,

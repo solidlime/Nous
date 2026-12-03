@@ -117,7 +117,8 @@ class MemoryWriteService:
         kind: str,
         source_type: str,
         confidence: float,
-        **extra_fields: object,
+        episodic_place: str | None = None,
+        valid_until: datetime | None = None,
     ) -> tuple[Memory, str, datetime]:
         """Build a Memory entity from creation parameters.
 
@@ -142,6 +143,7 @@ class MemoryWriteService:
             kind=kind,
             source_type=source_type,
             confidence=confidence,
-            **{k: v for k, v in extra_fields.items() if hasattr(Memory, k)},
+            episodic_place=episodic_place,
+            valid_until=valid_until,
         )
         return memory, key, now
