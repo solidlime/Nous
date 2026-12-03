@@ -72,8 +72,8 @@ async def run_smoke(fixture_path: Path, limit: int) -> dict:
     from nous.application.use_cases import SQLiteKeywordSearch
     from nous.domain.memory.entities import Memory
     from nous.domain.search.engine import SearchEngine, SearchQuery
-    from nous.domain.shared.result import Failure
     from nous.domain.search.ranker import RRFRanker
+    from nous.domain.shared.result import Failure
     from nous.infrastructure.sqlite.connection import SQLiteConnection
     from nous.infrastructure.sqlite.memory_repo import SQLiteMemoryRepository
 
