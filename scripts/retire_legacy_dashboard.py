@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "nous" / "api" / "http" / "static"
 SECTIONS = ROOT / "nous" / "api" / "http" / "sections"
 DASHBOARD_PY = ROOT / "nous" / "api" / "http" / "dashboard.py"
+HTTP_DOC = ROOT / "docs" / "http_api_reference.md"
 
 # 旧画面だけのテスト。本体と一緒に消える（残すと import で落ちる）。
 ORPHAN_TESTS = [
@@ -109,6 +110,14 @@ DEAD_CONSTANTS = [
 ]
 
 HOLD_DAYS = 7
+
+# 消すルートの doc の節。「### `GET /path`」見出しから次の「### `」または
+# 「---」までを落とす。残すと `check_docs_drift.py` が「文書にあるが実装に無い」
+# の phantom として落ちる（削除した木が赤になる）。試運転で 2 件出た。
+DOC_DROP_ENDPOINTS = [
+    "/api/chat/{persona}/layout",
+    "/dashboard/{persona}",
+]
 
 
 def _fail(msg: str) -> NoReturn:
@@ -237,6 +246,29 @@ def _drop_defs(path: Path, names: list[str]) -> list[str]:
     return [n for n in names if n not in found]
 
 
+def _drop_doc_endpoint(needle: str) -> bool:
+    """`### GET /path` の節（次の見出しまで）を落とす。
+
+    見出しは**完全一致**で探す。`/dashboard/{persona}` を部分一致にすると
+    `/api/dashboard/{persona}` の節まで消し、実装に在るものが文書から
+    消えて逆方向の drift になる。
+    """
+    lines = HTTP_DOC.read_text(encoding="utf-8").splitlines(keepends=True)
+    head = f"### `GET {needle}`"
+    start = next((i for i, ln in enumerate(lines) if ln.rstrip() == head), None)
+    if start is None:
+        return False
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        s = lines[i].rstrip()
+        if s.startswith("### `") or s.startswith("## ") or s == "---":
+            end = i
+            break
+    kept = lines[:start] + lines[end:]
+    HTTP_DOC.write_text(_drop_trailing_blank("".join(kept)), encoding="utf-8")
+    return True
+
+
 def _drop_route_registration(path: Path, needle: str) -> bool:
     """`mcp.custom_route("<needle>", ...)(handler)` の1行と、その handler の import 名を消す。
 
@@ -339,6 +371,12 @@ def main() -> int:
             missing = _drop_defs(hp, handler_names)
             for name in missing:
                 print(f"  注意: {handler_file} に {name} が無い")
+
+    # 消したルートの doc を落とす。残すと docs drift が「文書にあるが実装に無い」
+    # で落ちる（削除後の状態が赤になる）。試運転で実際に 2 件残った。
+    for needle in DOC_DROP_ENDPOINTS:
+        if not _drop_doc_endpoint(needle):
+            print(f"  注意: {HTTP_DOC.name} に {needle} の節が無い")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
     # まず機械的に直せるもの（消した import の残骸・並び順）を直す。

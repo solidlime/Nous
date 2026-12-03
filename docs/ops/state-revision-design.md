@@ -17,7 +17,7 @@
 | `change_source` 引数はあるが、**service の全呼び出しが渡していない**（NULL） | `nous/domain/persona/service.py:107-155` |
 | 楽観ロックは無い。同 key を2人が書くと2行積まれ、後の行が現行 | 実測 |
 | `user_info` / `persona_info` は**履歴なしのキー上書き** | `nous/infrastructure/sqlite/schema.py:78-92` |
-| `last_state_update` は書き手多数、読み手は表示1箇所だけ | `nous/api/http/routers/persona/persona_dashboard.py:123` |
+| `last_state_update` は書き手多数、読み手は表示1箇所だけ | `nous/api/http/routers/persona/persona_views.py:64` |
 
 **bi-temporal なので「過去は消えない」。足りないのは「今この瞬間、誰の書いた値が
 勝つか」の規則**。それが無いので、遅れて届いた抽出が新しい値を黙って上書きする。

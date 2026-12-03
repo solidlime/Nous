@@ -207,6 +207,59 @@ class TestDropRouteRegistration:
         assert retire._drop_route_registration(p, "/x") is False
 
 
+class TestDropDocEndpoint:
+    def _doc(self, tmp_path, monkeypatch, body):
+        p = tmp_path / "http.md"
+        p.write_text(body, encoding="utf-8")
+        monkeypatch.setattr(retire, "HTTP_DOC", p)
+        return p
+
+    def test_drops_section_until_next_heading(self, tmp_path, monkeypatch):
+        p = self._doc(
+            tmp_path,
+            monkeypatch,
+            "### `GET /a`\n\nold body\n\n### `GET /b`\n\nkeep\n",
+        )
+        assert retire._drop_doc_endpoint("/a") is True
+        text = p.read_text(encoding="utf-8")
+        assert "/a" not in text
+        assert "old body" not in text
+        assert "### `GET /b`" in text
+        assert "keep" in text
+
+    def test_stops_at_horizontal_rule(self, tmp_path, monkeypatch):
+        p = self._doc(
+            tmp_path,
+            monkeypatch,
+            "### `GET /a`\n\nold\n\n---\n\n## Next\n",
+        )
+        assert retire._drop_doc_endpoint("/a") is True
+        text = p.read_text(encoding="utf-8")
+        assert "old" not in text
+        assert "---" in text
+        assert "## Next" in text
+
+    def test_prefix_collision_does_not_drop_neighbour(self, tmp_path, monkeypatch):
+        # `/dashboard/{persona}` は `### `GET /api/dashboard/{persona}`` の
+        # 部分文字列。完全一致で探さないと実装にある節まで消える。
+        p = self._doc(
+            tmp_path,
+            monkeypatch,
+            "### `GET /dashboard/{persona}`\n\nold\n\n"
+            "### `GET /api/dashboard/{persona}`\n\nkeep\n",
+        )
+        assert retire._drop_doc_endpoint("/dashboard/{persona}") is True
+        text = p.read_text(encoding="utf-8")
+        assert "### `GET /dashboard/{persona}`" not in text
+        assert "### `GET /api/dashboard/{persona}`" in text
+        assert "keep" in text
+
+    def test_absent_returns_false(self, tmp_path, monkeypatch):
+        p = self._doc(tmp_path, monkeypatch, "### `GET /b`\n\nkeep\n")
+        assert retire._drop_doc_endpoint("/nope") is False
+        assert "keep" in p.read_text(encoding="utf-8")
+
+
 class TestTargetsExist:
     """削除**前**の repo でだけ意味を持つ検査。
 
