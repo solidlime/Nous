@@ -237,6 +237,91 @@ def _usage_with_cost(config: ChatConfig, usage: dict | None) -> dict | None:
     return {**usage, "cost_usd": cost}
 
 
+async def _absorb_images(config: ChatConfig, message: str, images: list[dict], persona: str) -> str:
+    """添付画像を本文へ溶かす。Pi の RPC は画像を運べないため。
+
+    旧経路は vision 対応モデルなら `image_url` パーツで送るが、Pi の `prompt`
+    は文字列だけなのでその道が無い。画像を見せられないことを利用者に隠さず、
+    説明文として本文に足す（`inference.py` の視覚非対応モデルと同じ扱い）。
+    説明の生成に失敗してもターンは止めない——画像が読めなかったことを1行残す。
+    """
+    try:
+        from nous.infrastructure.llm.image_caption import ImageCaptioner
+
+        captioner = ImageCaptioner(config=config.tool_config)
+        captions = await captioner.caption_batch(images)
+        lines = [f"[Image {i + 1}]: {c}" for i, c in enumerate(captions) if c]
+        if lines:
+            return f"{message}\n\n---\n添付画像の説明:\n" + "\n".join(lines)
+    except Exception:
+        logger.warning("pi backend: image captioning failed persona=%s", persona, exc_info=True)
+    return (
+        f"[画像が{len(images)}枚添付されたけど、この経路では画像を直接見られないの]\n{message}"
+    )
+
+
+def _collect_segment(segments: list[dict], sse: str) -> None:
+    """SSE 1 本を履歴用の segment に写す（道具の呼び出しと結果だけ）。
+
+    履歴の描画（`chatmsg.js:280`）は `segments` を読む。Pi 経路の通しでは
+    本文を `content` に入れるので、ここでは tool_call / tool_result だけ拾う。
+    他のイベント（text_delta など）は無視する。
+    """
+    line = sse.split("\n", 1)[0]
+    if not line.startswith("data: "):
+        return
+    try:
+        evt = json.loads(line[len("data: ") :])
+    except json.JSONDecodeError:
+        return
+    etype = evt.get("type")
+    if etype == "tool_call":
+        segments.append(
+            {"type": "tool_call", "name": evt.get("name"), "input": evt.get("input") or {}, "id": evt.get("id")}
+        )
+    elif etype == "tool_result":
+        segments.append(
+            {"type": "tool_result", "name": evt.get("name"), "result": evt.get("result"), "id": evt.get("id")}
+        )
+
+
+def _sum_usage(parts: list[dict]) -> dict | None:
+    """ターン中の複数 assistant メッセージの usage を合算する。
+
+    Pi 経路では 1 ターンに assistant メッセージが何度も来る（ツールの前後）。
+    最後の 1 つだけ採ると、ツールを 3 回使ったターンの費用が最後の 1 回分に
+    なる。旧経路の `_usage_with_cost` は単価からの概算だが、こちらは Pi の
+    実額（`cost.total`）なので計算し直さない。
+    """
+    if not parts:
+        return None
+
+    def _num(key: str) -> float:
+        # 値は `_usage_from_pi` が正規化して渡すが、ここは SSE の境界でもある。
+        # 数値でない値でターンを落とさない（金額表示は従）。
+        acc = 0.0
+        for p in parts:
+            value = p.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                acc += float(value)
+        return acc
+
+    prompt = int(_num("prompt_tokens"))
+    completion = int(_num("completion_tokens"))
+    total = int(_num("total_tokens"))
+    cost = _num("cost_usd")
+    # 中身に int（トークン）と float（USD）が混ざる。注釈無しだと int と推論され、
+    # `cost_usd` の代入で落ちる。
+    summed: dict[str, int | float] = {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+    if cost > 0:
+        summed["cost_usd"] = round(cost, 6)
+    return summed
+
+
 def _empty_turn_text(error: str) -> str:
     """応答が空で終わったターンに残す1行。原因が分かれば添える。"""
     reason = error.strip()[:200]
@@ -326,7 +411,10 @@ class ChatService:
 
         persona = ctx.persona
         if images:
-            logger.warning("pi backend ignores %d attachment(s) persona=%s turn=%s", len(images), persona, turn_id)
+            # Pi の RPC には画像を渡す口が無い（`prompt` は文字列だけ。実測）。
+            # 黙って捨てると「添付したのに無視された」になるので、旧経路と同じ
+            # キャプション経路で本文に溶かす（inference.py:294-310 と同じ発想）。
+            user_message = await _absorb_images(config, user_message, images, persona)
 
         session = _session_manager.get_or_create(
             persona, session_id, max_messages=config.max_stored_messages, db=ctx.connection.get_memory_db()
@@ -350,6 +438,12 @@ class ChatService:
 
         bridge = get_bridge()
         text: list[str] = []
+        # １ターンに assistant メッセージは複数来る（ツールの前後）ので、
+        # 橋はそのままのリストを渡し、合算はここで行う。
+        usage_parts: list[dict] = []
+        # 履歴の形（segments）も同時に組む。これが無いと再読込でツールカードが
+        # 消えて本文だけになり、旧経路の履歴と見た目が揃わない。
+        segments: list[dict] = []
         dialog_timeout = bridge.dialog_timeout
 
         def on_dialog(owner: str, evt: dict) -> None:
@@ -370,7 +464,10 @@ class ChatService:
             )
             return None
 
-        async for sse in bridge.stream_turn(persona, user_message, on_dialog=on_dialog, text_sink=text):
+        async for sse in bridge.stream_turn(
+            persona, user_message, on_dialog=on_dialog, text_sink=text, usage_sink=usage_parts
+        ):
+            _collect_segment(segments, sse)
             yield sse
 
         full_response = "".join(text)
@@ -378,7 +475,16 @@ class ChatService:
             full_response = _empty_turn_text("")
             yield TextDeltaSSE(content=full_response).to_sse()
 
-        assistant_msg_id = session.add("assistant", full_response, get_now())
+        total_usage = _sum_usage(usage_parts)
+        # 本文は `content` に、道具の呼び出しと結果は `segments` に入れる。
+        # 両方入れると履歴で本文が二重になるので text セグメントは除く。
+        assistant_msg_id = session.add(
+            "assistant",
+            full_response,
+            get_now(),
+            segments=[s for s in segments if s["type"] != "text"] or None,
+            usage=total_usage,
+        )
         session.flush()
 
         await ctx.event_bus.publish(
@@ -392,7 +498,11 @@ class ChatService:
         )
 
         # 終端 done は id を持つここが出す（ブリッジは出さない）。
-        yield DoneSSE(usage=None, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id).to_sse()
+        # usage は Pi の `cost.total`（実額）をそのまま使うので、旧経路の
+        # `_usage_with_cost`（単価からの概算）は通さない。
+        yield DoneSSE(
+            usage=total_usage, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id
+        ).to_sse()
 
     async def chat(
         self,

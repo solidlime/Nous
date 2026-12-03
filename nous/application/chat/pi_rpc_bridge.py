@@ -155,6 +155,60 @@ def _plugin_api_key() -> str:
         return ""
 
 
+def _tool_result_payload(evt: dict[str, Any]) -> object:
+    """`tool_execution_end` を画面が読める形にする。
+
+    旧経路の `tool_result` は `{"error": ...}` があれば失敗として赤くする
+    (`dev.js` の `card.settle(ok, result)`)。Pi は成否を `isError` で持つので、
+    失敗のときだけ `error` を立てる。本文は `content` の text を連結する。
+    """
+    result = evt.get("result") or {}
+    content = result.get("content") if isinstance(result, dict) else None
+    text = ""
+    if isinstance(content, list):
+        text = "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
+    if evt.get("isError"):
+        return {"error": text or "ツールが失敗しました"}
+    return {"content": text}
+
+
+def _usage_from_pi(raw: object) -> dict[str, Any] | None:
+    """Pi の usage を旧経路と同じキーに写像する。
+
+    Pi は `{input, output, totalTokens, cost: {total}}` を出す(実測)。旧経路は
+    `prompt_tokens` / `completion_tokens` / `total_tokens` / `cost_usd`。
+    `cost.total` は**既に USD** なので単価計算をしない。Pi 側の値引きがあると
+    `estimate_cost` の概算とズレるため、実額を優先する。
+    """
+    if not isinstance(raw, dict) or not raw:
+        return None
+
+    def _int(value: object) -> int:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return 0
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return 0
+
+    prompt = _int(raw.get("input"))
+    completion = _int(raw.get("output"))
+    total = _int(raw.get("totalTokens")) or prompt + completion
+    if not (prompt or completion or total):
+        return None
+    usage: dict[str, Any] = {
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "total_tokens": total,
+    }
+    cost = raw.get("cost")
+    if isinstance(cost, dict):
+        total_cost = cost.get("total")
+        if isinstance(total_cost, (int, float)) and total_cost > 0:
+            usage["cost_usd"] = round(float(total_cost), 6)
+    return usage
+
+
 def _general_api_key() -> str:
     """子プロセスへ渡す general.api_key。空 = dev pass-through(認証なし)。
 
@@ -170,6 +224,27 @@ def _general_api_key() -> str:
     except Exception:
         logger.warning("general api key unavailable, pi auth disabled", exc_info=True)
         return ""
+
+
+def _self_base_url() -> str:
+    """子プロセスから見たこのサーバの origin。拡張の ingest 先に使う。
+
+    渡さないと拡張は `DEFAULT_ENDPOINT`（`http://nas:26262/api/events/ingest`）へ
+    送る。あれは本番ホスト名なので、テスト用の別ポートで立てたサーバでも
+    **本番の記憶に書く**（`nas` は多くの環境で解決できてしまうので無言で通る）。
+    記憶がどの DB に入るかは環境ごとに閉じていなければならない。
+
+    loopback に固定する: 子プロセスは同じホストで動くので、外向けの
+    ホスト名（0.0.0.0 やコンテナ名）を組み立てる必要がない。
+    """
+    try:
+        from nous.config.settings import get_settings
+
+        port = int(get_settings().server.port)
+    except Exception:
+        logger.warning("server port unavailable, pi ingest falls back to the extension default", exc_info=True)
+        return ""
+    return f"http://127.0.0.1:{port}"
 
 
 @dataclass
@@ -272,6 +347,12 @@ class PiRpcBridge:
         # する(空なら空文字 = 拡張側が Authorization を付けない)。
         env["NOUS_PLUGIN__API_KEY"] = _plugin_api_key()
         env["NOUS_API_KEY"] = _general_api_key()
+        # 拡張の ingest 先を「このサーバ」に固定する。未設定なら拡張の既定
+        # (本番ホスト名)へ行き、テストスタックの会話が本番の記憶に混ざる。
+        base = _self_base_url()
+        if base:
+            env["NOUS_HOOK_URL"] = f"{base}/api/events/ingest"
+            env["NOUS_BASE_URL"] = base
         if not env["NOUS_PLUGIN__API_KEY"] and not self._warned_no_plugin_key:
             # 空のまま spawn すると拡張は ingest を無言で止める(stderr 1行は DEBUG 止まり)。
             # 運用で見えるように 1 回だけ INFO で残す(合法な構成: plugin 無効の開発機)。
@@ -520,12 +601,15 @@ class PiRpcBridge:
         message: str,
         on_dialog: Callable[[str, dict[str, Any]], Any] | None = None,
         text_sink: list[str] | None = None,
+        usage_sink: list[dict[str, Any]] | None = None,
     ):
         """1 ターンを回し、SSE 文字列を yield する。
 
         `on_dialog(persona, request)` は応答必須のダイアログが来たときに呼ばれ、
         `DialogResponse` か `awaitable` を返す。None なら timeout 後にキャンセルする。
         `text_sink` を渡すと text_delta を蓄積する（呼び出し側が done を出すため）。
+        `usage_sink` を渡すと assistant の usage を追記する。１ターンに複数の
+        assistant メッセージが来る（ツールの前後）ので、**合算は呼び出し側**。
         終端の done はここでは出さない（永続化した id は呼び出し側しか知らない）。
         """
         from nous.application.chat.events import ErrorSSE
@@ -569,7 +653,9 @@ class PiRpcBridge:
                     except json.JSONDecodeError:
                         logger.debug("pi rpc non-json line: %s", text[:200])
                         continue
-                    handled = await self._handle_event(persona, sess, evt, on_dialog, text_sink)
+                    handled = await self._handle_event(
+                        persona, sess, evt, on_dialog, text_sink, usage_sink
+                    )
                     for sse in handled:
                         await queue.put(sse)
                     if evt.get("type") == "agent_settled":
@@ -622,11 +708,53 @@ class PiRpcBridge:
         evt: dict[str, Any],
         on_dialog: Callable[[str, dict[str, Any]], Any] | None,
         text_sink: list[str] | None = None,
+        usage_sink: list[dict[str, Any]] | None = None,
     ) -> list[str]:
         """1 イベントを SSE 文字列のリストへ変換する(副作用: ダイアログを起動する)。"""
-        from nous.application.chat.events import TextDeltaSSE, ThinkingDeltaSSE
+        from nous.application.chat.events import (
+            TextDeltaSSE,
+            ThinkingDeltaSSE,
+            ToolCallSSE,
+            ToolResultSSE,
+        )
 
         etype = evt.get("type")
+
+        # ツールの進捗。Pi は実行そのものを `tool_execution_*` で流すが、
+        # 旧パイプラインは `tool_call` / `tool_result` を出していた。画面は
+        # 旧経路の形しか知らないので、ここで写像する。
+        #   `message_update` の `toolcall_*` は**引数の組み立て途中**で、実行の
+        #   開始ではない。両方を出すと同じ呼び出しが二重に並ぶ(実測)。
+        if etype == "tool_execution_start":
+            tool_id = str(evt.get("toolCallId") or "")
+            args = evt.get("args")
+            return [
+                ToolCallSSE(
+                    name=str(evt.get("toolName") or "tool"),
+                    input=args if isinstance(args, dict) else {},
+                    id=tool_id,
+                ).to_sse()
+            ]
+
+        if etype == "tool_execution_end":
+            return [
+                ToolResultSSE(
+                    name=str(evt.get("toolName") or "tool"),
+                    result=_tool_result_payload(evt),
+                    id=str(evt.get("toolCallId") or ""),
+                ).to_sse()
+            ]
+
+        # 費用とトークン。`message_end` の assistant ノは usage を持つ。
+        # Pi は `cost.total` を既に USD で出すので、自前の単価計算は要らない
+        # (単価未設定の環境でも金額が正しい。ここが旧経路との差)。
+        if etype == "message_end":
+            msg = evt.get("message") or {}
+            if msg.get("role") == "assistant" and usage_sink is not None:
+                usage = _usage_from_pi(msg.get("usage"))
+                if usage:
+                    usage_sink.append(usage)
+            return []
 
         if etype == "message_update":
             inner = evt.get("assistantMessageEvent") or {}

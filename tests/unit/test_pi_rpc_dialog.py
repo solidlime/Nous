@@ -403,3 +403,49 @@ class TestAgentYamlReachesPi:
         monkeypatch.setattr("nous.config.settings.get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))
         bridge = PiRpcBridge(PiRpcConfig(agent_dir=str(tmp_path / "agent")))
         assert bridge._agent_model_command("herta") is None  # type: ignore[attr-defined]
+
+
+class TestChildEnvIngestTarget:
+    """拡張の ingest 先を「このサーバ」に固定する。
+
+    未設定だと拡張の既定 `http://nas:26262/api/events/ingest` へ送る。あれは
+    本番ホスト名で、`nas` は開発機でも解決できてしまうため、テスト用に別ポートで
+    立てたサーバの会話が**本番の記憶に書かれる**（無言で通る）。実機で踏んだ。
+    """
+
+    def test_hook_url_points_at_this_server(self, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        monkeypatch.setattr(
+            "nous.config.settings.get_settings",
+            lambda: SimpleNamespace(server=SimpleNamespace(port=26501)),
+        )
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
+        env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
+        assert env["NOUS_HOOK_URL"] == "http://127.0.0.1:26501/api/events/ingest"
+
+    def test_hook_url_overrides_inherited_value(self, monkeypatch) -> None:
+        """親 env の値（本番 URL など）を継承させない。"""
+        from types import SimpleNamespace
+
+        monkeypatch.setenv("NOUS_HOOK_URL", "http://nas:26262/api/events/ingest")
+        monkeypatch.setattr(
+            "nous.config.settings.get_settings",
+            lambda: SimpleNamespace(server=SimpleNamespace(port=9999)),
+        )
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
+        env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
+        assert env["NOUS_HOOK_URL"] == "http://127.0.0.1:9999/api/events/ingest"
+
+    def test_no_hook_url_when_port_unknown(self, monkeypatch) -> None:
+        """ポートが読めないときはキーを足さない（誤った宛先を書くより既定に任せる）。"""
+        monkeypatch.setattr(
+            "nous.config.settings.get_settings",
+            lambda: (_ for _ in ()).throw(RuntimeError("boom")),
+        )
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._plugin_api_key", lambda: "")
+        monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
+        env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
+        assert "NOUS_HOOK_URL" not in env

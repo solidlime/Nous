@@ -59,6 +59,20 @@ services:
       # 検証用プローブ(pi/extensions/probe-dialog.ts)。既定は空 = 道具を出さない。
       # 実機で拡張UI往復を確かめるときだけ 1 にする。
       NOUS_PROBE_DIALOG: ${NOUS_PROBE_DIALOG:-}
+      # チャットのバックエンド。`pi` は Pi をサブプロセスで回す（#220 で同等化）。
+      # 旧パイプラインと違って、ツールの進捗と金額は Pi の実イベントから取る。
+      #
+      # 前提（これを満たさないと**ターンが 1 回も返らない**）:
+      #   - `/data/pi/agent/auth.json` — Pi 自身のモデル認証。nous の API 鍵とは別物
+      #     （docs/ops/secrets-ssot.md）。ペルソナの api_key では代用できない。
+      #   - `/data/pi/agent/extensions/nous-events.ts` — 記憶化はこの拡張が送る
+      #     `turn.completed` を /api/chat/{persona}/events が受けて行う。拡張が
+      #     読まれていないと**会話はできるが記憶が書かれない**（無言。
+      #     `make verify-deploy` が拡張の有無と道具の流入を見る）。
+      # 戻すときは `NOUS_CHAT_BACKEND=legacy` を渡すだけでよい。
+      NOUS_CHAT_BACKEND: ${NOUS_CHAT_BACKEND:-legacy}
+      NOUS_PI_AGENT_DIR: ${NOUS_PI_AGENT_DIR:-/data/pi/agent}
+      NOUS_PI_CWD: ${NOUS_PI_CWD:-/data/pi}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:26262/health"]
       interval: 30s

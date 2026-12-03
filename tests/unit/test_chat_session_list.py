@@ -95,3 +95,45 @@ def test_list_sessions_handles_empty_nodes():
     out = SessionManager.list_sessions(db, "herta")
     assert [s["count"] for s in out] == [0, 0, 0]
     assert all(s["title"] == "無題" for s in out)
+
+
+def test_get_messages_returns_usage_and_segments():
+    """履歴が usage / segments を返すこと（#220）。
+
+    `session.add` は usage と segments を書いているのに、`get_messages` が
+    落としていた。再読込すると**ツールカードと金額だけが消える**——しかも
+    エラーにならないので、画面を見るまで気づけない。
+    """
+    db = sqlite3.connect(":memory:")
+    db.execute(LEGACY)
+    nodes = {
+        "root_id": "a",
+        "active_leaf_id": "b",
+        "version": 1,
+        "history_summary": "",
+        "nodes": [
+            {"id": "a", "role": "user", "content": "道具を使って"},
+            {
+                "id": "b",
+                "role": "assistant",
+                "content": "やった",
+                "created_at": "2026-12-03T21:00:00",
+                "segments": [
+                    {"type": "tool_call", "name": "bash", "input": {"command": "ls"}, "id": "c1"},
+                    {"type": "tool_result", "name": "bash", "result": {"content": "a\n"}, "id": "c1"},
+                ],
+                "usage": {"prompt_tokens": 10, "completion_tokens": 2, "cost_usd": 0.001},
+            },
+        ],
+    }
+    import json
+
+    db.execute(
+        "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
+        ("herta", "s", json.dumps(nodes), "[]", "2026-12-03T21:00:00"),
+    )
+
+    msgs = SessionManager.get_messages(db, "herta", "s")
+
+    assert msgs[-1]["usage"] == {"prompt_tokens": 10, "completion_tokens": 2, "cost_usd": 0.001}
+    assert [s["type"] for s in msgs[-1]["segments"]] == ["tool_call", "tool_result"]

@@ -177,6 +177,9 @@ class SessionManager:
                         entry["tool_calls"] = fixed_tc
                     if msg.get("segments"):
                         entry["segments"] = msg["segments"]
+                    # 費用は履歴に出す。ここで落とすと再読込で金額だけ消える。
+                    if msg.get("usage"):
+                        entry["usage"] = msg["usage"]
                     result.append(entry)
                 return result
 
@@ -218,6 +221,9 @@ class SessionManager:
                         entry["tool_calls"] = fixed_tc
                     if node.get("segments"):
                         entry["segments"] = node["segments"]
+                    # 費用は履歴に出す。ここで落とすと再読込で金額だけ消える。
+                    if node.get("usage"):
+                        entry["usage"] = node["usage"]
                     result.append(entry)
                 return result
 
