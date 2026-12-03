@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -14,6 +14,8 @@ from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import get_now
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from nous.domain.persona.entities import EmotionRecord
 
 PERSONA = "test_persona"
@@ -57,6 +59,7 @@ class InMemoryPersonaRepository:
     def __init__(self) -> None:
         self._state: dict[str, dict[str, str]] = {}
         self._emotions: dict[str, list[EmotionRecord]] = {}
+        self._revisions: dict[tuple[str, str], int] = {}
 
     def get_current_state(self, persona: str) -> Result[Any, RepositoryError]:
         return Success(None)
@@ -67,10 +70,41 @@ class InMemoryPersonaRepository:
         key: str,
         value: str,
         source: str | None = None,
-    ) -> Result[None, RepositoryError]:
+        expected_revision: int | None = None,
+    ) -> Result[int, RepositoryError]:
         if persona not in self._state:
             self._state[persona] = {}
         self._state[persona][key] = value
+        self._revisions[(persona, key)] = self._revisions.get((persona, key), 0) + 1
+        return Success(self._revisions[(persona, key)])
+
+    def get_state_revision(self, persona: str, key: str) -> Result[int | None, RepositoryError]:
+        return Success(self._revisions.get((persona, key)))
+
+    def get_state_revisions(self, persona: str, keys: Iterable[str]) -> Result[dict[str, int | None], RepositoryError]:
+        """未書き込み key は None（repo の規約に合わせる）。"""
+        return Success({k: self._revisions.get((persona, k)) for k in keys})
+
+    # 以下はこのテスト群が使わないが、``PersonaRepository`` プロトコルを満たすため
+    # に置く（欠けると pyright が PersonaService への代入ごと落とす）。
+    def add_body_state_record(
+        self,
+        persona: str,
+        body_state_dict: dict[str, float | None],
+        context: str | None = None,
+    ) -> Result[None, RepositoryError]:
+        return Success(None)
+
+    def get_body_state_history(self, persona: str, limit: int = 20) -> Result[list[Any], RepositoryError]:
+        return Success([])
+
+    def get_body_state_history_by_days(self, persona: str, days: int = 7) -> Result[list[Any], RepositoryError]:
+        return Success([])
+
+    def set_user_info(self, persona: str, key: str, value: str) -> Result[None, RepositoryError]:
+        return Success(None)
+
+    def set_persona_info(self, persona: str, key: str, value: str) -> Result[None, RepositoryError]:
         return Success(None)
 
     def add_emotion_record(self, persona: str, record: EmotionRecord) -> Result[None, RepositoryError]:
@@ -103,7 +137,9 @@ def mem_service() -> FakeMemoryService:
 
 @pytest.fixture
 def service(repo: InMemoryPersonaRepository, mem_service: FakeMemoryService) -> PersonaService:
-    return PersonaService(repo, memory_service=mem_service)
+    # FakeMemoryService は ``MemoryService``（具象クラス）の部分実装。このテストが
+    # 使うのは get_recent / update_memory だけなので、完全な適合は狙わない。
+    return PersonaService(repo, memory_service=cast("Any", mem_service))
 
 
 # ---------------------------------------------------------------------------

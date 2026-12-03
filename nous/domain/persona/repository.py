@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from nous.domain.persona.entities import (
         BodyStateRecord,
         EmotionRecord,
@@ -31,7 +33,16 @@ class PersonaRepository(Protocol):
         key: str,
         value: str,
         source: str | None = None,
-    ) -> Result[None, RepositoryError]: ...
+        expected_revision: int | None = None,
+    ) -> Result[int, RepositoryError]: ...
+
+    def get_state_revision(self, persona: str, key: str) -> Result[int | None, RepositoryError]: ...
+
+    def get_state_revisions(
+        self,
+        persona: str,
+        keys: Iterable[str],
+    ) -> Result[dict[str, int | None], RepositoryError]: ...
 
     # ------------------------------------------------------------------
     # Emotion history

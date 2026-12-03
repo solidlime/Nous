@@ -11,7 +11,7 @@ from nous.domain.persona.entities import (
     EmotionRecord,
     PersonaState,
 )
-from nous.domain.shared.errors import DomainError, PersonaValidationError
+from nous.domain.shared.errors import ConflictError, DomainError, PersonaValidationError
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import get_now
 from nous.domain.value_objects import normalize_emotion, normalize_importance
@@ -85,8 +85,8 @@ class PersonaService:
             trigger_memory_key=trigger_key,
             context=context,
         )
-        result = self._repo.add_emotion_record(persona, record)
-        if result.is_ok:
+        record_result = self._repo.add_emotion_record(persona, record)
+        if record_result.is_ok:
             self._fire_event(
                 "context.emotion_changed",
                 {
@@ -102,11 +102,13 @@ class PersonaService:
             # created in the last 30 minutes, destroying the creation-time
             # snapshot. Memories keep the emotion captured at creation;
             # the persona's current emotion lives in PersonaState only.
-        return result
+        return Success(None) if record_result.is_ok else Failure(record_result.error)
 
     def update_physical_state(
         self,
         persona: str,
+        *,
+        expected_revisions: dict[str, int] | None = None,
         **states: object,
     ) -> Result[None, DomainError]:
         """Update physical/mental/environmental state fields.
@@ -116,6 +118,11 @@ class PersonaService:
         mental_state/physical_state are persisted as state fields (str(value),
         no clamping) — not as memories.
         Updates only non-None values.
+
+        ``expected_revisions`` を渡すと楽観ロックになる（#217）: 指定した key は
+        「読んだ時点の revision」と一致しなければならず、1つでも食い違えば
+        **なにも書かずに** :class:`ConflictError` を返す（部分適用を避ける）。
+        含まれない key は従来どおり無条件（後勝ち）。
         """
         allowed_keys = {
             "environment",
@@ -128,7 +135,8 @@ class PersonaService:
             "physical_state",
         }
         clamped_keys = {"fatigue", "warmth", "arousal", "heart_rate", "pain"}
-        updated_values: dict[str, object] = {}
+        pending: dict[str, str] = {}
+        applied: dict[str, object] = {}
         for key, value in states.items():
             if key not in allowed_keys:
                 continue
@@ -139,17 +147,47 @@ class PersonaService:
                     value = max(0.0, min(1.0, float(value)))
                 except (TypeError, ValueError):
                     _logger.debug("update_physical_state: non-numeric %s=%r stored as-is", key, value)
-            result = self._repo.update_state(persona, key, str(value))
-            if not result.is_ok:
-                return Failure(result.error)
-            updated_values[key] = value
-        if updated_values:
+            pending[key] = str(value)
+            applied[key] = value
+
+        # 先に全部の revision を確かめる。1つでも食い違えば何も書かない
+        # （fatigue だけ通って warmth が落ちる、という中途半端な状態を作らない）。
+        for key, expected in (expected_revisions or {}).items():
+            if key not in pending:
+                continue
+            actual = self.get_state_revision(persona, key)
+            # 行が無い = revision 0（repo の INSERT 側と同じ規約）
+            actual_norm = actual if actual is not None else 0
+            if expected != actual_norm:
+                _logger.warning(
+                    "State conflict: persona=%s key=%s expected=%s actual=%s",
+                    persona,
+                    key,
+                    expected,
+                    actual_norm,
+                )
+                return Failure(
+                    ConflictError(
+                        f"state revision conflict: {persona}/{key} expected {expected}, actual {actual_norm}",
+                        persona=persona,
+                        key=key,
+                        expected=expected,
+                        actual=actual_norm,
+                    )
+                )
+
+        for key, value in pending.items():
+            expected_rev = (expected_revisions or {}).get(key)
+            written = self._repo.update_state(persona, key, value, expected_revision=expected_rev)
+            if not written.is_ok:
+                return Failure(written.error)
+        if pending:
             self._repo.update_state(persona, "last_state_update", get_now().isoformat())
             self._fire_event(
                 "context.body_state_changed",
                 {
                     "persona": persona,
-                    "states": updated_values,
+                    "states": applied,
                 },
             )
         return Success(None)
@@ -161,7 +199,8 @@ class PersonaService:
         result = self._repo.update_state(persona, "relationship_status", status.strip())
         if result.is_ok:
             self._touch_last_state_update(persona)
-        return result
+            return Success(None)
+        return Failure(result.error)
 
     def update_user_info(self, persona: str, user_info: dict) -> Result[None, DomainError]:
         """Merge updates into user info."""
@@ -215,18 +254,42 @@ class PersonaService:
         """Get body state history for last N days (oldest first)."""
         return self._repo.get_body_state_history_by_days(persona, days)
 
-    def update_state(self, persona: str, key: str, value: str) -> Result[None, DomainError]:
+    def update_state(
+        self,
+        persona: str,
+        key: str,
+        value: str,
+        expected_revision: int | None = None,
+        source: str | None = None,
+    ) -> Result[int, DomainError]:
         """Update an arbitrary persona state key-value pair.
 
         Low-level access for fields not covered by dedicated methods.
         副作用: 成功時は ``last_state_update`` を前進させる（``key`` が ``last_state_update`` 自身のときを除く）。
         ``environment`` はここではなく :func:`nous.application.persona.movement.apply_move` を通すこと
         （通さないと ``place.moved`` が残らず、滞在時間が嘘になる）。
+
+        ``expected_revision`` を渡すと楽観ロックになる（#217）。渡さなければ従来どおり後勝ち。
+        Returns: 成功時は書き込んだ新しい revision。
         """
-        result = self._repo.update_state(persona, key, value)
+        result = self._repo.update_state(persona, key, value, source=source, expected_revision=expected_revision)
         if result.is_ok and key != "last_state_update":
             self._touch_last_state_update(persona)
         return result
+
+    def get_state_revision(self, persona: str, key: str) -> int | None:
+        """現在値の revision（行が無ければ None）。"""
+        result = self._repo.get_state_revision(persona, key)
+        return result.value if result.is_ok else None
+
+    def get_state_revisions(self, persona: str, keys: list[str]) -> dict[str, int | None]:
+        """複数 key の revision。**値を読むより先に呼ぶこと**（fail-closed）。
+
+        逆順（値 → revision）だと、間に他の書き手が入ったとき古い値と新しい
+        revision が揃ってガードがすり抜ける。
+        """
+        result = self._repo.get_state_revisions(persona, keys)
+        return result.value if result.is_ok else {}
 
     def _touch_last_state_update(self, persona: str) -> None:
         """best-effort: 失敗（例外と Result の Failure 両方）は無視する。戻り値なし。"""
@@ -238,7 +301,8 @@ class PersonaService:
     def record_conversation_time(self, persona: str) -> Result[None, DomainError]:
         """Record current time as last conversation time."""
         now = get_now()
-        return self._repo.update_state(persona, "last_conversation_time", now.isoformat())
+        result = self._repo.update_state(persona, "last_conversation_time", now.isoformat())
+        return Success(None) if result.is_ok else Failure(result.error)
 
     def _propagate_emotion_to_memories(
         self,

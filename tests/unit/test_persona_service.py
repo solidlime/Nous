@@ -13,7 +13,8 @@ from nous.domain.persona.entities import (
     PersonaState,
 )
 from nous.domain.persona.service import PersonaService
-from nous.domain.shared.result import Result, Success
+from nous.domain.shared.errors import ConflictError
+from nous.domain.shared.result import Failure, Result, Success
 
 if TYPE_CHECKING:
     from nous.domain.shared.errors import RepositoryError
@@ -32,6 +33,7 @@ class InMemoryPersonaRepository:
         self._body_state_history: dict[str, list[BodyStateRecord]] = {}
         self._user_info: dict[str, dict[str, str]] = {}
         self._persona_info: dict[str, dict[str, str]] = {}
+        self._revisions: dict[tuple[str, str], int] = {}
 
     def get_current_state(self, persona: str) -> Result[PersonaState, RepositoryError]:
         state_map = self._state.get(persona, {})
@@ -58,11 +60,20 @@ class InMemoryPersonaRepository:
         key: str,
         value: str,
         source: str | None = None,
-    ) -> Result[None, RepositoryError]:
+        expected_revision: int | None = None,
+    ) -> Result[int, RepositoryError]:
         if persona not in self._state:
             self._state[persona] = {}
+        current = self._revisions.setdefault((persona, key), 0)
+        if expected_revision is not None and expected_revision != current:
+            return Failure(ConflictError(f"conflict {persona}/{key}", expected=expected_revision, actual=current))
+        new_revision = current + 1
+        self._revisions[(persona, key)] = new_revision
         self._state[persona][key] = value
-        return Success(None)
+        return Success(new_revision)
+
+    def get_state_revision(self, persona: str, key: str) -> Result[int | None, RepositoryError]:
+        return Success(self._revisions.get((persona, key)))
 
     def get_state_history(self, persona: str, key: str, limit: int = 20) -> Result[list[ContextEntry], RepositoryError]:
         return Success([])

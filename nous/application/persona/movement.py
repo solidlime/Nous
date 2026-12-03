@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.persona.body import body_action_hint
 from nous.domain.persona.entities import PersonaState
@@ -101,7 +101,8 @@ def apply_move(
     moved = not same_place(origin, place)
     write_environment = environment_text or (label if moved else (origin or label))
 
-    updates: dict[str, object] = {"environment": write_environment}
+    # Any: ``**updates`` 展開のため（body_decay.py と同じ理由）。
+    updates: dict[str, Any] = {"environment": write_environment}
     if cost > 0:
         updates["fatigue"] = new_fatigue
         updates["arousal"] = new_arousal

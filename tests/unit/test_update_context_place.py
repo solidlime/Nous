@@ -101,7 +101,8 @@ class TestEnvironmentMovesTheCharacter:
         await _tool_update_context(ctx, "herta", physical_state="眠い")
 
         kwargs = ctx.persona_service.update_physical_state.call_args.kwargs
-        assert kwargs == {"physical_state": "眠い"}
+        # #217 で expected_revisions が増えた。絶対値キーだけならロックしない（None）。
+        assert kwargs == {"physical_state": "眠い", "expected_revisions": None}
         rec.assert_not_called()
 
 

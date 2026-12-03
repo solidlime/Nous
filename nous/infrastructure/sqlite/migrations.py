@@ -369,6 +369,22 @@ def _migrate_fts_prune_ghosts_v14(
         logger.info("Pruned %d ghost rows from memories_fts", deleted)
 
 
+def _migrate_add_context_state_revision_v16(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Add ``revision`` column to ``context_state`` (optimistic locking).
+
+    ``NOT NULL DEFAULT 0`` なので既存行は 0 で埋まる。backfill は要らない。
+    """
+    try:
+        db_conn.execute("ALTER TABLE context_state ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+        db_conn.commit()
+        logger.info("Added revision column to context_state (migration v16)")
+    except sqlite3.OperationalError:
+        pass  # column already exists
+
+
 def _migrate_h5_stability_clamp_v13(
     db_conn: sqlite3.Connection,
     persona: str,  # noqa: ARG001
@@ -441,4 +457,5 @@ MIGRATIONS = [
     (13, "Clamp emotion-inflated stability once (H5)", _migrate_h5_stability_clamp_v13),
     (14, "Prune ghost rows from FTS index", _migrate_fts_prune_ghosts_v14),
     (15, "Backfill persona on pre-migration emotion_history/memory_blocks rows", _migrate_backfill_persona_v15),
+    (16, "Add revision column to context_state", _migrate_add_context_state_revision_v16),
 ]

@@ -394,6 +394,8 @@ class TestRunMemoryLLM:
         state.warmth = None
         state.arousal = None
         ctx.persona_service.get_context.return_value = Success(state)
+        # #217: delta 系の書き込みは revision を添える。未書き込み key 扱いで 0。
+        ctx.persona_service.get_state_revisions.return_value = {}
 
         # 空のメモリ・装備・インベントリ
         ctx.memory_service.get_by_tags.return_value = Success([])
@@ -446,6 +448,7 @@ class TestRunMemoryLLM:
         # mental_state → persona state (not memory)
         mock_ctx.persona_service.update_physical_state.assert_called_once_with(
             "test_persona",
+            expected_revisions={},
             mental_state="リラックス",
         )
         for call in mock_ctx.memory_service.create_memory.call_args_list:
@@ -692,6 +695,7 @@ class TestRunMemoryLLM:
 
         mock_ctx.persona_service.update_physical_state.assert_called_once_with(
             "test_persona",
+            expected_revisions={"fatigue": 0},
             fatigue=pytest.approx(0.6),
         )
 
@@ -792,6 +796,7 @@ class TestRunMemoryLLM:
         # body: current 0.4, LLM 0.7 → delta 0.3 → clamp 0.2 → applied 0.6
         mock_ctx.persona_service.update_physical_state.assert_called_once_with(
             "test_persona",
+            expected_revisions={"fatigue": 0},
             fatigue=pytest.approx(0.6),
         )
 

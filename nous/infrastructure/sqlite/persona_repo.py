@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from nous.domain.persona.entities import (
     BodyStateRecord,
     EmotionRecord,
     PersonaState,
 )
-from nous.domain.shared.errors import RepositoryError
+from nous.domain.shared.errors import ConflictError, RepositoryError
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import format_iso, get_now, parse_iso
 from nous.infrastructure.logging.structured import get_logger
@@ -15,6 +16,9 @@ from nous.infrastructure.sqlite._utils import _parse_or_none
 from nous.infrastructure.sqlite.base_repo import SQLiteRepository
 
 logger = get_logger(__name__)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class SQLitePersonaRepository(SQLiteRepository):
@@ -87,15 +91,53 @@ class SQLitePersonaRepository(SQLiteRepository):
         key: str,
         value: str,
         source: str | None = None,
-    ) -> Result[None, RepositoryError]:
+        expected_revision: int | None = None,
+    ) -> Result[int, RepositoryError]:
         """Update a single state key using bi-temporal pattern.
 
         1. Close the current record (set valid_until = now)
         2. Insert a new record with valid_from = now
+
+        ``expected_revision`` が None なら無条件（後勝ち、従来の挙動）。値が入って
+        いれば現在の revision と一致することを要求し、齟齬があれば
+        :class:`ConflictError` を返して**なにも書かない**。
+
+        Returns:
+            成功時は書き込んだ新しい revision（``(persona, key)`` ごとに単調増加）。
         """
         try:
             now = format_iso(get_now())
             self._db.execute("BEGIN IMMEDIATE")
+            # 現在行の revision は BEGIN IMMEDIATE の中で読む（外で読むと、読んでから
+            # 書くまでの間に別の書き手が入れて取り越される）。
+            current = self._db.execute(
+                """
+                SELECT revision FROM context_state
+                WHERE persona = ? AND key = ? AND valid_until IS NULL
+                """,
+                (persona, key),
+            ).fetchone()
+            current_revision = int(current["revision"]) if current else 0
+            if expected_revision is not None and expected_revision != current_revision:
+                self._db.rollback()
+                logger.warning(
+                    "State conflict: persona=%s key=%s expected=%s actual=%s",
+                    persona,
+                    key,
+                    expected_revision,
+                    current_revision,
+                )
+                return Failure(
+                    ConflictError(
+                        f"state revision conflict: {persona}/{key} "
+                        f"expected {expected_revision}, actual {current_revision}",
+                        persona=persona,
+                        key=key,
+                        expected=expected_revision,
+                        actual=current_revision,
+                    )
+                )
+            new_revision = current_revision + 1 if current else 0
             # Close current record
             self._db.execute(
                 """
@@ -108,17 +150,66 @@ class SQLitePersonaRepository(SQLiteRepository):
             # Insert new record
             self._db.execute(
                 """
-                INSERT INTO context_state (persona, key, value, valid_from, change_source)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO context_state (persona, key, value, valid_from, change_source, revision)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (persona, key, value, now, source),
+                (persona, key, value, now, source, new_revision),
             )
             self._db.commit()
-            logger.info("State updated: persona=%s key=%s", persona, key)
-            return Success(None)
+            logger.info("State updated: persona=%s key=%s revision=%s", persona, key, new_revision)
+            return Success(new_revision)
         except Exception as e:
             self._db.rollback()
             logger.error("Failed to update state %s/%s: %s", persona, key, e)
+            return Failure(RepositoryError(str(e)))
+
+    def get_state_revision(self, persona: str, key: str) -> Result[int | None, RepositoryError]:
+        """現在値の revision を返す。行が無ければ ``Success(None)``。
+
+        書き手が「読む → 考える → 書く」の間隙を埋めるために、値を読んだ時点の
+        revision を控えておき、``update_state(expected_revision=…)`` に渡す。
+        """
+        try:
+            row = self._db.execute(
+                """
+                SELECT revision FROM context_state
+                WHERE persona = ? AND key = ? AND valid_until IS NULL
+                """,
+                (persona, key),
+            ).fetchone()
+            return Success(int(row["revision"]) if row else None)
+        except Exception as e:
+            logger.error("Failed to read state revision %s/%s: %s", persona, key, e)
+            return Failure(RepositoryError(str(e)))
+
+    def get_state_revisions(
+        self,
+        persona: str,
+        keys: Iterable[str],
+    ) -> Result[dict[str, int | None], RepositoryError]:
+        """複数 key の現在 revision を1クエリで返す。行が無い key は ``None``。
+
+        **値を読むより先にこれを呼ぶこと。** 途中で他の書き手が入っても
+        「古い revision で新しい値を読む」ことになり、衝突として**失敗側**に
+        転ぶ（fail-closed）。逆順だと新しい revision と古い値が揃ってしまい、
+        ガードがすり抜ける。
+        """
+        wanted = list(dict.fromkeys(keys))
+        if not wanted:
+            return Success({})
+        try:
+            placeholders = ",".join("?" * len(wanted))
+            rows = self._db.execute(
+                f"""
+                SELECT key, revision FROM context_state
+                WHERE persona = ? AND valid_until IS NULL AND key IN ({placeholders})
+                """,  # noqa: S608 - placeholders は key 数から生成（値はバインド）
+                (persona, *wanted),
+            ).fetchall()
+            found = {row["key"]: int(row["revision"]) for row in rows}
+            return Success({key: found.get(key) for key in wanted})
+        except Exception as e:
+            logger.error("Failed to read state revisions %s: %s", persona, e)
             return Failure(RepositoryError(str(e)))
 
     # ------------------------------------------------------------------

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.persona.body_state import extract_body_metrics
 from nous.domain.persona.decay import compute_exponential_decay
@@ -82,7 +82,9 @@ async def apply_body_decay_if_needed(
     now = get_now()
     elapsed_hours = (now - last_conv).total_seconds() / 3600.0
 
-    updates = compute_body_state_decay(state, elapsed_hours)
+    # Any: ``**updates`` を ``update_physical_state`` に展開するため。
+    # dict[str, str] のままだと mypy が「expected_revisions に str が来る」と読む。
+    updates: dict[str, Any] = compute_body_state_decay(state, elapsed_hours)
     if not updates:
         return False
 

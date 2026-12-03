@@ -13,6 +13,10 @@ from nous.domain.shared.time_utils import get_now, relative_time_str
 
 logger = logging.getLogger(__name__)
 
+# delta 型（読んで差分を足して書く）の body key。この3つだけ楽観ロックが要る。
+# heart_rate / pain は絶対値なので対象外。
+_DELTA_KEYS = frozenset({"fatigue", "warmth", "arousal"})
+
 if TYPE_CHECKING:
     from nous.application.use_cases import AppContext
 
@@ -297,9 +301,32 @@ async def _tool_update_context(
             if key in body_state and body_state[key] is not None:
                 physical_updates[key] = str(body_state[key])
     if physical_updates:
-        result = ctx.persona_service.update_physical_state(persona, **physical_updates)
+        # #217: 楽観ロックは **read-modify-write する key だけ**に付ける。
+        # physical_state / mental_state は絶対値のテキスト書き込みで、読んでから
+        # 書く間に基準値を参照しない。ロックすると無用な衝突を増やすだけ。
+        #
+        # また **この関数の入口で読んだ revision** しか使っていないので、閉じられる
+        # のは「ツール呼出の直前〜書き込み」の数ミリ秒だけ。LLM がターン冒頭に見た
+        # 値と比べるには revision を注入側から渡す必要があり、それは未配線
+        # （設計書 2.4 の「ターンが長いと追い越される」は未解決のまま）。ここで
+        # 拾うのは別プロセス（scheduler / 別セッション）のすれ違いだけ。
+        guarded = [k for k in physical_updates if k in _DELTA_KEYS]
+        if guarded:
+            revisions = ctx.persona_service.get_state_revisions(persona, guarded)
+            lock: dict[str, int] | None = {k: (revisions.get(k) or 0) for k in guarded}
+        else:
+            # 絶対値のキーだけならロックしない（None = 従来どおり後勝ち）
+            lock = None
+        result = ctx.persona_service.update_physical_state(persona, expected_revisions=lock, **physical_updates)
         if result.is_ok:
             updated.extend(f"{k}={v}" for k, v in physical_updates.items())
+        elif isinstance(result, Failure):
+            logger.warning(
+                "update_context: body state dropped (conflict) persona=%s keys=%s: %s",
+                persona,
+                sorted(physical_updates),
+                result.error,
+            )
     reported = dict(physical_updates)
 
     if environment is not None:

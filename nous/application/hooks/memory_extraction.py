@@ -23,7 +23,7 @@ from nous.application.chat.memory_extractor import (
 from nous.domain.language import FALLBACK_LANGUAGE, SUPPORTED_LANGUAGES, detect_language
 from nous.domain.memory.session_event import SessionEvent
 from nous.domain.search.engine import SearchQuery
-from nous.domain.shared.result import Success
+from nous.domain.shared.result import Failure, Success
 from nous.domain.value_objects import ensure_project_tag, normalize_emotion, normalize_project_slug
 from nous.domain.value_objects import normalize_importance as _clamp
 from nous.infrastructure.logging.structured import get_logger
@@ -230,9 +230,23 @@ def _apply_context_update(ctx: AppContext, persona: str, ctx_update: dict, tool_
             for key in ("physical_state", "mental_state")
             if isinstance(val := ctx_update.get(key), str) and val.strip()
         }
-        state_fields.update(_body_delta_state(ctx, persona, ctx_update, skip_body=skip_body))
+        body_updates, body_revisions = _body_delta_state(ctx, persona, ctx_update, skip_body=skip_body)
+        state_fields.update(body_updates)
         if state_fields:
-            ctx.persona_service.update_physical_state(persona, **state_fields)
+            # #217: delta 系だけ楽観ロック（
+            # 「現在値を読んで差分を計算して書く」の間隙で別の書き手が入ると、
+            # 加算ベースがずれたまま上書きする）。衝突したらこのターンの状態
+            # 更新は捨てる（古い観測を後から書く方が有害）。
+            applied = ctx.persona_service.update_physical_state(
+                persona, expected_revisions=body_revisions, **state_fields
+            )
+            if isinstance(applied, Failure):
+                logger.warning(
+                    "hook_extraction: state update dropped (conflict) persona=%s keys=%s: %s",
+                    persona,
+                    sorted(body_revisions),
+                    applied.error,
+                )
         # relationship_status は空文字で Failure になるので strip 後の空は呼ばない
         rel = ctx_update.pop("relationship_status", None)
         if isinstance(rel, str) and rel.strip():

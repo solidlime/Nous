@@ -68,6 +68,9 @@ CREATE TABLE IF NOT EXISTS context_state (
     change_source TEXT,
     author_note TEXT,
     author_note_frequency TEXT DEFAULT 'always',
+    -- 楽観ロック用。(persona, key) ごとに単調増加。全体の通し番号ではない。
+    -- 既存行は DEFAULT 0 で埋まるので backfill 不要（migration v16）。
+    revision INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (persona, key, valid_from)
 );
 

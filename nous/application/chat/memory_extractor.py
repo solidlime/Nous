@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.application.chat.memory_prompts import (
     _CONTEXT_LLM_PROMPT,
@@ -15,7 +15,7 @@ from nous.domain.memory.entities import VALID_KINDS, is_state_marker
 from nous.domain.memory.felt import felt_tag
 from nous.domain.persona.places import find_place
 from nous.domain.search.engine import SearchQuery
-from nous.domain.shared.result import Success
+from nous.domain.shared.result import Failure, Success
 from nous.domain.shared.text_utils import strip_code_fence
 from nous.domain.shared.time_utils import get_now
 from nous.domain.value_objects import normalize_emotion
@@ -252,21 +252,33 @@ async def _build_memory_llm_context(ctx: AppContext) -> tuple[str, str]:
     return "\n".join(lines), inventory_str
 
 
-def _body_delta_state(ctx: AppContext, persona: str, ctx_update: dict, *, skip_body: bool) -> dict[str, float]:
+def _body_delta_state(
+    ctx: AppContext, persona: str, ctx_update: dict, *, skip_body: bool
+) -> tuple[dict[str, float], dict[str, int]]:
     """LLM の絶対値 fatigue/warmth/arousal を現在値からの delta（±0.2 clamp）変換する。
 
     - float 化できない値は drop
     - |applied - current| < 0.01 は書き込まない
     絶対値の直接書き込みは禁止。この経路のみ update_physical_state へ渡す。
+
+    Returns:
+        ``(updates, expected_revisions)``。後者は **値を読む前に** 取った revision
+        で、そのまま ``update_physical_state(expected_revisions=…)`` に渡す（#217）。
+        「読む → 差分を考える → 書く」の間隙で他の書き手が入っていれば衝突として
+        落ちる。**値より先に revision を読む**のが要点（逆順だと新しい revision と
+        古い値が揃ってガードがすり抜ける）。
     """
     if skip_body:
-        return {}
+        return {}, {}
+
+    body_keys = ("fatigue", "warmth", "arousal")
+    raw_revisions = ctx.persona_service.get_state_revisions(persona, list(body_keys))
 
     current: dict[str, float] = {}
     state_result = ctx.persona_service.get_context(persona)
     if isinstance(state_result, Success):
         state = state_result.value
-        for key in ("fatigue", "warmth", "arousal"):
+        for key in body_keys:
             raw = getattr(state, key, None)
             try:
                 current[key] = float(raw) if raw is not None else 0.0
@@ -274,7 +286,8 @@ def _body_delta_state(ctx: AppContext, persona: str, ctx_update: dict, *, skip_b
                 current[key] = 0.0
 
     updates: dict[str, float] = {}
-    for key in ("fatigue", "warmth", "arousal"):
+    revisions: dict[str, int] = {}
+    for key in body_keys:
         val = ctx_update.get(key)
         if val is None:
             continue
@@ -289,7 +302,9 @@ def _body_delta_state(ctx: AppContext, persona: str, ctx_update: dict, *, skip_b
         applied = max(0.0, min(1.0, cur + delta))
         if abs(applied - cur) >= 0.01:
             updates[key] = applied
-    return updates
+            # まだ書いていない key は revision 0（repo の INSERT 側と同じ規約）
+            revisions[key] = raw_revisions.get(key) or 0
+    return updates, revisions
 
 
 _STATE_TEXT_KEYS = {
@@ -575,7 +590,7 @@ async def _apply_context_update(
         ctx_update.pop("emotion", None)
         ctx_update.pop("emotion_intensity", None)
 
-    state_fields: dict[str, object] = {}
+    state_fields: dict[str, Any] = {}
     env_val: str | None = None
     rel_val: str | None = None
     # physical_state/mental_state → persona state（恒久メモリを汚さず
@@ -597,7 +612,7 @@ async def _apply_context_update(
         if isinstance(rel_raw, str) and rel_raw.strip():
             rel_val = rel_raw
         ctx_update.pop("relationship_status", None)
-    body_applied = _body_delta_state(ctx, persona, ctx_update, skip_body=skip_body)
+    body_applied, body_revisions = _body_delta_state(ctx, persona, ctx_update, skip_body=skip_body)
     state_fields.update(body_applied)
     # 適用値（delta 変換後）で生の絶対値を置換 — post.py の ContextUpdateSSE が
     # state 実値と一致するようにする（5.2 がそのまま流れる事故を防ぐ）
@@ -608,7 +623,22 @@ async def _apply_context_update(
             else:
                 ctx_update.pop(key, None)
     if state_fields:
-        ctx.persona_service.update_physical_state(persona, **state_fields)
+        # #217: delta 系だけ楽観ロックする。「現在値を読んで差分を計算して書く」の
+        # 間隙で別の書き手（別セッション・hook・MCP）が入ると、加算ベースが
+        # ずれたまま上書きしてしまう。衝突したらこのターンの状態更新は捨てる
+        # （古い観測を後から書く方が有害。自動マージはしない）。
+        applied = ctx.persona_service.update_physical_state(
+            persona,
+            expected_revisions=body_revisions,
+            **state_fields,
+        )
+        if isinstance(applied, Failure):
+            logger.warning(
+                "MemoryLLM: state update dropped (conflict) persona=%s keys=%s: %s",
+                persona,
+                sorted(body_revisions),
+                applied.error,
+            )
     if rel_val is not None:
         ctx.persona_service.update_relationship(persona, rel_val.strip())
         # ペルソナ全体の1本だけでなく、相手ごとにも残す（#215）。
