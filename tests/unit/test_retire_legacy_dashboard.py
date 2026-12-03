@@ -85,13 +85,84 @@ class TestDropTestFunction:
         assert "drop_me" in p.read_text(encoding="utf-8")
 
 
+class TestDropConstant:
+    def test_removes_multiline_assignment(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text(
+            "import os\n\n"
+            "_PATH = (\n"
+            "    os.path / 'a'\n"
+            "    / 'b'\n"
+            ")\n"
+            "\n\n"
+            "def keep():\n    return os\n",
+            encoding="utf-8",
+        )
+        assert retire._drop_constant(p, "_PATH") is True
+        text = p.read_text(encoding="utf-8")
+        assert "_PATH" not in text
+        assert "def keep" in text
+
+    def test_single_line_assignment(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text("X = 1\nY = 2\n", encoding="utf-8")
+        assert retire._drop_constant(p, "X") is True
+        text = p.read_text(encoding="utf-8")
+        assert "X = 1" not in text
+        assert "Y = 2" in text
+
+    def test_prefix_name_is_not_matched(self, tmp_path):
+        # `_PATH` を消すときに `_PATH_OLD` を巻き込まないこと。
+        p = tmp_path / "t.py"
+        p.write_text("_PATH_OLD = 1\n", encoding="utf-8")
+        assert retire._drop_constant(p, "_PATH") is False
+        assert "_PATH_OLD" in p.read_text(encoding="utf-8")
+
+
+class TestDropImportLine:
+    def test_removes_only_that_import(self, tmp_path):
+        p = tmp_path / "t.py"
+        p.write_text(
+            "import os\nfrom nous.api.http.sections.chat import render_chat_tab\nimport sys\n",
+            encoding="utf-8",
+        )
+        assert retire._drop_import_line(p, "from nous.api.http.sections.chat import") is True
+        text = p.read_text(encoding="utf-8")
+        assert "sections.chat" not in text
+        assert "import os" in text
+        assert "import sys" in text
+
+
 class TestTargetsExist:
     def test_targets_point_at_the_old_screen(self):
         # 消す対象を取り違えると、新画面を消してしまう。
         assert retire.STATIC.name == "static"
         assert retire.SECTIONS.parent.name == "http"
         assert retire.DASHBOARD_PY.name == "dashboard.py"
-        assert retire.STATIC.exists()
+
+    def test_every_partial_test_target_exists(self):
+        # リネームで静かに no-op になると、消し残しを見逃す。
+        # `_drop_*` は false を返すが、呼び出し側は警告だけなので
+        # ここで対象の存在自体を固定しておく。
+        for rel, names in retire.PARTIAL_TESTS:
+            path = ROOT / rel
+            if not path.exists():
+                continue
+            text = path.read_text(encoding="utf-8")
+            for name in names:
+                assert f"def {name}(" in text, f"{rel}: {name} が無い"
+
+    def test_dead_imports_and_constants_exist(self):
+        for rel, needle in retire.DEAD_IMPORTS:
+            path = ROOT / rel
+            if path.exists():
+                assert needle in path.read_text(encoding="utf-8"), f"{rel}: {needle} が無い"
+        for rel, name in retire.DEAD_CONSTANTS:
+            path = ROOT / rel
+            if path.exists():
+                assert (
+                    f"{name} =" in path.read_text(encoding="utf-8")
+                ), f"{rel}: {name} が無い"
 
     def test_parity_instrument_is_where_check_parity_expects(self):
         assert (ROOT / "scripts" / "parity_dashboard.py").exists()

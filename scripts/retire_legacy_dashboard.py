@@ -42,6 +42,17 @@ ORPHAN_TESTS = [
 PARTIAL_TESTS = [
     ("tests/unit/test_next_dashboard.py", ["test_old_dashboard_still_served"]),
     (
+        "tests/unit/test_chat_service.py",
+        [
+            "test_chat_tab_buttons_use_panel_toggle_handlers",
+            "test_chat_tab_renders_all_toggle_panels",
+            "test_chat_tab_renders_memory_panel_support_sections",
+            "test_chat_js_has_single_panel_toggle_definitions",
+            # その4本が使うヘルパ。残すと参照先の静的ファイルが消えて落ちる。
+            "_read_chat_js",
+        ],
+    ),
+    (
         "tests/unit/test_wiki_router.py",
         [
             "test_dashboard_renders_wiki_tab",
@@ -50,6 +61,18 @@ PARTIAL_TESTS = [
             "test_dashboard_renders_search_box",
         ],
     ),
+]
+
+# モジュール先頭で旧画面を import しているファイル。この1行を消さないと、
+# そのファイルのテストが **全件 collect できなくなる**（試運転で 71 本が消えた）。
+# (ファイル, その行に含まれる文字列)
+DEAD_IMPORTS = [
+    ("tests/unit/test_chat_service.py", "from nous.api.http.sections.chat import"),
+]
+
+# import を消したあとに宙に浮く定数。`NAME = (` から閉じ括弧までを消す。
+DEAD_CONSTANTS = [
+    ("tests/unit/test_chat_service.py", "_CHAT_JS_PATH"),
 ]
 
 HOLD_DAYS = 7
@@ -95,6 +118,52 @@ def check_clean() -> None:
     if r.stdout.strip():
         _fail(f"作業ツリーが清浄でない。先に commit すること。\n{r.stdout[:800]}")
     print("OK: 作業ツリーは清浄")
+
+
+def _drop_trailing_blank(text: str) -> str:
+    """関数を抜いた跡の空行を3行以上残さない。"""
+    while "\n\n\n\n" in text:
+        text = text.replace("\n\n\n\n", "\n\n\n")
+    return text
+
+
+def _drop_import_line(path: Path, needle: str) -> bool:
+    """1行 import を消す。"""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [ln for ln in lines if needle not in ln]
+    if len(kept) == len(lines):
+        return False
+    path.write_text("".join(kept), encoding="utf-8")
+    return True
+
+
+def _drop_constant(path: Path, name: str) -> bool:
+    """`NAME = (` から行頭の `)` までを消す（複行代入用）。
+
+    1行で完結する `NAME = ...` なら、その1行だけ。
+    """
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    out: list[str] = []
+    i = 0
+    hit = False
+    while i < len(lines):
+        ln = lines[i]
+        if not hit and ln.startswith(f"{name} ="):
+            hit = True
+            if ln.rstrip().endswith("("):
+                i += 1
+                while i < len(lines) and lines[i].strip() != ")":
+                    i += 1
+                i += 1  # `)` 自体
+            else:
+                i += 1
+            continue
+        out.append(ln)
+        i += 1
+    if not hit:
+        return False
+    path.write_text(_drop_trailing_blank("".join(out)), encoding="utf-8")
+    return True
 
 
 def _drop_test_fn(path: Path, name: str) -> bool:
@@ -164,6 +233,18 @@ def main() -> int:
     for p in ORPHAN_TESTS:
         if p.exists():
             subprocess.run(["git", "rm", "-q", str(p.relative_to(ROOT))], cwd=ROOT, check=True)
+    for rel, needle in DEAD_IMPORTS:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        if not _drop_import_line(path, needle):
+            print(f"  注意: {rel} に {needle!r} が無い（既に消えている？）")
+    for rel, name in DEAD_CONSTANTS:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        if not _drop_constant(path, name):
+            print(f"  注意: {rel} に {name} が無い（既に消えている？）")
     for rel, names in PARTIAL_TESTS:
         path = ROOT / rel
         if not path.exists():
@@ -172,10 +253,37 @@ def main() -> int:
             if not _drop_test_fn(path, name):
                 print(f"  注意: {rel} の {name} が見当たらない（既に無い？）")
 
-    print("\n消した。次にやること:")
-    print("  pytest tests/unit -q")
-    print("  ./node_modules/.bin/vitest run  # static-next のテスト")
-    print("  実ブラウザで / と 0 人環境を確認")
+    # 自ら検証する。壊れたツリーを「消した」と言って残さない。
+    print("\n検証中（pytest --collect-only と ruff）…")
+    problems: list[str] = []
+    c = subprocess.run(
+        [sys.executable, "-m", "pytest", "tests/unit", "--collect-only", "-q"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if c.returncode != 0:
+        problems.append("pytest が collect できない:\n" + (c.stdout or "")[-3000:])
+    r2 = subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "nous", "tests", "scripts"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if r2.returncode != 0:
+        problems.append("ruff が落ちる:\n" + (r2.stdout or "")[-2000:])
+
+    if problems:
+        print("\n消したが、まだ緑ではない:")
+        for p in problems:
+            print(f"  - {p}")
+        print("\n（削除自体は済んでいる。上のエラーを直すこと）")
+        return 1
+
+    print("OK: collect も ruff も通った。次にやること:")
+    print("  .venv/bin/python -m pytest tests/unit -q")
+    print("  ./node_modules/.bin/vitest run")
+    print("  実ブラウザで / と 0 人環境を確認（tests/e2e/next-verify.mjs）")
     return 0
 
 
