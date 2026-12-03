@@ -30,17 +30,34 @@ _MAX_TICKS = 64
 def register_orchestrator_routes(mcp) -> None:
     @mcp.custom_route("/api/orchestrator/status", methods=["GET"])
     async def orchestrator_status(request: Request) -> JSONResponse:
-        """台帳の現在高。ペルソナ別の当日使用量・ジョブ・lease。"""
+        """台帳の現在高。ペルソナ別の当日使用量・ジョブ・lease。
+
+        ``budget`` は S6-8 で足した可視化用のブロック。日次・人形ごと・
+        ジョブ種別ごとのトークン消費と、実額が台帳に載っていない走行の数を返す。
+        台帳（:Table:`agent_usage`）はキーが (agent_id, local_date) で種別の
+        次元を持たないので、種別ごとは走行履歴（:Table:`usage_events`）から取る。
+        """
         try:
+            from nous.config.settings import get_settings
             from nous.services.orchestrator import get_ledger, today_jst
 
             ledger = get_ledger()
             day = today_jst()
             owners = {job["owner_id"] for job in ledger.jobs()}
+            workers = get_settings().workers
             return JSONResponse(
                 {
                     "day": day,
                     "usage": {owner: ledger.usage(owner, day) for owner in sorted(owners)},
+                    "budget": {
+                        owner: ledger.budget_report(
+                            owner,
+                            daily_tokens=workers.scheduler_daily_tokens,
+                            daily_wakeups=workers.scheduler_daily_wakeups,
+                            local_date=day,
+                        )
+                        for owner in sorted(owners)
+                    },
                     "jobs": ledger.jobs(),
                     "leases": ledger.leases(status="active"),
                 }

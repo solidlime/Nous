@@ -56,6 +56,26 @@ CREATE TABLE IF NOT EXISTS agent_usage (
     PRIMARY KEY (agent_id, local_date)
 );
 
+-- ジョブ種別ごとの使用量（S6-8 / kanban #209、計画書 16.4）。
+-- agent_usage は「財布」でキーが (agent_id, local_date) ——種別の次元が無い。
+-- 種別ごとの集計と「同じ kind が短時間に何度も走る」検出は、追記専用の
+-- この表から取る。集計を書き戻さないのは、走行履歴そのものが検出に要るから。
+-- reported=0 は「ハンドラが usage を返さなかった」＝実額が台帳に載っていない行。
+-- これを 0 と区別して数えないと、請求だけが増えて台帳が黙る（16.4 の穴）。
+CREATE TABLE IF NOT EXISTS usage_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id TEXT NOT NULL,
+    local_date TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    job_id TEXT,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    wakeups INTEGER NOT NULL DEFAULT 0,
+    reported INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_events_kind ON usage_events (agent_id, kind, created_at);
+CREATE INDEX IF NOT EXISTS idx_usage_events_day ON usage_events (agent_id, local_date);
+
 CREATE TABLE IF NOT EXISTS resource_leases (
     lease_id TEXT PRIMARY KEY,
     resource_key TEXT NOT NULL,
@@ -125,6 +145,14 @@ MAX_ATTEMPTS = 3
 
 DEFAULT_DAILY_TOKENS = 2_000_000
 DEFAULT_DAILY_WAKEUPS = 24
+
+#: 同じ kind がこの窓にこれ以上走ったら異常とみなす（S6-8 の無限ループ検出）。
+#: 既定の最短周期は 60 秒なので、300 秒に 20 回は周期設定の誤りか再武装の暴走。
+LOOP_WINDOW_SECONDS = 300.0
+LOOP_MAX_RUNS = 20
+
+#: 予算のこの割合を超えたら「近づいている」と見なす（S6-8 の通知、16.4）。
+WARN_RATIO = 0.8
 
 # 状態の語彙。唐突な文字列を散らかさない。
 JOB_PENDING, JOB_RUNNING, JOB_DONE, JOB_FAILED, JOB_CANCELED = (
@@ -230,14 +258,26 @@ class OrchestratorLedger:
         tokens: int | None = None,
         wakeups: int = 0,
         consults_sent: int = 0,
+        kind: str | None = None,
+        job_id: str | None = None,
+        reported: bool = True,
         local_date: str | None = None,
     ) -> dict[str, int]:
         """使用量を加算する。``wakeups=1`` で起床1回、``consults_sent`` は宛先行数。
 
         ``consults_sent`` を数え漏らすと 16.7 の「相談20件/日」が効かず、同格の
         相談の体裁で相手の起床予算を使う抜け道になる（第6章）。
+
+        ``kind`` を渡すと ``usage_events`` にも1行追記する（S6-8）。財布
+        （``agent_usage``）は変えない——種別ごとの集計と反復検出は走行履歴から
+        取るので、集計を書き戻すと履歴を失う。
+
+        ``reported=False`` は「ハンドラが usage を返さなかった」の意。財布には 0 を
+        積むが、履歴には reported=0 で残し、実額が載っていない行を数えられるように
+        する（計画書 16.4 の穴）。
         """
         day = local_date or today_jst()
+        amount = max(0, int(tokens or 0))
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO agent_usage (agent_id, local_date, tokens, wakeups, consults_sent) "
@@ -245,9 +285,100 @@ class OrchestratorLedger:
                 "ON CONFLICT(agent_id, local_date) DO UPDATE SET "
                 "tokens = tokens + excluded.tokens, wakeups = wakeups + excluded.wakeups, "
                 "consults_sent = consults_sent + excluded.consults_sent",
-                (agent_id, day, max(0, int(tokens or 0)), max(0, int(wakeups)), max(0, int(consults_sent))),
+                (agent_id, day, amount, max(0, int(wakeups)), max(0, int(consults_sent))),
             )
+            if kind is not None:
+                conn.execute(
+                    "INSERT INTO usage_events "
+                    "(agent_id, local_date, kind, job_id, tokens, wakeups, reported, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (agent_id, day, kind, job_id, amount, max(0, int(wakeups)), int(reported), _now_iso()),
+                )
         return self.usage(agent_id, day)
+
+    def usage_by_kind(self, agent_id: str, local_date: str | None = None) -> dict[str, dict[str, int]]:
+        """ジョブ種別ごとの当日使用量（S6-8）。
+
+        ``reported=0`` の行も ``runs`` には数え、``unreported`` で見せる。0 トークンの
+        ジョブ（偵察・確認だけ）と「usage を返さなかった」ジョブは別物で、後者だけが
+        実額と台帳の差になる（計画書 16.4）。
+        """
+        day = local_date or today_jst()
+        with closing(self._connect()) as conn:
+            rows = conn.execute(
+                "SELECT kind, COUNT(*) AS runs, COALESCE(SUM(tokens), 0) AS tokens, "
+                "COALESCE(SUM(wakeups), 0) AS wakeups, "
+                "COALESCE(SUM(CASE WHEN reported = 0 THEN 1 ELSE 0 END), 0) AS unreported "
+                "FROM usage_events WHERE agent_id = ? AND local_date = ? GROUP BY kind",
+                (agent_id, day),
+            ).fetchall()
+        return {
+            str(row["kind"]): {
+                "runs": int(row["runs"]),
+                "tokens": int(row["tokens"]),
+                "wakeups": int(row["wakeups"]),
+                "unreported": int(row["unreported"]),
+            }
+            for row in rows
+        }
+
+    def recent_runs(self, kind: str, window_seconds: float, now: datetime | None = None) -> int:
+        """``kind`` が直近 ``window_seconds`` に走った回数（無限ループ検出、S6-8）。
+
+        #189 で inbox ジョブが毎巡回で再武装し、同じ相談が永久に起床と予算を焼く
+        型が見つかった。周期を短く設定した kind や、再武装を誤って張った kind を
+        ここで止める。
+        """
+        moment = now or _now()
+        since = (moment - timedelta(seconds=window_seconds)).isoformat()
+        with closing(self._connect()) as conn:
+            row = conn.execute(
+                "SELECT COUNT(*) AS n FROM usage_events WHERE kind = ? AND created_at >= ?",
+                (kind, since),
+            ).fetchone()
+        return int(row["n"]) if row else 0
+
+    def budget_report(
+        self,
+        agent_id: str,
+        *,
+        daily_tokens: int = DEFAULT_DAILY_TOKENS,
+        daily_wakeups: int = DEFAULT_DAILY_WAKEUPS,
+        local_date: str | None = None,
+    ) -> dict[str, Any]:
+        """可視化用の当日の予算状況（読むだけ）。"""
+        day = local_date or today_jst()
+        used = self.usage(agent_id, day)
+        spent = used["tokens"] + used["reserved_tokens"]
+        token_ratio = spent / daily_tokens if daily_tokens > 0 else 0.0
+        wake_ratio = used["wakeups"] / daily_wakeups if daily_wakeups > 0 else 0.0
+        by_kind = self.usage_by_kind(agent_id, day)
+        exhausted = spent >= daily_tokens or used["wakeups"] >= daily_wakeups
+        # 「近づいている」を数値だけでなく語で返す。見る側（画面・ログ）に
+        # 閾値の解釈を二重に持たせない。
+        if exhausted:
+            level = "exhausted"
+        elif max(token_ratio, wake_ratio) >= WARN_RATIO:
+            level = "warn"
+        else:
+            level = "ok"
+        return {
+            "day": day,
+            "agent_id": agent_id,
+            "tokens": used["tokens"],
+            "reserved_tokens": used["reserved_tokens"],
+            "wakeups": used["wakeups"],
+            "daily_tokens": daily_tokens,
+            "daily_wakeups": daily_wakeups,
+            "token_ratio": round(token_ratio, 4),
+            "wake_ratio": round(wake_ratio, 4),
+            "level": level,
+            "exhausted": exhausted,
+            # 実額が台帳に載っていない走行の数。0 でないなら LiteLLM の実額と
+            # 差が出ている可能性がある（16.4）。
+            "unreported_runs": sum(v["unreported"] for v in by_kind.values()),
+            "by_kind": by_kind,
+        }
 
     # ---------------------------------------------------------------- jobs
     def add_job(

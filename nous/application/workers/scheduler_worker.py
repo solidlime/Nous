@@ -42,6 +42,8 @@ from nous.services.orchestrator import (
     JOB_DONE,
     JOB_FAILED,
     JOB_PENDING,
+    LOOP_MAX_RUNS,
+    LOOP_WINDOW_SECONDS,
     MAX_ATTEMPTS,
     BudgetExceededError,
     OrchestratorLedger,
@@ -195,6 +197,21 @@ class SchedulerWorker:
             if not self.ledger.claim_job(job["job_id"]):
                 continue  # 他者が先に掴んだ
 
+            # 同じ kind が短時間に何度も走っているなら、周期設定か再武装の誤り。
+            # 走らせずに failed で止める——走らせると予算だけが消える（S6-8）。
+            runs = self.ledger.recent_runs(kind, LOOP_WINDOW_SECONDS, moment)
+            if runs >= LOOP_MAX_RUNS:
+                logger.error(
+                    "scheduler: kind=%r ran %s times in %ss — stopping job=%s (loop guard)",
+                    kind,
+                    runs,
+                    int(LOOP_WINDOW_SECONDS),
+                    job["job_id"],
+                )
+                self.ledger.finish_job(job["job_id"], JOB_FAILED, result_ref=f"loop:{runs}")
+                touched.append({"job_id": job["job_id"], "status": "failed", "reason": f"loop:{runs}"})
+                continue
+
             try:
                 self.ledger.check_budget(
                     str(job["owner_id"]),
@@ -258,7 +275,16 @@ class SchedulerWorker:
 
             tokens = _tokens_of(result)
             try:
-                self.ledger.record_usage(str(job["owner_id"]), tokens=tokens, wakeups=1)
+                self.ledger.record_usage(
+                    str(job["owner_id"]),
+                    tokens=tokens,
+                    wakeups=1,
+                    # 種別と reported を渡さないと、種別ごとの集計も
+                    # 「実額が載っていない走行」の検出もできない（S6-8）。
+                    kind=kind,
+                    job_id=str(job["job_id"]),
+                    reported=tokens is not None,
+                )
                 self.ledger.reset_attempts(str(job["job_id"]))
                 self._rearm_or_finish(job, moment, result)
             except Exception:
@@ -276,7 +302,7 @@ class SchedulerWorker:
                 job["job_id"],
                 tokens,
             )
-            touched.append({"job_id": job["job_id"], "status": "done", "tokens": tokens})
+            touched.append({"job_id": job["job_id"], "status": "done", "tokens": tokens or 0})
         return touched
 
     # ------------------------------------------------------------------ 内部
@@ -329,16 +355,25 @@ class SchedulerWorker:
         )
 
 
-def _tokens_of(result: Any) -> int:
-    """ハンドラの戻り値からトークン数を拾う（返さないハンドラは 0）。"""
+def _tokens_of(result: Any) -> int | None:
+    """ハンドラの戻り値からトークン数を拾う。
+
+    **返さないハンドラは 0 ではなく None**。0 に倒すと「偵察だけで終わった 0 トークン」
+    と「usage を返し忘れた実額不明」が同じ顔になり、LiteLLM の実額と台帳の差が
+    見えなくなる（計画書 16.4 の穴）。None は ``reported=False`` として履歴に残す。
+    """
     if not isinstance(result, dict):
-        return 0
+        return None
     usage = result.get("usage")
-    raw = (usage.get("total_tokens") if isinstance(usage, dict) else None) or result.get("tokens") or 0
+    raw = usage.get("total_tokens") if isinstance(usage, dict) else None
+    if raw is None:
+        raw = result.get("tokens")
+    if raw is None:
+        return None
     try:
         return int(raw)
     except (TypeError, ValueError):
-        return 0
+        return None
 
 
 def _ref_of(result: Any) -> str:
