@@ -1213,8 +1213,54 @@ export async function loadDev(root, ctx) {
       sysmsg(`分岐に失敗: ${res.error}`);
     }
   };
+  // 利用者の発言を書き換える（#219 群3の残り）。木のノードを置き換えるだけなので
+  // 非破壊だが、CD が同時に送っている場合に備えて版を渡す。409 は黙って飲まない。
+  const editMessage = async (msg, node) => {
+    if (!msg?.id) return;
+    const box = el("textarea", { rows: "3" }, String(msg.content ?? ""));
+    const save = el("button", { class: "btn small", type: "button" }, "保存");
+    const cancel = el("button", { class: "btn ghost small", type: "button" }, "取消");
+    const form = el("div", { class: "edit-form" }, box, el("div", { class: "actions" }, save, cancel));
+
+    save.addEventListener("click", async () => {
+      const text = box.value.trim();
+      if (!text) return;
+      save.disabled = true;
+      const res = await put(
+        `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(sessionId())}/messages/${encodeURIComponent(msg.id)}`,
+        { content: text },
+      );
+      save.disabled = false;
+      if (!res.ok) {
+        // 409 は「別の書き込みが先に入った」。上書きせずに再読込させる。
+        sysmsg(res.status === 409 ? "先に別の更新が入った。読み直してから書いて。" : `編集に失敗: ${res.error}`);
+        return;
+      }
+      refresh();
+    });
+    cancel.addEventListener("click", () => form.remove());
+    node.append(form);
+  };
+
   const withBranch = (node, msg) => {
-    if (!msg?.id || msg.role === "user") return node;
+    if (!msg?.id) return node;
+    // 利用者の発言は「書き換える」、エージェントの発言は「ここから分岐する」。
+    // どちらも木を非破壊で触るが意味が違うので、ボタンを分ける。
+    if (msg.role === "user") {
+      node.append(
+        el(
+          "button",
+          {
+            class: "btn ghost tiny branch-btn",
+            type: "button",
+            title: "この発言を書き換える（版が違えば 409 で弾かれる）",
+            onclick: () => editMessage(msg, node),
+          },
+          "編集",
+        ),
+      );
+      return node;
+    }
     node.append(
       el(
         "button",

@@ -119,6 +119,35 @@ function relationCard(id, data) {
   );
 }
 
+/** 使用量の計測（5群の残り）。プロセス内の値と永続値が混ざるので、
+ *  応答の `scopes` を見て「この数字は何の範囲か」を添える。 */
+function metricsCard(id, data) {
+  if (!data) return el("article", { class: "card", "data-metrics": id }, el("header", { class: "agent-name" }, id), el("p", { class: "muted" }, "計測を取れなかった。"));
+  const search = data.search || {};
+  const tools = data.tools || {};
+  const wiki = data.wiki || {};
+  const wikiTotal = Object.values(wiki).reduce((a, b) => a + Number(b || 0), 0);
+  const scope = data.scopes || {};
+  const rows = [
+    ["検索", Number(search.count ?? search.total ?? 0), scope.search],
+    ["ツール", Number(tools.count ?? tools.total ?? 0), scope.tools],
+    ["Wiki 編纂", wikiTotal, scope.wiki],
+  ];
+  return el(
+    "article",
+    { class: "card", "data-metrics": id },
+    el("header", { class: "agent-name" }, id),
+    el(
+      "dl",
+      { class: "kv" },
+      rows.flatMap(([k, v, sc]) => [
+        el("dt", { title: sc ? `${sc} の範囲` : "" }, k),
+        el("dd", {}, `${v}${sc ? ` (${sc})` : ""}`),
+      ]),
+    ),
+  );
+}
+
 export async function loadAgents(root) {
   render(root, skeleton(4));
   const res = await get("/api/personas");
@@ -137,6 +166,9 @@ export async function loadAgents(root) {
   const relations = await Promise.all(
     ids.map((id) => get(`/api/v2/relationships/${encodeURIComponent(id)}`)),
   );
+  // 計測は1人ずつ取る（一括の口が無い）。検索とツールはプロセス内の値なので
+  // 再起動で 0 に戻る。そのことを画面に書くために scopes を一緒に返させている。
+  const metrics = await Promise.all(ids.map((id) => get(`/api/metrics/${encodeURIComponent(id)}`)));
   render(
     root,
     el("h2", {}, "エージェント"),
@@ -160,6 +192,17 @@ export async function loadAgents(root) {
       "div",
       { class: "cards tight" },
       ids.map((id, i) => relationCard(id, relations[i].ok ? relations[i].data : null)),
+    ),
+    el("h2", {}, "使用量"),
+    el(
+      "p",
+      { class: "muted" },
+      "検索とツールはプロセス内の値（再起動で 0 に戻る）。Wiki は DB に残る。",
+    ),
+    el(
+      "div",
+      { class: "cards tight" },
+      ids.map((id, i) => metricsCard(id, metrics[i].ok ? metrics[i].data : null)),
     ),
   );
 }

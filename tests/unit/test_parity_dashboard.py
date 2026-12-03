@@ -54,13 +54,16 @@ def test_required_groups_cover_the_plan(pd):
     assert len(pd.REQUIRED) == 21
 
 
-def test_gate_is_closed_while_the_new_screens_lack_the_operations(pd):
-    """2026-12-03 の実測では 1/5 群（1群だけ揃った）。
+def test_all_five_groups_stay_satisfied(pd):
+    """5 群が揃ったままであることを固定する（2026-12-03、#219 で達成）。
 
-    このテストは 2 つの開き方を守る：
-    - 残り 4 群が揃ったら落ちて、計画書の表と削除ゲートの更新を強制する。
-    - 1 群がまた欠けたら落ちて、直した計器が戻ったことに気づかせる
-      （旧実装は橋だけを読んで 1 群を偽陰性にしていた）。
+    このテストは 2 つの崩れ方を守る：
+    - どれかの群が欠けたら落ちる（画面から API 呼び出しが消えた＝ゲートが閉じ直す）。
+    - 実測が下の期待値とズレたら落ちて、計画書の表の更新を強制する。
+
+    ゲートが 5/5 になったことで「開くのを待つ」役目は終わったが、
+    **画面を触ると閉じ直す**ので、番人はここから先も要る。
+    とくに 1 群は計器側の偽陰性で一度 0/5 と誤判定している。
     """
     calls = pd._calls()
     satisfied_by_group: dict[str, int] = {}
@@ -78,8 +81,8 @@ def test_gate_is_closed_while_the_new_screens_lack_the_operations(pd):
 
     assert satisfied_by_group == {
         "1 承認キュー": 2,
-        "2 記憶の運用": 0,
-        "3 セッションの修復": 4,
-        "4 設定の書き込み": 0,
-        "5 可観測性": 2,
-    }, f"実測が記録とズレた: {satisfied_by_group}。計画書の表を更新すること"
+        "2 記憶の運用": 7,
+        "3 セッションの修復": 5,
+        "4 設定の書き込み": 4,
+        "5 可観測性": 4,
+    }, f"実測が記録とズレた: {satisfied_by_group}。計画書 8章の表を更新すること"

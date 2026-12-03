@@ -24,6 +24,11 @@ const TABS = [
     load: () => import("./tabs/housing.js").then((m) => m.loadHousing),
   },
   {
+    id: "memory",
+    label: "記憶",
+    load: () => import("./tabs/memory.js").then((m) => m.loadMemory),
+  },
+  {
     id: "timeline",
     label: "タイムライン",
     load: () => import("./tabs/timeline.js").then((m) => m.loadTimeline),
