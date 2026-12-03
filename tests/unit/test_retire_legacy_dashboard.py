@@ -134,16 +134,23 @@ class TestDropImportLine:
 
 
 class TestTargetsExist:
+    """削除**前**の repo でだけ意味を持つ検査。
+
+    削除後は対象が消えているのが正しいので、存在を要求してはいけない。
+    実際にこれを間違えて、削除後のツリーで自分のテストが 2 本落ちた
+    （「消すための道具が、消したあとに赤くなる」）。
+    """
+
     def test_targets_point_at_the_old_screen(self):
-        # 消す対象を取り違えると、新画面を消してしまう。
+        # 消す対象を取り違えると、新画面を消してしまう。パスの形だけは常に見る。
         assert retire.STATIC.name == "static"
         assert retire.SECTIONS.parent.name == "http"
         assert retire.DASHBOARD_PY.name == "dashboard.py"
 
     def test_every_partial_test_target_exists(self):
+        if not retire.STATIC.exists():
+            pytest.skip("削除済み。対象が無いのが正しい")
         # リネームで静かに no-op になると、消し残しを見逃す。
-        # `_drop_*` は false を返すが、呼び出し側は警告だけなので
-        # ここで対象の存在自体を固定しておく。
         for rel, names in retire.PARTIAL_TESTS:
             path = ROOT / rel
             if not path.exists():
@@ -153,6 +160,8 @@ class TestTargetsExist:
                 assert f"def {name}(" in text, f"{rel}: {name} が無い"
 
     def test_dead_imports_and_constants_exist(self):
+        if not retire.STATIC.exists():
+            pytest.skip("削除済み。対象が無いのが正しい")
         for rel, needle in retire.DEAD_IMPORTS:
             path = ROOT / rel
             if path.exists():
