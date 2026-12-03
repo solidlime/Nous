@@ -77,14 +77,22 @@ PARTIAL_TESTS = [
 ]
 
 # 旧画面を指しているルート。ハンドラを残すと、呼ばれた瞬間に ImportError で
-# 500 になる（関数内 import なので起動時には気づけない）。
-# (ハンドラのファイル, 関数名, 登録側のファイル, 登録行に含まれる文字列)
+# 500 になる（関数内 import なので起動時には気づけない。試運転で実際に
+# `/dashboard/herta` が 500 を返した）。
+# (ハンドラのファイル, 消す名前のリスト, 登録側のファイル, 登録行に含まれる文字列)
 DEAD_ROUTES = [
     (
         "nous/api/http/routers/chat/chat_management.py",
-        "get_chat_layout",
+        ["get_chat_layout"],
         "nous/api/http/routers/chat/__init__.py",
         "/api/chat/{persona}/layout",
+    ),
+    (
+        "nous/api/http/routers/persona/persona_dashboard.py",
+        # `_render_old_dashboard` はこれを呼ぶだけのヘルパ。一緒に消さないと残骸になる。
+        ["dashboard_page_persona", "_render_old_dashboard"],
+        "nous/api/http/routers/persona/__init__.py",
+        "/dashboard/{persona}",
     ),
 ]
 
@@ -313,15 +321,17 @@ def main() -> int:
             missing = _drop_defs(path, [name])
             if missing:
                 print(f"  注意: {rel} の {name} が見当たらない（既に無い？）")
-    for handler_file, handler_name, route_file, needle in DEAD_ROUTES:
+    for handler_file, handler_names, route_file, needle in DEAD_ROUTES:
         rp = ROOT / route_file
         if not rp.exists():
             continue
         if not _drop_route_registration(rp, needle):
             print(f"  注意: {route_file} に {needle} の登録が無い")
         hp = ROOT / handler_file
-        if hp.exists() and _drop_defs(hp, [handler_name]):
-            print(f"  注意: {handler_file} に {handler_name} が無い")
+        if hp.exists():
+            missing = _drop_defs(hp, handler_names)
+            for name in missing:
+                print(f"  注意: {handler_file} に {name} が無い")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
     # まず機械的に直せるもの（消した import の残骸・並び順）を直す。

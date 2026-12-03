@@ -201,10 +201,12 @@ class TestTargetsExist:
     def test_dead_routes_exist(self):
         if not retire.STATIC.exists():
             pytest.skip("削除済み。対象が無いのが正しい")
-        for handler_file, handler_name, route_file, needle in retire.DEAD_ROUTES:
+        for handler_file, handler_names, route_file, needle in retire.DEAD_ROUTES:
             hp = ROOT / handler_file
             if hp.exists():
-                assert f"def {handler_name}(" in hp.read_text(encoding="utf-8"), handler_file
+                text = hp.read_text(encoding="utf-8")
+                for name in handler_names:
+                    assert f"def {name}(" in text, f"{handler_file}: {name}"
             rp = ROOT / route_file
             if rp.exists():
                 assert needle in rp.read_text(encoding="utf-8"), route_file
