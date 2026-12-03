@@ -1,7 +1,7 @@
 /* エージェントタブ。ペルソナ一覧 + 各自の最新状態。
  * 状態の正本は /api/v2/overview（既存 API）。ここでは表示だけ。
  */
-import { del, el, empty, get, post, refresh, render, skeleton, state } from "../lib/core.js";
+import { del, el, get, post, refresh, render, skeleton, state } from "../lib/core.js";
 
 const EMOTION_LABEL = {
   neutral: "平静",
@@ -213,7 +213,17 @@ export async function loadAgents(root) {
   const roles = res.data.roles || {};
   const models = res.data.models || {};
   if (!state.persona && ids.length) state.persona = ids[0];
-  if (!ids.length) return render(root, empty("ペルソナがまだ居ない。"));
+  // 0 人のときも作成フォームを出す。ここで早期 return すると、最初の
+  // ペルソナを作る口がこの画面から消える（旧 / の setup ページが唯一の
+  // 入口だったので、/ を新画面へ切り替えた瞬間に詰む）。
+  if (!ids.length) {
+    return render(
+      root,
+      el("h2", {}, "エージェント"),
+      el("p", { class: "muted" }, "まだ誰も居ない。最初の1人を作るところから始めるの。"),
+      personaAdmin(() => loadAgents(root)),
+    );
+  }
 
   const overviews = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
   // 関係は overview に載せていない（相手の数だけ増えるので初回描画を重くする）。
