@@ -238,21 +238,28 @@ def _drop_defs(path: Path, names: list[str]) -> list[str]:
 
 
 def _drop_route_registration(path: Path, needle: str) -> bool:
-    """`mcp.custom_route(...)(handler)` の1行と、その handler の import 名を消す。"""
+    """`mcp.custom_route("<needle>", ...)(handler)` の1行と、その handler の import 名を消す。
+
+    needle は**経路全体**で照合する（`custom_route("<needle>"` の形で探す）。
+    部分一致にすると `/dashboard/{persona}` が `/api/dashboard/{persona}` にも当たり、
+    消してはいけないルートを静かに消す（実際にそうなった）。
+    """
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    target = f'custom_route("{needle}"'
     kept: list[str] = []
-    handler = ""
+    handlers: list[str] = []
     for ln in lines:
-        if needle in ln and "custom_route" in ln:
+        if target in ln:
             # `...)(get_chat_layout)` から名前を拾う。
             if ")(" in ln:
-                handler = ln.rsplit(")(", 1)[1].rstrip().rstrip(")").strip()
+                handlers.append(ln.rsplit(")(", 1)[1].rstrip().rstrip(")").strip())
             continue
         kept.append(ln)
-    if not handler:
+    if not handlers:
         return False
     # import 一覧からも外す（残すと F401 で ruff が落ちる）。
-    kept = [ln for ln in kept if ln.strip() != f"{handler},"]
+    drops = {f"{h}," for h in handlers}
+    kept = [ln for ln in kept if ln.strip() not in drops]
     path.write_text("".join(kept), encoding="utf-8")
     return True
 

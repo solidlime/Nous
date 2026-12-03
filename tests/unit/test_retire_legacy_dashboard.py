@@ -171,6 +171,41 @@ class TestDropRouteRegistration:
         assert "other" in text
         assert "/ok" in text
 
+    def test_prefix_collision_does_not_drop_neighbour(self, tmp_path):
+        # `/dashboard/{persona}` は `/api/dashboard/{persona}` の部分文字列。
+        # 部分一致で探すと、消してはいけない API ルートを静かに消す。
+        p = tmp_path / "r.py"
+        p.write_text(
+            "def register(mcp):\n"
+            '    mcp.custom_route("/dashboard/{persona}", methods=["GET"])(old_page)\n'
+            '    mcp.custom_route("/api/dashboard/{persona}", methods=["GET"])(dashboard_data)\n',
+            encoding="utf-8",
+        )
+        assert retire._drop_route_registration(p, "/dashboard/{persona}") is True
+        text = p.read_text(encoding="utf-8")
+        assert 'custom_route("/dashboard/{persona}"' not in text
+        assert 'custom_route("/api/dashboard/{persona}"' in text
+        assert "dashboard_data" in text
+
+    def test_removes_every_matching_registration(self, tmp_path):
+        # 同じ経路を2箇所で登録している場合も両方消す。
+        p = tmp_path / "r.py"
+        p.write_text(
+            'a = custom_route("/x", m=[])(h1)\n'
+            'b = custom_route("/x", m=[])(h2)\n'
+            'c = custom_route("/y", m=[])(h3)\n',
+            encoding="utf-8",
+        )
+        assert retire._drop_route_registration(p, "/x") is True
+        text = p.read_text(encoding="utf-8")
+        assert 'custom_route("/x"' not in text
+        assert 'custom_route("/y"' in text
+
+    def test_missing_route_reports_false(self, tmp_path):
+        p = tmp_path / "r.py"
+        p.write_text('custom_route("/y", m=[])(h3)\n', encoding="utf-8")
+        assert retire._drop_route_registration(p, "/x") is False
+
 
 class TestTargetsExist:
     """削除**前**の repo でだけ意味を持つ検査。
