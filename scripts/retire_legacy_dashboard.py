@@ -350,7 +350,7 @@ def main() -> int:
         cwd=ROOT,
     )
 
-    print("\n検証中（pytest --collect-only と ruff）…")
+    print("\n検証中（collect / ruff / 全ルートの HTTP）…")
     problems: list[str] = []
     for suite in ("tests/unit", "tests/integration"):
         c = subprocess.run(
@@ -382,6 +382,8 @@ def main() -> int:
     )
     if s.returncode != 0:
         problems.append("HTTP が 5xx を返す:\n" + (s.stdout or "")[-2000:])
+
+    if problems:
         print("\n消したが、まだ緑ではない:")
         for prob in problems:
             print(f"  - {prob}")
