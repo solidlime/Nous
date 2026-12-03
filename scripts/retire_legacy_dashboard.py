@@ -254,6 +254,15 @@ def main() -> int:
                 print(f"  注意: {rel} の {name} が見当たらない（既に無い？）")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
+    # まず機械的に直せるもの（消した import の残骸・並び順）を直す。
+    # 消す前の repo は ruff クリーンなので、ここで変わるのは自分の編集の跡だけ。
+    subprocess.run(
+        [sys.executable, "-m", "ruff", "check", "--fix", "-q", "nous", "tests", "scripts"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+
     print("\n検証中（pytest --collect-only と ruff）…")
     problems: list[str] = []
     c = subprocess.run(
