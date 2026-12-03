@@ -60,23 +60,38 @@ nous/
 │   │   ├── tools/             # 組み込みツール定義
 │   │   └── service.py         # チャットサービス
 │   ├── workers/               # バックグラウンドワーカー
-│   │   ├── wiki_worker.py           # 記憶編纂
+│   │   ├── wiki_worker.py           # 記憶編纂（WikiWorker 本体・cycle 骨格）
+│   │   ├── wiki_prompt.py           # 編纂プロンプト組み立て
+│   │   ├── wiki_llm.py              # LLM 呼び出しと応答解釈
+│   │   ├── wiki_pages.py            # ページ適用・調査節の書き込み
+│   │   ├── wiki_maintenance.py      # リンク修復・不要ページ削除
+│   │   ├── wiki_helpers.py          # 日付・トピック・recency の純関数
 │   │   └── prospective_worker.py    # agent:task 予約ターンの 1h 巡回
 │   └── use_cases.py           # AppContextRegistry
+├── models/                    # ドメイン型の正本（S4 で集約。旧 import 経路は再輸出で残す）
+│   ├── persona.py             # PersonaState, BodyStateRecord, EmotionRecord, ContextEntry
+│   ├── session.py             # SessionEvent
+│   └── memory.py              # Memory と検証用の集合
 ├── domain/                    # ドメインモデル
 │   ├── memory/                # 記憶エンティティ/サービス/リポジトリ
-│   │   ├── entities.py        # Memory, Entity, Relation
+│   │   ├── entities.py        # 再輸出シム（定義は nous/models/memory.py）
 │   │   ├── service.py         # MemoryService (Facade)
 │   │   ├── write_service.py   # 書込専用
 │   │   ├── query_service.py   # 照会専用
 │   │   ├── link_service.py    # ヒュッビアンの結合
 │   │   └── evolution_service.py # 記憶進化
 │   ├── persona/               # ペルソナエンティティ
-│   │   ├── entities.py        # Persona, BodyState
+│   │   ├── entities.py        # 再輸出シム（定義は nous/models/persona.py）
 │   │   ├── body_decay.py      # 身体数値減衰
 │   │   └── emotion_decay.py   # 感情減衰（Ebbinghaus）
 │   ├── search/                # 検索エンジン
-│   │   ├── engine.py          # ハイブリッド検索
+│   │   ├── engine.py          # ハイブリッド検索（オーケストレーション）
+│   │   ├── models.py          # SearchQuery / SearchResult / ContentEncoder の型
+│   │   ├── cache.py           # 検索結果キャッシュ
+│   │   ├── scoring.py         # スコア合成
+│   │   ├── filters.py         # 候補のフィルタ
+│   │   ├── decision.py        # 採用/棄却の判断
+│   │   ├── graph.py           # グラフ拡張による候補追加
 │   │   ├── ranker.py          # RRFスコアリング
 │   │   └── spreading_activation.py # 活性化拡散
 │   ├── equipment/             # アイテム/装備システム
