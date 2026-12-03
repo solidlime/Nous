@@ -61,12 +61,6 @@ _DUTIES: dict[str, tuple[str, ...]] = {
 #: 現時点で受け皿が無い仕事と、その理由。**受け皿を作ったらここから消す**
 #: （消し忘れるとテストが落ちる。それが狙い）。
 _KNOWN_GAPS: dict[str, str] = {
-    "inventory_update": (
-        "hook_extraction は MemoryLLM.process(mode='context') しか呼ばず、"
-        "mode='item' の結果（inventory_update）を適用しない。"
-        "旧経路は run_memory_llm → _run_memory_llm_calls で両方回し、"
-        "_apply_inventory_update で装備に反映していた。"
-    ),
     "summarize_on_evict": (
         "hook 側は session.stopped でのみ要約する（_summarize_session_end）。"
         "旧経路はウィンドウ溢れ時にも要約したので、**止めない長いセッション**では"

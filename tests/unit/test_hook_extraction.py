@@ -98,11 +98,51 @@ class TestRunHookExtraction:
         ) as mock_process:
             await run_hook_extraction(ctx, "herta", _turn_event(), "sess_hook_1")
 
-        assert mock_process.await_count == 1
+        # context と item の 2 回。item は inventory_update を取るために要る（#203）。
+        modes = [c.kwargs.get("mode") for c in mock_process.await_args_list]
+        assert modes == ["context", "item"]
         kwargs = ctx.memory_service.create_memory.await_args.kwargs
         assert kwargs["content"] == "マダムは紅茶が好き"
         assert kwargs["importance"] == pytest.approx(0.7)
         assert kwargs["tags"] == ["preference"]
+
+    async def test_item_extraction_applies_inventory_update(self):
+        """会話由来の装備変更が inventory に反映される（旧 pipeline との差だった穴）。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+        ctx.equipment_service = MagicMock()
+        ctx.equipment_service.equip.return_value = Success(None)
+
+        def _by_mode(_config, **kwargs):
+            if kwargs.get("mode") == "item":
+                return _llm_result(inventory_update={"equip": {"head": "赤い帽子"}})
+            return _llm_result()
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(side_effect=_by_mode),
+        ):
+            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_hook_2")
+
+        ctx.equipment_service.equip.assert_called_once_with({"head": "赤い帽子"}, auto_add=True)
+
+    async def test_item_extraction_skipped_when_item_tool_used(self):
+        """item_* を直接呼んだターンは決定的に更新済みなので item 抽出を回さない。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+        event = _turn_event()
+        event["detail"]["tool_calls_log"] = [{"name": "item_equip", "arg_keys": ["slot", "item"]}]
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(return_value=_llm_result()),
+        ) as mock_process:
+            await run_hook_extraction(ctx, "herta", event, "sess_hook_3")
+
+        modes = [c.kwargs.get("mode") for c in mock_process.await_args_list]
+        assert modes == ["context"]
 
     async def test_empty_result_is_noop(self):
         """LLM が空 result → 例外を出さず、記憶も作らない。"""

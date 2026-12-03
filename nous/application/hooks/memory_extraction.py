@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from nous.application.chat.memory_extractor import (
     MemoryLLM,
+    _apply_inventory_update,
     _body_delta_state,
     _build_memory_llm_context,
     _context_update_skips,
@@ -113,23 +114,36 @@ async def run_hook_extraction(ctx: AppContext, persona: str, event: dict[str, An
 
     try:
         context_str, inventory_str = await _build_memory_llm_context(ctx)
-        result = await MemoryLLM().process(
-            cast("ChatConfig", _llm_config(ctx.settings, user_text)),
+        config = cast("ChatConfig", _llm_config(ctx.settings, user_text))
+        common: dict[str, Any] = dict(
             user_message=user_text,
             assistant_response=assistant_text,
             context=context_str,
             inventory=inventory_str,
             persona_name=ctx.persona or persona,
-            mode="context",
         )
+        result = await MemoryLLM().process(config, **common, mode="context")
         if not result:
             logger.warning("hook_extraction: empty LLM result persona=%s", persona)
             _record_failure(ctx, persona, session_id, "empty result")
             return
 
         n_facts, _n_insights = await _apply_result(ctx, persona, result, _project_tag(event))
+        tool_calls_log = detail.get("tool_calls_log") or []
         if result.get("context_update"):
-            _apply_context_update(ctx, persona, result["context_update"], detail.get("tool_calls_log") or [])
+            _apply_context_update(ctx, persona, result["context_update"], tool_calls_log)
+        # inventory_update は context とは別の LLM 呼び出し（mode="item"）でしか得られない。
+        # 旧 pipeline の run_memory_llm は両方回していたが、この経路は context だけ
+        # 呼んでいたので、会話由来の装備変更が静かに落ちていた（カード#203）。
+        # item_* を直接呼んだターンは決定的に更新済みなので LLM を回さない
+        # （_context_update_skips の skip_inventory が同じ判定）。
+        _, _, _, _, skip_inventory = _context_update_skips(tool_calls_log)
+        if not skip_inventory:
+            item_result = await MemoryLLM().process(config, **common, mode="item")
+            inv_update = (item_result or {}).get("inventory_update") or {}
+            if inv_update:
+                result["inventory_update"] = inv_update
+                await _apply_inventory_update(ctx, persona, result, False)
         logger.info(
             "hook_extraction: %d facts saved persona=%s",
             n_facts,
