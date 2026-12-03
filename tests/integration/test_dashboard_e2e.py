@@ -154,11 +154,15 @@ async def seeded_client(client):
 
 @pytest.mark.asyncio
 async def test_dashboard_html_loads(client):
-    """E1: GET / → 200, HTML contains key dashboard elements."""
+    """E1: 旧ダッシュボードが `/dashboard/{persona}` で読める（S8 までの退路）。
+
+    S8（#203）で `/` は新画面になったので、旧画面の中身を見るには
+    persona 付きの経路を叩く。`/` 側は tests/unit/test_next_dashboard.py が見る。
+    """
     # Create a persona first so the dashboard loads (not the setup page)
     create_resp = await client.post("/api/personas", json={"name": "testpersona"})
     assert create_resp.status_code == 201, f"Setup failed: {create_resp.text}"
-    resp = await client.get("/")
+    resp = await client.get("/dashboard/testpersona")
     assert resp.status_code == 200
     html = resp.text
     assert "Nous" in html

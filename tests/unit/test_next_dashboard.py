@@ -1,10 +1,11 @@
-"""新画面（/next）の配信契約。/static-next/ の配信と、旧画面との並走を固定する。
+"""新画面の配信契約。`/` が本番（S8）、旧画面は `/dashboard/{persona}` に退路。
 
-改訂21: 旧 static/ は S8 まで残す。新画面は /next で配信し、同じプロセスで両方返す。
-壊れやすいのは次の3点なので、そこだけテストで留める。
-  1. /next が認証で 401 にならない（static と同じ扱い）
-  2. /static-next/ が配信される（module 読み込みが 404 にならない）
-  3. 旧 /dashboard/{persona} が生きている（並走の保証）
+改訂21 のときは `/next` だけが新画面だった。S8（#203）で 8群 32 操作の parity が
+揃ったので `/` を新画面にした。壊れやすいのは次の4点。
+  1. `/` が認証で 401 にならない（static と同じ扱い）
+  2. `/static-next/` が配信される（module 読み込みが 404 にならない）
+  3. 旧 `/dashboard/{persona}` が生きている（削除までの退路）
+  4. `/next` が残っている（古いブックマークが死なない）
 """
 
 from __future__ import annotations
@@ -46,9 +47,30 @@ def test_static_next_rejects_traversal():
 
 
 def test_old_dashboard_still_served():
-    # 並走の保証。ここが落ちると旧画面を見られなくなる。
+    # 退路の保証。ここが落ちると旧画面を見られなくなる（= 戻せない）。
     res = _client().get("/dashboard/herta")
     assert res.status_code == 200
+    # 旧画面はタブ付きの SPA。新画面とは別物であることを中身で確かめる。
+    assert "/static/features/" in res.text
+
+
+def test_root_serves_next_screen():
+    """`/` が新画面を返す（S8 の切替）。
+
+    切替そのものが目的。ここが旧画面に戻っていたら、削除予定日まで
+    誰も新画面を見ない日が続くことになる。
+    """
+    res = _client().get("/")
+    assert res.status_code == 200
+    assert "/static-next/app.js" in res.text
+    assert "/static/features/" not in res.text
+
+
+def test_root_carries_persona_for_next_screen():
+    # `/` でも X-Persona を HTML 属性に載せる（dev タブが対象を決めるのに使う）。
+    res = _client().get("/", headers={"X-Persona": "herta"})
+    assert res.status_code == 200
+    assert 'data-persona="herta"' in res.text
 
 
 def test_static_next_dir_exists():

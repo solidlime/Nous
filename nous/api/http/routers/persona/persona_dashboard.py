@@ -35,12 +35,13 @@ logger = get_logger(__name__)
 
 
 
-async def _do_dashboard_page(persona: str | None = None) -> str:
-    """旧 /dashboard の HTML。persona 未指定で 0 人なら新画面の 0 人状態を返す。
+async def _render_old_dashboard(persona: str | None = None) -> str:
+    """旧 /dashboard の HTML。S8 の削除対象。
 
-    0 人のときだけ新画面へ逃がすのは、旧 setup ページが `static/setup.js` と
+    0 人のときだけ新画面へ逃がす。旧 setup ページが `static/setup.js` と
     `static/vendor/lucide.min.js` を読んでおり、旧 static の削除で最初の1人を
-    作る入口ごと消えるため。新画面の agents タブは 0 人でも作成フォームを出す。
+    作る入口ごと消えるため。#221 でその入口は新画面へ移したので、この分岐は
+    もう要らないが、`/dashboard` を直接叩かれる経路のために残してある。
     """
     if persona is None:
         settings = get_settings()
@@ -59,14 +60,24 @@ async def _do_dashboard_page(persona: str | None = None) -> str:
 
 
 async def dashboard_page(request: Request) -> HTMLResponse:
-    """GET / — root dashboard or setup page."""
-    return HTMLResponse(await _do_dashboard_page())
+    """GET / — 新画面（改訂21）。ここが本番の入口。
+
+    S8（#203）の 8群 32 操作の parity 実測が揃ったので、既定を新画面にした。
+    旧画面は `/dashboard/{persona}` にだけ残してある（削除予定日まで退路）。
+    戻すときはこの関数を `_render_old_dashboard(persona)` に替えるだけでよい。
+    """
+    try:
+        persona = _resolve_persona_from_request(request)
+    except HTTPException:
+        # まだ 1 人も居ない。新画面は 0 人でも開く（作成フォームが要る）。
+        persona = None
+    return HTMLResponse(_render_next_page(persona))
 
 
 async def dashboard_page_persona(request: Request) -> HTMLResponse:
-    """GET /dashboard/{persona} — persona-specific dashboard."""
+    """GET /dashboard/{persona} — 旧画面。S8 で消すまで退路として残す。"""
     persona = _resolve_persona_from_request(request)
-    return HTMLResponse(await _do_dashboard_page(persona))
+    return HTMLResponse(await _render_old_dashboard(persona))
 
 
 def _render_next_page(persona: str | None) -> str:

@@ -22,9 +22,10 @@ __all__ = ["register_persona_routes"]
 def register_persona_routes(mcp) -> None:
     mcp.custom_route("/health", methods=["GET"])(health)
     mcp.custom_route("/api/personas", methods=["GET"])(list_personas)
+    # 改訂21 → S8: `/` は新画面が本番。旧画面は `/dashboard/{persona}` に退路として
+    # 残す（削除予定日まで）。`/next` は昔のブックマークを切らないために残す。
     mcp.custom_route("/", methods=["GET"])(dashboard_page)
     mcp.custom_route("/dashboard/{persona}", methods=["GET"])(dashboard_page_persona)
-    # 改訂21: 作り直し中の新画面。旧 /dashboard は S8 まで残す。
     mcp.custom_route("/next", methods=["GET"])(next_dashboard_page)
     mcp.custom_route("/next/{persona}", methods=["GET"])(next_dashboard_page_persona)
     mcp.custom_route("/api/dashboard/{persona}", methods=["GET"])(dashboard_data)

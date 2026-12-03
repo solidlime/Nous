@@ -145,7 +145,14 @@ Update persona profile fields.
 
 ### `GET /`
 
-Serve the web dashboard UI (HTML).
+Serve the web UI (HTML). Since S8 (#203) this is the new screen
+(`static-next/`). No persona is required: with zero personas it still opens so
+the first one can be created.
+
+### `GET /next`, `GET /next/{persona}`
+
+Aliases of `/` and `/dashboard/{persona}`-style persona binding, kept so old
+bookmarks do not break.
 
 ### `GET /api/dashboard/{persona}`
 
@@ -398,7 +405,8 @@ Memory relationship graph for visualization (nodes + edges).
 
 ### `GET /dashboard/{persona}`
 
-Serve the persona chat dashboard UI (HTML).
+Serve the **old** dashboard UI (HTML). Kept as a fallback until the old screen
+is deleted (S8). It reads `static/`, not `static-next/`.
 
 ---
 

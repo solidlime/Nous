@@ -48,7 +48,20 @@ function errText(body) {
   return e || body.detail || "";
 }
 
-async function api(path, init) {
+/** 保存済みの鍵を捨てる。
+ *
+ * 鍵がローテートされると localStorage に古い鍵が残り、URL の `?token=` を
+ * 読まないまま 401 を送り続ける（実際に踏んだ: `?token=` を付けても
+ * `{"detail":"Invalid API key"}` のままで、localStorage を手で消すまで復帰しない）。
+ * 旧画面は `static/core/auth.js:121` で同じことをしていた。
+ */
+export function clearToken() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {}
+}
+
+async function api(path, init, _retried = false) {
   try {
     const token = apiToken();
     const res = await fetch(path, {
@@ -62,6 +75,14 @@ async function api(path, init) {
     });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
+    if (res.status === 401) {
+      // 鍵が古い。捨てて、もう一度だけ送り直す。
+      // 捨てるだけだとその画面はエラーのまま止まり、利用者が再読込するまで戻らない
+      // （実測: 鍵を捨てても `一覧の取得に失敗した: Invalid API key` が残った）。
+      // 捨てた後は `apiToken()` が URL の `?token=` を拾うので、新しい鍵で通る。
+      clearToken();
+      if (!_retried && apiToken()) return api(path, init, true);
+    }
     if (!res.ok) return { ok: false, status: res.status, error: errText(data) || res.statusText };
     return { ok: true, data };
   } catch (err) {

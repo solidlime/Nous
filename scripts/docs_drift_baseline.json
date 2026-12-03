@@ -27,7 +27,6 @@
     "GET /api/session-events/{}",
     "GET /api/tts/{}/cache/{}",
     "GET /api/tts/{}/health",
-    "GET /next",
     "GET /next/{}",
     "POST /api/chat/{}",
     "POST /api/chat/{}/attachment/upload",
