@@ -260,6 +260,33 @@ class TestDropDocEndpoint:
         assert "keep" in p.read_text(encoding="utf-8")
 
 
+class TestDropVitestStaticGlob:
+    def _cfg(self, tmp_path, monkeypatch, body):
+        p = tmp_path / "vitest.config.js"
+        p.write_text(body, encoding="utf-8")
+        monkeypatch.setattr(retire, "VITEST_CONFIG", p)
+        return p
+
+    def test_drops_static_glob_only(self, tmp_path, monkeypatch):
+        p = self._cfg(
+            tmp_path,
+            monkeypatch,
+            "include: ['nous/api/http/static/**/*.test.js', "
+            "'nous/api/http/static-next/**/*.test.js', 'extensions/**/*.test.ts'],\n",
+        )
+        assert retire._drop_vitest_static_glob() is True
+        text = p.read_text(encoding="utf-8")
+        assert "http/static/**" not in text
+        # static-next は前方一致で static を含むので、巻き込んでいないことを見る。
+        assert "nous/api/http/static-next/**/*.test.js" in text
+        assert "extensions/**/*.test.ts" in text
+
+    def test_absent_returns_false(self, tmp_path, monkeypatch):
+        p = self._cfg(tmp_path, monkeypatch, "include: ['x/**/*.test.js'],\n")
+        assert retire._drop_vitest_static_glob() is False
+        assert "x/**/*.test.js" in p.read_text(encoding="utf-8")
+
+
 class TestTargetsExist:
     """削除**前**の repo でだけ意味を持つ検査。
 

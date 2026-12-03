@@ -31,6 +31,7 @@ STATIC = ROOT / "nous" / "api" / "http" / "static"
 SECTIONS = ROOT / "nous" / "api" / "http" / "sections"
 DASHBOARD_PY = ROOT / "nous" / "api" / "http" / "dashboard.py"
 HTTP_DOC = ROOT / "docs" / "http_api_reference.md"
+VITEST_CONFIG = ROOT / "vitest.config.js"
 
 # 旧画面だけのテスト。本体と一緒に消える（残すと import で落ちる）。
 ORPHAN_TESTS = [
@@ -269,6 +270,21 @@ def _drop_doc_endpoint(needle: str) -> bool:
     return True
 
 
+def _drop_vitest_static_glob() -> bool:
+    """vitest の include から旧 `static/` の glob を落とす。
+
+    消えても vitest は落ちない（該当なしとして後回しされる）が、消えた
+    ディレクトリを指したままだと、後から同じ名前で何か置いたときに
+    黙って拾う。残骸を残さないために削る。
+    """
+    text = VITEST_CONFIG.read_text(encoding="utf-8")
+    needle = "'nous/api/http/static/**/*.test.js', "
+    if needle not in text:
+        return False
+    VITEST_CONFIG.write_text(text.replace(needle, ""), encoding="utf-8")
+    return True
+
+
 def _drop_route_registration(path: Path, needle: str) -> bool:
     """`mcp.custom_route("<needle>", ...)(handler)` の1行と、その handler の import 名を消す。
 
@@ -377,6 +393,8 @@ def main() -> int:
     for needle in DOC_DROP_ENDPOINTS:
         if not _drop_doc_endpoint(needle):
             print(f"  注意: {HTTP_DOC.name} に {needle} の節が無い")
+    if not _drop_vitest_static_glob():
+        print(f"  注意: {VITEST_CONFIG.name} に旧 static の glob が無い")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
     # まず機械的に直せるもの（消した import の残骸・並び順）を直す。
