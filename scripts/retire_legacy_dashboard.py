@@ -370,14 +370,25 @@ def main() -> int:
     if r2.returncode != 0:
         problems.append("ruff が落ちる:\n" + (r2.stdout or "")[-2000:])
 
-    if problems:
+    # HTTP。`pytest` では足りない: 旧画面を叩いていたテストは旧画面と一緒に
+    # 消えるので、消えたテストは二度と守ってくれない。登録されているルート
+    # そのものを叩く。関数内 import の消し残しはここでしか見つからない
+    # （実際に `/dashboard/{persona}` が 500 のまま pytest は緑だった）。
+    s = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "smoke_http.py")],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if s.returncode != 0:
+        problems.append("HTTP が 5xx を返す:\n" + (s.stdout or "")[-2000:])
         print("\n消したが、まだ緑ではない:")
-        for p in problems:
-            print(f"  - {p}")
+        for prob in problems:
+            print(f"  - {prob}")
         print("\n（削除自体は済んでいる。上のエラーを直すこと）")
         return 1
 
-    print("OK: collect も ruff も通った。次にやること:")
+    print("OK: collect も ruff も HTTP も通った。次にやること:")
     print("  .venv/bin/python -m pytest tests/unit -q")
     print("  .venv/bin/python -m pytest tests/integration -q")
     print("  ./node_modules/.bin/vitest run")
