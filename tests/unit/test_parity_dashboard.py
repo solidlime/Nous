@@ -51,7 +51,7 @@ def test_compatible_requires_same_length(pd):
 def test_required_groups_cover_the_plan(pd):
     """計画書の5群が全部入っていること（群を足して計器を忘れるのを防ぐ）。"""
     assert set(pd.GROUP_ORDER) == {op.group for op in pd.REQUIRED}
-    assert len(pd.REQUIRED) == 21
+    assert len(pd.REQUIRED) == 32
 
 
 def test_all_five_groups_stay_satisfied(pd):
@@ -61,9 +61,14 @@ def test_all_five_groups_stay_satisfied(pd):
     - どれかの群が欠けたら落ちる（画面から API 呼び出しが消えた＝ゲートが閉じ直す）。
     - 実測が下の期待値とズレたら落ちて、計画書の表の更新を強制する。
 
-    ゲートが 5/5 になったことで「開くのを待つ」役目は終わったが、
+    ゲートが全群揃ったことで「開くのを待つ」役目は終わったが、
     **画面を触ると閉じ直す**ので、番人はここから先も要る。
     とくに 1 群は計器側の偽陰性で一度 0/5 と誤判定している。
+
+    もう一つの役目は**「群の数が足りているか」**。2026-12-03 に、声明されている
+    5 群が実際には 43 操作のうち 21 しか覆っていないことが見つかった。表に
+    載っていない能力は計器が測らないので、5/5 はゲートを開ける根拠にならなかった。
+    以下では REQUIRED の群を GROUP_ORDER と突き合わせ、どの群も空でないことを見る。
     """
     calls = pd._calls()
     satisfied_by_group: dict[str, int] = {}
@@ -85,4 +90,41 @@ def test_all_five_groups_stay_satisfied(pd):
         "3 セッションの修復": 5,
         "4 設定の書き込み": 4,
         "5 可観測性": 4,
+        "6 装備": 6,
+        "7 ペルソナ管理": 2,
+        "8 メディア": 3,
     }, f"実測が記録とズレた: {satisfied_by_group}。計画書 8章の表を更新すること"
+
+
+def test_no_group_is_empty(pd):
+    """どの群にも検査対象があること。
+
+    空の群は集計上「0/0」で PASS になるので、群を宣言だけして中身を忘れると
+    ゲートが静かに開く。
+    """
+    for group in pd.GROUP_ORDER:
+        assert [op for op in pd.REQUIRED if op.group == group], f"{group} が空"
+
+
+def test_href_counts_as_get(pd, tmp_path, monkeypatch):
+    """`href` を GET として読むこと。
+
+    メディアのアバター取得はリンクで叩く（core.js の get() は JSON 前提で、
+    VRM のバイナリを食わせるとパースで落ちる）。ここが効かないと偽陰性になる。
+
+    `_calls()` は `ROOT` からの相対でも記録するので、一時ディレクトリを
+    `ROOT` の下に作ってから `NEXT` だけ差し替える。
+    """
+    sandbox = Path(pd.ROOT) / ".tmp-parity-test"
+    sandbox.mkdir(exist_ok=True)
+    (sandbox / "x.js").write_text(
+        'el("a", { href: `/api/chat/${p}/avatar/model` }, "x");',
+        encoding="utf-8",
+    )
+    try:
+        monkeypatch.setattr(pd, "NEXT", sandbox)
+        calls = pd._calls()
+    finally:
+        (sandbox / "x.js").unlink(missing_ok=True)
+        sandbox.rmdir()
+    assert [(m, p) for m, p, _f, _l in calls] == [("GET", "/api/chat/${p}/avatar/model")]

@@ -34,6 +34,9 @@ PI_APPROVAL_GATE = ROOT / "pi" / "extensions" / "approval-gate.ts"
 # 呼び出しのヘルパ名（core.js の get/post/put/del/upload）
 _CALL_RE = re.compile(r"\b(get|post|put|del|upload)\s*\(\s*$")
 _PATH_RE = re.compile(r"[\"'`](/api/[^\"'`]*)")
+# `href: path` / `href="..."` はブラウザがそのまま GET する。コールバックを経ないので
+# 上のヘルパ推定では拾えない（メディアのアバター取得がこれで偽陰性になった）。
+_LINK_RE = re.compile(r"\bhref\s*[:=]\s*\S*$")
 _LOOKBACK = 240
 
 
@@ -80,9 +83,32 @@ REQUIRED: tuple[Operation, ...] = (
     Operation("5 可観測性", "使用量メトリクス", "GET", "/api/metrics/{persona}"),
     Operation("5 可観測性", "関係グラフ", "GET", "/api/v2/relationships/{persona}"),
     Operation("5 可観測性", "プロジェクト文脈", "GET", "/api/project/{persona}/{slug}/context"),
+    # 6群 装備（改訂23 の 43 操作に入っているのに、上の5群に入っていなかった）
+    Operation("6 装備", "所持品の一覧", "GET", "/api/v2/items/{persona}"),
+    Operation("6 装備", "所持品の追加", "POST", "/api/items/{persona}"),
+    Operation("6 装備", "装備する", "POST", "/api/items/{persona}/equip"),
+    Operation("6 装備", "外す", "POST", "/api/items/{persona}/unequip"),
+    Operation("6 装備", "所持品の編集", "PUT", "/api/items/{persona}/{item_name}"),
+    Operation("6 装備", "所持品の削除", "DELETE", "/api/items/{persona}/{item_name}"),
+    # 7群 ペルソナ管理
+    Operation("7 ペルソナ管理", "作成", "POST", "/api/personas"),
+    Operation("7 ペルソナ管理", "削除", "DELETE", "/api/personas/{persona}"),
+    # 8群 メディア（TTS・添付・アバター）
+    Operation("8 メディア", "添付の送信", "POST", "/api/chat/{persona}/attachment/upload"),
+    Operation("8 メディア", "読み上げ", "POST", "/api/tts/{persona}"),
+    Operation("8 メディア", "アバターの取得", "GET", "/api/chat/{persona}/avatar/model"),
 )
 
-GROUP_ORDER = ("1 承認キュー", "2 記憶の運用", "3 セッションの修復", "4 設定の書き込み", "5 可観測性")
+GROUP_ORDER = (
+    "1 承認キュー",
+    "2 記憶の運用",
+    "3 セッションの修復",
+    "4 設定の書き込み",
+    "5 可観測性",
+    "6 装備",
+    "7 ペルソナ管理",
+    "8 メディア",
+)
 
 
 def _segments(path: str) -> list[str]:
@@ -110,13 +136,18 @@ def _calls() -> list[tuple[str, str, str, int]]:
         for m in _PATH_RE.finditer(text):
             before = text[max(0, m.start() - _LOOKBACK) : m.start()]
             helper = _CALL_RE.search(before)
-            method = {
-                "get": "GET",
-                "post": "POST",
-                "put": "PUT",
-                "del": "DELETE",
-                "upload": "POST",
-            }.get(helper.group(1) if helper else "", "?")
+            if helper:
+                method = {
+                    "get": "GET",
+                    "post": "POST",
+                    "put": "PUT",
+                    "del": "DELETE",
+                    "upload": "POST",
+                }[helper.group(1)]
+            elif _LINK_RE.search(before):
+                method = "GET"
+            else:
+                method = "?"
             line = text.count("\n", 0, m.start()) + 1
             found.append((method, m.group(1), str(f.relative_to(ROOT)), line))
     return found
@@ -170,7 +201,7 @@ def main() -> int:
 
     print()
     if complete == len(GROUP_ORDER):
-        print("全5群が揃った。削除ゲートは開く（最後の実測から1週間の保留を置く）。")
+        print(f"全{len(GROUP_ORDER)}群が揃った。削除ゲートは開く（最後の実測から1週間の保留を置く）。")
         return 0
     print(f"{complete}/{len(GROUP_ORDER)} 群しか揃っていない。計画書の規定どおり旧画面は残す。")
     return 1

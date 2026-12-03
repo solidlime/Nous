@@ -1,7 +1,7 @@
 /* エージェントタブ。ペルソナ一覧 + 各自の最新状態。
  * 状態の正本は /api/v2/overview（既存 API）。ここでは表示だけ。
  */
-import { el, get, refresh, render, skeleton, empty, state } from "../lib/core.js";
+import { del, el, empty, get, post, refresh, render, skeleton, state } from "../lib/core.js";
 
 const EMOTION_LABEL = {
   neutral: "平静",
@@ -56,6 +56,14 @@ function agentCard(id, ov, agent = {}) {
       { class: "actions" },
       el("button", { class: "btn", type: "button", onclick: () => openDev(id) }, "チャット"),
       el("button", { class: "btn ghost", type: "button", onclick: () => openWiki(id) }, "Wiki"),
+      // 削除は誤操作の代償が大きいので、色を変えて右端へ分ける。
+      agent?.onDelete
+        ? el(
+            "button",
+            { class: "btn ghost small danger", type: "button", onclick: agent.onDelete },
+            "削除",
+          )
+        : null,
     ),
   );
 }
@@ -148,6 +156,52 @@ function metricsCard(id, data) {
   );
 }
 
+/** ペルソナの追加・削除。名前の検証（英数・-・_）はサーバーの役目なので
+ *  ここで先回りしない。失敗の文言はサーバーの error.message をそのまま出す。 */
+function personaAdmin(reload) {
+  const name = el("input", { placeholder: "新しいペルソナ名（英数・-・_）" });
+  const add = el("button", { class: "btn small", type: "button" }, "作成");
+  const msg = el("span", { class: "muted" }, "");
+
+  add.addEventListener("click", async () => {
+    const v = name.value.trim();
+    if (!v) return;
+    add.disabled = true;
+    msg.className = "muted";
+    msg.textContent = "作成中…";
+    const res = await post("/api/personas", { name: v });
+    add.disabled = false;
+    if (!res.ok) {
+      msg.className = "err";
+      msg.textContent = `失敗: ${res.error}`;
+      return;
+    }
+    state.persona = v;
+    await reload();
+  });
+
+  return el(
+    "section",
+    { class: "glass tight" },
+    el("h3", {}, "ペルソナを追加"),
+    el("div", { class: "row" }, name, add, msg),
+  );
+}
+
+/** 1人を消す。記憶も設定も消えて取り戻せないので、名前を打ち直させる。 */
+export async function removePersona(id, reload) {
+  if (!window.confirm(`「${id}」を削除する？ 記憶も設定も全部消える。取り消せない。`)) return;
+  const typed = window.prompt(`確認のためもう一度名前を入れて:「${id}」`, "");
+  if (typed !== id) return;
+  const res = await del(`/api/personas/${encodeURIComponent(id)}`);
+  if (!res.ok) {
+    window.alert(`削除できなかった: ${res.error}`);
+    return;
+  }
+  if (state.persona === id) state.persona = null;
+  await reload();
+}
+
 export async function loadAgents(root) {
   render(root, skeleton(4));
   const res = await get("/api/personas");
@@ -172,14 +226,20 @@ export async function loadAgents(root) {
   render(
     root,
     el("h2", {}, "エージェント"),
+    personaAdmin(() => loadAgents(root)),
     el(
       "div",
       { class: "cards" },
       ids.map((id, i) =>
-        agentCard(id, overviews[i].ok ? overviews[i].data : null, {
-          role: roles[id] || "",
-          model: models[id] || "",
-        }),
+        agentCard(
+          id,
+          overviews[i].ok ? overviews[i].data : null,
+          {
+            role: roles[id] || "",
+            model: models[id] || "",
+            onDelete: () => removePersona(id, () => loadAgents(root)),
+          },
+        ),
       ),
     ),
     el("h2", {}, "関係"),
