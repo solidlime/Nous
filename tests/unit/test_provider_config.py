@@ -56,3 +56,41 @@ class TestProviderConfigTemperature:
     def test_temperature_always_at_most_two_decimals(self, value: float):
         cfg = ProviderConfig(temperature=value)
         assert cfg.temperature == round(cfg.temperature, 2)
+
+
+class TestProviderConfigCost:
+    """金額表示（#213 A）。「0 円」と「分からない」を混ぜないことが主眼。"""
+
+    def test_no_price_configured_returns_none(self):
+        cfg = ProviderConfig()
+        assert cfg.estimate_cost({"prompt_tokens": 1000, "completion_tokens": 500}) is None
+
+    def test_null_usage_returns_none(self):
+        cfg = ProviderConfig(price_input_per_1m=1.0, price_output_per_1m=2.0)
+        assert cfg.estimate_cost(None) is None
+        assert cfg.estimate_cost({}) is None
+
+    def test_computes_from_both_prices(self):
+        cfg = ProviderConfig(price_input_per_1m=3.0, price_output_per_1m=15.0)
+        # 1M 入力 $3 + 0.5M 出力 $7.5
+        cost = cfg.estimate_cost({"prompt_tokens": 1_000_000, "completion_tokens": 500_000})
+        assert cost == pytest.approx(10.5)
+
+    def test_input_price_alone_is_enough(self):
+        cfg = ProviderConfig(price_input_per_1m=2.0)
+        cost = cfg.estimate_cost({"prompt_tokens": 500_000, "completion_tokens": 999})
+        assert cost == pytest.approx(1.0)
+
+    def test_missing_token_keys_are_treated_as_zero(self):
+        cfg = ProviderConfig(price_input_per_1m=10.0)
+        assert cfg.estimate_cost({"completion_tokens": 0}) == 0.0
+
+    @pytest.mark.parametrize("junk", ["abc", None, [], {}, "123x"])
+    def test_non_numeric_tokens_do_not_raise(self, junk):
+        """provider 差し替えで値の型が変わっても、金額表示のためにターンを落とさない。"""
+        cfg = ProviderConfig(price_input_per_1m=1.0)
+        assert cfg.estimate_cost({"prompt_tokens": junk, "completion_tokens": junk}) == 0.0
+
+    def test_negative_prices_rejected(self):
+        with pytest.raises(Exception):
+            ProviderConfig(price_input_per_1m=-1.0)

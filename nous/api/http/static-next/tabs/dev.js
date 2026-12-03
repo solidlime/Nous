@@ -9,7 +9,7 @@ import {
   shortHash,
   STATUS_LABEL,
 } from "../lib/approvalqueue.js";
-import { del, el, ensurePersona, get, post, put, refresh, state } from "../lib/core.js";
+import { del, el, ensurePersona, get, post, put, refresh, state, upload } from "../lib/core.js";
 import {
   faceFor,
   displayName,
@@ -131,18 +131,20 @@ function agentsPanel(persona) {
 function sessionsPanel(persona) {
   const box = el("div", { class: "sess-list" });
   const note = el("p", { class: "muted", style: "font-size:12px" }, "読み込み中…");
-  box.append(note);
-
-  const load = async () => {
-    const res = await get(`/api/chat/${encodeURIComponent(persona)}/sessions`);
-    box.replaceChildren();
-    if (!res.ok) {
-      box.append(el("p", { class: "muted" }, `一覧を取れない: ${res.error}`));
-      return;
-    }
-    const rows = res.data.sessions || [];
-    if (!rows.length) box.append(el("p", { class: "muted" }, "まだセッションが無い。"));
-    for (const s of rows) {
+  // 検索（#213 C）。サーバーに全文検索の口は無いので、取った一覧をタイトルで
+  // 絞る（クライアント側）。中身の検索が要るならサーバーに口を増やす別カード。
+  const find = el("input", {
+    class: "sess-find",
+    type: "search",
+    placeholder: "会話を絞る（タイトル）",
+  });
+  let rows = [];
+  const draw = () => {
+    const q = find.value.trim().toLowerCase();
+    const shown = q ? rows.filter((s) => String(s.title || "").toLowerCase().includes(q)) : rows;
+    box.replaceChildren(find, note);
+    note.textContent = q && !shown.length ? "一致する会話が無い。" : "";
+    for (const s of shown) {
       const isCur = s.session_id === sessionId();
       const row = el(
         "div",
@@ -231,8 +233,28 @@ function sessionsPanel(persona) {
       ),
     );
   };
+  const load = async () => {
+    const res = await get(`/api/chat/${encodeURIComponent(persona)}/sessions`);
+    if (!res.ok) {
+      box.replaceChildren(find, el("p", { class: "muted" }, `一覧を取れない: ${res.error}`));
+      return;
+    }
+    rows = res.data.sessions || [];
+    draw();
+  };
+  // 新規は描画の一部にする。draw が `replaceChildren` で組み直すため。
+  find.addEventListener("input", draw);
   load();
   return box;
+}
+
+// 添付の上限。サーバーの `max_attachment_bytes` の既定値（10MB）と合わせる。
+// 違いはサーバーが 413 で断るので、二重の門として成立する。
+const maxAttachBytes = 10 * 1024 * 1024;
+
+/** 添付を workspace に上げる。返る `workspace_path` を本文に足す。 */
+async function uploadAttachment(persona, file) {
+  return upload(`/api/chat/${encodeURIComponent(persona)}/attachment/upload`, file);
 }
 
 // エクスポートはブラウザ側でやる（サーバーに口を増やさない）。
@@ -252,6 +274,19 @@ async function exportSession(persona, id) {
 }
 
 let livePending = null; // このモジュールが開いている購読（再入時に自分で閉じる）
+
+/** 承認待ち・相談の到着を知らせる（#213 D）。
+ *  タブを見ているときはディスクトップ通知を出さない（バッジで足りる）。
+ *  許可はその場で一度だけ取り、拒否されても害は無い。 */
+function notify(title, body) {
+  try {
+    if (typeof Notification === "undefined") return;
+    if (!document.hidden) return;
+    if (Notification.permission === "default") Notification.requestPermission();
+    if (Notification.permission !== "granted") return;
+    new Notification(title, { body: String(body || ""), tag: "nous-chat" });
+  } catch {}
+}
 
 // ---- 承認キュー（S6-4 / #190）。依頼 → diff 固定 → 承認 → マージ をこの棚だけで閉じる。
 // マージは「表示している diff_hash をそのまま送る」。書き換えればサーバーが 409 で拒む。
@@ -478,23 +513,110 @@ export async function loadDev(root, ctx) {
     placeholder: "メッセージ（Ctrl+Enter で送信）",
   });
   const sendBtn = el("button", { class: "btn", type: "button" }, "送信");
+
+  // 添付（#213 B）。画像は vision に渡るので base64 で本文と一緒に送る。
+  // PDF / テキストは本文に載せる口が無いので、workspace に上げてパスを本文に足す。
+  const pending = [];
+  let lastSent = null;
+  const readPendingImages = async () =>
+    pending.filter((a) => a.mime.startsWith("image/")).map((a) => ({
+      mime_type: a.mime,
+      base64_data: a.base64,
+    }));
+  const clearPending = () => {
+    pending.length = 0;
+    renderPending();
+  };
+  const toBase64 = (file) =>
+    new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result).split(",", 2)[1] || "");
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file);
+    });
+  const pendingBox = el("div", { class: "attach-strip", hidden: true });
+  const renderPending = () => {
+    pendingBox.hidden = !pending.length;
+    pendingBox.replaceChildren(
+      ...pending.map((a, i) =>
+        el(
+          "span",
+          { class: "attach-chip" },
+          a.mime.startsWith("image/")
+            ? el("img", { class: "attach-thumb", src: a.dataUrl, alt: a.name })
+            : el("span", { class: "attach-name" }, a.name),
+          el(
+            "button",
+            {
+              class: "btn ghost tiny",
+              type: "button",
+              title: "外す",
+              onclick: () => {
+                pending.splice(i, 1);
+                renderPending();
+              },
+            },
+            "×",
+          ),
+        ),
+      ),
+    );
+  };
+  const addFiles = async (files) => {
+    for (const file of files || []) {
+      if (file.size > maxAttachBytes) {
+        sysmsg(`${file.name} は上限（${Math.round(maxAttachBytes / 1048576)}MB）を超えている。`);
+        continue;
+      }
+      const mime = file.type || "application/octet-stream";
+      if (mime.startsWith("image/")) {
+        const [b64, dataUrl] = await Promise.all([
+          toBase64(file),
+          new Promise((res) => {
+            const r = new FileReader();
+            r.onload = () => res(String(r.result));
+            r.readAsDataURL(file);
+          }),
+        ]);
+        pending.push({ name: file.name, mime, base64: b64, dataUrl, file });
+      } else {
+        pending.push({ name: file.name, mime, file });
+      }
+    }
+    renderPending();
+  };
+  const filePick = el("input", { type: "file", multiple: true, hidden: true });
+  filePick.onchange = async () => {
+    await addFiles(filePick.files);
+    filePick.value = "";
+  };
+  const attachBtn = el(
+    "button",
+    {
+      class: "btn ghost attach-btn",
+      type: "button",
+      title: "ファイルを添付（画像は本文と一緒に渡る）",
+      onclick: () => filePick.click(),
+    },
+    "添付",
+  );
   // 送り先を常に出す（#210 B）。ペルソナが複数居ると、どの人格に話しているかが
   // 画面のどこにも無かった。顔と名前をコンポーザの隣に固定して置く。
-  const toBadge = el("span", { class: "chat-to" });
-  { 
-    const who = (state.personas || []).find((p) =>
-      typeof p === "string" ? p === persona : p.id === persona,
-    );
-    const role = who && typeof who === "object" ? who.role : "";
-    toBadge.append(
-      el("img", {
-        class: "chip-face",
-        src: `/static-next/assets/char-${faceFor(persona)}.webp`,
-        alt: "",
-      }),
-      el("span", { class: "chip-name" }, displayName(persona, role)),
-    );
+  // 送り先の選択（#213 B）。以前は固定のパッジで、他の人格に話しかけるには
+  // 左の agent-mini に戻るしかなかった。ここを選択にする。
+  const toBadge = el("select", { class: "chat-to" });
+  for (const p of state.personas || []) {
+    const id = typeof p === "string" ? p : p.id;
+    const role = typeof p === "object" ? p.role : "";
+    const opt = el("option", { value: id }, displayName(id, role));
+    if (id === persona) opt.selected = true;
+    toBadge.append(opt);
   }
+  toBadge.onchange = () => {
+    state.persona = toBadge.value;
+    state.session = "main";
+    refresh();
+  };
   // 起動中プロセスへの割込み。走っているターンが無ければ 409 で断られる。
   const steerBtn = el(
     "button",
@@ -610,10 +732,12 @@ export async function loadDev(root, ctx) {
         break;
       }
       case "dialog_request":
+        notify("ダイアログが届いた", evt.title || evt.message || "確認待ち");
         showDialog(evt);
         break;
       case "approval_requested":
         if (turn) turn.setAwaiting("承認待ち");
+        notify("承認待ち", evt.summary || evt.command || "承認キューを見る");
         showApproval(evt);
         break;
       case "done":
@@ -854,22 +978,51 @@ export async function loadDev(root, ctx) {
 
   const send = async () => {
     const message = input.value.trim();
-    if (!message) return;
+    if (!message && !pending.length) return;
+    const images = await readPendingImages();
+    const text = message || "（添付を送る）";
     input.value = "";
-    remember(message);
-    const res = await post(`/api/chat/${encodeURIComponent(persona)}`, {
-      message,
-      session_id: sessionId(),
-    });
+    remember(text);
+    // 画像以外は workspace に上げ、パスを本文に足す（サーバーの本文には画像しか載らない）。
+    const others = pending.filter((a) => !a.mime.startsWith("image/"));
+    let bodyText = text;
+    for (const a of others) {
+      const up = await uploadAttachment(persona, a.file);
+      if (up.ok) bodyText += `\n\n[添付] ${a.name}\n${up.data.workspace_path}`;
+      else sysmsg(`${a.name} を上げられなかった: ${up.error}`);
+    }
+    clearPending();
+    lastSent = { message: bodyText };
+    const body = { message: bodyText, session_id: sessionId() };
+    if (images.length) body.images = images;
+    const res = await post(`/api/chat/${encodeURIComponent(persona)}`, body);
     if (!res.ok) {
-      log.append(
+      const box = el(
+        "div",
+        { class: "msg err" },
+        res.status === 409 ? "前のターンがまだ終わっていない。" : res.error,
+      );
+      // 失敗ターンの再試行（#213 C）。送った文を入れ直すだけでは添付が消えるので、
+      // 「同じ内容でもう一度」をここに置く。
+      box.append(
         el(
-          "div",
-          { class: "msg err" },
-          res.status === 409 ? "前のターンがまだ終わっていない。" : res.error,
+          "button",
+          {
+            class: "btn ghost tiny",
+            type: "button",
+            onclick: async () => {
+              if (!lastSent) return;
+              input.value = lastSent.message;
+              lastSent = null;
+              await send();
+            },
+          },
+          "再試行",
         ),
       );
+      log.append(box);
       status.textContent = "エラー";
+      follow();
     }
   };
   sendBtn.onclick = send;
@@ -976,8 +1129,55 @@ export async function loadDev(root, ctx) {
     log,
     jumpBtn,
     dlgHost,
-    el("div", { class: "chat-input" }, toBadge, input, sendBtn, followBtn, steerBtn, possessBtn),
+    pendingBox,
+    el(
+      "div",
+      { class: "chat-input" },
+      toBadge,
+      attachBtn,
+      filePick,
+      input,
+      sendBtn,
+      followBtn,
+      steerBtn,
+      possessBtn,
+    ),
   );
+
+  // ドラッグ&ドロップとペースト（#213 B）。添付ボタンと同じ経路に流す。
+  const dropZone = el("div", { class: "drop-veil", hidden: true }, "ここに落とす");
+  chatPanel.append(dropZone);
+  let dragDepth = 0;
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes("Files");
+  chatPanel.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth += 1;
+    dropZone.hidden = false;
+  });
+  chatPanel.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  });
+  chatPanel.addEventListener("dragleave", () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dropZone.hidden = true;
+  });
+  chatPanel.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropZone.hidden = true;
+    await addFiles(e.dataTransfer.files);
+  });
+  // 画像のペースト。クリップボードのファイルだけ拾う（テキストは通常入力に任せる）。
+  input.addEventListener("paste", async (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (!files.length) return;
+    e.preventDefault();
+    await addFiles(files);
+  });
 
   mountDock(
     root,

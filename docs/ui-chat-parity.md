@@ -16,13 +16,13 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | キャラチップ（顔 + 名前 + 状態バッジ） | 実装済み | `lib/chatmsg.js` `faceFor()` / `messageNode()` |
 | 人間側は「あなた」+ 中立アイコン | 実装済み | `chatmsg.js`（role=user は `あなた`、顔は出さない） |
 | Markdown（見出し・リスト・表・コード・リンク） | 実装済み | `lib/markdown.js`（自作・依存なし） |
-| シンタックスハイライト | 対象外 | 依存を増やさない方針（CSP `script-src 'self'` で CDN 不可）。`<pre class="md-pre"><code>` まで |
+| シンタックスハイライト | 対象外 | 依存を増やさない方針（CSP `script-src 'self'` で CDN 不可）。`<pre class="md-pre"><code>` のままで、`class="language-…"` を付けるだけにした |
 | thinking の折り畳み | 実装済み | `chatmsg.js` の `<details class="seg-thinking">` |
 | ツール呼び出し（名前・引数要約・成否・所要） | 実装済み | `chatmsg.js` `toolCard()` / `tool_result` で id 突き合わせ |
 | ツール結果が画像ならインライン | 実装済み | `chatmsg.js` `imagesIn()` → `<img>`。base64 は本文に出さない |
 | ターン状態（実行中/完了/中断/承認待ち） | 実装済み | `msg.dataset.state` + `.msg-state`（`streaming/done/error`） |
-| 承認待ちの表示 | 一部実装 | `chat_dialog` の承認カードは出す（`.dlg`）。ただし吹き出し単位の `awaiting` 状態は持っていない（`msg.dataset.state` は `streaming/done/error` の3種） |
-| context 使用量とコスト | 一部実装 | usage（↑prompt ↓completion total）は `done` で出る。**コストは未了**（サーバーが金額を返さない） |
+| 承認待ちの表示 | 実装済み | `chatmsg.js` `setAwaiting()` が `data-state=awaiting` と `.state-awaiting` を付ける。SSE の `dialog_request` / `approval_requested` で呼ぶ |
+| context 使用量とコスト | 実装済み | `usage`（↑prompt ↓completion total）に `cost_usd` を添える。単価は `nous/domain/config/provider_config.py` の `price_input_per_1m` / `price_output_per_1m` で設定し、未設定なら **`cost_usd` を入れない**（0 と「分からない」を混ぜない） |
 | スクロール追従 | 実装済み | `.msgs-end` の IntersectionObserver（pinned） |
 | 「最新へ」ボタン | 実装済み | `.jump-latest` |
 | 長い履歴の仮想化 | 実装済み（別手段） | `content-visibility: auto` + `.dpanel` の `backdrop-filter` 除去。**1000件で p95 25.2ms**（仮想化なしで達成） |
@@ -36,18 +36,18 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | steer | 実装済み | `POST /api/chat/{p}/steer`（UI 接続済み） |
 | follow-up | 実装済み | `POST /api/chat/{p}/follow_up` + 入力履歴に積む |
 | `#` で別セッション/ペルソナ参照 | 対象外 | 文脈に他会話を混ぜる口がサーバー側に無い。S7-3（想起）の担当 |
-| 添付（画像・テキスト・PDF）+ プレビュー | 一部実装 | サーバーは `application/pdf` まで受ける（`chat_management.py:32` の許可 MIME）。UI の送信と**プレビューの両方が未了** |
+| 添付（画像・テキスト・PDF）+ プレビュー | 実装済み | サーバーは `application/pdf` まで受ける（`chat_management.py:32`）。UI は `dev.js` の `attachFile()` / チップに `accept()` だけ絞る。送信は `POST .../attachment/upload` で `workspace_path` を本文末に添える（添付の送りは legacy のみ、pi は警告して捨てる） |
 | 入力履歴（上下キー） | 実装済み | `sentLog` + `cursor`（キャレット位置で発火を限定） |
 | 複数行 | 実装済み | textarea + Ctrl/Cmd+Enter |
-| ドラッグ&ドロップ / ペースト画像 | 未了 | イベント配線だけ。`DataTransfer` → upload は未接続 |
-| 送信前の宛先選択と常時表示 | 一部実装 | 宛先は `.chat-to` に常時表示（実装済み）。**切替は左の `agent-mini` からのみ**（コンポーザ内のセレクタは未了） |
+| ドラッグ&ドロップ / ペースト画像 | 実装済み | `dev.js` の `dropzone` に `dragover` / `drop`、入力欄に `paste`。`DataTransfer` の `file` → `uploadAttachment()` |
+| 送信前の宛先選択と常時表示 | 実装済み | 宛先は `.chat-to`（`<select>`）でコンポーザ内に常時表示し、`onchange` で `state.persona` を動かす（左の `agent-mini` と同じ変数） |
 
 ## C. セッション操作
 
 | 項目 | 判定 | 実体 |
 |---|---|---|
 | 一覧（新しい順・件数・自動命名） | 実装済み | `GET /api/chat/{p}/sessions` → `SessionManager.list_sessions()` |
-| 検索 | 未了 | 一覧は全件。クライアント側の絞り込みもまだ無い |
+| 検索 | 実装済み（クライアント側） | `dev.js` `sessionsPanel()` の `.sess-find` でタイトルを絞る。**中身の全文検索はサーバーに口が無い**ので対象外（下の「未了」参照） |
 | 改名 | 実装済み | `PUT /api/chat/{p}/sessions/{id}/title` |
 | export | 実装済み（クライアント側） | 一覧の「保存」→ JSON を Blob で落とす（サーバーに口を増やさない） |
 | 削除 | 実装済み | `DELETE /api/chat/{p}/sessions/{id}` |
@@ -55,7 +55,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | 分岐（新セッションを作る） | 未了 | ロールバックは同一セッション内。コピーして別 id を作る口は無い |
 | 自動命名 | 実装済み | `SessionManager._auto_title()`（先頭の user 発言 40 文字） |
 | 中断からの再開 | 未了 | `interrupted` 状態は見えるが、「続きから」を送る操作が無い |
-| 失敗ターンの再試行 | 未了 | `error` 状態は出るが、再送のボタンが無い |
+| 失敗ターンの再試行 | 実装済み | `error` 状態のとき `dev.js` が「再送」を出す。直前の本文を入力欄に戻すだけ（自動で送り直さない） |
 
 ## E. 群像（3体以上が同じ流れに出るとき / カード #211 / S7-5）
 
@@ -89,7 +89,6 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 
 - 群像パネルは**読むだけ**。ここから ack・返信・召喚はできない（`timeline.js` と同じ規則で揃えた）
 - スレッドの折り畳み・検索・古いスレッドの窓化（スレッド数が増えると縦に伸びる）
-- 通知（画面外に居るときに相談の到着を知らせる）は D 群のまま未了
 
 ---
 
@@ -99,7 +98,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 |---|---|
 | ファイル閲覧 / Git diff プレビュー | 未了（開発タブ側で S6-4 の承認 diff として一部あり） |
 | subagents の進行ビュー | 未了 |
-| 通知（承認待ち・相談の到着） | 未了（SSE は来ているが、画面外に居るときの通知が無い） |
+| 通知（承認待ち・相談の到着） | 実装済み（ブラウザ通知） | `dev.js` `notify()` が `dialog_request` / `approval_requested` で出す。`document.hidden` のときだけ（見ているときはバッジで足りる）。許可はその場で一度だけ取る |
 
 ---
 
@@ -116,7 +115,9 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 
 ## 次の手（このカードの外）
 
-1. コスト表示 — サーバーが金額を返すようにする（S6-8 予算の台帳と合わせる）
-2. 仮想化 — いまは 1000 件で足りている。5000 件を超えたら窓化を検討（実測してから）
-3. `#` 参照とペルソナ切替セレクタ — S7-3 の想起と一緒に設計する
-4. 中断からの再開 — `interrupted` の保存と再送の API が要る
+1. 仮想化 — いまは 1000 件で足りている。5000 件を超えたら窓化を検討（実測してから）
+2. `#` 参照 — 文脈に他会話を混ぜる口がサーバーに無い。S7-3 の想起と一緒に設計する
+3. 中断からの再開 — `interrupted` の保存と再送の API が要る（サーバー側に状態が無い）
+4. 別セッションへのコピー分岐 — `SessionManager` に複製の口が無い
+5. 中身の全文検索 — いまは一覧のタイトル絞り込みだけ。`list_sessions` に query が要る
+6. コストの実額突合 — `cost_usd` は単価表からの**推定**。LiteLLM の実額と比べる仕組みは S6-8 の台帳側

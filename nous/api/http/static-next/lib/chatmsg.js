@@ -95,21 +95,28 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
       usage.textContent = text;
       usage.title = text ? "このターンで消費したトークン" : "";
     },
+    /** 承認待ちにする。`data-state` も動かす——以前はバッジの文字だけ
+     *  差し替えていて、`.state-awaiting` の色が一度も当たらなかった（#213 A）。 */
     setAwaiting(text) {
-      badge.textContent = text || STATE_LABEL.awaiting;
+      this.setState("awaiting");
+      if (text) badge.textContent = text;
     },
   };
 }
 
-/** usage（prompt/completion/total）を短く。無ければ空文字。 */
+/** usage（prompt/completion/total）を短く。無ければ空文字。
+ *  サーバーが ``cost_usd`` を添えたときだけ金額を出す（#213 A）。
+ *  単価未設定のサーバーでは金額を出さない——0 と「分からない」を混ぜない。 */
 export function usageText(u) {
   if (!u || typeof u !== "object") return "";
   const p = Number(u.prompt_tokens ?? u.input_tokens ?? 0);
   const c = Number(u.completion_tokens ?? u.output_tokens ?? 0);
   const t = Number(u.total_tokens ?? p + c);
-  if (!t) return "";
+  const cost = Number(u.cost_usd);
+  const money = Number.isFinite(cost) && cost > 0 ? ` · $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3)}` : "";
+  if (!t) return money ? money.replace(" · ", "") : "";
   const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-  return `↑${k(p)} ↓${k(c)} · ${k(t)} tok`;
+  return `↑${k(p)} ↓${k(c)} · ${k(t)} tok${money}`;
 }
 
 // ---- セグメント ----

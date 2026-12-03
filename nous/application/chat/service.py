@@ -224,6 +224,19 @@ def _persist_partial(session: TreeSessionWindow, turn_ctx: ChatTurnContext, full
         logger.exception("_persist_partial failed")
 
 
+def _usage_with_cost(config: ChatConfig, usage: dict | None) -> dict | None:
+    """``done`` に載せる usage。単価が設定されていれば ``cost_usd`` を添える。
+
+    単価未設定なら ``cost_usd`` を**入れない**——0 を入れると「無料で走った」と
+    読めるが、実際は「分からない」（#213 A）。
+    """
+    cost = config.provider_config.estimate_cost(usage)
+    # usage が None なら estimate_cost も None。ここで両方落とし。
+    if cost is None or not usage:
+        return usage
+    return {**usage, "cost_usd": cost}
+
+
 def _empty_turn_text(error: str) -> str:
     """応答が空で終わったターンに残す1行。原因が分かれば添える。"""
     reason = error.strip()[:200]
@@ -547,7 +560,7 @@ class ChatService:
 
             yield DoneSSE(
                 truncated=turn_ctx.was_truncated,
-                usage=turn_ctx.usage,
+                usage=_usage_with_cost(config, turn_ctx.usage),
                 user_msg_id=turn_ctx.user_msg_id,
                 assistant_msg_id=turn_ctx.assistant_msg_id,
             ).to_sse()

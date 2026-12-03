@@ -67,6 +67,22 @@ describe("node", () => {
     card.setUsage({ prompt_tokens: 1200, completion_tokens: 34, total_tokens: 1234 });
     expect(card.root.querySelector(".chip-usage").textContent).toBe("↑1.2k ↓34 · 1.2k tok");
   });
+
+  it("承認待ちは data-state も awaiting に動かす（バッジだけでなく）", () => {
+    const card = node({ persona: "herta", state: "streaming" });
+    card.setAwaiting("承認待ち");
+    // 以前はバッジの文字だけ差し替えていて、.state-awaiting の色が当たらなかった。
+    expect(card.root.getAttribute("data-state")).toBe("awaiting");
+    expect(card.root.classList.contains("state-awaiting")).toBe(true);
+    expect(card.root.querySelector(".chip-state").textContent).toBe("承認待ち");
+  });
+
+  it("setAwaiting の引数無しは既定のラベル", () => {
+    const card = node({ persona: "herta" });
+    card.setAwaiting();
+    expect(card.root.getAttribute("data-state")).toBe("awaiting");
+    expect(card.root.querySelector(".chip-state").textContent).toBe("承認待ち");
+  });
 });
 
 describe("usageText", () => {
@@ -74,6 +90,24 @@ describe("usageText", () => {
     expect(usageText({ input_tokens: 5, output_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");
     expect(usageText({})).toBe("");
     expect(usageText(undefined)).toBe("");
+  });
+
+  it("単価があれば金額を添える（#213 A）", () => {
+    expect(usageText({ prompt_tokens: 1000, completion_tokens: 0, cost_usd: 0.003 })).toBe(
+      "↑1.0k ↓0 · 1.0k tok · $0.0030",
+    );
+    // 小さい額は桁を残す（0.000 に丸めると「無料」に見える）。
+    expect(usageText({ prompt_tokens: 10, completion_tokens: 0, cost_usd: 0.0004 })).toContain("$0.0004");
+  });
+
+  it("cost_usd が無ければ金額を出さない——0 と「分からない」を混ぜない", () => {
+    expect(usageText({ prompt_tokens: 5, completion_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");
+    expect(usageText({ prompt_tokens: 5, completion_tokens: 6, cost_usd: 0 })).toBe("↑5 ↓6 · 11 tok");
+    expect(usageText({ prompt_tokens: 5, cost_usd: null })).toBe("↑5 ↓0 · 5 tok");
+  });
+
+  it("トークンが無くても金額だけなら出す", () => {
+    expect(usageText({ cost_usd: 0.5 })).toBe("$0.500");
   });
 });
 

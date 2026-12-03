@@ -65,6 +65,27 @@ export const post = (path, body) => api(path, { method: "POST", body: JSON.strin
 export const put = (path, body) => api(path, { method: "PUT", body: JSON.stringify(body ?? {}) });
 export const del = (path) => api(path, { method: "DELETE" });
 
+/** multipart の投稿。`api()` は JSON 固定なので、添付のときだけここを通す。
+ *  認証は `api()` と同じく localStorage のトークンを使う。 */
+export async function upload(path, file, field = "file") {
+  try {
+    const token = apiToken();
+    const form = new FormData();
+    form.append(field, file);
+    const res = await fetch(path, {
+      method: "POST",
+      headers: { Accept: "application/json", ...(token && { Authorization: `Bearer ${token}` }) },
+      body: form,
+    });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : null;
+    if (!res.ok) return { ok: false, status: res.status, error: data?.detail || data?.error || res.statusText };
+    return { ok: true, data };
+  } catch (err) {
+    return { ok: false, status: 0, error: err.message };
+  }
+}
+
 // タブを直接開くと state.persona/personas が空（エージェントタブ経由でしか埋まらない）。
 // 先頭のペルソナにフォールバックする。無ければ null。
 export async function ensurePersona() {

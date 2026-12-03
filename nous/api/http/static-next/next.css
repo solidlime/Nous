@@ -635,6 +635,13 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .md-scroll { overflow: auto; margin: 8px 0; }
 .md-quote { margin: 8px 0; padding-left: 10px; border-left: 2px solid var(--line); color: var(--muted); }
 .md-hr { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
+
+/* 強調表示（`markdown.js` の `highlight()`）の色。span は前から生成していたが
+   スタイルが無く、画面上は全部同じ色だった（#213 A）。 */
+.hl-comment { color: #6b7a8f; font-style: italic; }
+.hl-str { color: #9ece6a; }
+.hl-num { color: #e0af68; }
+.hl-kw { color: #7aa2f7; }
 .md-p { margin: 6px 0; }
 .md-a { color: var(--accent); }
 /* 宛先バッジ（#210 B）。コンポーザの左に、話している人格の顔と名前を固定で置く。 */

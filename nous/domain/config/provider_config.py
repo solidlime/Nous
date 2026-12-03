@@ -47,6 +47,18 @@ REASONING_EFFORTS = frozenset({"low", "medium", "high", "max"})
 REASONING_BUDGETS: dict[str, int] = {"low": 2048, "medium": 4096, "high": 8192, "max": 16384}
 
 
+def _as_int(value: object) -> int:
+    """``usage`` の値をトークン数として読む。読めない値は 0。
+
+    金額を出すためだけにターンを落とさないための境界。provider の差し替えで
+    値の型が変わってもここで吸収する。
+    """
+    try:
+        return max(0, int(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 0
+
+
 class ProviderConfig(BaseModel):
     """LLMプロバイダ接続設定。"""
 
@@ -73,6 +85,29 @@ class ProviderConfig(BaseModel):
     tool_result_max_chars: int = Field(default=4000, description="ツール実行結果を表示・保持する最大文字数。")
     reasoning_enabled: bool = Field(default=False, description="推論（thinking）を有効にします。")
     reasoning_effort: str = Field(default="medium", description="推論の深さ（low / medium / high / max）。")
+    # 金額表示（#213 A）。1M トークンあたりの USD。0 は「未設定」——
+    # 0 円と「分からない」を取り違えると、無料に見える請求が発生する。
+    price_input_per_1m: float = Field(
+        default=0.0, ge=0.0, description="入力 1M トークンの単価（USD）。0 なら金額を出さない。"
+    )
+    price_output_per_1m: float = Field(
+        default=0.0, ge=0.0, description="出力 1M トークンの単価（USD）。0 なら金額を出さない。"
+    )
+
+    def estimate_cost(self, usage: dict | None) -> float | None:
+        """``usage`` から概算金額を出す。単価未設定なら ``None``（0 ではない）。"""
+        if not usage:
+            return None
+        if not self.price_input_per_1m and not self.price_output_per_1m:
+            return None
+        # provider によっては数値でない値や欠落が来る。金額表示のためにターンを落とさない。
+        prompt = _as_int(usage.get("prompt_tokens"))
+        completion = _as_int(usage.get("completion_tokens"))
+        return round(
+            prompt / 1_000_000 * self.price_input_per_1m
+            + completion / 1_000_000 * self.price_output_per_1m,
+            6,
+        )
 
     @field_validator("temperature")
     @classmethod
