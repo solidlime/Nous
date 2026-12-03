@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ def _require_admin(request: Request) -> JSONResponse | None:
             provided = f"Bearer {query_token}"
     if verify_bearer(provided, current.strip()):
         return None
-    return JSONResponse({"error": "Valid API key required"}, status_code=401)
+    return api_error(401, "Valid API key required")
 
 
 def _api_key_gate(request: Request, value: Any) -> JSONResponse | None:
@@ -74,10 +75,7 @@ def _api_key_gate(request: Request, value: Any) -> JSONResponse | None:
     if gate is not None:
         return gate
     if value and (not isinstance(value, str) or len(value) < _API_KEY_MIN_LENGTH):
-        return JSONResponse(
-            {"error": f"API key must be at least {_API_KEY_MIN_LENGTH} characters"},
-            status_code=400,
-        )
+        return api_error(400, f"API key must be at least {_API_KEY_MIN_LENGTH} characters")
     return None
 
 
@@ -92,7 +90,7 @@ def register_admin_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/settings", methods=["PUT"])
     async def update_settings(request: Request) -> JSONResponse:
@@ -100,15 +98,12 @@ def register_admin_routes(mcp) -> None:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
             logger.exception("update_settings: invalid JSON body")
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         category = body.get("category")
         key = body.get("key")
         value = body.get("value")
         if not category or not key:
-            return JSONResponse(
-                {"error": "Fields 'category' and 'key' are required"},
-                status_code=400,
-            )
+            return api_error(400, "Fields 'category' and 'key' are required")
         if category == "general" and key == "api_key":
             # Oracle Q9: empty effective key = first-boot bootstrap (no auth);
             # non-empty = old-key Bearer required to change or clear ("").
@@ -124,10 +119,7 @@ def register_admin_routes(mcp) -> None:
             current, _ = RuntimeConfigManager().get_effective_value("general", "api_key")
             current = current if isinstance(current, str) else ""
             if not current.strip():
-                return JSONResponse(
-                    {"error": "Set general.api_key before editing this category (read-only while unset)"},
-                    status_code=403,
-                )
+                return api_error(403, "Set general.api_key before editing this category (read-only while unset)")
             gate = _require_admin(request)
             if gate is not None:
                 logger.warning("update_settings: unauthenticated attempt on %s.%s", category, key)
@@ -151,14 +143,13 @@ def register_admin_routes(mcp) -> None:
             # UI は type=text で全て文字列を送る → RCM 側でフィールド型に coerce
             # できなければ検証エラーとして 400（oracle 審査 #2 — 従来は 500 落ち）。
             logger.warning("update_settings: invalid value for %s.%s: %s", category, key, exc)
-            return JSONResponse(
-                {"success": False, "error": f"Invalid value for {category}.{key}: {exc.title}"},
-                status_code=400,
+            return api_error(
+                400, f"Invalid value for {category}.{key}: {exc.title}", success=False
             )
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/settings/diagnostics", methods=["GET"])
     async def settings_diagnostics(request: Request) -> JSONResponse:  # noqa: ARG001
@@ -177,7 +168,7 @@ def register_admin_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/settings/status", methods=["GET"])
     async def settings_status(request: Request) -> JSONResponse:
@@ -193,6 +184,6 @@ def register_admin_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     # d6/d7: rebuild・import・export削除（参照は死にsections＋tests＋docsのみ、liveタブ未使用）

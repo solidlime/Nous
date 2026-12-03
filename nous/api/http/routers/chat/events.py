@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.responses import JSONResponse, StreamingResponse
 
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error
 from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.event_bus import (
     EVENT_BODY_STATE_CHANGED,
@@ -189,7 +190,7 @@ def register_events_routes(mcp) -> None:
         try:
             body: dict[str, Any] = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON"}, status_code=400)
+            return api_error(400, "Invalid JSON")
 
         # 2. Extract required fields
         session_id = body.get("session_id")
@@ -197,16 +198,16 @@ def register_events_routes(mcp) -> None:
         raw_events: list[dict[str, Any]] | None = body.get("events")
 
         if not persona or not isinstance(persona, str):
-            return JSONResponse({"error": "Missing or invalid 'persona'"}, status_code=400)
+            return api_error(400, "Missing or invalid 'persona'")
         if not session_id or not isinstance(session_id, str):
-            return JSONResponse({"error": "Missing or invalid 'session_id'"}, status_code=400)
+            return api_error(400, "Missing or invalid 'session_id'")
         if not isinstance(raw_events, list):
-            return JSONResponse({"error": "Missing or invalid 'events' (expected list)"}, status_code=400)
+            return api_error(400, "Missing or invalid 'events' (expected list)")
 
         # 2. Get AppContext for the persona（認証済みの呼び出しだけがここに来る）
         ctx = _safe_get_context(persona)
         if not ctx:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
 
         # 3. Ensure database schema exists (session_events table)
         db = ctx.connection.get_memory_db()

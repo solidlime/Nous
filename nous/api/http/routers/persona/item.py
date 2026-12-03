@@ -10,7 +10,7 @@ from nous.api.http.deps import (
     _resolve_persona_from_request,
     _safe_get_context,
 )
-from nous.api.http.routers._error_handlers import error_from_result
+from nous.api.http.errors import api_error, error_from_result
 from nous.domain.shared.result import Success
 
 # audit C2: appearance recomputation now lives in EquipmentService.recompute_appearance
@@ -36,7 +36,7 @@ def register_item_routes(mcp) -> None:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.equipment_service.search_items()
             if not isinstance(result, Success):
@@ -45,23 +45,23 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/items/{persona}", methods=["POST"])
     async def add_item(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         item_name = body.get("item_name")
         if not isinstance(body, dict):
-            return JSONResponse({"error": "Body must be a JSON object"}, status_code=400)
+            return api_error(400, "Body must be a JSON object")
         if not item_name:
-            return JSONResponse({"error": "Field 'item_name' is required"}, status_code=400)
+            return api_error(400, "Field 'item_name' is required")
         try:
             result = ctx.equipment_service.add_item(
                 item_name,
@@ -77,26 +77,26 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/items/{persona}/equip", methods=["POST"])
     async def equip_items(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         if not isinstance(body, dict) or not body:
-            return JSONResponse({"error": "Body must be a non-empty dict of {slot: item_name}"}, status_code=400)
+            return api_error(400, "Body must be a non-empty dict of {slot: item_name}")
         # auto_add stays True here for backward compatibility with existing
         # external HTTP clients (audit M9-b only flips the LLM-facing surfaces
         # — MCP tool + chat built-in tool — to False).
         auto_add = body.pop("auto_add", True)
         if not body:
-            return JSONResponse({"error": "No equipment slots provided"}, status_code=400)
+            return api_error(400, "No equipment slots provided")
         try:
             result = ctx.equipment_service.equip(body, auto_add)
             if not result.is_ok:
@@ -107,23 +107,23 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/items/{persona}/unequip", methods=["POST"])
     async def unequip_items(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         slots = body.get("slots", [])
         if isinstance(slots, str):
             slots = [slots]
         if not slots:
-            return JSONResponse({"error": "Field 'slots' is required"}, status_code=400)
+            return api_error(400, "Field 'slots' is required")
         try:
             result = ctx.equipment_service.unequip(slots)
             if not result.is_ok:
@@ -134,25 +134,25 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/items/{persona}/{item_name}", methods=["PUT"])
     async def update_item(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         item_name = request.path_params.get("item_name", "")
         if not item_name:
-            return JSONResponse({"error": "Item name is required"}, status_code=400)
+            return api_error(400, "Item name is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         allowed = {"category", "description", "quantity", "tags", "item_name"}
         updates = {k: v for k, v in body.items() if k in allowed}
         if not updates:
-            return JSONResponse({"error": "No valid fields to update"}, status_code=400)
+            return api_error(400, "No valid fields to update")
         try:
             result = ctx.equipment_service.update_item(item_name, **updates)
             if not result.is_ok:
@@ -161,17 +161,17 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/items/{persona}/{item_name}", methods=["DELETE"])
     async def delete_item(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         item_name = request.path_params.get("item_name", "")
         if not item_name:
-            return JSONResponse({"error": "Item name is required"}, status_code=400)
+            return api_error(400, "Item name is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.equipment_service.remove_item(item_name)
             if not result.is_ok:
@@ -180,4 +180,4 @@ def register_item_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _safe_get_context
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.metrics import registry
 
@@ -58,7 +59,7 @@ def register_metrics_routes(mcp) -> None:
         persona = request.path_params["persona"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         snap = registry.snapshot(persona)
         wiki = _event_counts(ctx, persona, "wiki.")
         tool_events = _event_counts(ctx, persona, "tool.")

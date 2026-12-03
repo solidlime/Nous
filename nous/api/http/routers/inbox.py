@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 # 例外は except 節で束縛されるので、try の中で import すると import 自体が
@@ -44,7 +45,7 @@ def register_inbox_routes(mcp) -> None:
             return JSONResponse({"threads": service.recent_threads(limit=_MAX_THREADS)})
         except Exception as exc:
             logger.exception("inbox_timeline failed: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/inbox", methods=["POST"])
     async def inbox_send(request: Request) -> JSONResponse:
@@ -57,28 +58,22 @@ def register_inbox_routes(mcp) -> None:
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         if not isinstance(body, dict):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
 
         sender = str(body.get("sender_id") or "").strip()
         recipients = body.get("recipient_ids") or []
         kind = str(body.get("kind") or "consult")
         payload = body.get("body") or {}
         if not sender or not isinstance(recipients, list) or not recipients:
-            return JSONResponse(
-                {"error": "sender_id と recipient_ids（1件以上）が必要"},
-                status_code=400,
-            )
+            return api_error(400, "sender_id と recipient_ids（1件以上）が必要")
         if not isinstance(payload, dict):
-            return JSONResponse({"error": "body はオブジェクト"}, status_code=400)
+            return api_error(400, "body はオブジェクト")
         if kind == "task":
             # task の受け皿（開発ワーカーの起動）は S6-4。今は誰も起こさず TTL も無いので、
             # 黙って永久 pending の dead letter を作らずに入口で断る（REVIEW 指摘 #8）。
-            return JSONResponse(
-                {"error": "task はまだ受け取れない（S6-4 で開発ワーカーが受ける）。consult を使う"},
-                status_code=400,
-            )
+            return api_error(400, "task はまだ受け取れない（S6-4 で開発ワーカーが受ける）。consult を使う")
 
         try:
             from nous.services.inbox import InboxService
@@ -98,10 +93,10 @@ def register_inbox_routes(mcp) -> None:
             return JSONResponse({"message_ids": ids}, status_code=201)
         except InboxRejected as exc:
             # 連鎖の上限や宛先超過は「送れないのが正しい」。409 で理由を返す。
-            return JSONResponse({"error": str(exc)}, status_code=409)
+            return api_error(409, str(exc))
         except Exception as exc:
             logger.exception("inbox_send failed: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/inbox/pending", methods=["GET"])
     async def inbox_pending(request: Request) -> JSONResponse:
@@ -112,7 +107,7 @@ def register_inbox_routes(mcp) -> None:
         """
         recipient = request.query_params.get("recipient_id")
         if not recipient:
-            return JSONResponse({"error": "recipient_id が必要"}, status_code=400)
+            return api_error(400, "recipient_id が必要")
         try:
             from nous.services.inbox import InboxService
             from nous.services.orchestrator import get_ledger
@@ -120,4 +115,4 @@ def register_inbox_routes(mcp) -> None:
             return JSONResponse({"messages": InboxService(get_ledger()).peek(recipient)})
         except Exception as exc:
             logger.exception("inbox_pending failed: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")

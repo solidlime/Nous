@@ -125,7 +125,7 @@ async function handleSlashCommand(toolName, toolInput) {
             : resp.updated
               ? "更新: " + resp.updated
               : "実行完了")
-        : '<i data-lucide="x"></i> ' + (resp.message || resp.error || "エラー");
+        : '<i data-lucide="x"></i> ' + (resp.message || N.Core.errText(resp) || "エラー");
     appendChatMessage(
       "assistant",
       resultMsg,

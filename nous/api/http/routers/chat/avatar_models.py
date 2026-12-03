@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse, Response
 
 from nous.api.http.deps import _PERSONA_PATTERN
+from nous.api.http.errors import api_error
 from nous.api.http.routers.chat.chat_stream import _resolve_request
 from nous.config.settings import get_settings
 from nous.infrastructure.logging.structured import get_logger
@@ -125,7 +126,7 @@ async def list_avatar_models(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/avatar/models — list uploaded VRM models."""
     persona, ctx = _resolve_request(request)
     if not ctx or not _PERSONA_PATTERN.match(persona):
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse(_do_list_models(persona))
 
 
@@ -139,7 +140,7 @@ async def serve_avatar_model(request: Request) -> Response:
 
     persona, ctx = _resolve_request(request)
     if not ctx or not _PERSONA_PATTERN.match(persona):
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     name = request.query_params.get("name", "")
     resolved = _do_resolve_model(persona, name)
@@ -148,14 +149,14 @@ async def serve_avatar_model(request: Request) -> Response:
         logger.warning("avatar model %r not found for persona=%s; serving sample.vrm", name, persona)
         path = _sample_model_path()
         if not path.is_file():
-            return JSONResponse({"error": "No model available"}, status_code=404)
+            return api_error(404, "No model available")
         return FileResponse(str(path), media_type="model/gltf-binary", filename="sample.vrm")
     if resolved is None:
         # name 未指定 → 既定モデル解決順（herta.vrm → アップロード済み → sample.vrm）
         default = _do_resolve_default_model(persona, warn=True)
         path = Path(default["file_path"])
         if not path.is_file():
-            return JSONResponse({"error": "No model available"}, status_code=404)
+            return api_error(404, "No model available")
         return FileResponse(str(path), media_type="model/gltf-binary", filename=default["filename"])
     return FileResponse(resolved["file_path"], media_type="model/gltf-binary", filename=resolved["filename"])
 
@@ -166,26 +167,26 @@ async def upload_avatar_model(request: Request) -> JSONResponse:
 
     persona, ctx = _resolve_request(request)
     if not ctx or not _PERSONA_PATTERN.match(persona):
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     form = await request.form()
     upload = form.get("file")
     if not isinstance(upload, UploadFile) or not upload:
-        return JSONResponse({"error": "file field required"}, status_code=400)
+        return api_error(400, "file field required")
 
     filename = upload.filename or ""
     if not filename.lower().endswith(".vrm"):
-        return JSONResponse({"error": "only .vrm files are accepted"}, status_code=400)
+        return api_error(400, "only .vrm files are accepted")
 
     file_bytes = await upload.read()
     if len(file_bytes) > _MAX_VRM_BYTES:
-        return JSONResponse({"error": "file too large (max 100MB)"}, status_code=413)
+        return api_error(413, "file too large (max 100MB)")
 
     try:
         result = await _do_save_model(persona, filename, file_bytes)
     except ValueError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+        return api_error(400, str(e))
     except OSError:
         logger.exception("upload_avatar_model: write failed for persona=%s", persona)
-        return JSONResponse({"error": "Failed to save model"}, status_code=500)
+        return api_error(500, "Failed to save model")
     return JSONResponse(result)

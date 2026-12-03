@@ -12,7 +12,7 @@ from nous.api.http.deps import (
     _resolve_persona_from_request,
     _safe_get_context,
 )
-from nous.api.http.routers._error_handlers import error_from_result
+from nous.api.http.errors import api_error, error_from_result
 from nous.domain.search.engine import SearchQuery, final_rank_key
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
@@ -270,12 +270,10 @@ def register_search_routes(mcp) -> None:
         try:
             limit = int(request.query_params.get("limit", "20"))
         except ValueError:
-            return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+            return api_error(400, "limit must be an integer")
         if limit < 1:
             # 上限超過は黙って 100 にクランプするが、0/負は弾く（#89）
-            return JSONResponse(
-                {"error": "limit must be a positive integer (larger values are clamped to 100)"}, status_code=400
-            )
+            return api_error(400, "limit must be a positive integer (larger values are clamped to 100)")
         limit = min(limit, 100)
         mode = request.query_params.get("mode", "hybrid")
         date_range = request.query_params.get("date_range")
@@ -286,10 +284,10 @@ def register_search_routes(mcp) -> None:
 
         project = normalize_project_slug(request.query_params.get("project"))
         if not q:
-            return JSONResponse({"error": "Query parameter 'q' is required"}, status_code=400)
+            return api_error(400, "Query parameter 'q' is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             _t0 = time.perf_counter()
             from nous.api.mcp._tools_memory import MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT
@@ -413,7 +411,7 @@ def register_search_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     # d2: GET /api/emotions/{persona} 削除（直叩き廃止。dashboard集約はcontext/statsで代替）
     # 参照は死にanalytics.py＋tests＋scripts＋docsのみ。liveタブ未使用。
@@ -423,13 +421,13 @@ def register_search_routes(mcp) -> None:
         try:
             limit = int(request.query_params.get("limit", "200"))
         except ValueError:
-            return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+            return api_error(400, "limit must be an integer")
         if not 1 <= limit <= 1000:
             # 兄弟ルートと同じ上限。超過は 500 ではなく 400（#89 review）
-            return JSONResponse({"error": "limit must be between 1 and 1000"}, status_code=400)
+            return api_error(400, "limit must be between 1 and 1000")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.memory_repo.find_recent(limit=limit)
             if not isinstance(result, Success):
@@ -497,4 +495,4 @@ def register_search_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")

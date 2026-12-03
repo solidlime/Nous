@@ -5,9 +5,8 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from starlette.responses import JSONResponse
-
 from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error, api_result
 from nous.application.chat.service import get_turn_hub
 from nous.application.use_cases import AppContextRegistry
 from nous.config.settings import get_settings
@@ -17,6 +16,7 @@ from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
     from starlette.requests import Request
+    from starlette.responses import JSONResponse
 
 logger = get_logger(__name__)
 
@@ -70,17 +70,14 @@ async def create_persona(request: Request) -> JSONResponse:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("create_persona: invalid JSON body")
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     persona_name = (body.get("name") or "").strip()
     if not persona_name:
-        return JSONResponse({"error": "Field 'name' is required"}, status_code=400)
+        return api_error(400, "Field 'name' is required")
     if not _PERSONA_PATTERN.match(persona_name):
-        return JSONResponse(
-            {"error": "ペルソナ名には英数字・ハイフン・アンダースコアのみ使用できます"},
-            status_code=400,
-        )
+        return api_error(400, "ペルソナ名には英数字・ハイフン・アンダースコアのみ使用できます")
     result = await _do_create_persona(persona_name)
-    return JSONResponse(result, status_code=result.pop("status_code", 500))
+    return api_result(result)
 
 
 async def _do_delete_persona(persona: str) -> dict:
@@ -117,7 +114,7 @@ async def delete_persona(request: Request) -> JSONResponse:
     """DELETE /api/personas/{persona} — delete a persona."""
     persona = _resolve_persona_from_request(request)
     result = await _do_delete_persona(persona)
-    return JSONResponse(result, status_code=result.pop("status_code", 500))
+    return api_result(result)
 
 
 async def _do_update_persona_profile(persona: str, ctx, body: dict) -> dict:
@@ -145,18 +142,16 @@ async def update_persona_profile(request: Request) -> JSONResponse:
     persona = _resolve_persona_from_request(request)
     ctx = _safe_get_context(persona)
     if ctx is None:
-        return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+        return api_error(404, f"Persona '{persona}' not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("update_persona_profile: invalid JSON body")
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     try:
         result = await _do_update_persona_profile(persona, ctx, body)
-        if "error" in result:
-            return JSONResponse(result, status_code=400)
-        return JSONResponse(result)
+        return api_result(result, default_status=400)
     # 最終防衛線
     except Exception as exc:
         logger.exception("Unexpected error: %s", exc)
-        return JSONResponse({"error": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")

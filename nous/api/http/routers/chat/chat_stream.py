@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse, StreamingResponse
 
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error
 from nous.config.settings import get_settings
 from nous.domain.config.chat_config import ChatConfigFileRepository
 from nous.infrastructure.logging.structured import get_logger
@@ -75,13 +76,13 @@ async def chat_endpoint(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("chat_endpoint: invalid JSON body")
-        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+        return api_error(400, "Invalid JSON")
 
     user_message = (body.get("message") or "").strip()
     session_id = (body.get("session_id") or "main").strip()
@@ -90,7 +91,7 @@ async def chat_endpoint(request: Request) -> JSONResponse:
     images: list[dict] = _images_raw if isinstance(_images_raw, list) else []
 
     if not user_message:
-        return JSONResponse({"detail": "message is required"}, status_code=400)
+        return api_error(400, "message is required")
 
     try:
         from nous.api.http.routers.media.tts import kickoff_caption_task
@@ -109,7 +110,7 @@ async def chat_endpoint(request: Request) -> JSONResponse:
     try:
         turn_id = await service.chat_turn(ctx, config, user_message, session_id, debug=debug_mode, images=images)
     except TurnBusyError:
-        return JSONResponse({"detail": "turn already running"}, status_code=409)
+        return api_error(409, "turn already running")
     return JSONResponse({"turn_id": turn_id}, status_code=202)
 
 
@@ -215,7 +216,7 @@ async def chat_events_epoch(request: Request) -> JSONResponse:
 
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse({"epoch": get_turn_hub().epoch})
 
 
@@ -227,18 +228,20 @@ async def chat_approval(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
-        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+        return api_error(400, "Invalid JSON")
 
     from nous.application.chat.service import get_turn_hub
 
     approval_id = str(body.get("approval_id") or "")
     decision = str(body.get("decision") or "deny")
     resolved = get_turn_hub().resolve_approval(persona, approval_id, decision)
-    return JSONResponse({"resolved": resolved}, status_code=200 if resolved else 404)
+    if not resolved:
+        return api_error(404, "approval not found or already decided", resolved=False)
+    return JSONResponse({"resolved": True})
 
 
 async def chat_dialog(request: Request) -> JSONResponse:
@@ -249,15 +252,15 @@ async def chat_dialog(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
-        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+        return api_error(400, "Invalid JSON")
 
     req_id = str(body.get("id") or "")
     if not req_id:
-        return JSONResponse({"detail": "id is required"}, status_code=400)
+        return api_error(400, "id is required")
 
     from nous.application.chat.pi_rpc_bridge import DialogResponse, get_bridge
 
@@ -268,7 +271,9 @@ async def chat_dialog(request: Request) -> JSONResponse:
     else:
         response = DialogResponse(value=body.get("value"))
     resolved = await get_bridge().submit_dialog(persona, req_id, response)
-    return JSONResponse({"resolved": resolved}, status_code=200 if resolved else 404)
+    if not resolved:
+        return api_error(404, "dialog not found or already answered", resolved=False)
+    return JSONResponse({"resolved": True})
 
 
 async def _interrupt(request: Request, command: str) -> JSONResponse:
@@ -279,15 +284,15 @@ async def _interrupt(request: Request, command: str) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"detail": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
-        return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+        return api_error(400, "Invalid JSON")
 
     message = str(body.get("message") or "").strip()
     if not message:
-        return JSONResponse({"detail": "message is required"}, status_code=400)
+        return api_error(400, "message is required")
 
     from nous.application.chat.pi_rpc_bridge import SessionNotRunningError, get_bridge
 
@@ -295,7 +300,7 @@ async def _interrupt(request: Request, command: str) -> JSONResponse:
     try:
         result = await (bridge.steer(persona, message) if command == "steer" else bridge.follow_up(persona, message))
     except SessionNotRunningError:
-        return JSONResponse({"detail": "no running turn"}, status_code=409)
+        return api_error(409, "no running turn")
     return JSONResponse(result, status_code=202)
 
 

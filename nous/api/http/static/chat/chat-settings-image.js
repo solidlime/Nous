@@ -42,7 +42,8 @@ function testImageGen() {
   })
   .then(function(r) { return r.json(); })
   .then(function(d) {
-    if (d.error) { status.textContent = '\ud83d\udd34 ' + d.error; status.style.color = 'var(--accent-red)'; return; }
+    var errText = N.Core.errText(d);
+    if (errText) { status.textContent = '🔴 ' + errText; status.style.color = 'var(--accent-red)'; return; }
     status.textContent = '\u2705 \u751f\u6210\u5b8c\u4e86 (' + (d.images ? d.images.length : 0) + '\u679a)';
     status.style.color = 'var(--accent-green)';
     if (d.images && d.images.length && d.images[0].base64 && result) {
@@ -74,7 +75,7 @@ function checkComfyUIHealth() {
         status.textContent = '🟢 接続OK';
         status.style.color = 'var(--accent-green)';
       } else {
-        status.textContent = '🔴 ' + (d.error || '接続失敗');
+        status.textContent = '🔴 ' + (d.message || N.Core.errText(d) || '接続失敗');
         status.style.color = 'var(--accent-red)';
       }
     })

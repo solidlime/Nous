@@ -14,7 +14,7 @@ from nous.api.http.deps import (
     _resolve_persona_from_request,
     _safe_get_context,
 )
-from nous.api.http.routers._error_handlers import error_from_result
+from nous.api.http.errors import api_error, error_from_result
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
 
@@ -59,15 +59,15 @@ def register_memory_routes(mcp) -> None:
         try:
             page = int(request.query_params.get("page", "1"))
             if page < 1 or page > 10000:
-                return JSONResponse({"error": "page must be between 1 and 10000"}, status_code=400)
+                return api_error(400, "page must be between 1 and 10000")
         except ValueError:
-            return JSONResponse({"error": "page must be an integer"}, status_code=400)
+            return api_error(400, "page must be an integer")
         try:
             per_page = int(request.query_params.get("per_page", "20"))
             if per_page < 1 or per_page > 1000:
-                return JSONResponse({"error": "per_page must be between 1 and 1000"}, status_code=400)
+                return api_error(400, "per_page must be between 1 and 1000")
         except ValueError:
-            return JSONResponse({"error": "per_page must be an integer"}, status_code=400)
+            return api_error(400, "per_page must be an integer")
         tag = request.query_params.get("tag") or None
         q = request.query_params.get("q") or None
         sort_order = request.query_params.get("sort", "desc")
@@ -76,12 +76,12 @@ def register_memory_routes(mcp) -> None:
             try:
                 limit = int(request.query_params.get("per_page", "10"))
                 if limit < 1 or limit > 1000:
-                    return JSONResponse({"error": "per_page must be between 1 and 1000"}, status_code=400)
+                    return api_error(400, "per_page must be between 1 and 1000")
             except ValueError:
-                return JSONResponse({"error": "per_page must be an integer"}, status_code=400)
+                return api_error(400, "per_page must be an integer")
             ctx = _safe_get_context(persona)
             if ctx is None:
-                return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+                return api_error(404, f"Persona '{persona}' not found")
             result = ctx.memory_service.get_recent(limit=limit)
             if not isinstance(result, Success):
                 return error_from_result(result)
@@ -94,7 +94,7 @@ def register_memory_routes(mcp) -> None:
             )
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.memory_repo.find_with_pagination(
                 page=page,
@@ -120,7 +120,7 @@ def register_memory_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     # d1: GET /api/strengths/{persona} 削除（直叩き廃止。dashboard集約data.strengthsは残す）
     # 参照は死にanalytics.py＋tests＋docsのみ。liveタブ（dashboard.py）は未使用。
@@ -130,21 +130,21 @@ def register_memory_routes(mcp) -> None:
         try:
             limit = int(request.query_params.get("limit", "50"))
             if limit < 1 or limit > 1000:
-                return JSONResponse({"error": "limit must be between 1 and 1000"}, status_code=400)
+                return api_error(400, "limit must be between 1 and 1000")
         except ValueError:
-            return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+            return api_error(400, "limit must be an integer")
         try:
             offset = int(request.query_params.get("offset", "0"))
             if offset < 0:
-                return JSONResponse({"error": "offset must be non-negative"}, status_code=400)
+                return api_error(400, "offset must be non-negative")
         except ValueError:
-            return JSONResponse({"error": "offset must be an integer"}, status_code=400)
+            return api_error(400, "offset must be an integer")
         tag = request.query_params.get("tag") or None
         q = request.query_params.get("query") or None
         sort_order = request.query_params.get("sort_order", "desc")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             page = offset // limit + 1
             result = ctx.memory_repo.find_with_pagination(
@@ -169,42 +169,42 @@ def register_memory_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/memories/{persona}/{key}", methods=["GET"])
     async def get_memory(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         key = request.path_params.get("key", "")
         if not key:
-            return JSONResponse({"error": "Memory key is required"}, status_code=400)
+            return api_error(400, "Memory key is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.memory_service.get_memory(key)
             if not isinstance(result, Success):
-                return JSONResponse({"error": str(result.error)}, status_code=404)
+                return api_error(404, str(result.error))
             return JSONResponse({"persona": persona, "memory": _memory_to_dict(result.value)})
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/memories/{persona}", methods=["POST"])
     async def create_memory(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             raw = await request.json()
         except (ValueError, TypeError):  # 不正 JSON・不正 UTF-8（#89）
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         try:
             body = CreateMemoryRequest(**raw)
         except (ValueError, TypeError) as exc:  # list/str の JSON は TypeError（#89）
             logger.exception("Validation error: %s", exc)
-            return JSONResponse({"error": "Validation error"}, status_code=422)
+            return api_error(422, "Validation error")
         try:
             result = await ctx.memory_service.create_memory(
                 content=body.content,
@@ -248,26 +248,26 @@ def register_memory_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/memories/{persona}/{key}", methods=["PUT"])
     async def update_memory(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         key = request.path_params.get("key", "")
         if not key:
-            return JSONResponse({"error": "Memory key is required"}, status_code=400)
+            return api_error(400, "Memory key is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             raw = await request.json()
         except (ValueError, TypeError):  # 不正 JSON・不正 UTF-8（#89）
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         try:
             body = UpdateMemoryRequest(**raw)
         except (ValueError, TypeError) as exc:  # list/str の JSON は TypeError（#89 review）
             logger.exception("Validation error: %s", exc)
-            return JSONResponse({"error": "Validation error"}, status_code=422)
+            return api_error(422, "Validation error")
         try:
             updates = body.model_dump(exclude_none=True)
             if updates.pop("resolved", False):
@@ -281,10 +281,10 @@ def register_memory_routes(mcp) -> None:
 
                 target = ctx.memory_service.get_memory(key)
                 if not isinstance(target, Success):
-                    return JSONResponse({"error": "Memory not found"}, status_code=404)
+                    return api_error(404, "Memory not found")
                 question = question_key_of(target.value)
                 if not is_open_question(target.value):
-                    return JSONResponse({"error": "Not an open question"}, status_code=409)
+                    return api_error(409, "Not an open question")
                 closed = (
                     await close_open_questions(ctx, persona, question)
                     if question
@@ -292,10 +292,10 @@ def register_memory_routes(mcp) -> None:
                 )
                 return JSONResponse({"status": "ok", "resolved": key, "closed": closed})
             if not updates:
-                return JSONResponse({"error": "No valid fields to update"}, status_code=400)
+                return api_error(400, "No valid fields to update")
             result = ctx.memory_service.update_memory(key, **updates)
             if not isinstance(result, Success):
-                return JSONResponse({"error": str(result.error)}, status_code=404)
+                return api_error(404, str(result.error))
             mem = result.value
             if "content" in updates and ctx.vector_store is not None:
                 with contextlib.suppress(Exception):
@@ -310,21 +310,21 @@ def register_memory_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/memories/{persona}/{key}", methods=["DELETE"])
     async def delete_memory(request: Request) -> JSONResponse:
         persona = _resolve_persona_from_request(request)
         key = request.path_params.get("key", "")
         if not key:
-            return JSONResponse({"error": "Memory key is required"}, status_code=400)
+            return api_error(400, "Memory key is required")
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             result = ctx.memory_service.delete_memory(key)
             if not isinstance(result, Success):
-                return JSONResponse({"error": str(result.error)}, status_code=404)
+                return api_error(404, str(result.error))
             if ctx.vector_store is not None:
                 with contextlib.suppress(Exception):
                     await ctx.vector_store.delete(persona, key)
@@ -335,7 +335,7 @@ def register_memory_routes(mcp) -> None:
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/memory/wiring/stream", methods=["GET"])
     async def wiring_stream(request: Request) -> StreamingResponse:

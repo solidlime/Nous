@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import error_body
+
 if TYPE_CHECKING:
     from starlette.requests import Request
 
@@ -35,8 +37,10 @@ def envelope_ok(data: Any) -> dict[str, Any]:
 
 
 def envelope_error(code: str, message: str, status_code: int) -> JSONResponse:
-    """Failure envelope with a machine-readable code."""
-    return JSONResponse(
-        {"ok": False, "data": None, "error": {"code": code, "message": message}},
-        status_code=status_code,
-    )
+    """Failure envelope with a machine-readable code.
+
+    Same body as ``nous.api.http.errors.api_error`` — one shape for every HTTP
+    error (kanban #218). ``code`` is explicit here because the caller knows a
+    more specific one than the status→code default.
+    """
+    return JSONResponse(error_body(status_code, message, code), status_code=status_code)

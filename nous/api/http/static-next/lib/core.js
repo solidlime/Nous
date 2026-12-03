@@ -39,6 +39,15 @@ export function apiToken() {
   }
 }
 
+/* エラー本文から人が読む文字列を取り出す。本文の形は1つ（kanban #218）:
+   {error:{code,message}, detail:"..."}。detail は v5 までの互換ミラー。 */
+function errText(body) {
+  if (!body) return "";
+  const e = body.error;
+  if (e && typeof e === "object") return e.message || "";
+  return e || body.detail || "";
+}
+
 async function api(path, init) {
   try {
     const token = apiToken();
@@ -53,7 +62,7 @@ async function api(path, init) {
     });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
-    if (!res.ok) return { ok: false, status: res.status, error: data?.detail || data?.error || res.statusText };
+    if (!res.ok) return { ok: false, status: res.status, error: errText(data) || res.statusText };
     return { ok: true, data };
   } catch (err) {
     return { ok: false, status: 0, error: err.message };
@@ -79,7 +88,7 @@ export async function upload(path, file, field = "file") {
     });
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
-    if (!res.ok) return { ok: false, status: res.status, error: data?.detail || data?.error || res.statusText };
+    if (!res.ok) return { ok: false, status: res.status, error: errText(data) || res.statusText };
     return { ok: true, data };
   } catch (err) {
     return { ok: false, status: 0, error: err.message };

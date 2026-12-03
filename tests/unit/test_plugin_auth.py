@@ -101,7 +101,7 @@ class TestPluginAuthDisabled:
             resp = client.post("/api/events/ingest", json=_valid_body())
         assert resp.status_code == 403
         body = resp.json()
-        assert "disabled" in body.get("error", "").lower()
+        assert "disabled" in body.get("error", {}).get("message", "").lower()
 
 
 class TestPluginAuthEnabledNoKey:
@@ -123,7 +123,7 @@ class TestPluginAuthEnabledNoKey:
             resp = client.post("/api/events/ingest", json=_valid_body())
         assert resp.status_code == 500
         body = resp.json()
-        assert "misconfigured" in body.get("error", "").lower()
+        assert "misconfigured" in body.get("error", {}).get("message", "").lower()
 
 
 class TestPluginAuthValidKey:
@@ -152,14 +152,14 @@ class TestPluginAuthValidKey:
         resp = self._do_request()
         assert resp.status_code == 401
         body = resp.json()
-        assert "authorization" in body.get("error", "").lower()
+        assert "authorization" in body.get("error", {}).get("message", "").lower()
 
     def test_wrong_key_returns_401(self):
         """Wrong Bearer token → 401."""
         resp = self._do_request(headers={"Authorization": "Bearer wrong-key"})
         assert resp.status_code == 401
         body = resp.json()
-        assert "invalid" in body.get("error", "").lower()
+        assert "invalid" in body.get("error", {}).get("message", "").lower()
 
     def test_correct_key_returns_200(self):
         """Valid Bearer token → 200 (if persona context exists)."""
@@ -239,7 +239,7 @@ class TestSelfAuthRoutesUnderStrictMode:
         client, settings = self._client(monkeypatch)
         resp = self._post(client, settings, {"Authorization": f"Bearer {self.GENERAL_KEY}"})
         assert resp.status_code == 401
-        assert "invalid" in resp.json().get("error", "").lower()
+        assert "invalid" in resp.json().get("error", {}).get("message", "").lower()
 
     def test_missing_key_still_401(self, monkeypatch):
         client, settings = self._client(monkeypatch)

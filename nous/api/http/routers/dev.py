@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _resolve_persona_from_request
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -64,19 +65,19 @@ async def dev_projects(request: Request) -> JSONResponse:
     try:
         worker = _worker()
     except ImportError:
-        return JSONResponse({"detail": "dev worker unavailable"}, status_code=503)
+        return api_error(503, "dev worker unavailable")
     try:
         if name:
             return JSONResponse(worker.init_project(name), status_code=201)
         return JSONResponse({"projects": worker.list_projects()})
     except worker.GitFailed as exc:
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return api_error(400, str(exc))
     except ValueError as exc:
         # project 名の検査（_project）は ValueError。GitFailed だけ捕まえると 500 になる。
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return api_error(400, str(exc))
     except Exception as exc:
         logger.exception("dev_projects failed: %s", exc)
-        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")
 
 
 def register_dev_routes(mcp) -> None:
@@ -88,31 +89,31 @@ def register_dev_routes(mcp) -> None:
         """
         body = await _body(request)
         if body is None:
-            return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+            return api_error(400, "Invalid JSON")
         persona = str(body.get("persona") or "").strip() or _resolve_persona_from_request(request)
         project = str(body.get("project") or "").strip()
         instruction = str(body.get("instruction") or "").strip()
         if not project:
-            return JSONResponse({"detail": "project is required"}, status_code=400)
+            return api_error(400, "project is required")
         if not instruction:
-            return JSONResponse({"detail": "instruction is required"}, status_code=400)
+            return api_error(400, "instruction is required")
 
         try:
             worker = _worker()
         except ImportError:
-            return JSONResponse({"detail": "dev worker unavailable"}, status_code=503)
+            return api_error(503, "dev worker unavailable")
         try:
             return JSONResponse(worker.start_task(persona, project, instruction), status_code=202)
         except worker.WorkerBusy:
-            return JSONResponse({"detail": "worker busy"}, status_code=409)
+            return api_error(409, "worker busy")
         except ValueError as exc:
             # project 名の検査（_project）は ValueError。start_task はこれを投げる。
-            return JSONResponse({"detail": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
         except worker.GitFailed as exc:
-            return JSONResponse({"detail": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
         except Exception as exc:
             logger.exception("dev_task failed: %s", exc)
-            return JSONResponse({"detail": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     mcp.custom_route("/api/dev/projects", methods=["GET", "POST"])(dev_projects)
 
@@ -125,7 +126,7 @@ def register_dev_routes(mcp) -> None:
             return JSONResponse({"approvals": rows})
         except Exception as exc:
             logger.exception("dev_approvals failed: %s", exc)
-            return JSONResponse({"detail": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/dev/approvals/{approval_id}/decide", methods=["POST"])
     async def dev_decide(request: Request) -> JSONResponse:
@@ -135,23 +136,23 @@ def register_dev_routes(mcp) -> None:
         approval_id = str(request.path_params.get("approval_id") or "")
         body = await _body(request)
         if body is None:
-            return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+            return api_error(400, "Invalid JSON")
         decision = str(body.get("decision") or "deny")
         reviewer = str(body.get("reviewer") or "").strip() or _resolve_persona_from_request(request)
 
         try:
             row = _service().decide(approval_id, decision, reviewer)
         except ApprovalNotFound:
-            return JSONResponse({"detail": "approval not found"}, status_code=404)
+            return api_error(404, "approval not found")
         except AlreadyDecided:
-            return JSONResponse({"detail": "already decided"}, status_code=409)
+            return api_error(409, "already decided")
         except Expired:
-            return JSONResponse({"detail": "expired"}, status_code=410)
+            return api_error(410, "expired")
         except ValueError as exc:
-            return JSONResponse({"detail": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
         except Exception as exc:
             logger.exception("dev_decide failed: %s", exc)
-            return JSONResponse({"detail": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
         return JSONResponse({"approval_id": row["approval_id"], "status": row["status"]})
 
     @mcp.custom_route("/api/dev/approvals/{approval_id}/merge", methods=["POST"])
@@ -166,36 +167,36 @@ def register_dev_routes(mcp) -> None:
         approval_id = str(request.path_params.get("approval_id") or "")
         body = await _body(request)
         if body is None:
-            return JSONResponse({"detail": "Invalid JSON"}, status_code=400)
+            return api_error(400, "Invalid JSON")
         diff_hash = str(body.get("diff_hash") or "").strip()
         if not diff_hash:
-            return JSONResponse({"detail": "diff_hash is required"}, status_code=400)
+            return api_error(400, "diff_hash is required")
 
         service = _service()
         try:
             approval = service.claim_for_merge(approval_id, diff_hash)
         except ApprovalNotFound:
-            return JSONResponse({"detail": "approval not found"}, status_code=404)
+            return api_error(404, "approval not found")
         except NotApproved:
-            return JSONResponse({"detail": "not approved"}, status_code=409)
+            return api_error(409, "not approved")
         except HashMismatch:
-            return JSONResponse({"detail": "diff hash mismatch"}, status_code=409)
+            return api_error(409, "diff hash mismatch")
 
         try:
             worker = _worker()
         except ImportError:
-            return JSONResponse({"detail": "dev worker unavailable"}, status_code=503)
+            return api_error(503, "dev worker unavailable")
         try:
             result = worker.merge(approval, diff_hash)
         except worker.VerificationFailed as exc:
             # 検証が落ちた行は承認済みのまま残す（人間が直して着地し直せる）。
-            return JSONResponse({"detail": "verification failed", "reason": str(exc)[:500]}, status_code=422)
+            return api_error(422, "verification failed", reason=str(exc)[:500])
         except worker.GitFailed as exc:
             # D3: base が動いた / tree が承認時と違う。rebase せず人間に返す（409）。
-            return JSONResponse({"detail": str(exc)[:500]}, status_code=409)
+            return api_error(409, str(exc)[:500])
         except Exception as exc:
             logger.exception("dev_merge failed: %s", exc)
-            return JSONResponse({"detail": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
         try:
             service.mark_merged(approval_id)

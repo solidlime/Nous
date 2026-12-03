@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, NamedTuple
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
 from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error, error_body
 from nous.api.http.routers.media.tts_audio import (
     _concat_wav,
     _do_delete_tts_cache,
@@ -458,11 +459,11 @@ async def _do_synthesize_tts(persona: str, ctx, body: dict) -> tuple[dict, int]:
 
     engine_error = await _ensure_voice_engine_ready(engine)
     if engine_error:
-        return {"ok": False, "error": engine_error}, 503
+        return error_body(503, engine_error), 503
 
     text = _body_text_required(body, "text")
     if not text:
-        return {"ok": False, "error": "text is required"}, 400
+        return error_body(400, "text is required"), 400
 
     # Optional voice override (body > chat_config.voice_model > global)
     voice_override = _body_str(body, "voice") or (chat_config.voice_model or None)
@@ -513,7 +514,7 @@ async def _do_synthesize_tts(persona: str, ctx, body: dict) -> tuple[dict, int]:
         )
     except Exception:
         logger.warning("TTS synthesis failed for persona '%s'", persona, exc_info=True)
-        return {"ok": False, "error": "Voice synthesis failed"}, 500
+        return error_body(500, "Voice synthesis failed"), 500
     new_cache_path.write_bytes(audio_bytes)
     logger.debug("TTS cache MISS: %s", new_cache_path)
     return _tts_audio_payload(audio_bytes, audio_url, emotion, caption), 200
@@ -555,11 +556,11 @@ async def _do_stream_tts(persona: str, ctx, body: dict) -> Response:
 
     engine_error = await _ensure_voice_engine_ready(engine)
     if engine_error:
-        return JSONResponse({"ok": False, "error": engine_error}, status_code=503)
+        return api_error(503, engine_error)
 
     text = _body_text_required(body, "text")
     if not text:
-        return JSONResponse({"ok": False, "error": "text is required"}, status_code=400)
+        return api_error(400, "text is required")
 
     # Optional voice override (body > chat_config.voice_model > global)
     voice_override = _body_str(body, "voice") or (chat_config.voice_model or None)
@@ -628,7 +629,7 @@ async def _do_tts_health(persona: str, ctx) -> dict:
     except Exception:
         models = None
     if models is None:
-        return {"ok": True, "connected": False, "url": base_url, "error": "Connection check failed"}
+        return {"ok": True, "connected": False, "url": base_url, "message": "Connection check failed"}
     return {"ok": True, "connected": True, "url": base_url, "models": models}
 
 
@@ -639,7 +640,7 @@ def register_tts_routes(mcp) -> None:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if not ctx:
-            return JSONResponse({"ok": False, "error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         payload, status = await _do_synthesize_tts(persona, ctx, await _parse_json_body(request))
         return JSONResponse(payload, status_code=status)
 
@@ -649,7 +650,7 @@ def register_tts_routes(mcp) -> None:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if not ctx:
-            return JSONResponse({"ok": False, "error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         return await _do_stream_tts(persona, ctx, await _parse_json_body(request))
 
     # d4: GET /api/tts/{persona}/voices 削除（内部使用ゼロ。docs言及のみ）
@@ -661,7 +662,7 @@ def register_tts_routes(mcp) -> None:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if not ctx:
-            return JSONResponse({"ok": True, "connected": False, "error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found", connected=False)
         return JSONResponse(await _do_tts_health(persona, ctx))
 
     @mcp.custom_route("/api/tts/{persona}/cache/{filename}", methods=["GET"])
@@ -669,13 +670,13 @@ def register_tts_routes(mcp) -> None:
         """GET /api/tts/{persona}/cache/{filename} — serve cached TTS audio."""
         persona = _resolve_persona_from_request(request)
         if not _PERSONA_PATTERN.match(persona):
-            return JSONResponse({"error": "File not found"}, status_code=404)
+            return api_error(404, "File not found")
         safe_name = _sanitize_cache_filename(request.path_params.get("filename", ""))
         if not safe_name:
-            return JSONResponse({"error": "Invalid filename"}, status_code=400)
+            return api_error(400, "Invalid filename")
         result = _do_serve_tts_cache(persona, safe_name)
         if result is None:
-            return JSONResponse({"error": "File not found"}, status_code=404)
+            return api_error(404, "File not found")
         return FileResponse(result["file_path"], media_type=result["mime_type"])
 
     @mcp.custom_route("/api/tts/{persona}/cache/{filename}", methods=["DELETE"])
@@ -683,8 +684,8 @@ def register_tts_routes(mcp) -> None:
         """DELETE /api/tts/{persona}/cache/{filename} — delete a cached TTS audio file. Idempotent."""
         persona = _resolve_persona_from_request(request)
         if not _PERSONA_PATTERN.match(persona):
-            return JSONResponse({"ok": False, "error": "File not found"}, status_code=404)
+            return api_error(404, "File not found")
         safe_name = _sanitize_cache_filename(request.path_params.get("filename", ""))
         if not safe_name:
-            return JSONResponse({"ok": False, "error": "Invalid filename"}, status_code=400)
+            return api_error(400, "Invalid filename")
         return JSONResponse({"ok": True, "deleted": _do_delete_tts_cache(persona, safe_name)})

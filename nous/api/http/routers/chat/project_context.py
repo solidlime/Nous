@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _safe_get_context
+from nous.api.http.errors import api_error
 from nous.application.wiki.questions import (
     is_open_question,
     question_key_of,
@@ -93,9 +94,9 @@ def register_project_context_routes(mcp) -> None:
         slug = request.path_params["slug"].strip().lower()
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         if not slug:
-            return JSONResponse({"error": "project slug is required"}, status_code=400)
+            return api_error(400, "project slug is required")
 
         tag = _project_tag(slug)
         memories = _memories_with(ctx, tag)

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _safe_get_context
+from nous.api.http.errors import api_error
 from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.wiki.categories import categorize
 from nous.application.wiki.vector_index import async_drop_page, async_sync_page
@@ -88,13 +89,13 @@ def register_wiki_routes(mcp) -> None:
         persona = request.path_params["persona"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         query = (request.query_params.get("q") or "").strip()
         try:
             store = WikiStore(ctx.settings.data_root, persona)
             pages = store.list_pages()
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
 
         body_hits: dict[str, int] = {}
         if query:
@@ -143,14 +144,14 @@ def register_wiki_routes(mcp) -> None:
         slug = request.path_params["slug"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             store = WikiStore(ctx.settings.data_root, persona)
             found = store.read_revision(slug, int(request.path_params["rev"]))
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=404)
+            return api_error(404, str(exc))
         if isinstance(found, Failure):
-            return JSONResponse({"error": str(found.error)}, status_code=404)
+            return api_error(404, str(found.error))
         page = found.value
         current = store.read_page(slug)
         return JSONResponse(
@@ -173,11 +174,11 @@ def register_wiki_routes(mcp) -> None:
         slug = request.path_params["slug"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             revisions = WikiStore(ctx.settings.data_root, persona).history(slug)
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=404)
+            return api_error(404, str(exc))
         return JSONResponse({"slug": slug, "revisions": revisions})
 
     @mcp.custom_route("/api/wiki/{persona}/_restore/{rev:int}/{slug:path}", methods=["POST"])
@@ -188,14 +189,14 @@ def register_wiki_routes(mcp) -> None:
         rev = int(request.path_params["rev"])
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             store = WikiStore(ctx.settings.data_root, persona)
             restored = store.restore_revision(slug, rev)
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
         if isinstance(restored, Failure):
-            return JSONResponse({"error": str(restored.error)}, status_code=404)
+            return api_error(404, str(restored.error))
         page = restored.value
         try:
             asyncio.create_task(async_sync_page(ctx.settings, persona, page.slug, page.title, page.body))
@@ -218,16 +219,14 @@ def register_wiki_routes(mcp) -> None:
         persona = request.path_params["persona"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         if not ctx.settings.wiki.enabled:
-            return JSONResponse({"error": "wiki worker is disabled (NOUS_WIKI__ENABLED=false)"}, status_code=409)
+            return api_error(409, "wiki worker is disabled (NOUS_WIKI__ENABLED=false)")
         now = time.monotonic()
         last = _last_recompile.get(persona, 0.0)
         if now - last < _RECOMPILE_COOLDOWN:
             wait = int(_RECOMPILE_COOLDOWN - (now - last)) + 1
-            return JSONResponse(
-                {"error": f"recompile already requested; retry in {wait}s", "retry_after": wait}, status_code=429
-            )
+            return api_error(429, f"recompile already requested; retry in {wait}s", code="RATE_LIMITED", retry_after=wait)
         _last_recompile[persona] = now
 
         def _run() -> None:
@@ -256,15 +255,15 @@ def register_wiki_routes(mcp) -> None:
         slug = request.path_params["slug"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             store = WikiStore(ctx.settings.data_root, persona)
             result = store.read_page(slug)
         except WikiStoreError as exc:
             # 不正 slug / traversal 試行もここに落ちる（存在を漏らさない 404）。
-            return JSONResponse({"error": str(exc)}, status_code=404)
+            return api_error(404, str(exc))
         if isinstance(result, Failure):
-            return JSONResponse({"error": str(result.error)}, status_code=404)
+            return api_error(404, str(result.error))
         page = result.value
         query = (request.query_params.get("q") or "").strip()
         return JSONResponse(
@@ -293,21 +292,21 @@ def register_wiki_routes(mcp) -> None:
         slug = request.path_params["slug"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             raw = await request.json()
         except Exception as exc:
             logger.warning("wiki save: invalid json body: %s", exc)
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         if not isinstance(raw, dict):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
         body = raw.get("body")
         if not isinstance(body, str) or not body.strip():
-            return JSONResponse({"error": "body is required"}, status_code=400)
+            return api_error(400, "body is required")
         try:
             store = WikiStore(ctx.settings.data_root, persona)
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return api_error(400, str(exc))
 
         existing = store.read_page(slug)
         prior = existing.value if isinstance(existing, Success) else None
@@ -327,7 +326,7 @@ def register_wiki_routes(mcp) -> None:
             tags=prior.tags if prior else (),
         )
         if isinstance(written, Failure):
-            return JSONResponse({"error": str(written.error)}, status_code=400)
+            return api_error(400, str(written.error))
         page = written.value
         # 索引更新は PUT の成否に影響させない（ファイル層が正）。
         # async_sync_page は内部で失敗を warning にするので、ここは起動失敗だけ拾う。
@@ -377,17 +376,17 @@ def register_wiki_routes(mcp) -> None:
         slug = request.path_params["slug"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         try:
             store = WikiStore(ctx.settings.data_root, persona)
         except WikiStoreError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=404)
+            return api_error(404, str(exc))
         existing = store.read_page(slug)
         if isinstance(existing, Failure):
-            return JSONResponse({"error": f"wiki page not found: {slug}"}, status_code=404)
+            return api_error(404, f"wiki page not found: {slug}")
         result = store.delete_page(slug)
         if isinstance(result, Failure):
-            return JSONResponse({"error": str(result.error)}, status_code=400)
+            return api_error(400, str(result.error))
         try:
             asyncio.create_task(async_drop_page(ctx.settings, persona, slug))
         except Exception as e:
@@ -414,9 +413,9 @@ def register_wiki_routes(mcp) -> None:
         persona = request.path_params["persona"]
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
         if not ctx.settings.wiki.enabled:
-            return JSONResponse({"error": "wiki worker is disabled (NOUS_WIKI__ENABLED=false)"}, status_code=409)
+            return api_error(409, "wiki worker is disabled (NOUS_WIKI__ENABLED=false)")
 
         def _run() -> None:
             try:

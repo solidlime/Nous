@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.application.persona.agent_definitions import load_agents
 from nous.application.persona.registration import (
     advisor_persona,
@@ -67,7 +68,7 @@ async def import_definitions(_request: Request) -> JSONResponse:
         summary = await import_agents(settings)
     except Exception as exc:
         logger.exception("import_definitions failed: %s", exc)
-        return JSONResponse({"detail": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")
     _emit_timeline(summary)
     return JSONResponse(summary.as_dict(), status_code=201 if summary.created else 200)
 

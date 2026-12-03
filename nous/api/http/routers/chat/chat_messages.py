@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error, api_result
 from nous.api.http.routers.chat.chat_stream import (
     _do_delete_chat_session,
     _do_get_chat_session,
@@ -169,10 +170,10 @@ async def get_chat_session(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     session_id = request.path_params.get("session_id", "")
     if not session_id:
-        return JSONResponse({"error": "session_id required"}, status_code=400)
+        return api_error(400, "session_id required")
 
     limit: int | None = None
     limit_raw = request.query_params.get("limit")
@@ -180,9 +181,9 @@ async def get_chat_session(request: Request) -> JSONResponse:
         try:
             limit = int(limit_raw)
         except ValueError:
-            return JSONResponse({"error": "limit must be an integer"}, status_code=400)
+            return api_error(400, "limit must be an integer")
         if limit < 1 or limit > 200:
-            return JSONResponse({"error": "limit must be between 1 and 200"}, status_code=400)
+            return api_error(400, "limit must be between 1 and 200")
 
     offset = 0
     offset_raw = request.query_params.get("offset")
@@ -190,9 +191,9 @@ async def get_chat_session(request: Request) -> JSONResponse:
         try:
             offset = int(offset_raw)
         except ValueError:
-            return JSONResponse({"error": "offset must be an integer"}, status_code=400)
+            return api_error(400, "offset must be an integer")
         if offset < 0:
-            return JSONResponse({"error": "offset must be >= 0"}, status_code=400)
+            return api_error(400, "offset must be >= 0")
 
     return JSONResponse(await _do_get_chat_session(persona, ctx, session_id, limit=limit, offset=offset))
 
@@ -201,10 +202,10 @@ async def delete_chat_session(request: Request) -> JSONResponse:
     """DELETE /api/chat/{persona}/sessions/{session_id} — delete a session."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     session_id = request.path_params.get("session_id", "")
     if not session_id:
-        return JSONResponse({"error": "session_id required"}, status_code=400)
+        return api_error(400, "session_id required")
     return JSONResponse(await _do_delete_chat_session(persona, ctx, session_id))
 
 
@@ -216,40 +217,40 @@ async def update_chat_message(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     session_id = request.path_params.get("session_id", "")
     if not session_id:
-        return JSONResponse({"error": "session_id required"}, status_code=400)
+        return api_error(400, "session_id required")
 
     msg_id = request.path_params.get("msg_id", "")
     if not msg_id:
-        return JSONResponse({"error": "msg_id is required"}, status_code=400)
+        return api_error(400, "msg_id is required")
 
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("update_chat_message: invalid JSON body")
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
 
     new_content = body.get("content")
     if not isinstance(new_content, str) or not new_content.strip():
-        return JSONResponse({"error": "content must be a non-empty string"}, status_code=400)
+        return api_error(400, "content must be a non-empty string")
 
     expected_version = body.get("expected_version")
     if expected_version is not None and not isinstance(expected_version, int):
-        return JSONResponse({"error": "expected_version must be an integer"}, status_code=400)
+        return api_error(400, "expected_version must be an integer")
 
     try:
         result = await _do_update_chat_message(persona, ctx, session_id, msg_id, body)
     except Exception as e:  # 最終防衛線
         logger.exception("update_chat_message failed: %s", e)
-        return JSONResponse({"error": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")
 
     if result.get("error") == "conflict":
-        return JSONResponse(result, status_code=409)
+        return api_result(result, default_status=409)
     if "error" in result:
-        return JSONResponse(result, status_code=404)
+        return api_result(result, default_status=404)
     return JSONResponse(result)
 
 
@@ -260,36 +261,36 @@ async def rollback_chat_session(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     session_id = request.path_params.get("session_id", "")
     if not session_id:
-        return JSONResponse({"error": "session_id required"}, status_code=400)
+        return api_error(400, "session_id required")
 
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("rollback_chat_session: invalid JSON body")
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
 
     from_id = str(body.get("from_id", "")).strip()
     if not from_id:
-        return JSONResponse({"error": "from_id must be a non-empty string"}, status_code=400)
+        return api_error(400, "from_id must be a non-empty string")
 
     expected_version = body.get("expected_version")
     if expected_version is not None and not isinstance(expected_version, int):
-        return JSONResponse({"error": "expected_version must be an integer"}, status_code=400)
+        return api_error(400, "expected_version must be an integer")
 
     try:
         result = await _do_rollback_chat_session(persona, ctx, session_id, body)
     except Exception as e:  # 最終防衛線
         logger.exception("rollback_chat_session failed: %s", e)
-        return JSONResponse({"error": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")
 
     if result.get("error") == "conflict":
-        return JSONResponse(result, status_code=409)
+        return api_result(result, default_status=409)
     if "error" in result:
-        return JSONResponse(result, status_code=404)
+        return api_result(result, default_status=404)
     return JSONResponse(result)
 
 
@@ -314,7 +315,7 @@ async def list_chat_sessions(request: Request) -> JSONResponse:
     """
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     from nous.application.chat.session_store import SessionManager
 
     db = ctx.connection.get_memory_db()
@@ -325,17 +326,17 @@ async def rename_chat_session(request: Request) -> JSONResponse:
     """PUT /api/chat/{persona}/sessions/{session_id}/title — 改名（title だけ）。"""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     session_id = request.path_params.get("session_id", "")
     if not session_id:
-        return JSONResponse({"error": "session_id required"}, status_code=400)
+        return api_error(400, "session_id required")
     try:
         body = await request.json()
     except Exception:
-        return JSONResponse({"error": "invalid JSON"}, status_code=400)
+        return api_error(400, "invalid JSON")
     title = " ".join(str(body.get("title") or "").split())[:80]
     if not title:
-        return JSONResponse({"error": "title required"}, status_code=400)
+        return api_error(400, "title required")
     from nous.application.chat.session_store import SessionManager
 
     db = ctx.connection.get_memory_db()

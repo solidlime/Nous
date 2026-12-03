@@ -268,7 +268,7 @@ class TestPersonaCRUD:
         try:
             resp = await client.delete("/api/personas/busy_delete")
             assert resp.status_code == 409
-            assert "busy_delete" in resp.json()["error"]
+            assert "busy_delete" in resp.json()["error"]["message"]
         finally:
             hub.end_turn("busy_delete")
         # ターンが終われば消せる

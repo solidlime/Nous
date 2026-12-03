@@ -15,12 +15,12 @@ from __future__ import annotations
 import secrets
 from typing import TYPE_CHECKING
 
-from starlette.responses import JSONResponse
-
+from nous.api.http.errors import api_error
 from nous.config.settings import get_settings
 
 if TYPE_CHECKING:  # pragma: no cover
     from starlette.requests import Request
+    from starlette.responses import JSONResponse
 
 
 def plugin_key_gate(request: Request) -> JSONResponse | None:
@@ -37,13 +37,13 @@ def plugin_key_gate(request: Request) -> JSONResponse | None:
     """
     plugin_cfg = get_settings().plugin
     if not plugin_cfg.enabled:
-        return JSONResponse({"error": "Plugin API is disabled"}, status_code=403)
+        return api_error(403, "Plugin API is disabled")
     if not plugin_cfg.api_key:
-        return JSONResponse({"error": "Plugin API misconfigured: api_key not set"}, status_code=500)
+        return api_error(500, "Plugin API misconfigured: api_key not set")
     auth_header = request.headers.get("authorization", "")
     if not auth_header.startswith("Bearer "):
-        return JSONResponse({"error": "Missing or invalid Authorization header"}, status_code=401)
+        return api_error(401, "Missing or invalid Authorization header")
     token = auth_header.removeprefix("Bearer ").strip()
     if not secrets.compare_digest(token, plugin_cfg.api_key):
-        return JSONResponse({"error": "Invalid API key"}, status_code=401)
+        return api_error(401, "Invalid API key")
     return None

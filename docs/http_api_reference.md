@@ -6,6 +6,58 @@ When `NOUS_API_KEY` is set, the Bearer token must equal the key (401 otherwise) 
 
 ---
 
+## Error responses / エラー応答
+
+Every HTTP error body has **one** shape (kanban #218):
+
+```json
+{
+  "ok": false,
+  "data": null,
+  "error": { "code": "NOT_FOUND", "message": "Persona not found" },
+  "detail": "Persona not found"
+}
+```
+
+| Field | Meaning |
+|-------|---------|
+| `ok` | Always `false` on an error |
+| `data` | Always `null` on an error |
+| `error.code` | Stable machine-readable code (see below) |
+| `error.message` | Human-readable text. **Read this one.** |
+| `detail` | **Deprecated** string mirror of `error.message`, kept for one release |
+
+Build bodies with `nous/api/http/errors.py` (`api_error`, `error_body`,
+`api_result`, `error_from_result`). Do not hand-write a `{"error": ...}` or
+`{"detail": ...}` dict.
+
+### Error codes
+
+| Status | `error.code` |
+|--------|--------------|
+| 400 / 422 | `VALIDATION_ERROR` |
+| 401 | `UNAUTHORIZED` |
+| 403 | `FORBIDDEN` |
+| 404 | `NOT_FOUND` |
+| 409 | `CONFLICT` |
+| 413 | `PAYLOAD_TOO_LARGE` |
+| 429 | `RATE_LIMITED` |
+| 500 | `INTERNAL` |
+| 503 | `UNAVAILABLE` |
+
+### Migration (v4 → v5)
+
+`detail` is emitted alongside `error` **for one release**, so existing clients
+that read `body.detail` keep working without a coordinated deploy. It is removed
+in v5 together with `?compat=legacy` (`nous/api/http/compat.py`).
+
+- Clients **should** migrate to `body.error.message` now.
+- Clients must not depend on both keys disagreeing; they carry the same string.
+- Frontends in this repo read `error.message` with a `detail` fallback through
+  `N.Core.errText()` (old UI) and `errText()` (`static-next`).
+
+---
+
 ## Authentication / 認証
 
 | Priority | Method | Example |
@@ -435,7 +487,7 @@ asset タグも含めない）。存在しない persona は 404。
 
 - body: `{"approval_id": str, "decision": "allow" | "deny"}`
 - 200 `{"resolved": true}` — 該当の承認待ちが見つかり、決定を適用した
-- 404 `{"resolved": false}` — 該当なし（タイムアウト後に届いた返答など）
+- 404 `{"ok":false,"data":null,"error":{"code":"NOT_FOUND","message":"approval not found or already decided"},"detail":"...","resolved":false}` — 該当なし（タイムアウト後に届いた返答など）。`resolved: false` は互換のため残す
 
 ---
 
@@ -462,7 +514,7 @@ seq が 1 に巻き戻った」と判定して追跡中 turn の回復処理に�
 廃止され、応答は `insights` 専用。
 
 - 200 `{"insights": [{"content": "...", "key": "...", "created_at": "2026-11-01T12:00:00"}]}`
-- 404 `{"error": "Persona not found"}` — persona 不在
+- 404 `{"ok": false, "data": null, "error": {"code": "NOT_FOUND", "message": "Persona not found"}, "detail": "Persona not found"}` — persona 不在
 
 ---
 
@@ -541,7 +593,7 @@ Update a runtime setting.
 
 **Auth:** once `general.api_key` is set, **every** `/api/*` route requires
 `Authorization: Bearer <key>` (or `?token=<key>` for `EventSource`) and answers
-`401 {"detail":"Invalid API key"}` without it. That includes the routes below that
+`401 {"ok":false,"data":null,"error":{"code":"UNAUTHORIZED","message":"Invalid API key"},"detail":"Invalid API key"}` without it. That includes the routes below that
 move where the server listens, where embeddings are stored, or which Host/Origin
 are trusted — they are the ones that would be catastrophic if the middleware were
 bypassed, so `PUT /api/settings` also checks the key itself:

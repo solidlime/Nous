@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import HTMLResponse, JSONResponse
 
 from nous.api.http.deps import _memory_to_dict, _resolve_persona_from_request
+from nous.api.http.errors import api_error
 from nous.api.http.routers.persona.persona_helpers import _resolve_request
 from nous.config.settings import get_settings
 from nous.infrastructure.logging.structured import get_logger
@@ -326,13 +327,13 @@ async def dashboard_data(request: Request) -> JSONResponse:
     """GET /api/dashboard/{persona} — dashboard data JSON."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+        return api_error(404, f"Persona '{persona}' not found")
     try:
         return JSONResponse(await _do_dashboard_data(persona, ctx))
     # 最終防衛線
     except Exception as exc:
         logger.exception("Unexpected error: %s", exc)
-        return JSONResponse({"error": "Internal server error"}, status_code=500)
+        return api_error(500, "Internal server error")
 
 
 def _render_setup_page() -> str:

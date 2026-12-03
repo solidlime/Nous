@@ -208,7 +208,7 @@ async function checkVoiceConnection() {
         modelInput.value = resp.models[0].id;
       }
     } else {
-      var errMsg = resp.error || "サーバーに接続できません";
+      var errMsg = resp.message || N.Core.errText(resp) || "サーバーに接続できません";
       _setStatus("disconnected", "未接続 — " + errMsg);
     }
   } catch (e) {
@@ -248,7 +248,7 @@ async function testVoicePlayback() {
         if (statusEl) statusEl.textContent = "再生エラー: " + err.message;
       });
     } else {
-      if (statusEl) statusEl.textContent = "エラー: " + (resp.error || "不明");
+      if (statusEl) statusEl.textContent = "エラー: " + (N.Core.errText(resp) || "不明");
     }
   } catch (e) {
     console.error("[Voice test] Error:", e);
@@ -373,7 +373,7 @@ async function playTts(btn, text) {
       const audio = new Audio(audioUrl);
       _setupAudio(audio, btn, btn.closest(".chat-msg"));
     } else {
-      console.warn("[TTS] Synthesis failed:", resp.error || "unknown");
+      console.warn("[TTS] Synthesis failed:", N.Core.errText(resp) || "unknown");
       safeSetHTML(btn, '<i data-lucide="volume-2"></i>');
       btn.disabled = false;
       N.Core.refreshIcons();

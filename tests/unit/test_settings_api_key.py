@@ -178,7 +178,7 @@ class TestDangerousKeys:
         _set_key(LONG_KEY)
         resp = await _put(handlers, {"category": category, "key": key, "value": "x"})
         assert resp.status_code == 401
-        assert _body(resp)["error"] == "Valid API key required"
+        assert _body(resp)["error"]["message"] == "Valid API key required"
 
     async def test_wrong_bearer_rejected(self, tmp_data_dir, handlers):
         _set_key(LONG_KEY)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.api.http.routers.persona.persona_dashboard import (
     _build_equipment,
     _build_generated_images,
@@ -147,13 +148,13 @@ def _handler(build):
     async def _route(request: Request) -> JSONResponse:
         persona, ctx = _resolve_request(request)
         if not ctx:
-            return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+            return api_error(404, f"Persona '{persona}' not found")
         try:
             return JSONResponse(build(request, persona, ctx))
         # 最終防衛線
         except Exception as exc:
             logger.exception("v2 %s failed: %s", request.url.path, exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     return _route
 

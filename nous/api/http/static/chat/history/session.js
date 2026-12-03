@@ -299,7 +299,7 @@ async function editChatMessage(msgId) {
         }
         toast("メッセージを更新しました", "success");
       } else {
-        toast("更新失敗: " + (result.error || "unknown"), "error");
+        toast("更新失敗: " + (N.Core.errText(result) || "unknown"), "error");
       }
     } catch (e) {
       toast("更新失敗: " + e.message, "error");

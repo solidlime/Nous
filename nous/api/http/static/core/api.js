@@ -3,6 +3,16 @@
    ================================================================= */
 ;(function(N) {
 
+/* Error text from a response body. The body has one shape (kanban #218):
+   {error: {code, message}, detail: "..."}. `detail` is the deprecated string
+   mirror kept until v5; prefer error.message and fall back to it. */
+N.Core.errText = function errText(body) {
+  if (!body) return "";
+  var e = body.error;
+  if (e && typeof e === "object") return e.message || "";
+  return e || body.detail || "";
+};
+
 N.Core.api = async function api(path, opts) {
   opts = opts || {};
   /* Default 30s timeout unless caller passes its own signal */
@@ -27,7 +37,10 @@ N.Core.api = async function api(path, opts) {
     });
     if (!resp.ok) {
       var err = await resp.json().catch(function() { return { error: resp.statusText }; });
-      var httpErr = new Error(err.error || resp.statusText);
+      /* Error body has one shape (kanban #218): error.message carries the text.
+         detail is the deprecated string mirror kept until v5. */
+      var msg = N.Core.errText(err);
+      var httpErr = new Error(msg || resp.statusText);
       /* Tag the HTTP status so callers can special-case expected states
          (e.g. 409 turn-already-running) without parsing the message. */
       httpErr.status = resp.status;

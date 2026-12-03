@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from starlette.responses import JSONResponse
 
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error
 from nous.infrastructure.image_gen.health import ImageGenHealthChecker
 from nous.infrastructure.logging.structured import get_logger
 
@@ -22,7 +23,7 @@ def register_image_gen_routes(mcp) -> None:
         """ComfyUI 接続確認 (GET /api/image-gen/health?url=http://...)"""
         url = request.query_params.get("url", "")
         if not url:
-            return JSONResponse({"healthy": False, "error": "url query parameter required"}, status_code=400)
+            return api_error(400, "url query parameter required", healthy=False)
 
         checker = ImageGenHealthChecker(url)
         healthy = await checker.check()
@@ -40,12 +41,12 @@ def register_image_gen_routes(mcp) -> None:
         persona = _resolve_persona_from_request(request)
         ctx = _safe_get_context(persona)
         if not ctx:
-            return JSONResponse({"error": "Persona not found"}, status_code=404)
+            return api_error(404, "Persona not found")
 
         try:
             body = await request.json()
         except (json.JSONDecodeError, TypeError):
-            return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+            return api_error(400, "Invalid JSON body")
 
         from nous.config.settings import get_settings
         from nous.domain.config.chat_config import ChatConfigFileRepository
@@ -55,7 +56,7 @@ def register_image_gen_routes(mcp) -> None:
         config = repo.get(persona)
 
         if not config or not getattr(config, "image_gen_enabled", False):
-            return JSONResponse({"error": "Image generation is disabled"}, status_code=400)
+            return api_error(400, "Image generation is disabled")
 
         prompt = body.get("prompt", "").strip()
         comfyui_url = getattr(config, "image_gen_comfyui_url", "") or body.get("comfyui_url", "http://localhost:8188")
@@ -79,10 +80,10 @@ def register_image_gen_routes(mcp) -> None:
                 negative_prompt=body.get("negative_prompt") or getattr(config, "image_gen_negative_prompt", "") or "",
             )
         except Exception:
-            return JSONResponse({"error": "Image generation failed"}, status_code=500)
+            return api_error(500, "Image generation failed")
 
         if not generated:
-            return JSONResponse({"error": "No images generated"}, status_code=500)
+            return api_error(500, "No images generated")
 
         return JSONResponse(
             {

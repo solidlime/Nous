@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ def register_orchestrator_routes(mcp) -> None:
             )
         except Exception as exc:
             logger.exception("orchestrator_status failed: %s", exc)
-            return JSONResponse({"error": "Internal server error"}, status_code=500)
+            return api_error(500, "Internal server error")
 
     @mcp.custom_route("/api/orchestrator/tick", methods=["POST"])
     async def orchestrator_tick(request: Request) -> JSONResponse:
@@ -76,10 +77,7 @@ def register_orchestrator_routes(mcp) -> None:
 
         settings = get_settings()
         if not settings.workers.scheduler_enabled:
-            return JSONResponse(
-                {"error": "workers.scheduler_enabled is false"},
-                status_code=409,
-            )
+            return api_error(409, "workers.scheduler_enabled is false")
 
         try:
             body = await request.json()
@@ -110,4 +108,4 @@ def register_orchestrator_routes(mcp) -> None:
             return JSONResponse(out)
         except Exception as exc:
             logger.exception("orchestrator_tick failed: %s", exc)
-            return JSONResponse({"error": str(exc)[:500]}, status_code=500)
+            return api_error(500, str(exc)[:500])

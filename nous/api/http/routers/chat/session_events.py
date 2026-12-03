@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 
 from nous.api.http.compat import envelope_error, envelope_ok, legacy_requested
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
+from nous.api.http.errors import api_error
 from nous.infrastructure.sqlite.session_event_repo import SessionEventRepository
 
 if TYPE_CHECKING:
@@ -91,7 +92,7 @@ def register_session_events_routes(mcp) -> None:
 
         ctx = _safe_get_context(persona)
         if ctx is None:
-            return JSONResponse({"error": "persona not found"}, status_code=404)
+            return api_error(404, "persona not found")
 
         repo = SessionEventRepository(ctx.connection)
         events, total = repo.get_by_persona_paginated(

@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from starlette.responses import HTMLResponse, JSONResponse, Response
 
 from nous.api.http.deps import _PERSONA_PATTERN
+from nous.api.http.errors import api_error
 from nous.api.http.routers.chat.chat_stream import _resolve_request
 from nous.config.settings import get_settings
 from nous.domain.config.chat_config import ChatConfig, ChatConfigFileRepository
@@ -547,7 +548,7 @@ async def get_chat_config(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/config — return chat configuration."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse(await _do_get_chat_config(persona, ctx))
 
 
@@ -555,7 +556,7 @@ async def get_config_defaults(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/config/defaults — auto-derived field defaults."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse(_do_get_config_defaults())
 
 
@@ -563,18 +564,18 @@ async def save_chat_config(request: Request) -> JSONResponse:
     """POST /api/chat/{persona}/config — update chat configuration."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     if not isinstance(body, dict):
-        return JSONResponse({"error": "Body must be a JSON object"}, status_code=400)
+        return api_error(400, "Body must be a JSON object")
     try:
         result = await _do_save_chat_config(persona, ctx, body)
     except Exception:  # 最終防衛線: Pydantic/domain validation
         logger.exception("save_chat_config: config validation failed")
-        return JSONResponse({"error": "Invalid config"}, status_code=400)
+        return api_error(400, "Invalid config")
     # Re-resolve the brain LLM so brain_llm_* toggles apply immediately (B1).
     try:
         ctx.reload_brain_llm()
@@ -592,7 +593,7 @@ async def list_mcp_tools(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/mcp-tools — return MCP tools list."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse(await _do_list_mcp_tools(persona, ctx))
 
 
@@ -617,7 +618,7 @@ async def get_chat_commitments(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/commitments — return latest reflection insights."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
     return JSONResponse(
         await _do_get_commitments(persona, ctx), headers={"Content-Type": "application/json; charset=utf-8"}
     )
@@ -629,12 +630,12 @@ async def attachment_upload(request: Request) -> JSONResponse:
 
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     form = await request.form()
     upload = form.get("file")
     if not isinstance(upload, UploadFile) or not upload:
-        return JSONResponse({"error": "file field required"}, status_code=400)
+        return api_error(400, "file field required")
 
     repo = ChatConfigFileRepository(get_settings().data_root)
     try:
@@ -646,7 +647,7 @@ async def attachment_upload(request: Request) -> JSONResponse:
     filename = upload.filename or "upload"
     file_bytes = await _read_limited(upload, limit)
     if file_bytes is None:
-        return JSONResponse({"error": f"file too large (max {limit // (1024 * 1024)} MB)"}, status_code=413)
+        return api_error(413, f"file too large (max {limit // (1024 * 1024)} MB)")
     return JSONResponse(await _do_attachment_upload(persona, ctx, filename, file_bytes))
 
 
@@ -681,16 +682,16 @@ async def attachment_serve(request: Request) -> Response:
 
     persona, ctx = _resolve_request(request)
     if not ctx or not _PERSONA_PATTERN.match(persona):
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     filename = request.path_params.get("filename", "")
     safe_name = os.path.basename(filename).replace("..", "").strip()
     if not safe_name:
-        return JSONResponse({"error": "Invalid filename"}, status_code=400)
+        return api_error(400, "Invalid filename")
 
     result = await _do_attachment_serve(persona, ctx, safe_name)
     if result is None:
-        return JSONResponse({"error": "File not found"}, status_code=404)
+        return api_error(404, "File not found")
 
     # nosniff は middleware（nous/api/http/middleware.py）が全レスポンスに付ける
     headers: dict[str, str] = {}
@@ -707,16 +708,16 @@ async def memory_image_serve(request: Request) -> Response:
 
     persona, ctx = _resolve_request(request)
     if not ctx or not _PERSONA_PATTERN.match(persona):
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     filename = request.path_params.get("filename", "")
     safe_name = os.path.basename(filename).replace("..", "").strip()
     if not safe_name or not safe_name.lower().endswith(".png"):
-        return JSONResponse({"error": "Invalid filename"}, status_code=400)
+        return api_error(400, "Invalid filename")
 
     result = await _do_memory_image_serve(persona, ctx, safe_name)
     if result is None:
-        return JSONResponse({"error": "File not found"}, status_code=404)
+        return api_error(404, "File not found")
 
     return FileResponse(result["file_path"], media_type=result["mime_type"])
 
@@ -725,22 +726,22 @@ async def execute_chat_tool(request: Request) -> JSONResponse:
     """POST /api/chat/{persona}/tool — execute a builtin memory tool."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": "Persona not found"}, status_code=404)
+        return api_error(404, "Persona not found")
 
     try:
         body = await request.json()
     except (ValueError, TypeError):  # 不正 JSON・不正 UTF-8 も 400 で返す（#89）
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     if not isinstance(body, dict):
         # JSON として妥当でも object でなければ body.get が落ちる（#89 review）
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     tool_name = body.get("tool", "")
     if not tool_name:
-        return JSONResponse({"status": "error", "message": "tool name required"}, status_code=400)
+        return api_error(400, "tool name required", status="error")
 
     try:
         result = await _do_execute_chat_tool(persona, ctx, body)
         return JSONResponse(result)
     except Exception:  # 最終防衛線
         logger.exception("execute_chat_tool: tool execution failed")
-        return JSONResponse({"status": "error", "message": "Tool execution failed"}, status_code=500)
+        return api_error(500, "Tool execution failed", status="error")

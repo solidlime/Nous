@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.api.http.routers.persona.persona_helpers import _resolve_request
 from nous.infrastructure.logging.structured import get_logger
 
@@ -46,23 +47,23 @@ async def import_conversation(request: Request) -> JSONResponse:
     """POST /api/import-conversation/{persona} — upload conversation file."""
     persona, ctx = _resolve_request(request)
     if not ctx:
-        return JSONResponse({"error": f"Persona '{persona}' not found"}, status_code=404)
+        return api_error(404, f"Persona '{persona}' not found")
     try:
         body = await request.json()
     except (json.JSONDecodeError, TypeError):
         logger.exception("import_conversation: invalid JSON body")
-        return JSONResponse({"error": "Invalid JSON body"}, status_code=400)
+        return api_error(400, "Invalid JSON body")
     file_path = (body.get("file_path") or "").strip()
     if not file_path:
-        return JSONResponse({"error": "Field 'file_path' is required"}, status_code=400)
+        return api_error(400, "Field 'file_path' is required")
     try:
         result = await _do_import_conversation(persona, ctx, file_path)
     except FileNotFoundError:
-        return JSONResponse({"error": f"File not found: {file_path}"}, status_code=404)
+        return api_error(404, f"File not found: {file_path}")
     except ValueError:
-        return JSONResponse({"error": "Unsupported or invalid conversation file format"}, status_code=422)
+        return api_error(422, "Unsupported or invalid conversation file format")
     # 最終防衛線
     except Exception as exc:
         logger.exception("Conversation parse error: %s", exc)
-        return JSONResponse({"error": "Failed to parse conversation file"}, status_code=500)
+        return api_error(500, "Failed to parse conversation file")
     return JSONResponse(result)
