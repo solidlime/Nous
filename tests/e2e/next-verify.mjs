@@ -18,22 +18,82 @@ const page = await ctx.newPage();
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 
+// キャッシュを無効にする。サーバーは last-modified/etag だけで cache-control を
+// 出さないので、ブラウザは勝手に再利用する。すると編集したのに前の JS を測る
+// ことになり、「直したのに PASS のまま」「壊したのに PASS のまま」が起きる
+// （実際に両方起きた）。
+//
+// `Network.enable` を先に送らないと `setCacheDisabled` は**黙って効かない**。
+// これだけで 3 回続けて嘘の PASS を出した。
+const cdp = await page.context().newCDPSession(page);
+await cdp.send("Network.enable");
+await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+
 // 前回実行の配置（localStorage）を持ち越すと列幅・折りたたみの期待値がぶれる。
 // 画面の状態は「初期値から測る」ので、まず消してから読み込む。
+//
+// **localStorage.clear() を使ってはいけない**。`?token=` は初回の apiToken() が
+// history.replaceState で URL から外して localStorage にだけ残す。全部消すと
+// reload 後に鍵がどこにも無くなり、全 API が 401 になって以降の検査が落ちる
+// （実際にそうなっていて、この検証は一度も通っていなかった）。
+// 消すのは画面の状態キー（`nous.` 接頭辞）だけ。
 await page.goto(URL, { waitUntil: "domcontentloaded" });
-await page.evaluate(() => localStorage.clear());
+await page.evaluate(() => {
+  for (const k of Object.keys(localStorage)) {
+    if (k.startsWith("nous.")) localStorage.removeItem(k);
+  }
+});
 await page.reload({ waitUntil: "domcontentloaded" });
 await page.waitForTimeout(600);
 
-// --- 1. 器: topbar + 5タブ
+// グラフの描画検査は「ノードが存在する」ことが前提。空の環境で走らせると
+// 正しい空状態を FAIL と誤判定する（実際にそうなった）。
+// 足りないときだけ、自分で種を蒔く。既存の記憶は壊さない。
+await page.evaluate(async (base) => {
+  const key = localStorage.getItem("nousApiKey");
+  const h = { "Content-Type": "application/json" };
+  if (key) h.Authorization = `Bearer ${key}`;
+  const g = await fetch(`${base}/api/graph/herta?limit=200`, { headers: h });
+  if (!g.ok) return;
+  const cur = await g.json();
+  if ((cur.nodes || []).length >= 3) return;
+  for (let i = 0; i < 8; i++) {
+    await fetch(`${base}/api/memories/herta`, {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify({
+        content: `描画検査のための記憶 ${i}。模擬宇宙と星神の観測。`,
+        tags: i % 2 ? ["模擬宇宙"] : ["星神"],
+        importance: 0.5 + i * 0.02,
+      }),
+    });
+  }
+}, new globalThis.URL(URL).origin);
+
+// --- 1. 器: topbar + タブ
 check("topbar が出る", (await page.$(".topbar")) !== null);
 const tabs = await page.$$eval(".tab-btn", (ns) =>
   ns.map((n) => n.dataset.tab),
 );
+// 固定リストを等号で比べてはいけない。タブを足すたびに嘘になる
+// （6 個で書かれていて、9 個になった時点から永久に落ちていた）。
+// 必須の集合が含まれているかを見る。
+const REQUIRED_TABS = [
+  "agents",
+  "dev",
+  "housing",
+  "memory",
+  "equipment",
+  "media",
+  "timeline",
+  "wiki",
+  "config",
+];
+const missingTabs = REQUIRED_TABS.filter((t) => !tabs.includes(t));
 check(
-  "6タブが並ぶ",
-  tabs.join(",") === "agents,dev,housing,timeline,wiki,config",
-  tabs.join(","),
+  "必須タブが並ぶ",
+  missingTabs.length === 0,
+  missingTabs.length ? `欠け: ${missingTabs.join(",")}` : `${tabs.length}個`,
 );
 
 // --- 2. dpanel（3列ドック）
@@ -43,8 +103,8 @@ const cols = await page.$$eval(".dcol", (ns) => ns.map((n) => n.dataset.col));
 check("ドックが3列", cols.join(",") === "left,center,right", cols.join(","));
 const panelIds = await page.$$eval(".dpanel", (ns) => ns.map((n) => n.id));
 check(
-  "dpanel が6枚（左3 + 中1 + 右2）",
-  panelIds.length === 6,
+  "dpanel が7枚（左3 + 中1 + 右3）",
+  panelIds.length === 7,
   panelIds.join(","),
 );
 
@@ -185,7 +245,7 @@ check(
 );
 
 // --- 10. 他タブが生きている
-for (const tab of ["agents", "housing", "timeline", "wiki", "config"]) {
+for (const tab of ["agents", "housing", "memory", "equipment", "media", "timeline", "wiki", "config"]) {
   await page.click(`.tab-btn[data-tab="${tab}"]`);
   await page.waitForTimeout(300);
   const bad = await page.$$eval(`[data-panel="${tab}"] .err`, (ns) =>
@@ -194,10 +254,55 @@ for (const tab of ["agents", "housing", "timeline", "wiki", "config"]) {
   check(`tab ${tab} が落ちない`, bad.length === 0, bad.join(" | "));
 }
 
+// --- 11. 「呼んでいる」ではなく「描かれている」
+//
+// ここが今回の本題。parity 計器は `/api/graph` の**呼び出し**を見ていて、
+// 実際には何も描かれていなくても通していた（関係グラフが 1,600行分まるごと
+// 欠けていたのに 4/4 PASS と判定した）。呼び出しの有無は静的に読めるが、
+// 描画は読めない。だから実ブラウザでピクセルを見る。
+await page.click('.tab-btn[data-tab="memory"]');
+await page.waitForTimeout(300);
+await page.click('.setnav [data-view="graph"]');
+await page.waitForTimeout(1200);
+
+const painted = await page.evaluate(() => {
+  const c = document.querySelector("canvas.graph-canvas");
+  if (!c) return { ok: false, why: "canvas が無い" };
+  const ctx = c.getContext("2d");
+  if (!ctx) return { ok: false, why: "2d コンテキストが取れない" };
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  // 完全に透明でないピクセルを数える。背景を塗る実装なら全ピクセルが
+  // 非透明になるので、その場合も「描いた」と判定される。
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] !== 0) n++;
+  return { ok: n > 1000, why: `${c.width}x${c.height} のうち ${n} px` };
+});
+check("関係グラフが実際に描かれている", painted.ok, painted.why);
+/** ホーム画面が「何も無い」と言っていないか。
+ *
+ * 0 人環境で作成フォームを出し忘れていたバグ（commit a996234b）と同じ形を
+ * 見張る。空状態の文言自体は正しいので、そのときだけ許す。
+ */
+await page.click('.tab-btn[data-tab="agents"]');
+await page.waitForTimeout(300);
+const agentsPane = await page.evaluate(() => {
+  const p = document.querySelector('[data-panel="agents"]');
+  return {
+    len: p ? p.textContent.trim().length : -1,
+    hasForm: !!p?.querySelector("form, input, button"),
+  };
+});
+check(
+  "agents タブが空でない",
+  agentsPane.len > 0 && agentsPane.hasForm,
+  `文字数 ${agentsPane.len} / 操作要素 ${agentsPane.hasForm ? "あり" : "無し"}`,
+);
+
 check("ページ例外なし", errors.length === 0, errors.slice(0, 3).join(" | "));
 
 await page.close();
-await browser.close();
+// browser.close() は呼ばない。connectOverCDP で相乗りしている共有ブラウザを
+// 丸ごと落とし、次の実行が「ブラウザが無い」で落ちる。閉じるのは自分のページまで。
 
 const fail = results.filter((r) => !r.ok);
 console.log(`\n${results.length - fail.length}/${results.length} PASS`);
