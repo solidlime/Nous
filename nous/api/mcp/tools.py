@@ -632,11 +632,7 @@ def register_tools(mcp: MCPServer) -> None:
         """自分で決めた予定を記憶に置く（``when`` は「明日の9時」「30分後」など）。
         ``recur`` を渡すと繰り返す（毎日 / 毎週 / 毎月）。期限が来ると自走ターンで話しかける。"""
         p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_schedule_task(
-                AppContextRegistry.get(p), p, when, prompt, recur or None
-            )
-        )
+        return _envelope_wrap(await _tool_schedule_task(AppContextRegistry.get(p), p, when, prompt, recur or None))
 
 
 def _resolve_persona() -> str:

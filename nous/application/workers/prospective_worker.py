@@ -66,7 +66,6 @@ def wake_if_running() -> bool:
     return True
 
 
-
 class ProspectiveWorker:
     """Sweep over due ``agent:task`` reservations."""
 

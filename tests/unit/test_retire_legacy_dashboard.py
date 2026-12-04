@@ -55,13 +55,7 @@ class TestDropConstant:
     def test_removes_multiline_assignment(self, tmp_path):
         p = tmp_path / "t.py"
         p.write_text(
-            "import os\n\n"
-            "_PATH = (\n"
-            "    os.path / 'a'\n"
-            "    / 'b'\n"
-            ")\n"
-            "\n\n"
-            "def keep():\n    return os\n",
+            "import os\n\n_PATH = (\n    os.path / 'a'\n    / 'b'\n)\n\n\ndef keep():\n    return os\n",
             encoding="utf-8",
         )
         assert retire._drop_constant(p, "_PATH") is True
@@ -191,9 +185,7 @@ class TestDropRouteRegistration:
         # 同じ経路を2箇所で登録している場合も両方消す。
         p = tmp_path / "r.py"
         p.write_text(
-            'a = custom_route("/x", m=[])(h1)\n'
-            'b = custom_route("/x", m=[])(h2)\n'
-            'c = custom_route("/y", m=[])(h3)\n',
+            'a = custom_route("/x", m=[])(h1)\nb = custom_route("/x", m=[])(h2)\nc = custom_route("/y", m=[])(h3)\n',
             encoding="utf-8",
         )
         assert retire._drop_route_registration(p, "/x") is True
@@ -245,8 +237,7 @@ class TestDropDocEndpoint:
         p = self._doc(
             tmp_path,
             monkeypatch,
-            "### `GET /dashboard/{persona}`\n\nold\n\n"
-            "### `GET /api/dashboard/{persona}`\n\nkeep\n",
+            "### `GET /dashboard/{persona}`\n\nold\n\n### `GET /api/dashboard/{persona}`\n\nkeep\n",
         )
         assert retire._drop_doc_endpoint("/dashboard/{persona}") is True
         text = p.read_text(encoding="utf-8")
@@ -336,9 +327,7 @@ class TestTargetsExist:
         for rel, name in retire.DEAD_CONSTANTS:
             path = ROOT / rel
             if path.exists():
-                assert (
-                    f"{name} =" in path.read_text(encoding="utf-8")
-                ), f"{rel}: {name} が無い"
+                assert f"{name} =" in path.read_text(encoding="utf-8"), f"{rel}: {name} が無い"
 
     def test_parity_instrument_is_where_check_parity_expects(self):
         assert (ROOT / "scripts" / "parity_dashboard.py").exists()

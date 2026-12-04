@@ -272,11 +272,7 @@ def _events(n_calls: int) -> list[str]:
     """`tool_execution_start` を n 回出してから終端する JSONL 列。"""
     out = []
     for i in range(n_calls):
-        out.append(
-            json.dumps(
-                {"type": "tool_execution_start", "toolCallId": f"c{i}", "toolName": "bash", "args": {}}
-            )
-        )
+        out.append(json.dumps({"type": "tool_execution_start", "toolCallId": f"c{i}", "toolName": "bash", "args": {}}))
     out.append(json.dumps({"type": "agent_settled"}))
     return out
 
@@ -288,12 +284,7 @@ def _run_with_budget(n_calls: int, max_tool_calls: int) -> tuple[list[str], _Fak
     bridge._sessions["herta"] = sess
 
     async def go() -> list[str]:
-        return [
-            sse
-            async for sse in bridge.stream_turn(
-                "herta", "hi", max_tool_calls=max_tool_calls
-            )
-        ]
+        return [sse async for sse in bridge.stream_turn("herta", "hi", max_tool_calls=max_tool_calls)]
 
     return asyncio.run(go()), proc
 

@@ -294,9 +294,7 @@ class TestWakeOnNewDeadline:
         monkeypatch.setattr(prospective_worker, "_live", w)
         w._poked.clear()
 
-        ctx.memory_service.create_memory = AsyncMock(
-            return_value=Success(_memory(_due_tags()))
-        )
+        ctx.memory_service.create_memory = AsyncMock(return_value=Success(_memory(_due_tags())))
         asyncio.run(schedule.schedule_task(ctx, "+1m", "猫の絵を描く"))
         assert w._poked.is_set(), "worker の待機が切られていない（次の周期まで拾われない）"
 

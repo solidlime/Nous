@@ -143,9 +143,7 @@ def register_admin_routes(mcp) -> None:
             # UI は type=text で全て文字列を送る → RCM 側でフィールド型に coerce
             # できなければ検証エラーとして 400（oracle 審査 #2 — 従来は 500 落ち）。
             logger.warning("update_settings: invalid value for %s.%s: %s", category, key, exc)
-            return api_error(
-                400, f"Invalid value for {category}.{key}: {exc.title}", success=False
-            )
+            return api_error(400, f"Invalid value for {category}.{key}: {exc.title}", success=False)
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)

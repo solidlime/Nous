@@ -212,7 +212,7 @@ def _draws_ok(hit: tuple[str, str, str, int], needles: tuple[str, ...]) -> tuple
 
 def evaluate(calls: list[tuple[str, str, str, int]]) -> list[tuple[Operation, bool, str]]:
     """各操作の合否を返す。**判定はここだけ**（写経すると検査を足したときに
-     test 側だけ古いままで、緑のまま穴が残る。実際に draws で踏んだ）。
+    test 側だけ古いままで、緑のまま穴が残る。実際に draws で踏んだ）。
     """
     out: list[tuple[Operation, bool, str]] = []
     for op in REQUIRED:

@@ -34,7 +34,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-
 async def _render_old_dashboard(persona: str | None = None) -> str:
     """旧 /dashboard の HTML。S8 の削除対象。
 
@@ -109,7 +108,6 @@ async def next_dashboard_page_persona(request: Request) -> HTMLResponse:
     """GET /next/{persona} — 新画面の器（persona 付き）。"""
     persona = _resolve_persona_from_request(request)
     return HTMLResponse(_render_next_page(persona))
-
 
 
 async def _do_dashboard_data(persona: str, ctx) -> dict:

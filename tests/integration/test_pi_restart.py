@@ -22,7 +22,7 @@ from nous.application.chat.pi_rpc_bridge import PiRpcBridge, PiRpcConfig
 # 1 プロンプト受けたら自分の PID を 1 行喋って自分から落ちるスタブ。
 # 「死ぬ」ことを EOF で観測させるため、agent_settled を出さずに終了する。
 STUB = textwrap.dedent(
-    '''
+    """
     import json, os, sys
     line = sys.stdin.readline()
     if not line:
@@ -34,7 +34,7 @@ STUB = textwrap.dedent(
     }), flush=True)
     # agent_settled を出さずに死ぬ = ターン途中で落ちたのと同じ形
     sys.exit(0)
-    '''
+    """
 )
 
 
@@ -95,7 +95,7 @@ async def test_live_process_is_reused(tmp_path) -> None:
     stub = tmp_path / "stub_alive.py"
     stub.write_text(
         textwrap.dedent(
-            '''
+            """
             import json, sys
             while True:
                 line = sys.stdin.readline()
@@ -107,7 +107,7 @@ async def test_live_process_is_reused(tmp_path) -> None:
                     "assistantMessageEvent": {"type": "text_delta", "delta": "ok"},
                 }), flush=True)
                 print(json.dumps({"type": "agent_settled"}), flush=True)
-            '''
+            """
         ),
         encoding="utf-8",
     )

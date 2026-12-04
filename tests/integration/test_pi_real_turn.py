@@ -84,9 +84,7 @@ def test_real_pi_turn_emits_text_and_usage(tmp_path, monkeypatch):
     """1 ターン完遂し、本文と usage が出る。"""
     agent_dir = _seed_agent_dir(tmp_path, monkeypatch)
 
-    sse, usage, text = asyncio.run(
-        _collect("e2e220", "1+1 は？数字だけ答えて", 180.0, agent_dir)
-    )
+    sse, usage, text = asyncio.run(_collect("e2e220", "1+1 は？数字だけ答えて", 180.0, agent_dir))
 
     joined = "".join(sse)
     assert "text_delta" in joined, f"本文が出ていない: {joined[:400]}"
@@ -109,9 +107,7 @@ def test_real_pi_turn_emits_tool_events(tmp_path, monkeypatch):
     """
     agent_dir = _seed_agent_dir(tmp_path, monkeypatch)
 
-    sse, _usage, _text = asyncio.run(
-        _collect("e2e220", "`echo hello` を1回だけ実行して", 240.0, agent_dir)
-    )
+    sse, _usage, _text = asyncio.run(_collect("e2e220", "`echo hello` を1回だけ実行して", 240.0, agent_dir))
 
     joined = "".join(sse)
     assert '"type": "tool_call"' in joined, f"tool_call が出ていない: {joined[:600]}"
@@ -188,9 +184,7 @@ def test_real_pi_next_turn_is_clean_after_abort(tmp_path, monkeypatch):
         sse: list[str] = []
         text: list[str] = []
         try:
-            async for chunk in bridge.stream_turn(
-                persona, "1+1 は？数字だけで答えて。", text_sink=text
-            ):
+            async for chunk in bridge.stream_turn(persona, "1+1 は？数字だけで答えて。", text_sink=text):
                 sse.append(chunk)
         finally:
             await bridge.shutdown()

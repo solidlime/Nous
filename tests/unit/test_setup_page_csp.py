@@ -55,5 +55,5 @@ def test_app_entry_mounts_without_persona() -> None:
     """`/` は persona 無しで開く。null で早期 return していると真っ白になる。"""
     source = _NEXT_JS.read_text(encoding="utf-8")
 
-    assert 'host.dataset.persona || null' in source
-    assert 'if (!host) return;' in source
+    assert "host.dataset.persona || null" in source
+    assert "if (!host) return;" in source

@@ -226,7 +226,9 @@ def register_wiki_routes(mcp) -> None:
         last = _last_recompile.get(persona, 0.0)
         if now - last < _RECOMPILE_COOLDOWN:
             wait = int(_RECOMPILE_COOLDOWN - (now - last)) + 1
-            return api_error(429, f"recompile already requested; retry in {wait}s", code="RATE_LIMITED", retry_after=wait)
+            return api_error(
+                429, f"recompile already requested; retry in {wait}s", code="RATE_LIMITED", retry_after=wait
+            )
         _last_recompile[persona] = now
 
         def _run() -> None:

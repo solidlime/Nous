@@ -93,8 +93,7 @@ def test_every_legacy_tool_reaches_pi_or_is_a_known_gap() -> None:
     unreachable = _legacy_surface() - reachable
     unrecorded = unreachable - set(_KNOWN_GAPS)
     assert not unrecorded, (
-        "旧 builtin 面にあるが Pi 経路から届かず、欠けとしても記録されていない: "
-        f"{sorted(unrecorded)}"
+        f"旧 builtin 面にあるが Pi 経路から届かず、欠けとしても記録されていない: {sorted(unrecorded)}"
     )
 
 

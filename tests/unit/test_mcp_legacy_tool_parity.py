@@ -67,9 +67,7 @@ async def test_image_generate_drops_base64() -> None:
         "status": "success",
         "message": "1枚できた",
         "provider": "comfyui",
-        "images": [
-            {"filename": "/data/images/a.png", "url": "/api/images/a.png", "base64": "AAA" * 1000}
-        ],
+        "images": [{"filename": "/data/images/a.png", "url": "/api/images/a.png", "base64": "AAA" * 1000}],
     }
     with patch(
         "nous.application.chat.tools.builtin._handle_image_generate",

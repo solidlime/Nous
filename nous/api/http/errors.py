@@ -44,9 +44,7 @@ def error_body(status_code: int, message: Any, code: str | None = None) -> dict[
     }
 
 
-def api_error(
-    status_code: int, message: Any, *, code: str | None = None, **extra: Any
-) -> JSONResponse:
+def api_error(status_code: int, message: Any, *, code: str | None = None, **extra: Any) -> JSONResponse:
     """Canonical HTTP error response.
 
     ``extra`` merges status flags that are part of a route's contract

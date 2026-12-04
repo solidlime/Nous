@@ -244,4 +244,3 @@ def _build_generated_images(persona: str, ctx) -> list[dict]:
     images = _scan_generated_images(persona)
     _enrich_image_prompts(ctx, images)
     return images
-
