@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 # 落ちずに待ち続けるスタブ。殺されたことを観測できるよう生き残る必要がある。
 ALIVE_STUB = textwrap.dedent(
-    '''
+    """
     import json, os, sys
     while True:
         line = sys.stdin.readline()
@@ -46,7 +46,7 @@ ALIVE_STUB = textwrap.dedent(
             "assistantMessageEvent": {"type": "text_delta", "delta": f"pid={os.getpid()}"},
         }), flush=True)
         print(json.dumps({"type": "agent_settled"}), flush=True)
-    '''
+    """
 )
 
 

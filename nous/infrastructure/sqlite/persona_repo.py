@@ -203,7 +203,7 @@ class SQLitePersonaRepository(SQLiteRepository):
                 f"""
                 SELECT key, revision FROM context_state
                 WHERE persona = ? AND valid_until IS NULL AND key IN ({placeholders})
-                """,  # noqa: S608 - placeholders は key 数から生成（値はバインド）
+                """,  # noqa: S608 - placeholders は key 数から生成（値はバインド）  # nosec B608
                 (persona, *wanted),
             ).fetchall()
             found = {row["key"]: int(row["revision"]) for row in rows}

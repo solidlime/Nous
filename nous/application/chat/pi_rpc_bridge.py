@@ -780,17 +780,12 @@ class PiRpcBridge:
                     for sse in handled:
                         await queue.put(sse)
                     if evt.get("type") == "tool_execution_start" and budget.exceeded():
-                        logger.warning(
-                            "pi rpc tool budget exceeded persona=%s max=%d", persona, budget.max
-                        )
+                        logger.warning("pi rpc tool budget exceeded persona=%s max=%d", persona, budget.max)
                         with contextlib.suppress(Exception):
                             await self._write(sess, {"type": "abort"})
                         await queue.put(
                             ErrorSSE(
-                                message=(
-                                    f"道具の呼び出しが上限（{budget.max} 回）に達したので"
-                                    "ターンを打ち切りました"
-                                )
+                                message=(f"道具の呼び出しが上限（{budget.max} 回）に達したのでターンを打ち切りました")
                             ).to_sse()
                         )
                         break
