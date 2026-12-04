@@ -160,30 +160,47 @@ def _plugin_api_key() -> str:
         return ""
 
 
+def _as_limit(raw: object) -> int:
+    """設定値を回数の上限として読む。0 は無制限。
+
+    設定は JSON 由来なので int 以外も来る。旧経路と同じく黙って既定（無制限）へ
+    落とす（`inference.py:102` の `_rounds_raw` と同じ扱い）。bool は int の
+    派生なので明示的に外す（True が「1 回」になるのを避ける）。
+    """
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return raw
+    return 0
+
+
 class _ToolBudget:
-    """ターン内の道具呼び出し数を数える（旧 `turn_ctx.tool_call_count` 相当）。
+    """ターン内の道具呼び出し数とラウンド数を数える。
 
     Pi にはツール回数の上限が無い（`pi --help` に該当フラグが無く、dist にも
     `maxToolCalls`/`maxSteps` が無いことを確認済み）。数えないと、失敗する
     同じ道具を延々と回して費用だけが積まれる。
+
+    旧経路は2つ持っていた（`inference.py:218` の呼び出し数と `:102` のラウンド数）。
+    呼び出し数だけでは足りない: 1 ラウンドに 1 回ずつ呼ぶモデルは呼び出し上限まで
+    回り続け、モデル呼び出しの費用がそのまま積み上がる。
     """
 
-    __slots__ = ("max", "count")
+    __slots__ = ("max", "count", "max_rounds", "rounds")
 
-    def __init__(self, max_calls: object = 0) -> None:
-        # 設定は JSON 由来なので int 以外も来る。旧経路と同じく黙って既定（無制限）へ
-        # 落とす（`inference.py:102` の `_rounds_raw` と同じ扱い）。bool は int の
-        # 派生なので明示的に外す（True が「1 回」になるのを避ける）。
-        limit = 0
-        if isinstance(max_calls, int) and not isinstance(max_calls, bool) and max_calls > 0:
-            limit = max_calls
-        self.max = limit
+    def __init__(self, max_calls: object = 0, max_rounds: object = 0) -> None:
+        self.max = _as_limit(max_calls)
         self.count = 0
+        self.max_rounds = _as_limit(max_rounds)
+        self.rounds = 0
 
     def exceeded(self) -> bool:
-        """1 回数えてから上限を超えたかを返す（上限 0 は無制限）。"""
+        """1 回数えてから呼び出し上限を超えたかを返す（上限 0 は無制限）。"""
         self.count += 1
         return self.max > 0 and self.count > self.max
+
+    def round_exceeded(self) -> bool:
+        """1 ラウンド数えてからラウンド上限を超えたかを返す（上限 0 は無制限）。"""
+        self.rounds += 1
+        return self.max_rounds > 0 and self.rounds > self.max_rounds
 
 
 def _tool_result_payload(evt: dict[str, Any], max_chars: int = 0) -> object:
@@ -712,6 +729,7 @@ class PiRpcBridge:
         usage_sink: list[dict[str, Any]] | None = None,
         tool_result_max_chars: int = 4000,
         max_tool_calls: int = 0,
+        max_tool_rounds: int = 0,
         budget: _ToolBudget | None = None,
     ):
         """1 ターンを回し、SSE 文字列を yield する。
@@ -725,7 +743,10 @@ class PiRpcBridge:
 
         ``tool_result_max_chars`` は道具出力の上限。``budget`` を渡すと、ターン内の
         道具呼び出し数を数えて上限を超えたら `abort` を送る（旧経路
-        `inference.py:218` の予算を Pi 側に写した）。
+        `inference.py:218` の予算を Pi 側に写した）。``max_tool_rounds`` は
+        モデル呼び出しのラウンド上限（`inference.py:102` の相当）。旧経路は
+        上限に達すると道具を実行せず「今ある情報で答えよ」と差し戻したが、
+        橋からは Pi のループへ結果を注入できないので、こちらは打ち切る。
         """
         from nous.application.chat.events import ErrorSSE
 
@@ -738,7 +759,7 @@ class PiRpcBridge:
 
         sess.settled.clear()
         req_id = uuid.uuid4().hex
-        budget = budget or _ToolBudget(max_tool_calls)
+        budget = budget or _ToolBudget(max_tool_calls, max_tool_rounds)
         try:
             await self._write(sess, {"id": req_id, "type": "prompt", "message": message})
         except Exception as exc:
@@ -779,6 +800,21 @@ class PiRpcBridge:
                     # 隠すと画面と実際の経路がずれる（旧経路も呼び出しは流していた）。
                     for sse in handled:
                         await queue.put(sse)
+                    # ラウンド上限。`turn_start` は Pi のモデル呼び出し 1 回につき 1 つ
+                    # 出る（実測: 道具 2 回のターンで 3 つ = 道具の前後 + 最終回答）。
+                    if evt.get("type") == "turn_start" and budget.round_exceeded():
+                        logger.warning("pi rpc round budget exceeded persona=%s max=%d", persona, budget.max_rounds)
+                        with contextlib.suppress(Exception):
+                            await self._write(sess, {"type": "abort"})
+                        await queue.put(
+                            ErrorSSE(
+                                message=(
+                                    f"モデル呼び出しが上限（{budget.max_rounds} ラウンド）に達したので"
+                                    "ターンを打ち切りました"
+                                )
+                            ).to_sse()
+                        )
+                        break
                     if evt.get("type") == "tool_execution_start" and budget.exceeded():
                         logger.warning("pi rpc tool budget exceeded persona=%s max=%d", persona, budget.max)
                         with contextlib.suppress(Exception):

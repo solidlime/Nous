@@ -39,6 +39,7 @@ class _AbortingBridge:
         usage_sink=None,
         tool_result_max_chars=4000,
         max_tool_calls=0,
+        max_tool_rounds=0,
     ):
         if text_sink is not None:
             text_sink.append("途中まで書いた")

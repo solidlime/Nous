@@ -66,6 +66,13 @@ class TestToolBudget:
         # 設定は JSON 由来。旧経路と同じく int 以外は黙って既定（無制限）へ。
         for bad in (None, "5", 3.5, True):
             assert _ToolBudget(bad).max == 0, f"{bad!r} を上限として解釈した"
+            assert _ToolBudget(0, bad).max_rounds == 0, f"{bad!r} をラウンド上限として解釈した"
+
+    def test_rounds_are_counted_independently(self):
+        b = _ToolBudget(2, 3)
+        assert [b.round_exceeded() for _ in range(4)] == [False, False, False, True]
+        # 呼び出し数はラウンドを数えても動かない（別の軸）。
+        assert b.count == 0
 
     def test_negative_is_unlimited(self):
         assert _ToolBudget(-1).max == 0
@@ -317,3 +324,47 @@ class TestBudgetAbortsTheTurn:
         out, proc = _run_with_budget(n_calls=8, max_tool_calls=0)
         assert not [p for p in proc.stdin.sent if p.get("type") == "abort"]
         assert len([d for t, d in (_decode(s) for s in out) if t == "tool_call"]) == 8
+
+
+def _round_events(n_rounds: int) -> list[str]:
+    """`turn_start` を n 回出す列（1 ラウンド = Pi のモデル呼び出し 1 回）。"""
+    out = [json.dumps({"type": "turn_start"}) for _ in range(n_rounds)]
+    out.append(json.dumps({"type": "agent_settled"}))
+    return out
+
+
+def _run_with_rounds(n_rounds: int, max_tool_rounds: int) -> tuple[list[str], _FakeProc]:
+    bridge = PiRpcBridge(PiRpcConfig())
+    proc = _FakeProc(_round_events(n_rounds))
+    bridge._sessions["herta"] = _Session(proc=proc)  # type: ignore[arg-type]
+
+    async def go() -> list[str]:
+        return [sse async for sse in bridge.stream_turn("herta", "hi", max_tool_rounds=max_tool_rounds)]
+
+    return asyncio.run(go()), proc
+
+
+class TestRoundBudgetAbortsTheTurn:
+    """旧経路のラウンド上限（`inference.py:102`）を Pi へ写したもの（#203）。
+
+    呼び出し数の上限だけでは足りない: 1 ラウンドに 1 回だけ道具を呼ぶモデルは
+    呼び出し予算の範囲で回り続け、**モデル呼び出しの費用**が積み上がる。
+    ここが壊れると無言で青天井に戻る。
+    """
+
+    def test_abort_is_sent_when_over_rounds(self):
+        out, proc = _run_with_rounds(n_rounds=5, max_tool_rounds=2)
+        aborts = [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert len(aborts) == 1, f"abort を送っていない: {proc.stdin.sent}"
+        errors = [d for t, d in (_decode(s) for s in out) if t == "error"]
+        assert errors and "ラウンド" in errors[0]["message"]
+
+    def test_no_abort_when_under_rounds(self):
+        out, proc = _run_with_rounds(n_rounds=2, max_tool_rounds=2)
+        assert not [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert not [d for t, d in (_decode(s) for s in out) if t == "error"]
+
+    def test_zero_rounds_means_unlimited(self):
+        out, proc = _run_with_rounds(n_rounds=8, max_tool_rounds=0)
+        assert not [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert not [d for t, d in (_decode(s) for s in out) if t == "error"]
