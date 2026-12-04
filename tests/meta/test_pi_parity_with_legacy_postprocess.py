@@ -60,21 +60,8 @@ _DUTIES: dict[str, tuple[str, ...]] = {
 
 #: 現時点で受け皿が無い仕事と、その理由。**受け皿を作ったらここから消す**
 #: （消し忘れるとテストが落ちる。それが狙い）。
-_KNOWN_GAPS: dict[str, str] = {
-    "summarize_on_evict": (
-        "hook 側は session.stopped でのみ要約する（_summarize_session_end）。"
-        "旧経路はウィンドウ溢れ時にも要約したので、**止めない長いセッション**では"
-        "要約が一度も走らない差が出る。"
-    ),
-    "mental_model": (
-        "旧経路は _safe_mental_model をターン後に回していた。Pi 経路に呼び出しが無い。"
-        "（背景タスクなので、消えると気づきにくい。）"
-    ),
-    "response_validation": (
-        "旧経路は validate_response で警告をログに出していた。Pi 経路に無い。"
-        "（ログのみなので実害は小さいが、消す前に数えておく。）"
-    ),
-}
+_KNOWN_GAPS: dict[str, str] = {}
+# 2026-12-04 に 4 つとも閉塞したので空。受け皿が消えたら書き戻す。
 
 
 def test_every_legacy_postprocess_duty_is_mapped() -> None:
@@ -173,4 +160,6 @@ def test_pi_turn_events_does_not_run_legacy_postprocess() -> None:
     rest = body[start + 10 :]
     end = rest.find("\n    async def ")
     segment = rest[: end if end != -1 else len(rest)]
-    assert "PostProcessStep" not in segment, "Pi 経路が PostProcessStep を呼ぶようになった。欠けの数え直しが要る。"
+    assert "PostProcessStep(" not in segment, (
+        "Pi 経路が旧経路の後処理（PostProcessStep）を呼ぶようになった。欠けの数え直しが要る。"
+    )

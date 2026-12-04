@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
 import uuid
 from typing import TYPE_CHECKING
 
+from nous.application.chat.pattern_detector import maybe_run_mental_model
 from nous.application.chat.pipeline.compress import CompressStep
 from nous.application.chat.pipeline.context import ChatTurnContext
 from nous.application.chat.pipeline.inference import InferenceStep
 from nous.application.chat.pipeline.post import PostProcessStep
 from nous.application.chat.pipeline.prepare import PrepareStep
 from nous.application.chat.pipeline.prompt import PromptBuildStep
+from nous.application.chat.response_validator import validate_response
 from nous.application.chat.session_store import SessionManager
+from nous.application.chat.summarizer import summarize_and_store
 from nous.application.chat.tools.definitions import get_filtered_tools
 from nous.application.chat.tools.registry import ToolRegistry
 from nous.application.chat.turn_hub import TurnHub
@@ -76,6 +80,40 @@ def _spawn_turn(coro) -> asyncio.Task:
     _background_tasks.add(task)
     task.add_done_callback(_background_tasks.discard)
     return task
+
+
+async def _do_summarize(ctx: AppContext, config: ChatConfig, turns: list[dict]) -> None:
+    """evict されたターンを要約して保存する。失敗は非致命（旧 _do_summarize と同じ）。"""
+    with contextlib.suppress(Exception):
+        await summarize_and_store(ctx, config, turns)
+
+
+async def _safe_mental_model(ctx: AppContext, config: ChatConfig) -> None:
+    """mental model を背景で回す。失敗は非致命。"""
+    with contextlib.suppress(Exception):
+        await maybe_run_mental_model(ctx, config, min_samples=config.mental_model_min_samples)
+
+
+async def _pi_post_turn(
+    ctx: AppContext,
+    config: ChatConfig,
+    summary_tasks: list[asyncio.Task],
+    full_response: str,
+) -> None:
+    """Pi 経路の後処理（旧パイプラインの後処理のうち SSE を出さないもの）。
+
+    3つとも、旧パイプラインを消したときに静かに失われるものだった（#203）:
+    evict 時の要約 / 応答の検証 / mental model。
+    """
+    for task in summary_tasks:
+        with contextlib.suppress(Exception):
+            await task
+    for warning in validate_response(full_response):
+        logger.warning("Response validation: %s", warning)
+    if config.mental_model_enabled:
+        task = asyncio.create_task(_safe_mental_model(ctx, config))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
 
 async def _run_post_process(ctx: AppContext, config: ChatConfig, session, turn_ctx, debug: bool = False) -> None:
@@ -255,9 +293,7 @@ async def _absorb_images(config: ChatConfig, message: str, images: list[dict], p
             return f"{message}\n\n---\n添付画像の説明:\n" + "\n".join(lines)
     except Exception:
         logger.warning("pi backend: image captioning failed persona=%s", persona, exc_info=True)
-    return (
-        f"[画像が{len(images)}枚添付されたけど、この経路では画像を直接見られないの]\n{message}"
-    )
+    return f"[画像が{len(images)}枚添付されたけど、この経路では画像を直接見られないの]\n{message}"
 
 
 def _collect_segment(segments: list[dict], sse: str) -> None:
@@ -421,6 +457,17 @@ class ChatService:
         )
         ctx.session_id = session_id
 
+        # evict 時の要約（#203）: 旧経路は evict_callback を張って
+        # あふれたターンを要約していた。ここに無いと、止めない長いセッションで
+        # 要約が一度も走らない（session.stopped は終了時しか来ない）。
+        _summary_tasks: list[asyncio.Task] = []
+        if config.session_summarize:
+
+            def _evict_cb(evicted: list[dict]) -> None:
+                _summary_tasks.append(asyncio.create_task(_do_summarize(ctx, config, evicted)))
+
+            session.evict_callback = _evict_cb
+
         await ctx.event_bus.publish(
             CHAT_MESSAGE,
             {
@@ -500,9 +547,10 @@ class ChatService:
         # 終端 done は id を持つここが出す（ブリッジは出さない）。
         # usage は Pi の `cost.total`（実額）をそのまま使うので、旧経路の
         # `_usage_with_cost`（単価からの概算）は通さない。
-        yield DoneSSE(
-            usage=total_usage, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id
-        ).to_sse()
+        yield DoneSSE(usage=total_usage, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id).to_sse()
+
+        # done の後に回す（旧パイプラインの後処理の相当分。#203）。
+        await _pi_post_turn(ctx, config, _summary_tasks, full_response)
 
     async def chat(
         self,
