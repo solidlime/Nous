@@ -147,6 +147,24 @@ data: {"type": "dialog_request", "method": "confirm", "title": "実行してよ�
 
 「危険な道具が止まる」と「版が新しい」は別の性質なので、配備のたびに両方踏む。
 
+### Pi 経路が受け取っていない静的プロンプト（2026-12-04 実測・未解決）
+
+旧 `PromptBuildStep`（`nous/application/chat/pipeline/prompt.py`）は system プロンプトに
+次の静的ブロックを積む: `TOOL_USAGE_GUIDELINES` / `PRECEDENCE_BLOCK`（指示の優先順位）/
+`CHARACTER_ADHERENCE_BLOCK`（キャラ厳守）/ スキル一覧・発動中スキル本文 / `them` ブロック。
+
+**Pi 経路は `PromptBuildStep` を呼ばない。** `_pi_turn_events` は
+`agent.yaml` の `system_prompt` を `APPEND_SYSTEM.md` へ写すだけで
+（`pi_rpc_bridge.py:443` `_sync_persona_prompt`）、本番 herta の `agent.yaml` は
+**3行**（`あなたはヘルタ。観測と記録を担う。`）しか持たない。
+
+つまり上記のブロックは、旧経路を消す前から**本番の Pi 経路では一度も適用されていない**。
+これは削除の可否ではなく、既に起きている欠落として扱う。
+`retire_legacy_dashboard.py` の到達性検査は `prompt.py` をこの理由で「残骸」として
+報告するが、自動削除はしない（テストが守っている振る舞いが本番に届いていないため）。
+
+移植するか捨てるかを決めるまで、`prompt.py` は消さない。
+
 `latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
 「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で
 本番は `s5-next`、テストは commit sha を指しており、`latest` は誰も参照していない。
