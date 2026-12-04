@@ -446,12 +446,26 @@ class PiRpcBridge:
         再起動すると反映される(カード #186 の完了条件)。置換の SYSTEM.md ではなく追記の
         APPEND_SYSTEM.md を使う: 置換すると Pi の道具・規律の既定文言まで消える。
         YAML が空ならファイルを作らない(素の Pi として動く)。失敗は spawn を殺さない。
+
+        ペルソナ文のあとに `prompt_blocks` の静的 2 ブロック(優先順位・キャラ厳守)を
+        続ける(#228)。旧 `PromptBuildStep` はこれらを system プロンプトに積んでいたが、
+        Pi 経路は `PromptBuildStep` を通らないため、本番では一度も適用されていなかった。
         """
         agent = self._agent_definition(persona)
         if agent is None or not agent.system_prompt.strip():
             return
+        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK, PRECEDENCE_BLOCK
+
+        display = (agent.name or persona).strip() or persona
+        body = (
+            agent.system_prompt.rstrip()
+            + "\n"
+            + PRECEDENCE_BLOCK
+            + CHARACTER_ADHERENCE_BLOCK.format(persona=display)
+            + "\n"
+        )
         target = os.path.join(per_persona, PERSONA_PROMPT_FILE)
-        data = agent.system_prompt.encode("utf-8")
+        data = body.encode("utf-8")
         try:
             with open(target, "rb") as fh:
                 if fh.read() == data:

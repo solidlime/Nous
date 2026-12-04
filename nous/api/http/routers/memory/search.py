@@ -225,7 +225,12 @@ async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, confi
     ``_passes_min_score`` は注入の記憶行にだけ適用する（``results[]`` は無フィルタ）。
     """
     from nous.application.chat.pipeline.context_loader import _build_context_section
-    from nous.application.chat.pipeline.injection import build_injection_block, format_memory_lines, format_wiki_lines
+    from nous.application.chat.pipeline.injection import (
+        build_injection_block,
+        format_memory_lines,
+        format_wiki_lines,
+        them_block,
+    )
     from nous.application.chat.pipeline.memory_retriever import _passes_min_score
     from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
 
@@ -257,6 +262,7 @@ async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, confi
         state_raw=state_to_raw(state) if state is not None else {},
         context_section=context_section,
         memories=memories,
+        them=them_block(ctx, persona),
         wiki=format_wiki_lines(wiki_hits, k=2),
         config=config,
     )

@@ -295,3 +295,34 @@ async def test_search_state_failure_is_null(client, monkeypatch):
     r = await client.get("/api/search/search_api_test?q=x")
     assert r.status_code == 200
     assert r.json()["state"] is None
+
+
+async def test_injection_carries_recent_turns(client):
+    """#228: Pi 経路の注入に <recent_turns> が載る（旧 PromptBuildStep の them ブロック）。"""
+    import json
+    from datetime import datetime, timedelta
+
+    from nous.models.session import SessionEvent
+
+    await client.get("/api/search/search_api_test?q=x")  # ctx を作る
+    ctx = AppContextRegistry.get("search_api_test")
+    repo = ctx._session_event_repo
+    assert repo is not None
+    base = datetime(2026, 12, 4, 12, 0, 0)
+    for i, (etype, content) in enumerate(
+        [("chat.message", "今日は何をしていたの"), ("chat.llm_response", "観測と記録。退屈な一日だったよ")]
+    ):
+        repo.insert(
+            SessionEvent(
+                session_id="s1",
+                persona="search_api_test",
+                event_type=etype,
+                summary="x",
+                timestamp=base + timedelta(minutes=i),
+                detail=json.dumps({"content": content}, ensure_ascii=False),
+            )
+        )
+
+    body = (await client.get("/api/search/search_api_test?q=x")).json()
+    assert "<recent_turns>" in body["injection"]
+    assert "観測と記録" in body["injection"]

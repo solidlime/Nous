@@ -218,6 +218,23 @@ yield ": heartbeat\n\n"
   → プロバイダのプレフィックスキャッシュが毎ターン同じ前置きに乗る
 - `skills_raw` に注入したスキルを記録（PostStep のデバッグ用）
 
+#### Pi 経路（`NOUS_CHAT_BACKEND=pi`）の静的プロンプト — #228
+
+Pi 経路は `PromptBuildStep` を通らない。`_pi_turn_events`（`nous/application/chat/service.py`）は
+`agent.yaml` の `system_prompt` を `APPEND_SYSTEM.md` へ写すだけ（`pi_rpc_bridge.py` の
+`_sync_persona_prompt`）。そのため上記の静的ブロックは長らく本番で一度も適用されていなかった。
+各ブロックの現在の行き先:
+
+| 旧ブロック（`prompt.py`） | Pi 経路 |
+| --- | --- |
+| `PRECEDENCE_BLOCK`（指示の優先順位） | **移植** — `nous/application/chat/prompt_blocks.py`。`APPEND_SYSTEM.md` のペルソナ文の直後に付加 |
+| `CHARACTER_ADHERENCE_BLOCK`（キャラ厳守） | **移植** — 同上。`{persona}` は `agent.yaml` の `name`→`id` の順で埋める |
+| `them` ブロック（直近のやりとり） | **移植** — `routers/memory/search.py` の `build_injection_block(them=them_block(...))`。`[NOUS CONTEXT]` の `<recent_turns>` として載る |
+| `TOOL_USAGE_GUIDELINES` / `_SHORT` | **捨てた** — Pi は道具を direct 公開し、`client.ts` の既定文言が同じ役割を担う |
+| スキル一覧・発動中スキル本文 | **捨てた** — Pi ネイティブのスキル機構が `SKILL.md` の name/description を自分で載せる（`tests/meta/test_pi_tool_surface_parity.py` の `_COVERED_BY_PI_MECHANISM`） |
+
+`prompt.py` は後方互換のため `prompt_blocks` / `injection` から再輸出するだけの薄い層になった。
+
 ### 5.4 サンプリング
 
 `temperature` / `max_tokens` は内部固定（0.7 / 8192）、`top_p` は送信しない。

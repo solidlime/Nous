@@ -395,10 +395,24 @@ class TestAgentYamlReachesPi:
         )
         env = bridge._child_env("herta")  # type: ignore[attr-defined]
         written = (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8")
-        assert written.strip() == "あなたはヘルタ。"
+        assert written.startswith("あなたはヘルタ。")
         assert not (base / "herta" / "SYSTEM.md").exists()
         assert not (base / "herta" / "APPEND_SYSTEM.md.tmp").exists()
         assert env["PI_CODING_AGENT_DIR"] == str(base / "herta")
+
+    def test_static_blocks_follow_the_persona_prompt(self, tmp_path, monkeypatch) -> None:
+        """#228: ペルソナ文のあとに優先順位とキャラ厳守が続く。"""
+        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK, PRECEDENCE_BLOCK
+
+        bridge, base = self._install(
+            tmp_path, monkeypatch, "id: herta\nname: ヘルタ\nsystem_prompt: |\n  あなたはヘルタ。\n"
+        )
+        bridge._child_env("herta")  # type: ignore[attr-defined]
+        written = (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8")
+        assert PRECEDENCE_BLOCK in written
+        assert CHARACTER_ADHERENCE_BLOCK.format(persona="ヘルタ") in written
+        # ペルソナ名は name、無ければ id に落ちる(空の人格名を書かない)
+        assert "あなたはヘルタ。" in written
 
     def test_prompt_edit_is_picked_up_on_restart(self, tmp_path, monkeypatch) -> None:
         """YAML を直して再起動 = 次の spawn で反映される(完了条件)。"""
@@ -406,11 +420,11 @@ class TestAgentYamlReachesPi:
 
         bridge, base = self._install(tmp_path, monkeypatch, "id: herta\nsystem_prompt: 旧\n")
         bridge._child_env("herta")  # type: ignore[attr-defined]
-        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").strip() == "旧"
+        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").startswith("旧")
 
         agent_yaml_path(tmp_path / "data", "herta").write_text("id: herta\nsystem_prompt: 新\n", encoding="utf-8")
         bridge._child_env("herta")  # type: ignore[attr-defined]
-        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").strip() == "新"
+        assert (base / "herta" / "APPEND_SYSTEM.md").read_text(encoding="utf-8").startswith("新")
 
     def test_empty_prompt_writes_nothing(self, tmp_path, monkeypatch) -> None:
         bridge, base = self._install(tmp_path, monkeypatch, "id: herta\nrole: 観測者\n")
