@@ -520,6 +520,9 @@ class ChatService:
             # 旧経路（`inference.py:503`）と同じ上限。切らないと大きな道具出力が
             # そのまま `segments` に残り、再読込のたびに全量が返る（#203）。
             tool_result_max_chars=config.tool_result_max_chars,
+            # 旧経路（`inference.py:218`）の道具予算。Pi には上限が無いので
+            # 数えて打ち切る（#203）。
+            max_tool_calls=config.max_tool_calls,
         ):
             _collect_segment(segments, sse)
             yield sse

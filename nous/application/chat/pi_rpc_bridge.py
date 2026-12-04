@@ -155,6 +155,32 @@ def _plugin_api_key() -> str:
         return ""
 
 
+class _ToolBudget:
+    """ターン内の道具呼び出し数を数える（旧 `turn_ctx.tool_call_count` 相当）。
+
+    Pi にはツール回数の上限が無い（`pi --help` に該当フラグが無く、dist にも
+    `maxToolCalls`/`maxSteps` が無いことを確認済み）。数えないと、失敗する
+    同じ道具を延々と回して費用だけが積まれる。
+    """
+
+    __slots__ = ("max", "count")
+
+    def __init__(self, max_calls: object = 0) -> None:
+        # 設定は JSON 由来なので int 以外も来る。旧経路と同じく黙って既定（無制限）へ
+        # 落とす（`inference.py:102` の `_rounds_raw` と同じ扱い）。bool は int の
+        # 派生なので明示的に外す（True が「1 回」になるのを避ける）。
+        limit = 0
+        if isinstance(max_calls, int) and not isinstance(max_calls, bool) and max_calls > 0:
+            limit = max_calls
+        self.max = limit
+        self.count = 0
+
+    def exceeded(self) -> bool:
+        """1 回数えてから上限を超えたかを返す（上限 0 は無制限）。"""
+        self.count += 1
+        return self.max > 0 and self.count > self.max
+
+
 def _tool_result_payload(evt: dict[str, Any], max_chars: int = 0) -> object:
     """`tool_execution_end` を画面が読める形にする。
 
@@ -654,6 +680,8 @@ class PiRpcBridge:
         text_sink: list[str] | None = None,
         usage_sink: list[dict[str, Any]] | None = None,
         tool_result_max_chars: int = 4000,
+        max_tool_calls: int = 0,
+        budget: _ToolBudget | None = None,
     ):
         """1 ターンを回し、SSE 文字列を yield する。
 
@@ -663,6 +691,10 @@ class PiRpcBridge:
         `usage_sink` を渡すと assistant の usage を追記する。１ターンに複数の
         assistant メッセージが来る（ツールの前後）ので、**合算は呼び出し側**。
         終端の done はここでは出さない（永続化した id は呼び出し側しか知らない）。
+
+        ``tool_result_max_chars`` は道具出力の上限。``budget`` を渡すと、ターン内の
+        道具呼び出し数を数えて上限を超えたら `abort` を送る（旧経路
+        `inference.py:218` の予算を Pi 側に写した）。
         """
         from nous.application.chat.events import ErrorSSE
 
@@ -675,6 +707,7 @@ class PiRpcBridge:
 
         sess.settled.clear()
         req_id = uuid.uuid4().hex
+        budget = budget or _ToolBudget(max_tool_calls)
         try:
             await self._write(sess, {"id": req_id, "type": "prompt", "message": message})
         except Exception as exc:
@@ -708,8 +741,25 @@ class PiRpcBridge:
                     handled = await self._handle_event(
                         persona, sess, evt, on_dialog, text_sink, usage_sink, tool_result_max_chars
                     )
+                    # 上限を超えた回も**転送する**。呼び出しは実際に起きたので、
+                    # 隠すと画面と実際の経路がずれる（旧経路も呼び出しは流していた）。
                     for sse in handled:
                         await queue.put(sse)
+                    if evt.get("type") == "tool_execution_start" and budget.exceeded():
+                        logger.warning(
+                            "pi rpc tool budget exceeded persona=%s max=%d", persona, budget.max
+                        )
+                        with contextlib.suppress(Exception):
+                            await self._write(sess, {"type": "abort"})
+                        await queue.put(
+                            ErrorSSE(
+                                message=(
+                                    f"道具の呼び出しが上限（{budget.max} 回）に達したので"
+                                    "ターンを打ち切りました"
+                                )
+                            ).to_sse()
+                        )
+                        break
                     if evt.get("type") == "agent_settled":
                         # ターン終端(計画書 17.2)。これを待たないと EOF まで
                         # 戻らず、毎ターン turn_timeout まで吊る。

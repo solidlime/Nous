@@ -187,6 +187,7 @@ class TestServiceWiresCallback:
                 text_sink=None,
                 usage_sink=None,
                 tool_result_max_chars=4000,
+                max_tool_calls=0,
             ):
                 if text_sink is not None:
                     text_sink.append("ok")

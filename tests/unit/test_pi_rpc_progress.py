@@ -11,7 +11,13 @@ from __future__ import annotations
 import asyncio
 import json
 
-from nous.application.chat.pi_rpc_bridge import PiRpcBridge, PiRpcConfig, _Session, _usage_from_pi
+from nous.application.chat.pi_rpc_bridge import (
+    PiRpcBridge,
+    PiRpcConfig,
+    _Session,
+    _ToolBudget,
+    _usage_from_pi,
+)
 from nous.application.chat.service import _sum_usage
 
 
@@ -39,6 +45,30 @@ def _decode(sse: str) -> tuple[str, dict]:
             data = json.loads(line[len("data: ") :])
             return str(data.pop("type")), data
     raise AssertionError(f"SSE の形が違う: {sse!r}")
+
+
+class TestToolBudget:
+    """旧経路 `inference.py:218` の道具予算を Pi 経路に写したもの（#203）。
+
+    Pi には回数の上限が無いので、数えないと失敗する同じ道具を延々と回して
+    費用だけが積まれる。ここが壊れると**無言で青天井**になる。
+    """
+
+    def test_zero_means_unlimited(self):
+        b = _ToolBudget(0)
+        assert [b.exceeded() for _ in range(100)] == [False] * 100
+
+    def test_stops_one_past_the_limit(self):
+        b = _ToolBudget(3)
+        assert [b.exceeded() for _ in range(5)] == [False, False, False, True, True]
+
+    def test_non_int_falls_back_to_unlimited(self):
+        # 設定は JSON 由来。旧経路と同じく int 以外は黙って既定（無制限）へ。
+        for bad in (None, "5", 3.5, True):
+            assert _ToolBudget(bad).max == 0, f"{bad!r} を上限として解釈した"
+
+    def test_negative_is_unlimited(self):
+        assert _ToolBudget(-1).max == 0
 
 
 class TestToolExecution:
@@ -211,3 +241,88 @@ class TestSumUsage:
 
     def test_empty_is_none(self):
         assert _sum_usage([]) is None
+
+
+class _FakeStdin:
+    """`_write` が要求する write/drain だけを持つ。送ったものを記録する。"""
+
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+
+    def write(self, raw: bytes) -> None:
+        self.sent.append(json.loads(raw.decode("utf-8")))
+
+    async def drain(self) -> None:
+        return None
+
+
+class _FakeProc:
+    """`stream_turn` が触る stdout/stdin だけを持つ偽プロセス。"""
+
+    def __init__(self, lines: list[str]) -> None:
+        self.stdin = _FakeStdin()
+        self._lines = [ln.encode("utf-8") + b"\n" for ln in lines]
+        self.stdout = self
+
+    async def readline(self) -> bytes:
+        return self._lines.pop(0) if self._lines else b""
+
+
+def _events(n_calls: int) -> list[str]:
+    """`tool_execution_start` を n 回出してから終端する JSONL 列。"""
+    out = []
+    for i in range(n_calls):
+        out.append(
+            json.dumps(
+                {"type": "tool_execution_start", "toolCallId": f"c{i}", "toolName": "bash", "args": {}}
+            )
+        )
+    out.append(json.dumps({"type": "agent_settled"}))
+    return out
+
+
+def _run_with_budget(n_calls: int, max_tool_calls: int) -> tuple[list[str], _FakeProc]:
+    bridge = PiRpcBridge(PiRpcConfig())
+    proc = _FakeProc(_events(n_calls))
+    sess = _Session(proc=proc)  # type: ignore[arg-type]
+    bridge._sessions["herta"] = sess
+
+    async def go() -> list[str]:
+        return [
+            sse
+            async for sse in bridge.stream_turn(
+                "herta", "hi", max_tool_calls=max_tool_calls
+            )
+        ]
+
+    return asyncio.run(go()), proc
+
+
+class TestBudgetAbortsTheTurn:
+    """上限を超えたら**実際に `abort` を送って**ターンを終える（#203）。
+
+    数えるだけで送らないと、モデルは同じ道具を回し続け費用だけ積む。
+    """
+
+    def test_abort_is_sent_when_over_budget(self):
+        out, proc = _run_with_budget(n_calls=5, max_tool_calls=2)
+        aborts = [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert len(aborts) == 1, f"abort を送っていない: {proc.stdin.sent}"
+        errors = [d for t, d in (_decode(s) for s in out) if t == "error"]
+        assert errors and "上限" in errors[0]["message"]
+
+    def test_turn_stops_at_the_limit(self):
+        """3 回目以降の `tool_execution_start` は転送されない（打ち切る）。"""
+        out, _ = _run_with_budget(n_calls=5, max_tool_calls=2)
+        calls = [d for t, d in (_decode(s) for s in out) if t == "tool_call"]
+        assert len(calls) == 3, f"打ち切りが効いていない: {len(calls)} 件転送された"
+
+    def test_no_abort_when_under_budget(self):
+        out, proc = _run_with_budget(n_calls=2, max_tool_calls=2)
+        assert not [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert not [d for t, d in (_decode(s) for s in out) if t == "error"]
+
+    def test_zero_budget_never_aborts(self):
+        out, proc = _run_with_budget(n_calls=8, max_tool_calls=0)
+        assert not [p for p in proc.stdin.sent if p.get("type") == "abort"]
+        assert len([d for t, d in (_decode(s) for s in out) if t == "tool_call"]) == 8
