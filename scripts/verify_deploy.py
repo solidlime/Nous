@@ -37,6 +37,30 @@ def _fail(message: str) -> int:
     return 1
 
 
+def check_build_sha(url: str, expected: str) -> str | None:
+    """配備されている版が期待と違えば理由を返す。合えば None。
+
+    2026-12-04 の事故: 本番は 11-30 のイメージのままだった（`#199` の
+    `turn_events` 一本化より前）。自発ターンは `.chat()` を直に呼ぶので
+    `NOUS_CHAT_BACKEND=pi` でも旧経路に落ちていたのに、それを確かめる
+    口が無かった（計画書 8章）。
+
+    `unknown` は「sha が焼かれていないイメージ」= 判定不能。ここで通すと
+    同じ見落としが再発するので失敗にする。
+    """
+    try:
+        with urllib.request.urlopen(f"{url.rstrip('/')}/health", timeout=10) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
+        return f"/health を読めない ({url}): {exc}"
+    actual = str(body.get("build") or "")
+    if actual in ("", "unknown"):
+        return f"/health が版を返さない（{actual or '空'}）。イメージに NOUS_BUILD_SHA が焼かれていない"
+    if not actual.startswith(expected):
+        return f"配備されている版が古い: 実測={actual[:12]} 期待={expected[:12]}"
+    return None
+
+
 def check_extensions(agent_dir: Path) -> list[str]:
     """拡張の実体が agentDir に居るか。ここが空なら pi は何も読まない。"""
     ext_dir = agent_dir / "extensions"
@@ -158,10 +182,23 @@ def main() -> int:
     parser.add_argument("--session-id", default="verify-deploy")
     parser.add_argument("--timeout", type=float, default=180.0)
     parser.add_argument("--wait", type=float, default=30.0, help="ターン後に JSONL を待つ秒数")
+    parser.add_argument(
+        "--expect-sha",
+        default=os.environ.get("NOUS_EXPECT_SHA", ""),
+        help="配備されているはずの commit sha。--url と一緒に渡すと /health と照合する",
+    )
     args = parser.parse_args()
 
     agent_dir = Path(args.agent_dir)
     print(f"agentDir: {agent_dir}")
+
+    # 版の照合を最初にやる。古いイメージでターンを回すと「動いた」ように見えて、
+    # 実は直したい修正が入っていない（2026-12-04 の見落とし）。
+    if args.url and args.expect_sha:
+        stale = check_build_sha(args.url, args.expect_sha)
+        if stale:
+            return _fail(stale)
+        print(f"OK 版 {args.expect_sha[:12]}")
 
     # 拡張はターン spawn 時にイメージから seed される。--url モードでは順序を守るため
     # ここでは判定せず、ターンの後に見る（先に見ると初回デプロイで必ず偽 FAIL になる）。

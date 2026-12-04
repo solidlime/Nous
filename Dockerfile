@@ -20,12 +20,17 @@ RUN pip install --no-cache-dir setuptools && \
 # Runtime stage: Copy only necessary files
 FROM python:3.12-slim
 
+# ビルドした版。docker.yml が `NOUS_BUILD_SHA=${{ github.sha }}` を渡す。
+# 既定を残すのは、ローカルビルドや build-arg 無しの経路を壊さないため。
+ARG NOUS_BUILD_SHA=unknown
+
 ENV APP_HOME=/app \
     NOUS_DATA_ROOT=/data \
     HF_HOME=/data/cache/huggingface \
     PYTHONUNBUFFERED=1 \
     LANG=C.UTF-8 \
-    TZ=UTC
+    TZ=UTC \
+    NOUS_BUILD_SHA=${NOUS_BUILD_SHA}
 
 # Set working directory
 WORKDIR ${APP_HOME}

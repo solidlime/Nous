@@ -130,3 +130,61 @@ def test_non_extension_files_are_not_counted(tmp_path: Path) -> None:
     (ext / "_selfcheck.mjs").write_text("// dev")
     (ext / "README.md").write_text("// doc")
     assert mod.check_extensions(tmp_path) == ["nous-events.ts"]
+
+
+def _serve(body: dict[str, object]):
+    """`/health` を固定の JSON で返す使い捨てサーバー。
+
+    *args で受けると基底の `log_message(self, format, *args)` と
+    引数の扱いが食い違う（format が位置専用になる）ので、名前ごと合わせる。
+    """
+    import http.server
+    import threading
+
+    payload = json.dumps(body).encode()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 — 基底の名前を変えると引数の扱いが食い違う
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def test_build_sha_mismatch_is_reported() -> None:
+    """古いイメージを「動いている」と見なさないこと。
+
+    2026-12-04 の見落とし: 本番は 11-30 のイメージのまま #199 以降の修正を
+    欠いていたのに、確かめる口が無かった（計画書 8章）。
+    """
+    module = _load()
+    server = _serve({"status": "healthy", "build": "aaaaaaaaaaaa"})
+    try:
+        url = f"http://127.0.0.1:{server.server_port}"
+        reason = module.check_build_sha(url, "bbbbbbbbbbbb")
+        assert reason is not None
+        assert "古い" in reason
+        # 前方一致なので、短い sha でも一致すれば通る
+        assert module.check_build_sha(url, "aaaaaa") is None
+    finally:
+        server.shutdown()
+
+
+def test_missing_build_sha_fails_closed() -> None:
+    """`unknown` は「判定不能」なので通さない。通すと同じ見落としが再発する。"""
+    module = _load()
+    server = _serve({"status": "healthy"})
+    try:
+        url = f"http://127.0.0.1:{server.server_port}"
+        reason = module.check_build_sha(url, "bbbbbbbbbbbb")
+        assert reason is not None
+        assert "版を返さない" in reason
+    finally:
+        server.shutdown()

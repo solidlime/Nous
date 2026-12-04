@@ -62,6 +62,12 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # ビルドした版をイメージに焼く。/health が返すので、
+          # 「配備されているのがどの版か」を実行中に確かめられる
+          # （2026-12-04 に、11-30 のイメージが動いたまま #199 以降の
+          #  修正が入っていないことに気づかなかった）。
+          build-args: |
+            NOUS_BUILD_SHA=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

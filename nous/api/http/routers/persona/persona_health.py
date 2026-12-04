@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -36,6 +37,10 @@ async def _do_health() -> dict:
     return {
         "status": "ok",
         "version": __version__,
+        # どの版が動いているかを外から見えるようにする。コミット sha は docker.yml が
+        # build-arg で焼く。これが無かったため、2026-12-04 まで本番が 11-30 の
+        # イメージのまま（#199 以降の修正を欠いたまま）と気づかなかった。
+        "build": os.environ.get("NOUS_BUILD_SHA", "unknown"),
         "qdrant": "connected" if qdrant_ok else "unavailable",
         "security": security_summary(settings),
     }

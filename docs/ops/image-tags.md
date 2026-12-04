@@ -82,6 +82,36 @@ migration を伴う変更は前方互換ではないので、イメージを戻�
 1. `s?-next` または commit sha でテストスタック（83）に配り、実測で検証する
 2. 検証が通った commit sha を `NOUS_IMAGE_TAG` に入れてスタック 37 を更新する
 3. デプロイ後、コンテナのラベル `revision` が期待した commit であることを確認する
+4. `/health` の `build` が期待した commit と一致することを確認する（下記）
+
+### `/health` が動いている版を返す（2026-12-04 追加）
+
+```bash
+curl -s http://<host>:26262/health | jq .build
+git rev-parse HEAD | cut -c1-12
+```
+
+`build` は `docker.yml` が `--build-arg NOUS_BUILD_SHA=${{ github.sha }}` で焼いた値。
+ローカルビルドなどで渡されない場合は `unknown`。
+
+**なぜ足したか**: 2026-12-04 まで、本番スタックは `NOUS_CHAT_BACKEND=pi` なのに
+**11-30 ビルドのイメージ**が動いていた。そのコミット `c609e839` は
+`832d15fd`（`#199`、バックエンド選択を `turn_events` に一本化）の**祖先**なので、
+自発ターンは `ChatService().chat()` を直に呼び、旧パイプラインに落ちていた。
+本番ログ 7 日間で `pi rpc started` は **0 件**、`POST /api/chat` も 0 件、
+一方 `PromptBuildStep`（旧経路）が30分おきに出続けていた。
+
+見つけられなかった理由は単純で、**実行中のプロセスに版を尋ねる口が無かった**から。
+ラベルはビルド時の情報で、動いているプロセスが読めるものではなかった。
+
+`scripts/verify_deploy.py` は `--expect-sha` を渡すと、この `build` を照合して
+古ければ **fail する**（`unknown` も「判定不能」として fail。通すと同じ見落としが再発する）。
+
+```bash
+python3.12 /app/scripts/verify_deploy.py \
+    --url http://127.0.0.1:26262 --persona herta \
+    --expect-sha "$(git rev-parse HEAD)"
+```
 
 `latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
 「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で
