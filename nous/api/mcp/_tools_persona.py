@@ -397,3 +397,23 @@ async def _tool_update_context(
     state_block = _format_state_block(state_result.value) if isinstance(state_result, Success) else ""
     summary = f"Context updated: {', '.join(updated)}"
     return {"ok": True, "result": f"{summary}\n{state_block}" if state_block else summary}
+
+
+async def _tool_schedule_task(
+    ctx: AppContext,
+    persona: str,
+    when: str,
+    prompt: str,
+    recur: str | None = None,
+) -> dict:
+    """自分の予定を記憶に置く（``agent:task`` タグ）。
+
+    実体は :func:`nous.application.chat.tools.schedule.schedule_task`。
+    ``builtin`` 側と同じ関数を使う（二重実装を作らない）。
+    """
+    from nous.application.chat.tools.schedule import schedule_task
+
+    result = await schedule_task(ctx, when, prompt, recur)
+    if result.get("status") == "error":
+        return {"ok": False, "error": str(result.get("message") or "予定を置けなかった")}
+    return {"ok": True, "result": result}

@@ -253,6 +253,10 @@ export const MCP_TOOLS = [
   "item_search",
   // 共有 sandbox の lease + exec(actor はペルソナ固定)。無いと開発道具に手が届かない。
   "dev_workspace",
+  // #225: 旧ターン経路を消しても残るよう、画像生成と予定を MCP 面に移した。
+  // 画像は base64 を返さず保存先だけ（モデルに 9MB を流さない）。
+  "image_generate",
+  "schedule_task",
 ] as const;
 
 /**

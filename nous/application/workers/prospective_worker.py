@@ -49,31 +49,66 @@ TASK_FAILED_EVENT = "agent.task.failed"
 TASK_SPOKE_EVENT = "agent.task.spoke"
 SELF_TURN_PREFIX = "[自分で決めた予定] "
 
+# 走っている worker。``schedule_task`` が新しい期限を置いた直後に``wake``するため
+# だけに持つ（worker が居なければ何もしない = テストや CLI からは無害）。
+_live: ProspectiveWorker | None = None
+
+
+def get_live_worker() -> ProspectiveWorker | None:
+    return _live
+
+
+def wake_if_running() -> bool:
+    """期限が変わったことを走っている worker に伝える。走っていれば True。"""
+    worker = _live
+    if worker is None:
+        return False
+    worker.wake()
+    return True
+
+
 
 class ProspectiveWorker:
     """Sweep over due ``agent:task`` reservations."""
 
     def __init__(self) -> None:
         self._stop_event = threading.Event()
+        # 待機を途中で切るためだけの合図。``schedule_task`` が新しい期限を
+        # 置いた直後に ``wake()`` する。これが無いと、``_next_wait()`` は
+        # 眠りに入る前に一度しか計算されないので、**あとから入れた予定**は
+        # 次の周期（既定 60 分）まで拾われない（実測: +1m の予定が 35 分遅れた）。
+        self._poked = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
+        global _live
         if self._thread is not None and self._thread.is_alive():
             return
         self._stop_event.clear()
+        self._poked.clear()
         self._thread = threading.Thread(target=self._run, daemon=True, name="prospective-worker")
         self._thread.start()
+        _live = self
         logger.info("ProspectiveWorker started (interval=%ss)", self._interval())
 
+    def wake(self) -> None:
+        """次の期限が変わったことを知らせ、待機を切って計算し直させる。"""
+        self._poked.set()
+
     def stop(self, timeout: float = 5.0) -> None:
+        global _live
         self._stop_event.set()
+        self._poked.set()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+        if _live is self:
+            _live = None
         logger.info("ProspectiveWorker stopped")
 
     def _run(self) -> None:
         while not self._stop_event.is_set():
-            self._stop_event.wait(self._next_wait())
+            self._poked.wait(self._next_wait())
+            self._poked.clear()
             if self._stop_event.is_set():
                 break
             try:

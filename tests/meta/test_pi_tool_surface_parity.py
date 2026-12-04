@@ -28,29 +28,32 @@ NOUS_EVENTS = ROOT / "pi" / "extensions" / "nous-events.ts"
 
 #: Pi 自身の組み込み道具のうち、旧パイプラインの同名道具を置き換えられるもの。
 #: 実測（2026-12-04）: `pi -p` に道具名を挙げさせて確認。
-_PI_BUILTIN_EQUIVALENTS: frozenset[str] = frozenset(
-    {"web_search", "fetch_content"}
-)
+_PI_BUILTIN_EQUIVALENTS: frozenset[str] = frozenset({"web_search", "fetch_content"})
 
-#: Pi 経路から届かない旧道具と、その理由。**届くようにしたらここから消す**
-#: （消し忘れるとテストが落ちる。それが狙い）。
-_KNOWN_GAPS: dict[str, str] = {
-    "image_generate": (
-        "builtin/http 面にしか無く MCP 面に無い。Pi から呼ぶには nous MCP に"
-        "道具を足すか、画像生成を Pi 拡張にする必要がある"
-    ),
-    "invoke_skill": "builtin/http 面のみ。スキル機構は Pi 側に無い",
-    "list_skills": "同上",
-    "move": (
-        "builtin/http 面のみ。ただし実体は update_context(environment=…) の"
-        "薄いラッパなので、Pi は update_context で代替できる（意味は同じ）"
-    ),
-    "schedule_task": (
-        "builtin/http 面のみ。かつ実装が `chat()`（旧経路）を直接呼ぶので、"
-        "旧経路を消すと自発ターンが死ぬ（`tools/schedule.py:250`）"
-    ),
-    "search_tools": "builtin 面のみ。Pi 側の道具探索は Pi 自身の機構を使う",
+#: Pi が**道具以外の機構**で担うもの。値はその機構の説明。
+_COVERED_BY_PI_MECHANISM: dict[str, str] = {
+    # Pi は agentDir/skills と cwd/.pi/skills の SKILL.md を読み、name と
+    # description をシステムプロンプトに載せる（dist/core/skills.d.ts）。nous の
+    # スキルは同じ形式なので変換は不要。本文は Pi の `read` で開ける。
+    # 実体は `pi_rpc_bridge.py` の `_link_skills()`。
+    "invoke_skill": "Pi のネイティブスキル機構（agentDir/skills → プロンプト注入 + read）",
+    "list_skills": "同上（プロンプトに name/description が並ぶ）",
+    # move は apply_move の薄いラッパで、同じ `apply_move` を update_context
+    # (environment=…) が呼んでいる（`_tools_persona.py:332`）。
+    "move": "update_context(environment=…) が同じ apply_move を呼ぶ",
+    # search_tools は旧経路の遅延読み込み用。Pi は MCP_TOOLS を direct 公開
+    # するので探索の口が要らない（`nous-events.ts:246`）。
+    "search_tools": "Pi は道具を direct 公開するので探索無用",
 }
+
+#: Pi 経路から**どの手段でも**届かない旧道具と、その理由。
+#: 届くようにしたらここから消す（消し忘れるとテストが落ちる。それが狙い）。
+_KNOWN_GAPS: dict[str, str] = {}
+
+
+#: 旧ターン経路専用の道具。旧経路を消すときに一緒に消える（移植しない）。
+#: 「届かない」ではなく「要らなくなる」もの。
+_DIES_WITH_LEGACY_PIPELINE: frozenset[str] = frozenset()
 
 
 def _mcp_tools_from_extension() -> set[str]:
@@ -81,7 +84,12 @@ def test_every_legacy_tool_reaches_pi_or_is_a_known_gap() -> None:
 
     新しい道具を builtin 面に足したのに Pi 側を追いかけなかったら、ここで落ちる。
     """
-    reachable = _mcp_tools_from_extension() | _PI_BUILTIN_EQUIVALENTS
+    reachable = (
+        _mcp_tools_from_extension()
+        | _PI_BUILTIN_EQUIVALENTS
+        | set(_COVERED_BY_PI_MECHANISM)
+        | _DIES_WITH_LEGACY_PIPELINE
+    )
     unreachable = _legacy_surface() - reachable
     unrecorded = unreachable - set(_KNOWN_GAPS)
     assert not unrecorded, (
@@ -90,12 +98,26 @@ def test_every_legacy_tool_reaches_pi_or_is_a_known_gap() -> None:
     )
 
 
+def test_covered_by_pi_mechanism_are_not_also_mcp_tools() -> None:
+    """別機構で担うと書いたものを、二重に MCP へ載せていないか。
+
+    両方あるとモデルに同じ能力が2つ見え、どちらを選ぶかが不安定になる。
+    """
+    doubled = sorted(set(_COVERED_BY_PI_MECHANISM) & _mcp_tools_from_extension())
+    assert not doubled, f"別機構で担うのに MCP にも載っている（どちらかを消す）: {doubled}"
+
+
 def test_known_gaps_are_still_gaps() -> None:
     """``_KNOWN_GAPS`` に書いた欠けが、実はもう届くようになっていないか。
 
     届くようになったら辞書から消す。残すと「まだ欠けている」という嘘になる。
     """
-    reachable = _mcp_tools_from_extension() | _PI_BUILTIN_EQUIVALENTS
+    reachable = (
+        _mcp_tools_from_extension()
+        | _PI_BUILTIN_EQUIVALENTS
+        | set(_COVERED_BY_PI_MECHANISM)
+        | _DIES_WITH_LEGACY_PIPELINE
+    )
     stale = sorted(set(_KNOWN_GAPS) & reachable)
     assert not stale, f"もう Pi から届くので _KNOWN_GAPS から消すこと: {stale}"
 

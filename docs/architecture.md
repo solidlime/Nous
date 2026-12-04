@@ -178,8 +178,14 @@ PostProcessStep（記憶抽出・状態更新）
 | **承認** | `approval` | 差分の承認要求 `request` / 判断 `decide` / マージ `merge`。`merge` は `approval_id` と `diff_hash` の一致を要求する（差分が変われば失効） |
 | **開発** | `dev_workspace` | 開発ワーカーの依頼（`start`）と状態確認。worktree を切って Pi を1ターンだけ actor uid で走らせる |
 | **相互通信** | `inbox` | ペルソナ間の consult / reply / task / note。`send` / `poll` / `ack` / `thread` |
+| **画像** | `image_generate` | ComfyUI で画像を生成する。**base64 は返さない**（768x768 で約 2.3MB、4 枚で約 9MB になり文脈に入らない）。`images[].filename` を `read` で開く |
+| **予定** | `schedule_task` | 自分の予定を `agent:task` 記憶として置く（`when` / `prompt` / `recur`）。期限に自走ターンで話しかける |
 
-MCP として公開しないチャット組み込みツール（`move` / `invoke_skill` / `list_skills` / `search_tools` / `image_generate`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。
+MCP として公開しないチャット組み込みツール（`invoke_skill` / `list_skills` / `move` / `search_tools`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。ただし Pi 経路では次の**別機構**が担う（`tests/meta/test_pi_tool_surface_parity.py` が固定）:
+
+- `invoke_skill` / `list_skills` — Pi のネイティブスキル機構。`pi_rpc_bridge.py` の `_link_skills()` が `agentDir/skills` を nous のスキルディレクトリへ向け、Pi が `SKILL.md` の name/description をシステムプロンプトに載せる（本文は `read` で開ける）。ペルソナ固有があればそちらを優先し、無ければグローバル
+- `move` — `update_context(environment=…)` が同じ `apply_move` を呼ぶ
+- `search_tools` — Pi は `MCP_TOOLS` を direct 公開するので探索の口が要らない
 
 ワークスペースツール（`bash` / `read_file` / `write_file` / `edit_file`）は `nous/application/chat/tools/shell.py` にある。`ToolConfig.workspace_root` が未設定なら公開されない（オプトイン）。ただし sandbox が有効（`ToolConfig.sandbox_enabled` + `sandbox_manager_url`、または compose の `NOUS_SANDBOX_*`）なら、この 4 本は `sandbox_shell.run_tool` 経由でコンテナ内実行になり、`workspace_root` は不要（別ツール `sandbox` は出さない — モデルに見せるシェルは 1 本だけ）。境界は `workspace_root` の `resolve()` 前方一致で、symlink も潰れる。`bash` は末尾 120 行だけを返し、全文は `{data_root}/persona/{persona}/artifacts/{session_id}/` に落ちる。実行内容（`command` / `exit_code`）は `tool.called` イベントの payload に載る。
 

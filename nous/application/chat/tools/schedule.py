@@ -192,6 +192,12 @@ async def schedule_task(
 
     iso = due.isoformat(timespec="minutes")
     logger.info("schedule_task: persona=%s due=%s recur=%s", getattr(ctx, "persona", "?"), iso, recur)
+    # 走っているワーカーの待機を切る。これが無いと、眠りに入った後に置いた
+    # 期限は次の周期（既定 60 分）まで拾われない。循環 import を避けて遅延。
+    from nous.application.workers.prospective_worker import wake_if_running
+
+    if wake_if_running():
+        logger.debug("schedule_task: woke prospective worker for %s", iso)
     return {"status": "ok", "message": f"予定を登録した: {text} @ {iso}", "due": iso}
 
 
@@ -233,7 +239,7 @@ async def run_self_turn(ctx: AppContext, prompt: str) -> str | None:
     「走ったが何も言わなかった」なので区別する（kanban #69: 空文字を成功扱いに
     すると、話しかけ中の予定が実行されぬまま消費される）。
     """
-    from nous.application.chat.events import TextDeltaSSE
+    from nous.application.chat.events import collect_text_from_sse
     from nous.application.chat.service import ChatService, get_turn_hub
 
     config = ctx.config
@@ -246,10 +252,8 @@ async def run_self_turn(ctx: AppContext, prompt: str) -> str | None:
         return None
     try:
         session_id = f"{SELF_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
-        parts: list[str] = []
-        async for ev in ChatService().chat(ctx, config, session_id, prompt):
-            if isinstance(ev, TextDeltaSSE):
-                parts.append(ev.content)
-        return "".join(parts)
+        # `turn_events` を通す: `chat` を直に呼ぶと `NOUS_CHAT_BACKEND=pi` でも
+        # 旧パイプラインが走る（`service.py:369` が唯一の選択点）。
+        return await collect_text_from_sse(ChatService().turn_events(ctx, config, session_id, prompt))
     finally:
         hub.end_background_turn(ctx.persona)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock
 
@@ -263,3 +264,42 @@ class TestTagRewriteFailure:
         events = _events(ctx)
         assert prospective_worker.TASK_DONE_EVENT not in events
         assert prospective_worker.TASK_FAILED_EVENT in events
+
+
+class TestWakeOnNewDeadline:
+    """眠りに入った後に置かれた期限を拾えること。
+
+    `_next_wait()` は待機の**前**に一度だけ計算される。`schedule_task` が
+    あとから期限を置いても待機は切られないので、次の周期（既定 60 分）まで
+    拾われなかった。実測では `+1m` の予定が 35 分遅れた（2026-12-04）。
+    """
+
+    def test_wake_interrupts_wait(self, worker) -> None:
+        w, _turn = worker
+        woke = w._poked.wait(0.3)  # 合図が無いので 0.3 秒で False
+        assert woke is False
+
+        w.wake()
+        assert w._poked.wait(0.1) is True
+
+    def test_stop_also_releases_the_wait(self, worker) -> None:
+        w, _turn = worker
+        w.stop(timeout=0.2)
+        # stop が `_poked` を立てないと、待機中の thread が join に応じない
+        assert w._poked.is_set()
+
+    def test_schedule_task_wakes_running_worker(self, ctx, monkeypatch) -> None:
+        """`schedule_task` が走っている worker を起こすこと（配線の検査）。"""
+        w = prospective_worker.ProspectiveWorker()
+        monkeypatch.setattr(prospective_worker, "_live", w)
+        w._poked.clear()
+
+        ctx.memory_service.create_memory = AsyncMock(
+            return_value=Success(_memory(_due_tags()))
+        )
+        asyncio.run(schedule.schedule_task(ctx, "+1m", "猫の絵を描く"))
+        assert w._poked.is_set(), "worker の待機が切られていない（次の周期まで拾われない）"
+
+    def test_schedule_task_is_harmless_without_worker(self, monkeypatch) -> None:
+        monkeypatch.setattr(prospective_worker, "_live", None)
+        assert prospective_worker.wake_if_running() is False

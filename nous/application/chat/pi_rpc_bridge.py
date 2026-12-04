@@ -438,10 +438,54 @@ class PiRpcBridge:
                 dst = os.path.join(per_persona, name)
                 if os.path.exists(src) and not os.path.lexists(dst):
                     os.symlink(src, dst, target_is_directory=os.path.isdir(src))
+            self._link_skills(per_persona, persona)
         except OSError:
             logger.warning("pi agent dir not creatable, falling back persona=%s", persona)
             return base
         return per_persona
+
+    def _link_skills(self, per_persona: str, persona: str) -> None:
+        """nous のスキルを Pi のネイティブ機構に渡す（#225）。
+
+        Pi は agentDir/skills と cwd/.pi/skills を読み、SKILL.md の
+        name/description をシステムプロンプトに載せる。nous のスキルは**同じ形式**
+        (YAML frontmatter + SKILL.md) なので、変換せずにそのまま見せられる。
+
+        ペルソナ固有のスキルがあればそちらを、無ければグローバルを見せる。
+        Pi のローダーは1ディレクトリしか受け取らないため、両方は見せられない
+        (ペルソナ固有がグローバルを上書きする、nous の検索順と同じ)。
+        """
+        try:
+            from nous.config.settings import get_settings
+
+            settings = get_settings()
+            persona_dir = os.path.join(settings.data_root, "persona", persona, "skills")
+            source = persona_dir if os.path.isdir(persona_dir) else settings.skills_dir
+        except Exception:
+            logger.warning("skills dir not resolvable persona=%s", persona, exc_info=True)
+            return
+        if not os.path.isdir(source):
+            return
+        dst = os.path.join(per_persona, "skills")
+        try:
+            if os.path.lexists(dst):
+                # 既存のリンクが古い場所を指していたら張り直す（データ根の移動に追従）。
+                if os.path.islink(dst) and os.path.realpath(dst) == os.path.realpath(source):
+                    return
+                if os.path.isdir(dst) and not os.path.islink(dst):
+                    return
+                os.unlink(dst)
+            os.symlink(source, dst, target_is_directory=True)
+        except OSError:
+            # スキルのリンクに失敗しても、人格と道具の設定まで巻き添えにしない。
+            # ただし無言にはしない — 「スキルが見えない」は静かな故障になる。
+            logger.warning(
+                "skills symlink failed persona=%s source=%s dst=%s",
+                persona,
+                source,
+                dst,
+                exc_info=True,
+            )
 
     def _seed_base_dir(self, base: str) -> None:
         """イメージに焼いた拡張をマウント先の agentDir へ同期する。

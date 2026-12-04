@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 def _sse_encode(event_type: str, data: dict) -> str:
@@ -15,6 +19,33 @@ def _sse_encode(event_type: str, data: dict) -> str:
 
     payload = json.dumps({"type": event_type, **data}, ensure_ascii=False, default=_default)
     return f"data: {payload}\n\n"
+
+
+async def collect_text_from_sse(events: AsyncIterator[str]) -> str:
+    """SSE 文字列の流れから本文（``text_delta``）を連結する。
+
+    自走ターンの本文回収はこれを通す。``isinstance(ev, TextDeltaSSE)`` で拾おうと
+    すると**一つも取れない**（``chat()`` も ``turn_events()`` も ``to_sse()`` の
+    文字列を yield するので型が一致しない。実測: 予定の自走ターンが常に空文字を
+    返し、話しかけずにタスクだけ消費していた）。
+
+    失敗（``error`` イベント）は空文字を返す。呼び出し側は「走ったが何も言わな
+    かった」と区別できないので、自発発言としては何も残さない方を選ぶ。
+    """
+    parts: list[str] = []
+    async for sse in events:
+        if not sse.startswith("data: "):
+            continue
+        try:
+            payload = json.loads(sse.removeprefix("data: "))
+        except ValueError:
+            continue
+        kind = payload.get("type")
+        if kind == "error":
+            return ""
+        if kind == "text_delta":
+            parts.append(str(payload.get("content") or ""))
+    return "".join(parts).strip()
 
 
 @dataclass

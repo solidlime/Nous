@@ -73,8 +73,13 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     "schedule_task": ToolSpec(
         name="schedule_task",
         summary="自分で決めた予定を記憶に置く（when / prompt / recur）",
-        surfaces=frozenset({BUILTIN, HTTP}),
+        surfaces=frozenset({MCP, BUILTIN, HTTP}),
         params={
+            MCP: (
+                ToolParam("when", "string", required=True),
+                ToolParam("prompt", "string", required=True),
+                ToolParam("recur", "string", required=False),
+            ),
             BUILTIN: (
                 ToolParam("when", "string", required=True),
                 ToolParam("prompt", "string", required=True),
@@ -90,8 +95,15 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     "image_generate": ToolSpec(
         name="image_generate",
         summary="ComfyUI で画像を生成する",
-        surfaces=frozenset({BUILTIN, HTTP}),
+        surfaces=frozenset({MCP, BUILTIN, HTTP}),
         params={
+            MCP: (
+                ToolParam("prompt", "string", required=True),
+                ToolParam("preset", "string|null", required=False),
+                ToolParam("n", "integer|null", required=False),
+                ToolParam("self_portrait", "boolean", required=False),
+                ToolParam("mode", "string|null", required=False),
+            ),
             BUILTIN: (
                 ToolParam("prompt", "string", required=True),
                 ToolParam("preset", "string", required=False),
