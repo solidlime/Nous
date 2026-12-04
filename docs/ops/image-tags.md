@@ -119,7 +119,7 @@ python3.12 /app/scripts/verify_deploy.py \
 
 ### 承認ゲートが pi 側で効いているか（2026-12-04 実測）
 
-版とターンだけでは足りない。**道具が本当に止まるか**は別に踏む。テストスタック 83 で
+版とターンだけでは足りない。**道具が本当に止まるか**は別に踏む。まずテストスタック 83 で
 `bash` を要求するターンを回し、`GET /api/chat/herta/events` を購読して確かめた:
 
 ```text
@@ -135,6 +135,17 @@ data: {"type": "dialog_request", "method": "confirm", "title": "実行してよ�
 つまり `approval-gate.ts` は pi 経路で**発火し、両方向とも正しく効く**。
 （`tool_file_deny_*` / `tool_file_allow_*` という設定名はこのリポジトリには存在しない。
 ファイル道具の関門はこの承認ゲートが担う。）
+
+**本番（スタック 37 / `s8-e90df119`）でも同じ2方向を踏んだ**（2026-12-04 13:55 UTC）:
+
+- 拒否側: `id -u` を bash で要求 → `dialog_request` が `confirm` で出る → 誰も答えない
+  → `pi rpc dialog timeout persona=herta method=confirm`（橋の既定 120 秒）→ 道具は
+  実行されず、ターンは「実行が拒否された」と答えて完走した。**応答なしは deny** が本番でも成立。
+- 許可側: `echo ALLOW_OK_42` を要求 → SSE で `dialog_request` を受け、
+  `POST /api/chat/herta/dialog {"id":..., "confirmed": true}` → `{"resolved":true}` →
+  道具が実行され、ターンの返答が `ALLOW_OK_42` になった。
+
+「危険な道具が止まる」と「版が新しい」は別の性質なので、配備のたびに両方踏む。
 
 `latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
 「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で
