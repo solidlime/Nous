@@ -16,12 +16,12 @@ Nous のイメージタグがどう増え、どう戻すかの決まり。事故
 この 1 変数で両方が一緒に動く。片方だけ古い版で動く状態は作らない
 （manager と nous の API が食い違うと sandbox の起動が失敗する）。
 
-## 現在の状態（2026-12-02 時点の実測）
+## 現在の状態（2026-12-04 時点の実測）
 
 | スタック | `NOUS_IMAGE_TAG` | 実際のイメージ | revision ラベル |
 |---|---|---|---|
 | 37 `nous`（本番） | `s5-next` | `ghcr.io/solidlime/nous:s5-next` | `c609e839`（2026-11-30T23:10Z ビルド） |
-| 83 `nous-s6test-v2` | `e9bdf88f` | `ghcr.io/solidlime/nous:e9bdf88f` | — |
+| 83 `nous-s6test-v2` | `s8-4e2bd83c` | `ghcr.io/solidlime/nous:s8-4e2bd83c` | `4e2bd83c`（2026-12-04T11:57Z ビルド） |
 
 **本番は `latest` ではない。** `NOUS_IMAGE_TAG=s5-next` を明示している。
 なので「`latest` を push したから本番が更新される」ことはない。逆に言えば、
@@ -107,11 +107,34 @@ git rev-parse HEAD | cut -c1-12
 `scripts/verify_deploy.py` は `--expect-sha` を渡すと、この `build` を照合して
 古ければ **fail する**（`unknown` も「判定不能」として fail。通すと同じ見落としが再発する）。
 
+`--url` を渡すと 1 ターン実際に回し、**投入前から増えた分**のセッション JSONL に
+nous の道具呼び出し（`mcp__nous__*`）があるかも見る。「版が合っている」と
+「ターンが回る」は別のことなので、両方確かめる。
+
 ```bash
 python3.12 /app/scripts/verify_deploy.py \
     --url http://127.0.0.1:26262 --persona herta \
     --expect-sha "$(git rev-parse HEAD)"
 ```
+
+### 承認ゲートが pi 側で効いているか（2026-12-04 実測）
+
+版とターンだけでは足りない。**道具が本当に止まるか**は別に踏む。テストスタック 83 で
+`bash` を要求するターンを回し、`GET /api/chat/herta/events` を購読して確かめた:
+
+```text
+data: {"type": "tool_call", "name": "bash", "input": {"command": "echo approval-probe"}}
+data: {"type": "dialog_request", "method": "confirm", "title": "実行してよい？ bash", ...}
+```
+
+- `POST /api/chat/herta/dialog` に `{"id": ..., "confirmed": true}` → 道具が実行され、
+  ターンの返答が `approval-probe` になった
+- 同じ手順で `confirmed: false` → 道具は実行されず、pi 側の結果は
+  **「ユーザーが承認しなかった（bash）」**。ターンは止まらず、拒否を踏まえて答える
+
+つまり `approval-gate.ts` は pi 経路で**発火し、両方向とも正しく効く**。
+（`tool_file_deny_*` / `tool_file_allow_*` という設定名はこのリポジトリには存在しない。
+ファイル道具の関門はこの承認ゲートが担う。）
 
 `latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
 「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で
