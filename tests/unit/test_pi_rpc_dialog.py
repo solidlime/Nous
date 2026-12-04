@@ -449,3 +449,44 @@ class TestChildEnvIngestTarget:
         monkeypatch.setattr("nous.application.chat.pi_rpc_bridge._general_api_key", lambda: "")
         env = PiRpcBridge(PiRpcConfig())._child_env("herta")  # type: ignore[attr-defined]
         assert "NOUS_HOOK_URL" not in env
+
+
+class TestPromptRejection:
+    """`response` の success:false を無視すると、毎ターン turn_timeout まで吊る。
+
+    実測（2026-12-04）: 認証の無い agentDir だと Pi は `agent_settled` を送らず、
+    `response` に success:false と理由を入れて黙る。ブリッジがそれを捨てていたので
+    画面には何も出ず、既定 600 秒まで無反応だった。本番で pi へ切り替えた直後に
+    「チャットが応答しない」になる形がこれ。
+    """
+
+    async def test_rejection_becomes_error_sse(self):
+        bridge = PiRpcBridge(PiRpcConfig())
+        sess = _fake_session({})
+        evt = {
+            "id": "1",
+            "type": "response",
+            "command": "prompt",
+            "success": False,
+            "error": "No API key found for the selected model.\n\nUse /login ...",
+        }
+        out = await bridge._handle_event("p", sess, evt, None)
+        assert len(out) == 1
+        assert '"type": "error"' in out[0]
+        # 最初の 1 行だけ出す（スタックや案内文を吹き出しに出さない）。
+        assert "No API key found for the selected model." in out[0]
+        assert "Use /login" not in out[0]
+
+    async def test_successful_response_yields_nothing(self):
+        bridge = PiRpcBridge(PiRpcConfig())
+        sess = _fake_session({})
+        evt = {"id": "1", "type": "response", "command": "prompt", "success": True}
+        assert await bridge._handle_event("p", sess, evt, None) == []
+
+    async def test_rejection_without_message_has_fallback(self):
+        bridge = PiRpcBridge(PiRpcConfig())
+        sess = _fake_session({})
+        evt = {"id": "1", "type": "response", "command": "prompt", "success": False}
+        out = await bridge._handle_event("p", sess, evt, None)
+        assert len(out) == 1
+        assert "error" in out[0]

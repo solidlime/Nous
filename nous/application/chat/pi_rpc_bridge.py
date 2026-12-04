@@ -662,6 +662,14 @@ class PiRpcBridge:
                         # ターン終端(計画書 17.2)。これを待たないと EOF まで
                         # 戻らず、毎ターン turn_timeout まで吊る。
                         break
+                    if evt.get("type") == "response" and evt.get("success") is False:
+                        # 受理拒否はターンの終端でもある。Pi はこのあと
+                        # `agent_settled` を送らない（実測）ので、ここで抜けないと
+                        # エラーを出したまま turn_timeout まで待ち続ける。
+                        logger.warning(
+                            "pi rpc turn aborted by rejection persona=%s", persona
+                        )
+                        break
                 if ended_by_eof:
                     # 死んだセッションを次ターンに使い回さない。保留中の
                     # ダイアログも timeout まで待たせず即座に解放する。
@@ -712,6 +720,7 @@ class PiRpcBridge:
     ) -> list[str]:
         """1 イベントを SSE 文字列のリストへ変換する(副作用: ダイアログを起動する)。"""
         from nous.application.chat.events import (
+            ErrorSSE,
             TextDeltaSSE,
             ThinkingDeltaSSE,
             ToolCallSSE,
@@ -719,6 +728,22 @@ class PiRpcBridge:
         )
 
         etype = evt.get("type")
+
+        # prompt の受け付け拒否。**これを見ないとターンが 10 分吊る**（実測）。
+        # 認証が無いと Pi は `agent_settled` を送らず、`response` に
+        # `success:false` と理由を入れて黙る。読む側はそれを捨てていたので、
+        # 画面には何も出ず turn_timeout（既定 600 秒）まで固まっていた。
+        # 本番で切り替えた直後に「チャットが無反応」になる形がこれ（#203）。
+        if etype == "response":
+            if evt.get("success") is False:
+                detail = str(evt.get("error") or "Pi がプロンプトを受理しませんでした")
+                # 最初の 1 行だけ画面に出す。残りは運用で読む。
+                first = detail.strip().splitlines()[0] if detail.strip() else detail
+                logger.error(
+                    "pi rpc prompt rejected persona=%s error=%s", persona, detail[:500]
+                )
+                return [ErrorSSE(message=first).to_sse()]
+            return []
 
         # ツールの進捗。Pi は実行そのものを `tool_execution_*` で流すが、
         # 旧パイプラインは `tool_call` / `tool_result` を出していた。画面は
