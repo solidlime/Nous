@@ -53,7 +53,13 @@ def _seed_agent_dir(tmp_path, monkeypatch) -> str:
     return str(base)
 
 
-async def _collect(persona: str, message: str, timeout: float, agent_dir: str) -> tuple[list[str], list[dict], list[str]]:
+async def _collect(
+    persona: str,
+    message: str,
+    timeout: float,
+    agent_dir: str,
+    max_tool_calls: int = 0,
+) -> tuple[list[str], list[dict], list[str]]:
     """1 ターンを回して (SSE, usage, 本文) を返す。"""
     cfg = PiRpcConfig(turn_timeout=timeout, dialog_default="cancel", agent_dir=agent_dir)
     bridge = PiRpcBridge(cfg)
@@ -61,7 +67,13 @@ async def _collect(persona: str, message: str, timeout: float, agent_dir: str) -
     usage: list[dict] = []
     text: list[str] = []
     try:
-        async for chunk in bridge.stream_turn(persona, message, text_sink=text, usage_sink=usage):
+        async for chunk in bridge.stream_turn(
+            persona,
+            message,
+            text_sink=text,
+            usage_sink=usage,
+            max_tool_calls=max_tool_calls,
+        ):
             sse.append(chunk)
     finally:
         await bridge.shutdown()
@@ -104,3 +116,42 @@ def test_real_pi_turn_emits_tool_events(tmp_path, monkeypatch):
     joined = "".join(sse)
     assert '"type": "tool_call"' in joined, f"tool_call が出ていない: {joined[:600]}"
     assert '"type": "tool_result"' in joined, f"tool_result が出ていない: {joined[:600]}"
+
+
+def test_real_pi_aborts_when_tool_budget_is_exceeded(tmp_path, monkeypatch):
+    """`max_tool_calls` を超えたら、本物の Pi が abort で**終わる**ことを見る。
+
+    旧経路（`inference.py:218`）は超過分の呼び出しを拒否してモデルに締めさせた。
+    Pi には拒否を差し込む口が無いので、こちらは `{"type": "abort"}` を送って
+    ターンごと打ち切る。**送ることは単体テストで固定したが、本物の Pi が
+    abort を受けて本当に終わるかは見ていなかった。** 終わらなければターンは
+    `turn_timeout` まで固まり、画面は「考え中」のまま止まる。
+
+    上限 1 で**依存した2手**を頼み、以下を確かめる:
+    - エラーの SSE が 1 本出る（黙って切らない）
+    - 打ち切り後もターンが終わる（timeout で落ちない）
+    - 2 回目の道具呼び出しが**闇雲に続かない**（abort が効いている）
+
+    依存した手順を使うのが要点: 「echo を3回」みたいな独立した用事は、モデルが
+    `echo 1; echo 2; echo 3` と **1 回の bash にまとめてしまう**（実測でそうなった）。
+    最初の結果を次が必要とする形にすると、呼び出しを分けるしかなくなる。
+    """
+    agent_dir = _seed_agent_dir(tmp_path, monkeypatch)
+
+    sse, _usage, _text = asyncio.run(
+        _collect(
+            "e2e225",
+            "まず `echo hunter2 > /tmp/nous_budget_probe.txt` でファイルを作り、"
+            "**次に** そのファイルを `cat` で読んで中身を教えて。2つの手順を別々に実行して。",
+            240.0,
+            agent_dir,
+            max_tool_calls=1,
+        )
+    )
+
+    joined = "".join(sse)
+    calls = joined.count('"type": "tool_call"')
+    assert calls >= 1, f"道具呼び出しが1回も出ていない（前提が崩れた）: {joined[:600]}"
+    assert "上限（1 回）" in joined, f"打ち切りのエラーが出ていない: {joined[:800]}"
+    # 1 回目は通し、2 回目で打ち切る。3 回目まで走っていたら abort が効いていない。
+    assert calls < 3, f"上限を超えても呼び続けた（abort が効いていない）: {calls} 回"
