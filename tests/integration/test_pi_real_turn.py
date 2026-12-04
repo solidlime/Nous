@@ -155,3 +155,49 @@ def test_real_pi_aborts_when_tool_budget_is_exceeded(tmp_path, monkeypatch):
     assert "上限（1 回）" in joined, f"打ち切りのエラーが出ていない: {joined[:800]}"
     # 1 回目は通し、2 回目で打ち切る。3 回目まで走っていたら abort が効いていない。
     assert calls < 3, f"上限を超えても呼び続けた（abort が効いていない）: {calls} 回"
+
+
+def test_real_pi_next_turn_is_clean_after_abort(tmp_path, monkeypatch):
+    """打ち切った**次のターン**が汚染されないことを見る。
+
+    予算超過で `abort` を送ったあと、こちらは即 `break` して読み取りを止める。
+    そのとき Pi はまだ `agent_settled` や残りのイベントを吐いている可能性がある。
+    次ターンは同じ `sess` を再利用し（`exited` を立てていない）、`read_events` を
+    新しく起こすので、**前のターンの残骸を次ターンのキューで拾う**恐れがある。
+    そうなると 2 ターン目が即 `agent_settled` で終わり、本文が空になる。
+    """
+    agent_dir = _seed_agent_dir(tmp_path, monkeypatch)
+    persona = "e2e226"
+
+    # 1 ターン目: 予算 1 で確実に打ち切る（依存した2手）。
+    sse1, _u1, _t1 = asyncio.run(
+        _collect(
+            persona,
+            "まず `echo a > /tmp/nous_probe1.txt` で作り、**次に** `cat /tmp/nous_probe1.txt` で読んで。別々に。",
+            240.0,
+            agent_dir,
+            max_tool_calls=1,
+        )
+    )
+    assert "上限（1 回）" in "".join(sse1), "1 ターン目が打ち切られていない（前提が崩れた）"
+
+    # 2 ターン目: 道具を使わない簡単な問い。本文が返るはず。
+    async def _second_turn() -> tuple[list[str], list[str]]:
+        cfg = PiRpcConfig(turn_timeout=240.0, dialog_default="cancel", agent_dir=agent_dir)
+        bridge = PiRpcBridge(cfg)
+        sse: list[str] = []
+        text: list[str] = []
+        try:
+            async for chunk in bridge.stream_turn(
+                persona, "1+1 は？数字だけで答えて。", text_sink=text
+            ):
+                sse.append(chunk)
+        finally:
+            await bridge.shutdown()
+        return sse, text
+
+    sse2, text2 = asyncio.run(_second_turn())
+
+    body = "".join(text2).strip()
+    assert body, f"2 ターンの本文が空（前ターンの残骸を拾った）: {''.join(sse2)[:800]}"
+    assert "上限（1 回）" not in "".join(sse2), "前ターンの打ち切りエラーが 2 ターン目に漏れた"
