@@ -312,6 +312,7 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     何もせず返すので、自律を切っている相手に相談が届かなくなる。相談は人間の発話と
     同格で、本人の自発活動の設定とは独立に届く必要がある。
     """
+    from nous.application.chat.pi_rpc_bridge import run_tick
     from nous.application.workers.scheduler_worker import QuietHoursError
     from nous.services.inbox import InboxService
 
@@ -331,7 +332,7 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
         raise QuietHoursError(f"unavailable: {exc}") from exc
     if ctx.config is None:
         raise QuietHoursError("no config")
-    result = asyncio.run(_answer_consult(service, ctx, row))
+    result = run_tick(_answer_consult(service, ctx, row))
     if result.get("action") in ("busy", "reply_failed"):
         # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
         # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は
@@ -377,9 +378,9 @@ def _start_scheduler(settings, activity_worker) -> None:
     効かない）。``/api/orchestrator/tick`` は毎リクエスト読むので非対称だが、
     止める側に倒れるので安全側。切り替えはコンテナ再起動で行う。
     """
-    import asyncio
     from datetime import timedelta
 
+    from nous.application.chat.pi_rpc_bridge import run_tick
     from nous.application.use_cases import AppContextRegistry
     from nous.application.workers.scheduler_worker import (
         SchedulerWorker,
@@ -404,7 +405,7 @@ def _start_scheduler(settings, activity_worker) -> None:
     def _run_activity(job: dict) -> dict:
         """1 体分の自発活動。ActivityWorker の判断と実行をそのまま使う。"""
         ctx = AppContextRegistry.get(str(job["owner_id"]))
-        result = asyncio.run(activity_worker.run_persona(ctx))
+        result = run_tick(activity_worker.run_persona(ctx))
         return result or {"action": "idle"}
 
     def _register_all() -> int:

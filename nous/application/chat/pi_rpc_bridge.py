@@ -15,6 +15,10 @@
 - 例外を外へ投げない。失敗は ErrorSSE にしてターンを終わらせる(止まったままにしない)。
 - ダイアログは必ず解決する。応答・timeout・abort のどれかで必ず返す。
 - 子プロセスは必ず回収する。残すと孤児になる(計画書 14.8)。
+- **橋はイベントループごとに 1 つ**。サーバーのループと、ワーカーの
+  1 ティック（`asyncio.run` ごとに新しいループ）は別の橋を持つ。
+  サブプロセスのパイプと Future は起こしたループに縛られるので、
+  跨いで使うと reader が `got Future attached to a different loop` で死ぬ。
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ import inspect
 import json
 import os
 import signal
+import threading
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -32,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Coroutine
 
 logger = get_logger(__name__)
 
@@ -294,9 +299,10 @@ class _Session:
 
 
 class PiRpcBridge:
-    """1 ペルソナ 1 プロセスの Pi RPC クライアント。
+    """1 ループ分の Pi RPC クライアント。
 
     会話の 1 ターンを `stream_turn()` で回し、SSE 文字列を yield する。
+    ペルソナごとに子プロセスを 1 つ保つ（同じループの中では使い回す）。
     """
 
     def __init__(self, config: PiRpcConfig | None = None) -> None:
@@ -666,9 +672,34 @@ class PiRpcBridge:
         logger.info("pi rpc stopped persona=%s code=%s", persona, proc.returncode)
 
     async def shutdown(self) -> None:
-        """全プロセスを止める。Orchestrator の終了時に呼ぶ。"""
+        """全プロセスを止める。同じループから呼ばれる前提。"""
         for persona in list(self._sessions.keys()):
             await self.stop(persona)
+
+    def kill_sync(self) -> None:
+        """子プロセスだけ落とす（await できない場面向け）。
+
+        ループが閉じた後の橋は `proc.wait()` も `stdin.close()` も呼べない。
+        呼べば `got Future attached to a different loop` で終わる。だから
+        SIGKILL を撃つだけにする。
+
+        ただし transport は畳む。`close()` は最初に `_closed = True` を立てて
+        からパイプを閉じるので、そこで `Event loop is closed` が飛んでも
+        `__del__` は早期 return し、残ったパイプも回収される（実測）。
+        これをしないと、ループを捨てたティックごとに FD が漏れたまま
+        GC 待ちになる。
+        """
+        for sess in self._sessions.values():
+            sess.exited = True
+            with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
+                os.killpg(os.getpgid(sess.proc.pid), signal.SIGKILL)
+            # 上の suppress の後に置く。殺せなかった場合もパイプは閉じる。
+            # `Process` の型には `_transport` が無いので getattr で取る（実体は必ず持つ）。
+            transport = getattr(sess.proc, "_transport", None)
+            if transport is not None:
+                with contextlib.suppress(Exception):
+                    transport.close()
+        self._sessions.clear()
 
     # ── ターン ────────────────────────────────────────────────────
 
@@ -723,12 +754,15 @@ class PiRpcBridge:
 
         async def read_events() -> None:
             """stdout を読み続け、SSE に変換してキューへ入れる。"""
-            ended_by_eof = False
+            # 「reader が終わった」= このセッションはもう使えない、ではない。
+            # `agent_settled` で普通に抜ける回は生きている。死んだ回だけを
+            # died で印す（EOF と例外の両方）。
+            died = False
             try:
                 while True:
                     line = await stdout.readline()
                     if not line:
-                        ended_by_eof = True
+                        died = True
                         break  # EOF = Pi 死亡(実測: stdin を閉じると exit 0 で落ちる)
                     text = line.decode("utf-8", "replace").strip()
                     if not text:
@@ -770,7 +804,18 @@ class PiRpcBridge:
                         # エラーを出したまま turn_timeout まで待ち続ける。
                         logger.warning("pi rpc turn aborted by rejection persona=%s", persona)
                         break
-                if ended_by_eof:
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("pi rpc reader failed persona=%s", persona)
+                # reader が例外で死んだ回も同じ。ここを立てないと、壊れた
+                # セッションを掴み続けて**毎ターン同じ失敗**を繰り返す
+                # （実測 2026-12-04: ループ跨ぎの RuntimeError で reader が
+                # 死に、exited が立たないまま以後の自発ターンが全部無言で
+                # 失敗した）。
+                died = True
+            finally:
+                if died:
                     # 死んだセッションを次ターンに使い回さない。保留中の
                     # ダイアログも timeout まで待たせず即座に解放する。
                     sess.exited = True
@@ -778,11 +823,6 @@ class PiRpcBridge:
                         if not fut.done():
                             fut.set_result(DialogResponse.cancel())
                     sess.dialogs.clear()
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                logger.exception("pi rpc reader failed persona=%s", persona)
-            finally:
                 sess.settled.set()
                 await queue.put(None)
 
@@ -979,18 +1019,69 @@ class PiRpcBridge:
                 await self._write(sess, DialogResponse.cancel().to_payload(req_id, method))
 
 
-_bridge: PiRpcBridge | None = None
+_bridges: dict[asyncio.AbstractEventLoop, PiRpcBridge] = {}
+_bridges_lock = threading.Lock()
 
 
 def get_bridge() -> PiRpcBridge:
-    global _bridge
-    if _bridge is None:
-        _bridge = PiRpcBridge()
-    return _bridge
+    """**今のイベントループに属する**橋を返す。
+
+    橋はサブプロセスのパイプ・`asyncio.Event`・`Future` を、それを起こした
+    ループに縛る。ワーカーのスレッドは 1 ティックごとに `asyncio.run()` で
+    新しいループを作るので、前のループの橋を渡すと `readline()` が
+    `got Future attached to a different loop` で落ち、以後そのペルソナの
+    自発ターンが**無言で全部失敗する**（実測 2026-12-04、本番の現行イメージ）。
+
+    ループごとに分けるのが正しい: サーバーのループの生きたセッションを、
+    ワーカーの 1 ティックが壊さない。
+    """
+    loop = asyncio.get_running_loop()
+    with _bridges_lock:
+        # 閉じたループの橋はもう await できない。子プロセスはループを
+        # 閉じても死なない（実測）ので、ここで同期で落とす。
+        for dead in [lp for lp in _bridges if lp.is_closed()]:
+            _bridges.pop(dead).kill_sync()
+        bridge = _bridges.get(loop)
+        if bridge is None:
+            bridge = _bridges[loop] = PiRpcBridge()
+        return bridge
 
 
 async def shutdown_bridge() -> None:
-    global _bridge
-    if _bridge is not None:
-        await _bridge.shutdown()
-        _bridge = None
+    """全ループの橋を畳む。
+
+    `main._shutdown()` はこれを**新しいループ**から呼ぶので、await に頼らず
+    同期で SIGKILL する（元のループのパイプはもう await できない）。
+    """
+    with _bridges_lock:
+        bridges = list(_bridges.values())
+        _bridges.clear()
+    for bridge in bridges:
+        bridge.kill_sync()
+
+
+async def close_current_loop_bridge() -> None:
+    """今のループの橋を畳む。橋が無ければ何もしない。"""
+    loop = asyncio.get_running_loop()
+    with _bridges_lock:
+        bridge = _bridges.pop(loop, None)
+    if bridge is not None:
+        await bridge.shutdown()
+
+
+def run_tick[T](coro: Coroutine[Any, Any, T]) -> T:
+    """Worker の 1 ティック。専用のループで回し、橋をループと共に畳む。
+
+    Worker はティックごとに `asyncio.run()` で新しいループを作る。サブプロセスの
+    パイプと Future はそのループに属するので、橋を残すとアイドルの `pi` が次の
+    ティックまで生き残り、ループを閉じた後に transport が GC されて
+    `Event loop is closed` を吐く（実測 2026-12-04）。
+    """
+
+    async def _run() -> T:
+        try:
+            return await coro
+        finally:
+            await close_current_loop_bridge()
+
+    return asyncio.run(_run())

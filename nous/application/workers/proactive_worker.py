@@ -22,7 +22,6 @@ HTTP/チャットでアクセスされた persona だけ**（AppContext は遅�
 
 from __future__ import annotations
 
-import asyncio
 import json
 import threading
 from typing import TYPE_CHECKING
@@ -115,7 +114,9 @@ class ProactiveWorker:
                 logger.exception("ProactiveWorker: persona=%s failed", persona)
                 continue
             try:
-                asyncio.run(self.run_persona(ctx))
+                from nous.application.chat.pi_rpc_bridge import run_tick
+
+                run_tick(self.run_persona(ctx))
             except Exception:
                 logger.exception("ProactiveWorker: persona=%s turn failed", persona)
 

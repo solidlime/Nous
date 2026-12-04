@@ -18,7 +18,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import threading
 from typing import TYPE_CHECKING
 
@@ -159,7 +158,8 @@ class ProspectiveWorker:
         """期限が来た ``agent:task`` を全部拾って1ターンずつ走らせる（kanban #36）。
 
         ``run_cycle`` からもテストからも呼べるよう public。同期版はここで
-        ``asyncio.run`` する（worker は素のスレッドでループを持たない）。
+        ``run_tick`` する（worker は素のスレッドでループを持たない。橋は
+        ループと共に畳まれる）。
         """
         from nous.application.use_cases import AppContextRegistry
 
@@ -170,7 +170,9 @@ class ProspectiveWorker:
                 tasks = due_agent_tasks(getattr(result, "value", None) or []) if result.is_ok else []
                 if not tasks:
                     continue
-                asyncio.run(self._execute_tasks(ctx, persona, tasks))
+                from nous.application.chat.pi_rpc_bridge import run_tick
+
+                run_tick(self._execute_tasks(ctx, persona, tasks))
             except Exception:
                 logger.exception("ProspectiveWorker: agent task sweep failed persona=%s", persona)
 
