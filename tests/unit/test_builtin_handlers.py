@@ -136,7 +136,7 @@ class TestMcpDispatchEnvelope:
         from nous.application.chat.tools import builtin
 
         envelope = json.dumps({"ok": True, "data": {"memories": [{"key": "k1"}], "total_count": 1}, "error": None})
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_search": AsyncMock(return_value=envelope)}):
+        with patch.dict("nous.api.mcp.tools.TOOL_DISPATCH", {"memory_search": AsyncMock(return_value=envelope)}):
             out = await builtin._handle_mcp_dispatch("memory_search", MagicMock(), MagicMock(), {"query": "x"})
 
         assert out["status"] == "ok"
@@ -148,7 +148,7 @@ class TestMcpDispatchEnvelope:
         from nous.application.chat.tools import builtin
 
         envelope = json.dumps({"ok": True, "data": {"key": "k2"}, "error": None})
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_create": AsyncMock(return_value=envelope)}):
+        with patch.dict("nous.api.mcp.tools.TOOL_DISPATCH", {"memory_create": AsyncMock(return_value=envelope)}):
             out = await builtin._handle_mcp_dispatch("memory_create", MagicMock(), MagicMock(), {"content": "x"})
 
         assert out == {"status": "ok", "key": "k2"}
@@ -158,7 +158,9 @@ class TestMcpDispatchEnvelope:
 
         from nous.application.chat.tools import builtin
 
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_read": AsyncMock(return_value={"ok": True, "result": "done"})}):
+        with patch.dict(
+            "nous.api.mcp.tools.TOOL_DISPATCH", {"memory_read": AsyncMock(return_value={"ok": True, "result": "done"})}
+        ):
             out = await builtin._handle_mcp_dispatch("memory_read", MagicMock(), MagicMock(), {})
 
         assert out == {"result": "done"}
@@ -169,7 +171,7 @@ class TestMcpDispatchEnvelope:
         from nous.application.chat.tools import builtin
 
         envelope = json.dumps({"ok": False, "data": None, "error": {"code": "NOT_FOUND", "message": "No memory"}})
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_read": AsyncMock(return_value=envelope)}):
+        with patch.dict("nous.api.mcp.tools.TOOL_DISPATCH", {"memory_read": AsyncMock(return_value=envelope)}):
             out = await builtin._handle_mcp_dispatch("memory_read", MagicMock(), MagicMock(), {})
 
         assert out == {"status": "error", "message": "No memory"}
@@ -181,7 +183,7 @@ class TestMcpDispatchEnvelope:
         from nous.application.chat.tools import builtin
 
         legacy = {"ok": False, "error": ValueError("boom")}
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_read": AsyncMock(return_value=legacy)}):
+        with patch.dict("nous.api.mcp.tools.TOOL_DISPATCH", {"memory_read": AsyncMock(return_value=legacy)}):
             out = await builtin._handle_mcp_dispatch("memory_read", MagicMock(), MagicMock(), {})
 
         assert out["status"] == "error"
@@ -193,7 +195,9 @@ class TestMcpDispatchEnvelope:
 
         from nous.application.chat.tools import builtin
 
-        with patch.dict(builtin.TOOL_DISPATCH, {"memory_read": AsyncMock(return_value={"ok": False, "error": None})}):
+        with patch.dict(
+            "nous.api.mcp.tools.TOOL_DISPATCH", {"memory_read": AsyncMock(return_value={"ok": False, "error": None})}
+        ):
             out = await builtin._handle_mcp_dispatch("memory_read", MagicMock(), MagicMock(), {})
 
         assert out["message"] == "unknown"

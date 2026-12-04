@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""旧 /dashboard の削除（#203 / 計画書 8章）。
+"""旧 /dashboard と旧パイプラインの削除（#203 / 計画書 8章）。
 
 **不可逆**。使う前にゲートと保留期限を自分で確かめる。確認なしに消すことはできない。
 
     python scripts/retire_legacy_dashboard.py            # 何が消えるか見るだけ
     python scripts/retire_legacy_dashboard.py --check    # 前提を検証して終了
     python scripts/retire_legacy_dashboard.py --apply    # 実際に消す
+
+消すものは2つ。**同じゲート・同じ保留で1回に消す**:
+- 旧 `/dashboard`（`static/` と `sections/` と旧専用ルート）
+- 旧パイプライン（`pipeline/inference.py` と `post.py`、`service.py` の `chat()`）
+
+分けて消さない。分けると間の状態（画面だけ消えて旧経路が残る）でテストが
+緑になり、その緑は一瞬で嘘になる。
 
 前提（--apply が自分で確かめる。1つでも欠ければ何も消さない）:
 1. 計器 `scripts/parity_dashboard.py` が全群 PASS
@@ -15,6 +22,12 @@
 なぜ実測日を引数で渡すのか: 実測の日付は計画書に書かれている人間の記録で、
 スクリプトが推測できる値ではない。推測して「保留を満たした」と主張したら、
 このスクリプトは安全装置として意味を失う。
+
+**削除の後で自分を疑う**: 最後に collect / ruff / HTTP スモークを自分で回し、
+どこかが赤なら「消したが赤い」と言って終わる。2026-12-04 の試運転では
+この自己検証が3つの穴を見つけた（`_tool_index_cache` の残骸、`TOOL_DISPATCH`
+の循環 import、結合テストを Pi サブプロセスへ行かせていたこと）。どれも
+pytest を回すだけでは見えなかった。
 """
 
 from __future__ import annotations
@@ -30,6 +43,8 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "nous" / "api" / "http" / "static"
 SECTIONS = ROOT / "nous" / "api" / "http" / "sections"
 DASHBOARD_PY = ROOT / "nous" / "api" / "http" / "dashboard.py"
+SERVICE_PY = ROOT / "nous" / "application" / "chat" / "service.py"
+PIPELINE_DIR = ROOT / "nous" / "application" / "chat" / "pipeline"
 HTTP_DOC = ROOT / "docs" / "http_api_reference.md"
 VITEST_CONFIG = ROOT / "vitest.config.js"
 
@@ -112,6 +127,132 @@ DEAD_CONSTANTS = [
 
 HOLD_DAYS = 7
 
+# ── 旧パイプライン（`inference.py` 経由のターン）の削除 ─────────────────────
+# 画面側と同じゲート・同じ保留で消す（別スクリプトを作らない。計画書 288行）。
+# ここに並ぶものは 2026-12-04 に worktree で実際に消して緑を確かめた集合
+# （DAILY ではなく、その時点のレシピであることに注意）。
+
+# `pipeline/` は丸ごと消せない。14 モジュール中、旧ターン専用はこの2本だけ。
+# 残り12本は `nous/api/http/routers/memory/search.py:227-230` が import している。
+PIPELINE_TARGETS = [
+    PIPELINE_DIR / "inference.py",
+    PIPELINE_DIR / "post.py",
+]
+
+# `chat()` と一緒に死ぬ定義。`Class.method` の形も受ける。
+# `search_tools` の3本は Pi が道具を direct 公開するので受け皿が要らない
+# （`tests/meta/test_pi_tool_surface_parity.py` が差を固定している）。
+PIPELINE_DEAD_DEFS = [
+    ["_chat_backend", "_run_post_process"],
+    ["_tool_fingerprint", "_ensure_tool_index", "_execute_search_tools"],
+    ["ChatService.chat"],
+]
+
+# import を落としたあとに宙に浮く代入。
+PIPELINE_DEAD_CONSTANTS = ["_tool_index_cache"]
+
+# これだけは文字列の置換が確実（`chat()` が消えると分岐の片側が呼べなくなる）。
+PIPELINE_TEXT_EDITS = [
+    (
+        '        if _chat_backend() == "pi":\n'
+        '            return self._pi_turn_events(ctx, config, session_id, user_message, turn_id or "", images or [])\n'
+        "        return self.chat(ctx, config, session_id, user_message, debug=debug, images=images or [], turn_id=turn_id)\n",
+        '        return self._pi_turn_events(ctx, config, session_id, user_message, turn_id or "", images or [])\n',
+    ),
+    # `chat()` を消すと `ChatTurnContext` は型注釈だけで使われるようになり、
+    # 実行時 import が TC001 で落ちる。`from __future__ import annotations`
+    # があるので TYPE_CHECKING へ移せる。
+    (
+        "from nous.application.chat.pipeline.context import ChatTurnContext\n",
+        "",
+    ),
+    (
+        "if TYPE_CHECKING:\n    from collections.abc import AsyncIterator\n",
+        "if TYPE_CHECKING:\n    from collections.abc import AsyncIterator\n\n"
+        "    from nous.application.chat.pipeline.context import ChatTurnContext\n",
+    ),
+]
+
+# 旧経路専用のテスト。ファイルごと消える。
+PIPELINE_ORPHAN_TESTS = [
+    ROOT / "tests" / "unit" / "test_post_background_tasks.py",
+    # 旧 PostProcessStep の仕事を数えるための検査。数える対象が消えたら役目も終わる
+    # （受け皿は `_pi_post_turn` に入っていて、各テストが直接固定している）。
+    ROOT / "tests" / "meta" / "test_pi_parity_with_legacy_postprocess.py",
+]
+
+# 一部のケースだけが旧経路依存。それを落としても残りは生き残る。
+# (ファイル, 消す定義名)。`Class.method` の形も受ける。
+PIPELINE_PARTIAL_TESTS = [
+    (
+        "tests/unit/test_chat_pipeline.py",
+        [
+            "TestSamplingInternalizedInference",
+            "TestVolatileContextInjection",
+            "TestReasoningPropagationInference",
+            "TestThinkingSegmentInference",
+            "TestTimestampInjection",
+            "TestTimestampTimezoneAndDoublePrefix",
+            "TestInferenceBugfixes",
+            "test_inference_passes_chat_session_id_to_provider",
+            "TestToolBudgetKeepsToolsDeclared",
+        ],
+    ),
+    (
+        "tests/unit/test_chat_service.py",
+        ["TestChatService", "TestStage3EvictIntegration", "TestToolOnlyFallback", "TestBackendSelection"],
+    ),
+    ("tests/unit/test_post_process_validation.py", ["TestPerTurnJudgeRemoved", "TestCharacterConsistencyGap"]),
+    ("tests/unit/test_pi_rpc_dialog.py", ["TestChatBackend"]),
+    (
+        "tests/unit/test_memory_panel_wiring.py",
+        ["TestPreliminaryFlag.test_service_has_no_preliminary_sse", "TestPostBuildsSavedOnlySSE"],
+    ),
+    ("tests/unit/test_vision_textonly_guard.py", ["test_inference_skips_image_injection_for_text_only"]),
+    ("tests/unit/test_prompt_inject_events.py", ["test_retrieved_contains_only_inserted_memories"]),
+    ("tests/unit/test_tool_approval.py", ["TestInferenceGate"]),
+]
+
+# 共有状態の後始末フィクスチャからも `post` の残骸を落とす。
+# import 行だけでは足りない——同じ名前で `.clear()` を呼んでいる行が残り、
+# ruff の F821 と HTTP スモークの両方で落ちる（dp6 の実測）。
+PIPELINE_CONFTESTS = [
+    ("tests/unit/conftest.py", "_post_bg_tasks"),
+    ("tests/parity/conftest.py", "_post_bg_tasks"),
+]
+
+# 旧経路が消えると、HTTP 結合テストのチャット送信は必ず Pi 経路を通る。
+# `pi` が PATH にある環境では本物のサブプロセスが起き、後片付けが終わらない
+# （削除試運転で teardown が 180 秒タイムアウト）。本物を見るテストは
+# `PiRpcBridge` を直接使うので、そこだけは影響を受けない。
+PIPELINE_CONFTEST_APPEND = (
+    "tests/integration/conftest.py",
+    "\n\n@pytest.fixture(autouse=True)\ndef _stub_pi_turns(monkeypatch):\n"
+    '    """HTTP 結合テストのチャットを Pi サブプロセスへ行かせない。\n'
+    "\n"
+    "    ここが見たいのはセッションの分離であってターンの中身ではない。本物の\n"
+    "    `pi` が PATH にあるとターンが終わらず teardown が固まる。\n"
+    '    """\n'
+    "    from nous.application.chat.service import ChatService\n"
+    "\n"
+    "    async def _fake_pi_turn_events(\n"
+    "        self, ctx, config, session_id, user_message, **kwargs\n"
+    "    ):  # noqa: ANN001, ANN202\n"
+    '        yield \'data: {"type": "done"}\\n\\n\'\n'
+    "\n"
+    '    monkeypatch.setattr(ChatService, "_pi_turn_events", _fake_pi_turn_events)\n',
+)
+
+# 旧経路を指したままの文書。残すと `check_docs_drift.py` が phantom で落ちる。
+PIPELINE_DOC_EDITS = [
+    (
+        ROOT / "docs" / "ui-screens-parity.md",
+        "`request_approval` を呼ぶのは旧 `nous/application/chat/pipeline/inference.py:473` だけ（2026-12-03 実測）。",
+        "`request_approval` を呼ぶのは旧 `pipeline/inference.py` だけだった（2026-12-03 実測）。"
+        "その後 `pi_rpc_bridge.py` へ移植し、本番で両方向（allow / deny）を実測した（2026-12-04）。旧経路は削除した。",
+    ),
+]
+
 # 消すルートの doc の節。「### `GET /path`」見出しから次の「### `」または
 # 「---」までを落とす。残すと `check_docs_drift.py` が「文書にあるが実装に無い」
 # の phantom として落ちる（削除した木が赤になる）。試運転で 2 件出た。
@@ -183,7 +324,11 @@ def _drop_import_line(path: Path, needle: str) -> bool:
 def _drop_constant(path: Path, name: str) -> bool:
     """`NAME = (` から行頭の `)` までを消す（複行代入用）。
 
-    1行で完結する `NAME = ...` なら、その1行だけ。
+    1行で完結する `NAME = ...` なら、その1行だけ。直前の `#:` コメントも
+    一緒に消す（コメントだけ残ると、何も説明していない行になる）。
+
+    注釈付き代入（`NAME: Type = ...`）も消す。`NAME = ` だけを見ていると、
+    `_tool_index_cache: tuple[...] | None = None` が残骸として残る（dp8 の実測）。
     """
     lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
     out: list[str] = []
@@ -191,8 +336,10 @@ def _drop_constant(path: Path, name: str) -> bool:
     hit = False
     while i < len(lines):
         ln = lines[i]
-        if not hit and ln.startswith(f"{name} ="):
+        if not hit and (ln.startswith(f"{name} =") or ln.startswith(f"{name}:")):
             hit = True
+            while out and out[-1].lstrip().startswith("#:"):
+                out.pop()
             if ln.rstrip().endswith("("):
                 i += 1
                 while i < len(lines) and lines[i].strip() != ")":
@@ -209,26 +356,57 @@ def _drop_constant(path: Path, name: str) -> bool:
     return True
 
 
+def _apply_text_edit(path: Path, old: str, new: str) -> bool:
+    """完全一致の置換を1回だけ行う。見つからなければ何もしない。"""
+    text = path.read_text(encoding="utf-8")
+    if old not in text:
+        return False
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+    return True
+
+
+def _drop_lines_containing(path: Path, needle: str) -> bool:
+    """その文字列を含む行を全部消す。import だけでなく、その名前の使用行も消したいとき。"""
+    lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = [ln for ln in lines if needle not in ln]
+    if len(kept) == len(lines):
+        return False
+    path.write_text(_drop_trailing_blank("".join(kept)), encoding="utf-8")
+    return True
+
+
 def _drop_defs(path: Path, names: list[str]) -> list[str]:
     """トップレベルの def / class を名前で消す。消せなかった名前を返す。
 
     ast で行範囲を取る。テキストのインデント推測だと、メソッドと同名の
     関数を取り違えてクラスの中身を削る事故が起きる（実際に起きた）。
+    ``Class.method`` の形も受ける（メソッド1本だけを消したいときがある。
+    `test_service_has_no_preliminary_sse` がそれ）。
     """
     import ast as _ast
 
     text = path.read_text(encoding="utf-8")
     tree = _ast.parse(text)
+    targets = set(names)
     spans: list[tuple[int, int]] = []
     found: set[str] = set()
-    for node in tree.body:
-        if not isinstance(node, (_ast.ClassDef, _ast.FunctionDef, _ast.AsyncFunctionDef)):
-            continue
-        if node.name not in names:
-            continue
+
+    def _span(node) -> tuple[int, int]:
         first = min([node.lineno] + [d.lineno for d in node.decorator_list])
-        spans.append((first, node.end_lineno or node.lineno))
-        found.add(node.name)
+        return first, node.end_lineno or node.lineno
+
+    for node in tree.body:
+        if isinstance(node, (_ast.ClassDef, _ast.FunctionDef, _ast.AsyncFunctionDef)) and node.name in targets:
+            spans.append(_span(node))
+            found.add(node.name)
+        if isinstance(node, _ast.ClassDef):
+            for child in node.body:
+                if not isinstance(child, (_ast.ClassDef, _ast.FunctionDef, _ast.AsyncFunctionDef)):
+                    continue
+                dotted = f"{node.name}.{child.name}"
+                if dotted in targets:
+                    spans.append(_span(child))
+                    found.add(dotted)
 
     if not spans:
         return list(names)
@@ -332,6 +510,17 @@ def main() -> int:
         if (ROOT / rel).exists():
             print(f"  {rel}: {', '.join(names)}")
 
+    pipe_targets = [p for p in PIPELINE_TARGETS if p.exists()]
+    print("消すもの（旧パイプライン）:")
+    for p in pipe_targets:
+        n = len(p.read_text(encoding="utf-8").splitlines())
+        print(f"  {p.relative_to(ROOT)}  ({n} 行)")
+    for doc_line in PIPELINE_DEAD_DEFS:
+        print(f"  {SERVICE_PY.relative_to(ROOT)}: {', '.join(doc_line)}")
+    for p in PIPELINE_ORPHAN_TESTS:
+        if p.exists():
+            print(f"  {p.relative_to(ROOT)}")
+
     if not args.apply:
         if args.check:
             check_parity()
@@ -395,6 +584,46 @@ def main() -> int:
             print(f"  注意: {HTTP_DOC.name} に {needle} の節が無い")
     if not _drop_vitest_static_glob():
         print(f"  注意: {VITEST_CONFIG.name} に旧 static の glob が無い")
+
+    # ── 旧パイプライン。上の画面側と同じゲート・同じ保留で、この1回で消す ──
+    r = subprocess.run(
+        ["git", "rm", "-q", "--ignore-unmatch", *[str(p.relative_to(ROOT)) for p in pipe_targets]],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+    )
+    if r.returncode != 0:
+        _fail(f"git rm（パイプライン）が失敗した: {r.stderr[:800]}")
+    for p in PIPELINE_ORPHAN_TESTS:
+        if p.exists():
+            subprocess.run(["git", "rm", "-q", str(p.relative_to(ROOT))], cwd=ROOT, check=True)
+    for old, new in PIPELINE_TEXT_EDITS:
+        if not _apply_text_edit(SERVICE_PY, old, new):
+            print(f"  注意: {SERVICE_PY.relative_to(ROOT)} に置換対象が無い（既に `chat()` は呼ばれていない？）")
+    for names in PIPELINE_DEAD_DEFS:
+        for name in _drop_defs(SERVICE_PY, names):
+            print(f"  注意: {SERVICE_PY.relative_to(ROOT)} に {name} が無い")
+    for name in PIPELINE_DEAD_CONSTANTS:
+        if not _drop_constant(SERVICE_PY, name):
+            print(f"  注意: {SERVICE_PY.relative_to(ROOT)} に {name} が無い")
+    for rel, names in PIPELINE_PARTIAL_TESTS:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        for name in names:
+            for missing in _drop_defs(path, [name]):
+                print(f"  注意: {rel} の {missing} が見当たらない")
+    for rel, needle in PIPELINE_CONFTESTS:
+        path = ROOT / rel
+        if path.exists() and not _drop_lines_containing(path, needle):
+            print(f"  注意: {rel} に {needle} の行が無い")
+    conftest_path = ROOT / PIPELINE_CONFTEST_APPEND[0]
+    if conftest_path.exists() and "_stub_pi_turns" not in conftest_path.read_text(encoding="utf-8"):
+        with conftest_path.open("a", encoding="utf-8") as fh:
+            fh.write(PIPELINE_CONFTEST_APPEND[1])
+    for path, old, new in PIPELINE_DOC_EDITS:
+        if not _apply_text_edit(path, old, new):
+            print(f"  注意: {path.relative_to(ROOT)} に旧経路の記述が無い")
 
     # 自ら検証する。壊れたツリーを「消した」と言って残さない。
     # まず機械的に直せるもの（消した import の残骸・並び順）を直す。

@@ -8,7 +8,6 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from nous.api.mcp._tools_skill import _tool_invoke_skill
-from nous.api.mcp.tools import TOOL_DISPATCH
 from nous.application.chat.tools.attachments import _handle_attach_file
 from nous.application.chat.tools.definitions import _NOUS_TOOL_NAMES
 from nous.application.chat.tools.delegate import _handle_delegate
@@ -149,6 +148,12 @@ def truncate_tool_result(result: dict, max_chars: int) -> dict:
 
 async def _handle_mcp_dispatch(tool_name: str, ctx: AppContext, config: ChatConfig, tool_input: dict) -> dict:
     """Call shared MCP tool implementation via TOOL_DISPATCH."""
+    # 関数内 import。モジュール先頭で読むと `nous.api.mcp.tools` → `_tools_dev`
+    # → `chat.tools.shared_dev` → ここ、の循環になり、`nous.api.mcp.tools` を
+    # 先に import した順序でしか通らない（旧 `pipeline/inference.py` が先に
+    # `chat.tools` を読み込んでいたため隠れていた。それを消すと落ちる。#203）。
+    from nous.api.mcp.tools import TOOL_DISPATCH
+
     func = TOOL_DISPATCH.get(tool_name)
     if func is None:
         return {"status": "error", "message": f"Unknown tool: {tool_name}"}
