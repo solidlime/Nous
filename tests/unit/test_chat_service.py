@@ -1108,13 +1108,18 @@ class TestChatTurn:
         try:
             service = ChatService()
 
-            async def fake_chat(self, ctx, config, session_id, user_message, debug=False, images=None, turn_id=None):
-                yield 'data: {"type": "text_delta", "content": "hi"}\n\n'
-                yield 'data: {"type": "done", "message": ""}\n\n'
+            def fake_turn_events(self, ctx, config, session_id, user_message, **kwargs):
+                # `chat`（旧パイプライン）ではなくここを差し替える。この経路は
+                # `chat_turn` → `turn_events` で、旧経路を消しても残る関所。
+                async def gen():
+                    yield 'data: {"type": "text_delta", "content": "hi"}\n\n'
+                    yield 'data: {"type": "done", "message": ""}\n\n'
+
+                return gen()
 
             ctx = self._make_ctx()
             cfg = ChatConfig(persona="test_persona")
-            with patch.object(ChatService, "chat", fake_chat):
+            with patch.object(ChatService, "turn_events", fake_turn_events):
                 turn_id = await service.chat_turn(ctx, cfg, "hello", "main")
                 assert isinstance(turn_id, str) and turn_id
                 for _ in range(50):
@@ -1156,13 +1161,18 @@ class TestChatTurn:
         hub = get_turn_hub()
         service = ChatService()
 
-        async def fake_chat(self, ctx, config, session_id, user_message, debug=False, images=None, turn_id=None):
-            yield 'data: {"type": "text_delta", "content": "x"}\n\n'
-            raise RuntimeError("boom")
+        def fake_turn_events(self, ctx, config, session_id, user_message, **kwargs):
+            # `chat`（旧パイプライン）ではなく `turn_events` を差し替える。
+            # ここは `chat_turn` → `turn_events` の生きた経路で、旧経路の削除で死なない。
+            async def gen():
+                yield 'data: {"type": "text_delta", "content": "x"}\n\n'
+                raise RuntimeError("boom")
+
+            return gen()
 
         ctx = self._make_ctx()
         cfg = ChatConfig(persona="test_persona")
-        with patch.object(ChatService, "chat", fake_chat):
+        with patch.object(ChatService, "turn_events", fake_turn_events):
             await service.chat_turn(ctx, cfg, "hello", "main")
             for _ in range(50):
                 await asyncio.sleep(0)
@@ -1184,12 +1194,15 @@ class TestChatTurn:
         hub = get_turn_hub()
         service = ChatService()
 
-        async def fake_chat(self, ctx, config, session_id, user_message, debug=False, images=None, turn_id=None):
-            yield 'data: {"type": "done", "message": ""}\n\n'
+        def fake_turn_events(self, ctx, config, session_id, user_message, **kwargs):
+            async def gen():
+                yield 'data: {"type": "done", "message": ""}\n\n'
+
+            return gen()
 
         ctx = self._make_ctx()
         cfg = ChatConfig(persona="test_persona")
-        with patch.object(ChatService, "chat", fake_chat):
+        with patch.object(ChatService, "turn_events", fake_turn_events):
             await service.chat_turn(ctx, cfg, "こんにちは", "sess9")
             for _ in range(50):
                 await asyncio.sleep(0)

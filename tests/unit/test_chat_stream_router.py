@@ -46,11 +46,22 @@ def _patch_resolver(persona: str = "test_persona", ctx=None):
 
 
 def _fake_chat(events: list[str]):
-    async def fake_chat(self, ctx, config, session_id, user_message, debug=False, images=None, turn_id=None):
-        for e in events:
-            yield e
+    """`turn_events` を差し替える。
 
-    return fake_chat
+    `chat`（旧パイプライン）ではなくここを patch する: この経路は `chat_turn` →
+    `turn_events` で、バックエンドの選択がどちらに転んでも通る唯一の関所。
+    `chat` を patch していると、旧経路を消した日にこのテストが道連れになる
+    （実際に #203 の削除試運転で2本落ちた）。
+    """
+
+    def fake_turn_events(self, ctx, config, session_id, user_message, **kwargs):
+        async def gen():
+            for e in events:
+                yield e
+
+        return gen()
+
+    return fake_turn_events
 
 
 class TestChatPostEndpoint:
@@ -70,7 +81,7 @@ class TestChatPostEndpoint:
             p2,
             patch("nous.api.http.routers.chat.chat_stream.ChatConfigFileRepository") as mock_repo_cls,
             patch("nous.api.http.routers.media.tts.kickoff_caption_task"),
-            patch.object(ChatService, "chat", _fake_chat(events)),
+            patch.object(ChatService, "turn_events", _fake_chat(events)),
         ):
             mock_repo_cls.return_value.get.return_value = ChatConfig(persona="test_persona")
             resp = await chat_endpoint(req)
@@ -88,9 +99,12 @@ class TestChatPostEndpoint:
     async def test_post_while_busy_returns_409(self):
         from nous.application.chat.service import ChatService
 
-        async def slow_chat(self, ctx, config, session_id, user_message, debug=False, images=None):
-            await asyncio.sleep(10)
-            yield 'data: {"type": "done"}\n\n'
+        def slow_turn_events(self, ctx, config, session_id, user_message, **kwargs):
+            async def gen():
+                await asyncio.sleep(10)
+                yield 'data: {"type": "done"}\n\n'
+
+            return gen()
 
         p1, p2, _ctx = _patch_resolver()
         req = _fake_request({"message": "hello"})
@@ -99,7 +113,7 @@ class TestChatPostEndpoint:
             p2,
             patch("nous.api.http.routers.chat.chat_stream.ChatConfigFileRepository") as mock_repo_cls,
             patch("nous.api.http.routers.media.tts.kickoff_caption_task"),
-            patch.object(ChatService, "chat", slow_chat),
+            patch.object(ChatService, "turn_events", slow_turn_events),
         ):
             mock_repo_cls.return_value.get.return_value = ChatConfig(persona="test_persona")
             resp1 = await chat_endpoint(req)
