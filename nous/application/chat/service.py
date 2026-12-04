@@ -512,7 +512,14 @@ class ChatService:
             return None
 
         async for sse in bridge.stream_turn(
-            persona, user_message, on_dialog=on_dialog, text_sink=text, usage_sink=usage_parts
+            persona,
+            user_message,
+            on_dialog=on_dialog,
+            text_sink=text,
+            usage_sink=usage_parts,
+            # 旧経路（`inference.py:503`）と同じ上限。切らないと大きな道具出力が
+            # そのまま `segments` に残り、再読込のたびに全量が返る（#203）。
+            tool_result_max_chars=config.tool_result_max_chars,
         ):
             _collect_segment(segments, sse)
             yield sse

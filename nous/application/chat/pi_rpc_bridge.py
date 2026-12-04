@@ -155,18 +155,25 @@ def _plugin_api_key() -> str:
         return ""
 
 
-def _tool_result_payload(evt: dict[str, Any]) -> object:
+def _tool_result_payload(evt: dict[str, Any], max_chars: int = 0) -> object:
     """`tool_execution_end` を画面が読める形にする。
 
     旧経路の `tool_result` は `{"error": ...}` があれば失敗として赤くする
     (`dev.js` の `card.settle(ok, result)`)。Pi は成否を `isError` で持つので、
     失敗のときだけ `error` を立てる。本文は `content` の text を連結する。
+
+    ``max_chars`` > 0 なら**ここで切る**。切らないと、大きな `bash` の出力が
+    そのまま `segments` に保存され、再読込のたびに全量が返る（旧経路は
+    `inference.py:503` で送出前に切っていた。Pi 経路にだけ無かった）。
     """
     result = evt.get("result") or {}
     content = result.get("content") if isinstance(result, dict) else None
     text = ""
     if isinstance(content, list):
         text = "\n".join(str(b.get("text") or "") for b in content if isinstance(b, dict))
+    if max_chars > 0 and len(text) > max_chars:
+        remaining = len(text) - max_chars
+        text = text[:max_chars] + f"... [truncated: {remaining} chars remaining]"
     if evt.get("isError"):
         return {"error": text or "ツールが失敗しました"}
     return {"content": text}
@@ -646,6 +653,7 @@ class PiRpcBridge:
         on_dialog: Callable[[str, dict[str, Any]], Any] | None = None,
         text_sink: list[str] | None = None,
         usage_sink: list[dict[str, Any]] | None = None,
+        tool_result_max_chars: int = 4000,
     ):
         """1 ターンを回し、SSE 文字列を yield する。
 
@@ -698,7 +706,7 @@ class PiRpcBridge:
                         logger.debug("pi rpc non-json line: %s", text[:200])
                         continue
                     handled = await self._handle_event(
-                        persona, sess, evt, on_dialog, text_sink, usage_sink
+                        persona, sess, evt, on_dialog, text_sink, usage_sink, tool_result_max_chars
                     )
                     for sse in handled:
                         await queue.put(sse)
@@ -710,9 +718,7 @@ class PiRpcBridge:
                         # 受理拒否はターンの終端でもある。Pi はこのあと
                         # `agent_settled` を送らない（実測）ので、ここで抜けないと
                         # エラーを出したまま turn_timeout まで待ち続ける。
-                        logger.warning(
-                            "pi rpc turn aborted by rejection persona=%s", persona
-                        )
+                        logger.warning("pi rpc turn aborted by rejection persona=%s", persona)
                         break
                 if ended_by_eof:
                     # 死んだセッションを次ターンに使い回さない。保留中の
@@ -761,6 +767,7 @@ class PiRpcBridge:
         on_dialog: Callable[[str, dict[str, Any]], Any] | None,
         text_sink: list[str] | None = None,
         usage_sink: list[dict[str, Any]] | None = None,
+        tool_result_max_chars: int = 4000,
     ) -> list[str]:
         """1 イベントを SSE 文字列のリストへ変換する(副作用: ダイアログを起動する)。"""
         from nous.application.chat.events import (
@@ -783,9 +790,7 @@ class PiRpcBridge:
                 detail = str(evt.get("error") or "Pi がプロンプトを受理しませんでした")
                 # 最初の 1 行だけ画面に出す。残りは運用で読む。
                 first = detail.strip().splitlines()[0] if detail.strip() else detail
-                logger.error(
-                    "pi rpc prompt rejected persona=%s error=%s", persona, detail[:500]
-                )
+                logger.error("pi rpc prompt rejected persona=%s error=%s", persona, detail[:500])
                 return [ErrorSSE(message=first).to_sse()]
             return []
 
@@ -809,7 +814,7 @@ class PiRpcBridge:
             return [
                 ToolResultSSE(
                     name=str(evt.get("toolName") or "tool"),
-                    result=_tool_result_payload(evt),
+                    result=_tool_result_payload(evt, tool_result_max_chars),
                     id=str(evt.get("toolCallId") or ""),
                 ).to_sse()
             ]

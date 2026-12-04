@@ -179,7 +179,15 @@ class TestServiceWiresCallback:
         class _FakeBridge:
             dialog_timeout = 1.0
 
-            async def stream_turn(self, persona, message, on_dialog=None, text_sink=None, usage_sink=None):
+            async def stream_turn(
+                self,
+                persona,
+                message,
+                on_dialog=None,
+                text_sink=None,
+                usage_sink=None,
+                tool_result_max_chars=4000,
+            ):
                 if text_sink is not None:
                     text_sink.append("ok")
                 yield 'data: {"type": "text_delta", "content": "ok"}\n\n'

@@ -61,6 +61,40 @@ class TestToolExecution:
         evts = _handle({"type": "tool_execution_start", "toolCallId": "c", "toolName": "x", "args": None})
         assert _decode(evts[0])[1]["input"] == {}
 
+    def test_end_truncates_to_max_chars(self):
+        """大きな道具出力を切り捨てる（旧経路 `inference.py:503` と同じ）。
+
+        切らないと、`service.py` の `_collect_segment` が出力をそのまま
+        `segments` に保存し、履歴の再読込で毎回全量が返る。例外は出ない。
+        """
+        big = "x" * 10000
+        evts = _handle(
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "c",
+                "toolName": "bash",
+                "result": {"content": [{"type": "text", "text": big}]},
+            },
+            tool_result_max_chars=4000,
+        )
+        body = _decode(evts[0])[1]["result"]["content"]
+        assert len(body) < len(big), "切っていない"
+        assert body.endswith("chars remaining]"), "切り詰めた印が無い"
+        assert body.startswith("x" * 4000), "先頭が失われている"
+
+    def test_end_keeps_short_result_intact(self):
+        """上限以下は改変しない（余計な接尾辞を付けない）。"""
+        evts = _handle(
+            {
+                "type": "tool_execution_end",
+                "toolCallId": "c",
+                "toolName": "bash",
+                "result": {"content": [{"type": "text", "text": "short"}]},
+            },
+            tool_result_max_chars=4000,
+        )
+        assert _decode(evts[0])[1]["result"] == {"content": "short"}
+
     def test_end_becomes_tool_result_with_text(self):
         evts = _handle(
             {
@@ -146,9 +180,7 @@ class TestUsage:
             usage_sink=sink,
         )
         assert evts == []
-        assert sink == [
-            {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12, "cost_usd": 0.01}
-        ]
+        assert sink == [{"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12, "cost_usd": 0.01}]
 
     def test_user_message_end_does_not_feed_usage(self):
         sink: list[dict] = []
