@@ -223,6 +223,13 @@ jobs:
       - name: Run vitest
         run: npm test --prefix nous/api/http/static
 
+      - name: Run pi extension self-check
+        # nous-events.ts の純関数（注入位置・MCP_TOOLS の露出面など）は vitest の
+        # 対象外にある。ここを回さないと、検査が存在しても誰も見ないまま古くなる
+        # （実際 #225 で道具を 2 本足した後も期待リストが古いままだった）。
+        # pi 本体や jiti は要らない（node:module のフックで getAgentDir だけ差し替える）。
+        run: node pi/extensions/_selfcheck.mjs
+
       - name: Check generated shell.js is fresh
         # shell.js は scripts/build-css.mjs の生成物 — ソース（core/sse.js 等）を
         # 編集して再生を忘れると「本番は旧エンジンのまま、テストは新コード」

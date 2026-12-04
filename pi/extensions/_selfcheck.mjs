@@ -1,41 +1,27 @@
 // kanban #12 / #56 セルフチェック: nous-events.ts の純関数 (resolveProject / parseRecallPayload / parseWikiPayload / parseInjection / buildRecallQuery) を検証。
 // 注入本文はサーバ (/api/search/{persona}.injection) が整形する。拡張側の仕事は「そのまま通す」ことだけ。
 // 実行: node pi/extensions/_selfcheck.mjs（サーバ不要・応答 JSON はローカルのフィクスチャ）
-// jiti と pi-coding-agent の解決には pi 本体 node_modules の alias を渡す。
+// Node 22.18+ の型剥がして .ts を直接読む（pi も jiti も要らない）。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 
-// pi 本体の解決: env → 既知パス候補（Linux/mac の npm-global, Windows の Roaming）。
-const PI_ROOT_CANDIDATES = [
-  process.env.PI_CODING_AGENT_ROOT,
-  "/root/.npm-global/lib/node_modules/@agegr/pi-web/node_modules/@earendil-works/pi-coding-agent",
-  "C:/Users/Owner/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent",
-];
-const piRoot = PI_ROOT_CANDIDATES.find((dir) => typeof dir === "string" && dir && fs.existsSync(dir));
-if (!piRoot) {
-  throw new Error(`pi-coding-agent が見つからない（PI_CODING_AGENT_ROOT を設定するか既知パスに配置）: ${PI_ROOT_CANDIDATES.filter(Boolean).join(", ")}`);
-}
-// jiti は pi 本体の node_modules 配下か、その兄弟（@agegr/pi-web/node_modules）に居る。
-const jitiLib = [
-  `${piRoot}/node_modules/jiti/lib/jiti.mjs`,
-  path.resolve(piRoot, "../jiti/lib/jiti.mjs"),
-  path.resolve(piRoot, "../../jiti/lib/jiti.mjs"),
-].find((file) => fs.existsSync(file));
-if (!jitiLib) throw new Error(`jiti が見つからない（piRoot=${piRoot}）`);
-const nousEventsTs = path.resolve(import.meta.dirname, "nous-events.ts");
+// pi 本体には依存しない。唯一の外部 import は `getAgentDir` だが、下の純関数は
+// どれもそれを使わないので、解決だけスタブに差し替える（CI に pi を入れずに回すため）。
+import { registerHooks } from "node:module";
 
-const jitiMod = await import(pathToFileURL(jitiLib).href);
-const createJiti = jitiMod.createJiti ?? jitiMod.default?.createJiti;
-if (!createJiti) throw new Error("createJiti not found");
-
-const jiti = createJiti(pathToFileURL(nousEventsTs).href, {
-  alias: {
-    "@earendil-works/pi-coding-agent": pathToFileURL(`${piRoot}/dist/index.js`).href,
+const PI_STUB =
+  "data:text/javascript,export const getAgentDir = () => \"/tmp/nous-selfcheck-agentdir\"; export default {};";
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === "@earendil-works/pi-coding-agent") {
+      return { url: PI_STUB, shortCircuit: true };
+    }
+    return next(specifier, context);
   },
 });
-const mod = await jiti.import(pathToFileURL(nousEventsTs).href);
+
+const mod = await import("./nous-events.ts");
 const {
   resolveProject,
   parseRecallPayload,
@@ -206,7 +192,7 @@ for (const [endpoint, expect] of [
 // `image_generate` は画像生成拡張の担当で、いずれも nous-events では出さない。
 // S6-1: 共有 sandbox の dev_workspace を追加 (8本)。
 const expectTools =
-  "dev_workspace,item_add,item_equip,item_search,memory_create,memory_search,memory_update,update_context";
+  "dev_workspace,image_generate,item_add,item_equip,item_search,memory_create,memory_search,memory_update,schedule_task,update_context";
 if ([...MCP_TOOLS].sort().join(",") !== expectTools) {
   console.error("FAIL MCP_TOOLS: " + [...MCP_TOOLS].sort().join(",")); fail++;
 }
