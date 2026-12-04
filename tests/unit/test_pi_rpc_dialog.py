@@ -146,6 +146,43 @@ class TestStreamTurnTerminator:
         assert not any('"type": "error"' in s for s in sse)
         assert sess.exited is False
 
+    @pytest.mark.asyncio
+    async def test_prompt_rejection_ends_turn_without_agent_settled(self):
+        """受理拒否もターン終端。これを見ないと turn_timeout まで吊る（実測）。
+
+        認証の無い agentDir だと Pi は `agent_settled` を送らず、`response` に
+        success:false を入れて黙る。読む側がそのまま待つと既定 600 秒無反応。
+        本番で pi へ切り替えた直後に「チャットが応答しない」になる形。
+        """
+        bridge, sess = _bridge_with(
+            [
+                {
+                    "id": "1",
+                    "type": "response",
+                    "command": "prompt",
+                    "success": False,
+                    "error": "No API key found for the selected model.\n\nUse /login ...",
+                },
+                # このあと agent_settled は来ない（実測）。_FakeProc は
+                # 行が尽きたら無限にブロックするので、break しないとここで固まる。
+            ]
+        )
+        sse: list[str] = []
+
+        async def _run() -> None:
+            async for chunk in bridge.stream_turn("p1", "hi"):
+                sse.append(chunk)
+
+        # タイムアウトを使い切らずに戻ること自体が主眼（2 秒で十分）。
+        await asyncio.wait_for(_run(), timeout=2.0)
+        errors = [s for s in sse if '"type": "error"' in s]
+        assert len(errors) == 1
+        assert "No API key found for the selected model." in errors[0]
+        # 案内文まで吹き出しに出さない
+        assert "Use /login" not in errors[0]
+        # セッションは生かしたまま（次ターンで同じプロセスを使い回す。実測で残留なし）
+        assert sess.exited is False
+
 
 class TestPersonaAgentDir:
     """17.7: ペルソナごとに agentDir を分け、sessions だけを分ける。"""
