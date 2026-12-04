@@ -33,6 +33,7 @@ pytest を回すだけでは見えなかった。
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
 import subprocess
 import sys
@@ -40,6 +41,7 @@ from pathlib import Path
 from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
+PKG = ROOT / "nous"
 STATIC = ROOT / "nous" / "api" / "http" / "static"
 SECTIONS = ROOT / "nous" / "api" / "http" / "sections"
 DASHBOARD_PY = ROOT / "nous" / "api" / "http" / "dashboard.py"
@@ -490,6 +492,83 @@ def _drop_route_registration(path: Path, needle: str) -> bool:
     return True
 
 
+def check_reachable() -> list[str]:
+    """旧パイプラインを消した後、本番の入口から到達できないモジュールを返す。
+
+    テストだけが掴んでいるモジュールは、pytest が緑のまま**本番からは死んでいる**。
+    試運転で `prompt.py` と `compress.py` がこれになり（推移的に `summarizer.py` と
+    `trimmer.py` も）、テストは全部通った。直接の参照を数えるだけでは、
+    `compress` を消さない限り `trimmer` が「参照あり」に見えて漏れる。
+    だから到達性（推移閉包）で見る。
+
+    対象は削ったディレクトリの中だけ。リポジトリ全体を見ると `nous/cli` のような
+    入口も「誰にも import されない」で引っかかり、本当の異常が埋もれる。
+
+    残骸は残骸として人間に渡す。黙って自動削除しない。`prompt.py` のように、
+    テストが守っていて、しかも生きた経路がまだ受け取っていない振る舞いを持つ
+    ファイルがあるため。
+    """
+    if not PIPELINE_DIR.exists():
+        return []
+
+    def modname(p: Path) -> str:
+        parts = list(p.relative_to(ROOT).with_suffix("").parts)
+        if parts[-1] == "__init__":
+            parts = parts[:-1]
+        return ".".join(parts)
+
+    files = {p: modname(p) for p in sorted(PKG.rglob("*.py"))}
+    by_mod = {m: p for p, m in files.items()}
+
+    # モジュール → 直接の依存先モジュール
+    edges: dict[str, set[str]] = {m: set() for m in by_mod}
+    for path, mod in files.items():
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except SyntaxError:
+            continue
+        pkg = mod.rsplit(".", 1)[0] if "." in mod else mod
+        for node in ast.walk(tree):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                if node.level:
+                    base = pkg.split(".")
+                    base = base[: len(base) - (node.level - 1)] if node.level > 1 else base
+                    src = ".".join(base + ([node.module] if node.module else []))
+                else:
+                    src = node.module or ""
+                if src:
+                    names = [src] + [f"{src}.{a.name}" for a in node.names]
+            for name in names:
+                cand = name
+                while cand and cand not in by_mod:
+                    cand = cand.rsplit(".", 1)[0] if "." in cand else ""
+                if cand and cand != mod:
+                    edges[mod].add(cand)
+
+    # 本番の入口。`nous.main` が HTTP も MCP も組み上げる。
+    roots = [m for m in ("nous.main",) if m in by_mod]
+    reachable: set[str] = set()
+    stack = list(roots)
+    while stack:
+        m = stack.pop()
+        if m in reachable:
+            continue
+        reachable.add(m)
+        stack.extend(edges[m] - reachable)
+
+    pipeline_prefix = modname(PIPELINE_DIR) + "."
+    orphans: list[str] = []
+    for mod in sorted(by_mod):
+        if not mod.startswith(pipeline_prefix) or mod in reachable:
+            continue
+        lines = len(by_mod[mod].read_text(encoding="utf-8").splitlines())
+        orphans.append(f"{mod} ({lines} 行)")
+    return orphans
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="旧 /dashboard を削除する（不可逆）")
     ap.add_argument("--check", action="store_true", help="前提だけ検証する")
@@ -680,6 +759,21 @@ def main() -> int:
     print("  .venv/bin/python -m pytest tests/integration -q")
     print("  ./node_modules/.bin/vitest run")
     print("  実ブラウザで / と 0 人環境を確認（tests/e2e/next-verify.mjs）")
+
+    # 旧経路を消したのに、テストだけが掴んで本番からは死んでいるものを列挙する。
+    # ここが空になって初めて「旧コードが消えた」と言える。黙って自動削除はしない。
+    orphans = check_reachable()
+    if orphans:
+        print("\nまだ本番から到達できないモジュールが残っている（消すか、使うか決める）:")
+        for line in orphans:
+            print(f"  - {line}")
+        print(
+            "  \n  テストが緑でも、それらは本番で一度も実行されない。\n"
+            "  一括削除すると、テストが守っている振る舞いまで一緒に消える。\n"
+            "  1 本ずつ「生きた経路が受け取っているか」を確かめてから決めること。"
+        )
+    else:
+        print("OK: 旧パイプラインのディレクトリに、本番から到達できないモジュールは無い")
     return 0
 
 
