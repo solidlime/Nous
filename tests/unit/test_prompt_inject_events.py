@@ -2,8 +2,9 @@
 
 対象:
 - ``wiring_events`` に ``prompt_inject`` / ``decision_hop`` kind が登録される。
-- ``PromptBuildStep`` が挿入確定点で、実際に挿入した記憶 1 件 = 1 イベントを emit する
-  （``source`` = key、``meta`` = persona/turn_id、``request_id`` は載せない）。
+- 注入確定点（``search.py:_emit_prompt_inject``）が、挿入した記憶 1 件 = 1 イベントを
+  emit する（``source`` = key、``meta`` = persona/injection_id、``request_id`` は載せない）。
+  旧 ``PromptBuildStep`` は #203 で消えた（Pi 経路は注入を search API で組み立てる）。
 - ``PrepareStep`` の Episode fallback が文字列と構造化記録を一致させる。
 - ``PostProcessStep`` の SSE ``retrieved`` が挿入集合のみになる（嘘を描かない）。
 - バッファ枯渇時に decision 系 per-candidate が per-hop サマリへ畳まれ、連鎖の頭が消えない。
@@ -18,8 +19,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from nous.api.http.routers.memory.search import _emit_prompt_inject
 from nous.application.chat.pipeline.context import ChatTurnContext
-from nous.application.chat.pipeline.prompt import PromptBuildStep
 from nous.domain.memory import wiring_events
 from nous.domain.shared.result import Success
 
@@ -51,47 +52,37 @@ def test_new_kinds_registered() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _run_prompt(turn_ctx: ChatTurnContext) -> None:
-    ctx = MagicMock()
-    ctx.persona = "herta"
-    ctx.session_id = "s"
-    config = MagicMock()
-    config.system_prompt = ""
-    config.enabled_skills = []
-    PromptBuildStep().run(ctx, config, turn_ctx)
+def _inserted(keys: list[str]) -> list:
+    return [SimpleNamespace(key=k) for k in keys]
 
 
 def test_prompt_inject_emitted_per_inserted_memory() -> None:
-    turn_ctx = ChatTurnContext(
-        session_id="s",
-        user_message="hi",
-        turn_id="turn-1",
-        related_memories="line-1\nline-2",
-        memories_objects=[SimpleNamespace(key="m1"), SimpleNamespace(key="m2")],
-        episodes_objects=[{"key": "episode:e1", "topic": "t", "summary": "s", "episode_id": "e1"}],
-    )
-    _run_prompt(turn_ctx)
+    _emit_prompt_inject("herta", "turn-1", _inserted(["m1", "m2"]))
 
     events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
-    assert [e["source"] for e in events] == ["m1", "m2", "episode:e1"]
-    assert [e["meta"]["origin"] for e in events] == ["note", "note", "episode"]
+    assert [e["source"] for e in events] == ["m1", "m2"]
+    assert [e["meta"]["origin"] for e in events] == ["note", "note"]
     for e in events:
         assert e["meta"]["persona"] == "herta"
         assert e["meta"]["turn_id"] == "turn-1"
-        # 挿入は 2 クエリ + episode fallback の合成結果なので request_id 非依存。
+        # 挿入は検索の合成結果なので request_id に還元できない。
         assert "request_id" not in e["meta"]
+    # 同じ 1 回の注入で入った記憶は同じ injection_id を持つ。
+    assert len({e["meta"]["injection_id"] for e in events}) == 1
 
 
 def test_prompt_inject_absent_when_no_memory_inserted() -> None:
-    # context_section のみ（記憶挿入なし）では emit しない。
-    turn_ctx = ChatTurnContext(
-        session_id="s",
-        user_message="hi",
-        turn_id="turn-2",
-        context_section=("感情: 好奇心", ""),
-    )
-    _run_prompt(turn_ctx)
+    _emit_prompt_inject("herta", "turn-2", [])
     assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"] == []
+
+
+def test_prompt_inject_targets_are_distinct_per_injection() -> None:
+    """別々の組み立ては別の injection_id になる（同じ値だと 2 回を 1 回と数える）。"""
+    _emit_prompt_inject("herta", "", _inserted(["m1"]))
+    _emit_prompt_inject("herta", "", _inserted(["m2"]))
+
+    events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
+    assert len({e["meta"]["injection_id"] for e in events}) == 2
 
 
 # ---------------------------------------------------------------------------

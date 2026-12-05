@@ -1,4 +1,8 @@
-"""Tests for _build_relationship_context and relationship context injection in PromptBuildStep."""
+"""`_build_relationship_context` の検査。
+
+注入先は `context_section` で、組み立ては `injection.build_injection_block` が担う。
+旧 `PromptBuildStep` はそれを呼ぶだけの殻だったので #203 で消えた。
+"""
 
 from __future__ import annotations
 
@@ -8,8 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from nous.application.chat.pipeline.injection import build_injection_block
 from nous.application.chat.pipeline.prepare import _build_relationship_context
-from nous.application.chat.pipeline.prompt import PromptBuildStep
 
 # Fixed reference "now" for all tests
 REF_NOW = dt_module.datetime(2026, 7, 10, 12, 0, 0, tzinfo=dt_module.UTC)
@@ -127,33 +131,20 @@ class TestBuildRelationshipContext:
         assert "経過" not in result
 
     def test_context_appended_to_prompt(self):
-        """Verify relationship context in context_section flows into system_prompt."""
-        # Relationship context is now injected into context_section by _build_context_section().
-        # Simulate that output here to verify PromptBuildStep includes it.
-        ctx = MagicMock()
-        ctx.persona = "test_persona"
-
-        config = MagicMock()
-        config.system_prompt = "あなたはアシスタントです。"
-        config.enabled_skills = []
-
-        turn_ctx = MagicMock()
-        turn_ctx.context_section = (
-            "感情: neutral（弱い）\n関係: 友好的\n3日前から知り合い。これまで 2 日会話した。",
-            "",
+        """関係性の行は context_section 経由で注入ブロックに載る。"""
+        prompt = build_injection_block(
+            MagicMock(persona="test_persona"),
+            time_context="",
+            state_raw={},
+            context_section=(
+                "感情: neutral（弱い）\n関係: 友好的\n3日前から知り合い。これまで 2 日会話した。",
+                "",
+            ),
+            memories="",
+            config=MagicMock(enabled_skills=[]),
         )
-        turn_ctx.time_context = ""
-        turn_ctx.related_memories = ""
-        turn_ctx.system_prompt = ""
-        turn_ctx.volatile_context = ""
-        turn_ctx.skills_raw = []
-
-        step = PromptBuildStep()
-        step.run(ctx, config, turn_ctx)
 
         # context_section は揮発側（会話後方の [NOUS CONTEXT]）に載る
-        # Header is stripped in prepare.py integration; content should be in prompt
-        prompt = turn_ctx.system_prompt + chr(10) + turn_ctx.volatile_context
         assert "関係性コンテキスト" not in prompt
         assert "3日前から知り合い" in prompt
         assert "2 日会話した" in prompt

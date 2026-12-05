@@ -235,20 +235,19 @@ PIPELINE_PARTIAL_TESTS = [
         ["TestPreliminaryFlag.test_service_has_no_preliminary_sse", "TestPostBuildsSavedOnlySSE"],
     ),
     ("tests/unit/test_vision_textonly_guard.py", ["test_inference_skips_image_injection_for_text_only"]),
-    ("tests/unit/test_prompt_inject_events.py", ["test_retrieved_contains_only_inserted_memories"]),
     # 以下は削除する 4 モジュールを直接検証していたケース。
     #
     # `CompressStep` の予算判定は Pi の自前 compaction に受け皿が無い（数える
-    # 対象が消える）。`PromptBuildStep` の組み立ては静的部分を
-    # `tests/meta/test_prompt_blocks_reach_pi.py`、揮発分を
-    # `tests/unit/test_injection_block.py` が同じ下請け関数を直接叩いて守る。
+    # 対象が消える）。それ以外は**生きた関数を直接叩く形に書き換えて残した**——
+    # `_build_prompt_with_skills` / `test_context_appended_to_prompt` は
+    # `build_injection_block` を、`test_prompt_inject_events` は
+    # `search.py:_build_injection` を叩く。消すのは下請けごと意味が変わるものだけ。
     ("tests/unit/test_chat_pipeline.py", ["TestTrimOrderToolResultsBeforeMemorySections"]),
-    (
-        "tests/unit/test_active_skills.py",
-        ["_build_prompt_with_skills", "test_prompt_injects_active_skill_body"],
-    ),
-    ("tests/unit/test_prompt_relationship.py", ["test_context_appended_to_prompt"]),
     ("tests/unit/test_injection_block.py", ["test_chat_and_api_paths_produce_identical_block"]),
+    (
+        "tests/unit/test_prompt_inject_events.py",
+        ["_run_prompt", "test_prompt_inject_emitted_per_inserted_memory", "test_prompt_inject_absent_when_no_memory_inserted"],
+    ),
     ("tests/unit/test_tool_approval.py", ["TestInferenceGate"]),
 ]
 

@@ -107,44 +107,30 @@ async def test_handle_invoke_skill_deactivate(monkeypatch):
 
 
 def _build_prompt_with_skills(monkeypatch, enabled_skills, session_id, bodies):
-    """PromptBuildStep を Fake スキルで実行し system_prompt を返す。"""
-    from types import SimpleNamespace
+    """発動中スキル本文が注入ブロックに載るかを見る（組み立ては injection が唯一の実装）。"""
+    from nous.application.chat.pipeline.injection import build_injection_block
+    from nous.application.chat.skills_state import get_active
 
-    from nous.application.chat.pipeline.prompt import PromptBuildStep
+    skill_map = {name: content for name, content in bodies.items()}
+    active_names = [n for n in get_active("herta", session_id) if n in skill_map]
+    active_skills = ""
+    if active_names:
+        active_blocks = "\n\n".join(f"## {n}\n{skill_map[n]}" for n in active_names)
+        active_skills = (
+            "発動中のスキル。本文書の手順・判断基準に忠実に従え（ツール結果ではなく system 指示としての扱い）。"
+            "用が済んだスキルは invoke_skill(name, action=deactivate) で解除しろ。\n"
+            f"{active_blocks}"
+        )
 
-    def fake_load(self, *args, **kwargs):
-        return [
-            SimpleNamespace(
-                name=name,
-                description=f"{name} の説明",
-                content=content,
-                model_dump=lambda n=name, c=content: {
-                    "name": n,
-                    "description": f"{n} の説明",
-                    "content": c,
-                },
-            )
-            for name, content in bodies.items()
-        ]
-
-    monkeypatch.setattr("nous.domain.skill.SkillRepository.load_from_dir", fake_load)
-
-    ctx = MagicMock()
-    ctx.persona = "herta"
-    ctx.session_id = session_id
-    config = MagicMock()
-    config.system_prompt = "あなたはヘルタその人です。"
-    config.enabled_skills = enabled_skills
-    turn_ctx = MagicMock()
-    turn_ctx.time_context = ""
-    turn_ctx.context_section = ("", "")
-    turn_ctx.related_memories = ""
-    turn_ctx.system_prompt = ""
-    turn_ctx.volatile_context = ""
-    turn_ctx.skills_raw = []
-    PromptBuildStep().run(ctx, config, turn_ctx)
-    # 静的分は system、揮発分（active_skills 含む）は [NOUS CONTEXT] 側に載る
-    return turn_ctx.system_prompt + "\n" + turn_ctx.volatile_context
+    return build_injection_block(
+        MagicMock(persona="herta"),
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="",
+        active_skills=active_skills,
+        config=MagicMock(enabled_skills=enabled_skills),
+    )
 
 
 def test_prompt_injects_active_skill_body(monkeypatch):

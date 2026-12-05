@@ -1,11 +1,14 @@
-"""#39: 感情 if-then は <current_state> 内の「向き:」1 行として注入される。"""
+"""#39: 感情 if-then は <current_state> 内の「向き:」1 行として注入される。
+
+組み立ては `injection.build_injection_block` が唯一の実装。旧 `PromptBuildStep` は
+それを呼ぶだけの殻だったので #203 で消えた（この検査は今も生きた関数を叩いている）。
+"""
 
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from nous.application.chat.pipeline.context import ChatTurnContext
-from nous.application.chat.pipeline.prompt import PromptBuildStep
+from nous.application.chat.pipeline.injection import build_injection_block
 
 HEADER = "向き: "
 
@@ -28,12 +31,14 @@ def _config(texts: dict | None = None) -> MagicMock:
 
 
 def _run(state_raw: dict, texts: dict | None = None, context_section: tuple[str, str] = ("", "")) -> str:
-    turn_ctx = ChatTurnContext(session_id="s", user_message="やあ")
-    turn_ctx.state_raw = state_raw
-    turn_ctx.context_section = context_section
-    PromptBuildStep().run(_ctx(), _config(texts), turn_ctx)
-    # 感情行は揮発側（会話後方の [NOUS CONTEXT]）に載る
-    return turn_ctx.system_prompt + "\n" + turn_ctx.volatile_context
+    return build_injection_block(
+        _ctx(),
+        time_context="",
+        state_raw=state_raw,
+        context_section=context_section,
+        memories="",
+        config=_config(texts),
+    )
 
 
 def test_emotion_line_injected_once():
