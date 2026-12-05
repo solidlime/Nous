@@ -331,3 +331,93 @@ class TestTargetsExist:
 
     def test_parity_instrument_is_where_check_parity_expects(self):
         assert (ROOT / "scripts" / "parity_dashboard.py").exists()
+
+
+class TestDeadEndpoints:
+    """旧画面を消した後に、呼び元の無い EP を数える。
+
+    カード #203 には「旧専用ルーター約78EP」と書かれていたが、実測すると
+    「旧画面だけが呼ぶ」ものは 4 件だった。人の手で数えた数は前提として
+    信用できない。だから数える側を固定する。
+    """
+
+    def _tree(self, tmp_path, *, legacy: str = "", live: str = "", routes: str = ""):
+        pkg = tmp_path / "nous"
+        router = pkg / "api" / "router.py"
+        router.parent.mkdir(parents=True)
+        router.write_text(routes, encoding="utf-8")
+        for d in ("nous/api/http/static", "nous/api/http/static-next", "pi", "scripts"):
+            (tmp_path / d).mkdir(parents=True)
+        if legacy:
+            (tmp_path / "nous" / "api" / "http" / "static" / "a.js").write_text(legacy, encoding="utf-8")
+        if live:
+            (tmp_path / "nous" / "api" / "http" / "static-next" / "b.js").write_text(live, encoding="utf-8")
+        return pkg
+
+    def test_reports_endpoint_only_the_old_screen_called(self, tmp_path, monkeypatch):
+        pkg = self._tree(
+            tmp_path,
+            legacy="fetch('/api/ghost'); fetch('/api/live')",
+            live="fetch('/api/live')",
+            routes='mcp.custom_route("/api/ghost", methods=["GET"])(h)\nmcp.custom_route("/api/live", methods=["GET"])(h)\n',
+        )
+        monkeypatch.setattr(retire, "ROOT", tmp_path)
+        monkeypatch.setattr(retire, "PKG", pkg)
+        assert [d.split()[0] for d in retire.check_dead_endpoints()] == ["/api/ghost"]
+
+    def test_endpoints_no_screen_ever_called_are_not_reported(self, tmp_path, monkeypatch):
+        """`/api/orchestrator/tick` のような運用用 EP を巻き込まない。
+
+        旧画面が呼んでいたものだけが「今回の削除の残骸」。
+        """
+        pkg = self._tree(
+            tmp_path,
+            legacy="fetch('/api/live')",
+            live="fetch('/api/live')",
+            routes='mcp.custom_route("/api/orchestrator/tick", methods=["POST"])(h)\n'
+            'mcp.custom_route("/api/live", methods=["GET"])(h)\n',
+        )
+        monkeypatch.setattr(retire, "ROOT", tmp_path)
+        monkeypatch.setattr(retire, "PKG", pkg)
+        assert retire.check_dead_endpoints() == []
+
+    def test_test_files_do_not_count_as_callers(self, tmp_path, monkeypatch):
+        """テストだけが叩いている EP を「生きている」と数えたら、番人が黙る。"""
+        pkg = self._tree(
+            tmp_path,
+            legacy="fetch('/api/ghost')",
+            live="",
+            routes='mcp.custom_route("/api/ghost", methods=["GET"])(h)\n',
+        )
+        (tmp_path / "tests").mkdir()
+        (tmp_path / "tests" / "t.py").write_text('"/api/ghost"', encoding="utf-8")
+        monkeypatch.setattr(retire, "ROOT", tmp_path)
+        monkeypatch.setattr(retire, "PKG", pkg)
+        assert [d.split()[0] for d in retire.check_dead_endpoints()] == ["/api/ghost"]
+
+    def test_path_params_are_wildcards(self, tmp_path, monkeypatch):
+        """`{persona}` を固定文字列で探すと、実在する呼び元を見落とす。"""
+        pkg = self._tree(
+            tmp_path,
+            legacy="get(`/api/memories/${p}/${k}`)",
+            live="get(`/api/memories/${p}/${k}`)",
+            routes='mcp.custom_route("/api/memories/{persona}/{key}", methods=["GET"])(h)\n',
+        )
+        monkeypatch.setattr(retire, "ROOT", tmp_path)
+        monkeypatch.setattr(retire, "PKG", pkg)
+        assert retire.check_dead_endpoints() == []
+
+    def test_kept_endpoints_need_a_reason(self):
+        """理由の無い EP を黙って残せない。
+
+        判断を飛ばすと「消し忘れ」と「意図して残した」が見分けられなくなり、
+        来年もう一度同じ調査をすることになる。
+        """
+        for path, reason in retire.KEPT_ENDPOINTS.items():
+            assert reason.strip(), f"{path} に理由が無い"
+            assert len(reason) > 8, f"{path} の理由が短すぎる: {reason}"
+
+    def test_no_dead_endpoint_is_left_undecided(self):
+        """実リポジトリで、判断待ちの EP がゼロであること。"""
+        left = [d for d in retire.check_dead_endpoints() if d.split()[0] not in retire.KEPT_ENDPOINTS]
+        assert left == [], f"消すか KEPT_ENDPOINTS に理由を書くこと: {left}"

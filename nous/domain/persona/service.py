@@ -66,11 +66,11 @@ class PersonaService:
         clamped = normalize_importance(float(intensity))
 
         result = self._repo.update_state(persona, "emotion", normalized_name)
-        if not result.is_ok:
+        if isinstance(result, Failure):
             return Failure(result.error)
 
         result = self._repo.update_state(persona, "emotion_intensity", str(clamped))
-        if not result.is_ok:
+        if isinstance(result, Failure):
             return Failure(result.error)
 
         # Record last state update timestamp (for memory auto-snapshot)
@@ -86,23 +86,24 @@ class PersonaService:
             context=context,
         )
         record_result = self._repo.add_emotion_record(persona, record)
-        if record_result.is_ok:
-            self._fire_event(
-                "context.emotion_changed",
-                {
-                    "persona": persona,
-                    "emotion": normalized_name,
-                    "emotion_intensity": clamped,
-                    "trigger_key": trigger_key,
-                    "context": context,
-                },
-            )
-            # audit H5 (v4.0): emotion propagation to recent memories was
-            # removed. It used to overwrite the emotion field of memories
-            # created in the last 30 minutes, destroying the creation-time
-            # snapshot. Memories keep the emotion captured at creation;
-            # the persona's current emotion lives in PersonaState only.
-        return Success(None) if record_result.is_ok else Failure(record_result.error)
+        if isinstance(record_result, Failure):
+            return Failure(record_result.error)
+        self._fire_event(
+            "context.emotion_changed",
+            {
+                "persona": persona,
+                "emotion": normalized_name,
+                "emotion_intensity": clamped,
+                "trigger_key": trigger_key,
+                "context": context,
+            },
+        )
+        # audit H5 (v4.0): emotion propagation to recent memories was
+        # removed. It used to overwrite the emotion field of memories
+        # created in the last 30 minutes, destroying the creation-time
+        # snapshot. Memories keep the emotion captured at creation;
+        # the persona's current emotion lives in PersonaState only.
+        return Success(None)
 
     def update_physical_state(
         self,
@@ -179,7 +180,7 @@ class PersonaService:
         for key, value in pending.items():
             expected_rev = (expected_revisions or {}).get(key)
             written = self._repo.update_state(persona, key, value, expected_revision=expected_rev)
-            if not written.is_ok:
+            if isinstance(written, Failure):
                 return Failure(written.error)
         if pending:
             self._repo.update_state(persona, "last_state_update", get_now().isoformat())
@@ -197,10 +198,10 @@ class PersonaService:
         if not status or not status.strip():
             return Failure(PersonaValidationError("Relationship status must not be empty"))
         result = self._repo.update_state(persona, "relationship_status", status.strip())
-        if result.is_ok:
-            self._touch_last_state_update(persona)
-            return Success(None)
-        return Failure(result.error)
+        if isinstance(result, Failure):
+            return Failure(result.error)
+        self._touch_last_state_update(persona)
+        return Success(None)
 
     def update_user_info(self, persona: str, user_info: dict) -> Result[None, DomainError]:
         """Merge updates into user info."""
@@ -208,7 +209,7 @@ class PersonaService:
             return Success(None)
         for key, value in user_info.items():
             result = self._repo.set_user_info(persona, str(key), str(value))
-            if not result.is_ok:
+            if isinstance(result, Failure):
                 return Failure(result.error)
         self._touch_last_state_update(persona)
         return Success(None)
@@ -225,7 +226,7 @@ class PersonaService:
                 continue
             serialized = json.dumps(value, ensure_ascii=False) if isinstance(value, (list, dict)) else str(value)
             result = self._repo.set_persona_info(persona, str(key), serialized)
-            if not result.is_ok:
+            if isinstance(result, Failure):
                 return Failure(result.error)
             # appearance は PersonaState の専用フィールドにも反映
             if key == "appearance" and value is not None:
@@ -280,7 +281,7 @@ class PersonaService:
     def get_state_revision(self, persona: str, key: str) -> int | None:
         """現在値の revision（行が無ければ None）。"""
         result = self._repo.get_state_revision(persona, key)
-        return result.value if result.is_ok else None
+        return None if isinstance(result, Failure) else result.value
 
     def get_state_revisions(self, persona: str, keys: list[str]) -> dict[str, int | None]:
         """複数 key の revision。**値を読むより先に呼ぶこと**（fail-closed）。
@@ -289,7 +290,7 @@ class PersonaService:
         revision が揃ってガードがすり抜ける。
         """
         result = self._repo.get_state_revisions(persona, keys)
-        return result.value if result.is_ok else {}
+        return {} if isinstance(result, Failure) else result.value
 
     def _touch_last_state_update(self, persona: str) -> None:
         """best-effort: 失敗（例外と Result の Failure 両方）は無視する。戻り値なし。"""
@@ -317,7 +318,9 @@ class PersonaService:
         """Record current time as last conversation time."""
         now = get_now()
         result = self._repo.update_state(persona, "last_conversation_time", now.isoformat())
-        return Success(None) if result.is_ok else Failure(result.error)
+        if isinstance(result, Failure):
+            return Failure(result.error)
+        return Success(None)
 
     def _propagate_emotion_to_memories(
         self,
@@ -353,7 +356,7 @@ class PersonaService:
             snapped_at: timestamp of last state update or None
         """
         state_result = self.get_context(persona)
-        if not state_result.is_ok:
+        if isinstance(state_result, Failure):
             return "neutral", 0.0, None, None
         state = state_result.value
 

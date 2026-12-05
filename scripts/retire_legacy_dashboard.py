@@ -35,12 +35,14 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 from typing import NoReturn
 
+ESCALATION_SCRIPT = Path(__file__).resolve()
 ROOT = Path(__file__).resolve().parent.parent
 PKG = ROOT / "nous"
 STATIC = ROOT / "nous" / "api" / "http" / "static"
@@ -304,6 +306,33 @@ DOC_DROP_ENDPOINTS = [
     "/api/chat/{persona}/layout",
     "/dashboard/{persona}",
 ]
+
+# 旧画面だけが呼んでいたが、**消さずに残す** EP と、その理由。
+#
+# `check_dead_endpoints()` は「旧画面が呼んでいて、生き残る側が呼ばない EP」を
+# 洗い出す。そこで出たものを全部消すのは誤り——curl や将来の画面から叩ける
+# 運用用の口は、画面が消えても価値が残る。逆に、理由を書かずに残すと
+# 「消し忘れ」と「意図して残した」が見分けられなくなる。だから明示する。
+#
+# ここに無いものが残っていると `--apply` は失敗する。判断を飛ばせない。
+KEPT_ENDPOINTS = {
+    # 監査ログの読み出し。UI が無くても curl / スクリプトから使う。
+    "/api/session-events/{persona}": "監査ログの読み出し。運用で curl から叩く",
+    # 手動の再編纂。cron を待たずに直したいときの逃げ道。
+    "/api/wiki/{persona}/_recompile": "手動再編纂。cron を待たない運用の逃げ道",
+    # 以下は機能自体が新画面に無い（#223）。消すと UI ごと喪失するので残す。
+    "/api/chat/{persona}/commitments": "内省のinsight。新画面に受け皿が無い（#223）",
+    "/api/chat/{persona}/mcp-tools": "MCP道具一覧。新画面に受け皿が無い（#223）",
+    "/api/chat/{persona}/config/defaults": "設定の既定値。新画面に「初期化」が無い（#223）",
+    "/api/chat/{persona}/persona/images/{filename}": "記憶に紐づく画像の配信。画面に依らない",
+    "/api/v2/recent/{persona}": "最近の記憶の読み出し。curl で使う",
+    "/api/v2/images/{persona}": "画像付き記憶の読み出し。curl で使う",
+    "/api/wiki/run/{persona}": "手動の編纂起動。cron を待たない運用の逃げ道",
+    # 診断系。画面が消えても監視・設定確認から叩く。
+    "/api/image-gen/health": "画像生成先の疎通確認。設定画面と監視から叩く",
+    "/api/chat/{persona}/image-gen/test": "画像生成の試し打ち。設定時の確認に使う",
+    "/api/tts/{persona}/health": "TTS の疎通確認。監視から叩く",
+}
 
 
 def _fail(msg: str) -> NoReturn:
@@ -611,6 +640,128 @@ def check_reachable() -> list[str]:
     return orphans
 
 
+# 旧画面を消した後、呼び元が1つも無くなる EP を列挙する。
+#
+# カード #203 には「旧専用ルーター約78EP を削除」と書いてあったが、実測すると
+# 96 EP 中「旧画面だけが呼ぶ」ものは **3 件**しかなかった（→ `docs/ui-screens-parity.md`）。
+# 78 は旧画面が呼ぶ EP の総数のようで、新画面も呼ぶものを含んでいた。
+# 実際に消すべきなのは「新画面・Pi 拡張・スクリプトのどれからも呼ばれず、
+# 旧画面からだけ呼ばれていたもの」だけで、それを人間の手で数えると必ずずれる。
+#
+# だから数える。`--apply` が消した直後に自分で実行し、残骸を出す。
+def check_dead_endpoints() -> list[str]:
+    """旧画面だけが呼んでいた EP を返す。
+
+    「誰も呼ばない EP」ではなく、**旧画面が呼んでいたのに、旧画面を消すと
+    誰も呼ばなくなる EP** を数える。この違いは大きい。前者を数えると
+    `/api/orchestrator/tick` のように元から画面から呼ばれない運用用 EP や、
+    未配線のまま残っている `import/preview` まで「今回の残骸」に見えて、
+    関係ないものを片付ける羽目になる。
+
+    判定は「登録されている EP の固定セグメントが、そのコーパスに順序どおり現れるか」。
+    OpenAPI を起こさないのは、route 登録が `mcp.custom_route()` の直書きで
+    FastAPI の app に乗っておらず、きれいな形で列挙できないため。
+
+    テストは数えない。ここでテストを数えると、「誰も呼ばない EP」が
+    「テストが呼ぶ EP」に見えて番人が黙る。
+    """
+    eps: list[tuple[str, str]] = []
+    for p in PKG.rglob("*.py"):
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r'custom_route\(\s*"([^"]+)"', src):
+            eps.append((m.group(1), str(p.relative_to(ROOT))))
+
+    def read_tree(root: Path) -> str:
+        parts: list[str] = []
+        if not root.exists():
+            return ""
+        for p in root.rglob("*"):
+            if not p.is_file() or "node_modules" in p.parts:
+                continue
+            if p.suffix not in (".js", ".mjs", ".html", ".ts", ".py"):
+                continue
+            if str(p.relative_to(ROOT)).startswith("tests/"):
+                continue
+            if p.resolve() == ESCALATION_SCRIPT:
+                # このスクリプト自身は EP のパスを**データとして**書いている
+                # （`KEPT_ENDPOINTS` / `DEAD_ROUTES`）。数えると自分を呼び元に
+                # 数えてしまい、全部「生きている」に見えて番人が黙る。
+                continue
+            try:
+                parts.append(p.read_text(encoding="utf-8", errors="ignore"))
+            except OSError:
+                continue
+        return "\n".join(parts)
+
+    # 旧画面は「消される側」だが、呼び元の判定にはまだ要る（--check の時点で存在する）。
+    # パスは ROOT から引く。モジュール定数（`STATIC`）を直に使うと、ROOT を
+    # 差し替えたテストだけ別のツリーを見る。
+    legacy = read_tree(ROOT / "nous" / "api" / "http" / "static") + read_tree(
+        ROOT / "nous" / "api" / "http" / "sections"
+    )
+    # 生き残るコーパス。ここに無くて旧画面にあるものだけが残骸。
+    live = "\n".join(
+        [
+            read_tree(ROOT / "nous" / "api" / "http" / "static-next"),
+            read_tree(ROOT / "pi"),
+            read_tree(ROOT / "scripts"),
+        ]
+    )
+
+    def fixed_segments(path: str) -> list[str]:
+        out = []
+        for s in path.strip("/").split("/"):
+            if not s or (s.startswith("{") and s.endswith("}")) or "$" in s:
+                continue
+            out.append(s)
+        return out
+
+    def called_by(corpus: str, segs: list[str]) -> bool:
+        """セグメントが、1 回の呼び出しに収まる間隔で順序どおり現れるか。
+
+        間隔を区切らないと `/api/personas/import/preview` が「`import` と
+        `preview` という語がどこかにある」だけで呼ばれていることになる
+        （実際にこの誤判定が出た）。かといって最初の一致だけを起点にすると、
+        今度はコーパスの最初の `api` から探して見落とす（`/api/search/{persona}`
+        で実際に起きた）。だから**起点の候補を全部試す**。
+
+        完全一致が取れないのは、URL が `"/api/chat/" + persona + "/layout"` の
+        ように継続・テンプレートで組み立てられるため。1 呼び出しの範囲は
+        通常数十文字に収まるので、窓で切る。
+        """
+        window = 240
+        first, rest = segs[0], segs[1:]
+        from_pos = 0
+        while True:
+            i = corpus.find(first, from_pos)
+            if i < 0:
+                return False
+            pos = i + len(first)
+            ok = True
+            for seg in rest:
+                j = corpus.find(seg, pos)
+                if j < 0 or j - pos > window:
+                    ok = False
+                    break
+                pos = j + len(seg)
+            if ok:
+                return True
+            from_pos = i + 1
+
+    dead: list[str] = []
+    seen: set[str] = set()
+    for path, src in eps:
+        if path in seen:
+            continue
+        seen.add(path)
+        segs = fixed_segments(path)
+        if not segs:
+            continue
+        if called_by(legacy, segs) and not called_by(live, segs):
+            dead.append(f"{path}  ({src})")
+    return dead
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="旧 /dashboard を削除する（不可逆）")
     ap.add_argument("--check", action="store_true", help="前提だけ検証する")
@@ -742,8 +893,8 @@ def main() -> int:
         if not path.exists():
             continue
         for name in names:
-            for missing in _drop_defs(path, [name]):
-                print(f"  注意: {rel} の {missing} が見当たらない")
+            for undropped in _drop_defs(path, [name]):
+                print(f"  注意: {rel} の {undropped} が見当たらない")
     for rel, needle in PIPELINE_CONFTESTS:
         path = ROOT / rel
         if path.exists() and not _drop_lines_containing(path, needle):
@@ -831,6 +982,23 @@ def main() -> int:
         return 1
 
     print("OK: 旧パイプラインのディレクトリに、本番から到達できないモジュールは無い")
+
+    # EP も同じことを確かめる。画面を消しても、その画面だけが呼んでいた
+    # EP はサーバー側に残る。モジュールの到達性だけ見ていると、この残骸は
+    # 「登録されているが誰も呼ばない」状態で静かに生き続ける。
+    dead_eps = [line for line in (check_dead_endpoints()) if line.split()[0] not in KEPT_ENDPOINTS]
+    if dead_eps:
+        print("\nNG: 旧画面だけが呼んでいた EP が残っている（消すか、`KEPT_ENDPOINTS` に理由を書く）:")
+        for line in dead_eps:
+            print(f"  - {line}")
+        print(
+            "\n  外部クライアント・将来の画面のために残すなら、それでよい。\n"
+            "  ただし「消し忘れ」と「意図して残した」が見分けられなくなるので、\n"
+            "  `KEPT_ENDPOINTS`（このファイル）に理由を1行書くこと。"
+        )
+        return 1
+
+    print("OK: 旧画面だけが呼んでいた EP は、消したか理由つきで残した")
     return 0
 
 
