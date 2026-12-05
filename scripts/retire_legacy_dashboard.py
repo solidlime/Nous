@@ -243,16 +243,12 @@ PIPELINE_PARTIAL_TESTS = [
     # `_build_prompt_with_skills` / `test_context_appended_to_prompt` は
     # `build_injection_block` を、`test_prompt_inject_events` は
     # `search.py:_build_injection` を叩く。消すのは下請けごと意味が変わるものだけ。
+    #
+    # 注意: ここに名前を足す前に、そのテストが**生き残る関数**を叩いていないか見る。
+    # `test_prompt_inject_*` は書き換え後 `search.py:_emit_prompt_inject`（残る）を
+    # 叩いているので、ここに入れてはいけない——生きた網羅を黙って捨てることになる。
     ("tests/unit/test_chat_pipeline.py", ["TestTrimOrderToolResultsBeforeMemorySections"]),
     ("tests/unit/test_injection_block.py", ["test_chat_and_api_paths_produce_identical_block"]),
-    (
-        "tests/unit/test_prompt_inject_events.py",
-        [
-            "_run_prompt",
-            "test_prompt_inject_emitted_per_inserted_memory",
-            "test_prompt_inject_absent_when_no_memory_inserted",
-        ],
-    ),
     # `post._inserted_retrieved` は「実際に載った記憶だけを retrieved に返す」を
     # 計算していた。Pi 経路にこの計算が無く、消費側（旧 `memory-retrieved-list`）も
     # 一緒に消えるので、テストごと落とす。**Pi の done イベントでは retrieved が

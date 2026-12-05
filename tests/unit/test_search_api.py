@@ -350,9 +350,7 @@ async def test_prompt_inject_only_when_inject_flag(client):
     await client.get("/api/search/search_api_test?q=注入対象&limit=5")
     assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"] == [], "手動検索は嘘をつかない"
 
-    recalled = (
-        await client.get("/api/search/search_api_test?q=注入対象&limit=5&inject=1&turn_id=t-9")
-    ).json()
+    recalled = (await client.get("/api/search/search_api_test?q=注入対象&limit=5&inject=1&turn_id=t-9")).json()
     events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
     assert len(events) >= 2, recalled["injection"]
     # 同じ 1 回の注入で入った記憶は同じ injection_id を持つ。

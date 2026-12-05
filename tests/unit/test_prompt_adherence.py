@@ -53,5 +53,3 @@ def test_character_adherence_tag_pair_in_constant():
         else:
             stack.append(name)
     assert stack == []
-
-
