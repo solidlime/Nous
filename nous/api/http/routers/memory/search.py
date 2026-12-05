@@ -219,10 +219,24 @@ def _load_chat_config(persona: str):
         return ChatConfig(persona=persona)
 
 
-async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, config) -> str:
+async def _build_injection(
+    ctx,
+    persona: str,
+    rows: list,
+    wiki_hits: list,
+    config,
+    *,
+    inject: bool = False,
+    turn_id: str = "",
+) -> str:
     """チャットと同じ整形で注入ブロックを組み立てる（pi 拡張がそのまま載せる）。
 
     ``_passes_min_score`` は注入の記憶行にだけ適用する（``results[]`` は無フィルタ）。
+
+    ``inject=True`` のときだけ ``prompt_inject`` の配線イベントを流す。拡張の
+    recall と手動検索は同じ経路を通るので、印が無いと「プロンプトに挿入した」と
+    いう嘘になる（手動検索は挿入しない）。旧 ``PromptBuildStep._emit_prompt_inject``
+    の受け皿がここ（#230）。
     """
     from nous.application.chat.pipeline.context_loader import _build_context_section
     from nous.application.chat.pipeline.injection import (
@@ -235,7 +249,7 @@ async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, confi
     from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
 
     min_score = getattr(config, "memory_min_score", None)
-    memories, _ = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
+    memories, inserted = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
 
     state = None
     state_result = ctx.persona_service.get_context(persona)
@@ -256,7 +270,7 @@ async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, confi
             config=config,
         )
 
-    return build_injection_block(
+    block = build_injection_block(
         ctx,
         time_context=_build_time_context(state) if state is not None else "",
         state_raw=state_to_raw(state) if state is not None else {},
@@ -266,6 +280,38 @@ async def _build_injection(ctx, persona: str, rows: list, wiki_hits: list, confi
         wiki=format_wiki_lines(wiki_hits, k=2),
         config=config,
     )
+    if inject and block:
+        _emit_prompt_inject(persona, turn_id, inserted)
+    return block
+
+
+def _emit_prompt_inject(persona: str, turn_id: str, inserted: list) -> None:
+    """今ターンのプロンプトに実際に挿入された記憶 1 件につき、 ``prompt_inject`` を流す。
+
+    確定できるのは ``<recalled_memory>`` への**挿入**まで。LLM が実際にその記憶を
+    使って応答したかは観測不能（挿入の確定であって使用の証明ではない）。
+    ``request_id`` は意図的に載せない——注入は検索の合成結果で単一の request_id に
+    還元できない。emit 失敗で検索を壊さない（旧経路と同じ方針）。
+
+    ``injection_id`` はこの組み立て 1 回につき 1 つ。同じ値のイベント群が
+    「同じ 1 回の注入で入った」の単位になる（拡張はターン番号を正確に知らないので、
+    ここで採番する。``turn_id`` が来ていればそれも載せる）。
+    """
+    try:
+        from uuid import uuid4
+
+        from nous.domain.memory import wiring_events
+
+        injection_id = uuid4().hex
+        for m in inserted:
+            key = getattr(m, "key", "")
+            if isinstance(key, str) and key:
+                meta = {"persona": persona, "origin": "note", "injection_id": injection_id}
+                if turn_id:
+                    meta["turn_id"] = turn_id
+                wiring_events.emit("prompt_inject", source=key, meta=meta)
+    except Exception:
+        logger.debug("prompt_inject emit failed", exc_info=True)
 
 
 def register_search_routes(mcp) -> None:
@@ -289,6 +335,9 @@ def register_search_routes(mcp) -> None:
         from nous.domain.value_objects import normalize_project_slug
 
         project = normalize_project_slug(request.query_params.get("project"))
+        # 拡張の recall だけが「プロンプトに挿入した」と言える。手動検索は挿入しない。
+        inject = request.query_params.get("inject") == "1"
+        turn_id = request.query_params.get("turn_id") or ""
         if not q:
             return api_error(400, "Query parameter 'q' is required")
         ctx = _safe_get_context(persona)
@@ -385,7 +434,15 @@ def register_search_routes(mcp) -> None:
                 wiki_hits = []
             # 注入ブロック（chat と同一整形）。失敗しても本文検索・results[] は返す。
             try:
-                injection = await _build_injection(ctx, persona, result.value, wiki_hits, _load_chat_config(persona))
+                injection = await _build_injection(
+                    ctx,
+                    persona,
+                    result.value,
+                    wiki_hits,
+                    _load_chat_config(persona),
+                    inject=inject,
+                    turn_id=turn_id,
+                )
             except Exception as injection_exc:
                 logger.debug("injection build unavailable: %s", injection_exc)
                 injection = ""

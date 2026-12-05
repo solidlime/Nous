@@ -326,3 +326,37 @@ async def test_injection_carries_recent_turns(client):
     body = (await client.get("/api/search/search_api_test?q=x")).json()
     assert "<recent_turns>" in body["injection"]
     assert "観測と記録" in body["injection"]
+
+
+async def test_prompt_inject_only_when_inject_flag(client):
+    """#230: 拡張の recall（`inject=1`）だけが `prompt_inject` を流す。
+
+    手動検索も同じ `_build_injection` を通るので、印を見ないと「プロンプトに挿入した」
+    という嘘のイベントが出る。旧 `PromptBuildStep._emit_prompt_inject` の受け皿。
+    """
+    from nous.domain.memory import wiring_events
+
+    await client.get("/api/search/search_api_test?q=x")  # ctx と記憶を作る
+    ctx = AppContextRegistry.get("search_api_test")
+    for i in range(2):
+        await ctx.memory_service.create_memory(
+            content=f"注入対象の記憶 {i}",
+            persona="search_api_test",
+            kind="semantic",
+            importance=0.9,
+        )
+    wiring_events.clear()
+
+    await client.get("/api/search/search_api_test?q=注入対象&limit=5")
+    assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"] == [], "手動検索は嘘をつかない"
+
+    recalled = (
+        await client.get("/api/search/search_api_test?q=注入対象&limit=5&inject=1&turn_id=t-9")
+    ).json()
+    events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
+    assert len(events) >= 2, recalled["injection"]
+    # 同じ 1 回の注入で入った記憶は同じ injection_id を持つ。
+    assert len({e["meta"]["injection_id"] for e in events}) == 1
+    assert events[0]["meta"]["turn_id"] == "t-9"
+    assert events[0]["meta"]["persona"] == "search_api_test"
+    assert "request_id" not in events[0]["meta"]

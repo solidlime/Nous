@@ -134,11 +134,29 @@ HOLD_DAYS = 7
 # ここに並ぶものは 2026-12-04 に worktree で実際に消して緑を確かめた集合
 # （DAILY ではなく、その時点のレシピであることに注意）。
 
-# `pipeline/` は丸ごと消せない。14 モジュール中、旧ターン専用はこの2本だけ。
-# 残り12本は `nous/api/http/routers/memory/search.py:227-230` が import している。
+# `pipeline/` は丸ごと消せない。14 モジュール中、旧ターン専用はこの6本だけ。
+# 残り8本は `nous/api/http/routers/memory/search.py:227-230` が import している。
+#
+# 2026-12-05 の到達性検査（`check_reachable`）で、`chat()` を消しても本番入口
+# `nous.main` から到達できないまま**残っていた** 4 本をここに加えた。`chat()` の
+# 中だけで使われるので、`chat()` と一緒に死ぬ。
+#
+# - `prompt.py`: `PromptBuildStep`。静的部分は #228 で `prompt_blocks.py` へ、
+#   `them` は `injection.py` へ移った。残りはスキル読み込み（Pi は
+#   `_link_skills` でネイティブに渡す）と `prompt_inject` の emit（#230 で Pi
+#   経路へ移植する）だけ。
+# - `compress.py`: `CompressStep`。Pi は自前の compaction を持つ。
+# - `summarizer.py`: `SummarizerMixin._summarize_old_turns`。**別物**の
+#   `nous/application/chat/summarizer.py:summarize_and_store` が生きた実装
+#   （`_pi_post_turn` が使う）。まぎらわしいが消してよいのは pipeline 側だけ。
+# - `trimmer.py`: `TrimmerMixin`。`compress.py` の親クラス。
 PIPELINE_TARGETS = [
     PIPELINE_DIR / "inference.py",
     PIPELINE_DIR / "post.py",
+    PIPELINE_DIR / "prompt.py",
+    PIPELINE_DIR / "compress.py",
+    PIPELINE_DIR / "summarizer.py",
+    PIPELINE_DIR / "trimmer.py",
 ]
 
 # `chat()` と一緒に死ぬ定義。`Class.method` の形も受ける。
@@ -181,6 +199,12 @@ PIPELINE_ORPHAN_TESTS = [
     # 旧 PostProcessStep の仕事を数えるための検査。数える対象が消えたら役目も終わる
     # （受け皿は `_pi_post_turn` に入っていて、各テストが直接固定している）。
     ROOT / "tests" / "meta" / "test_pi_parity_with_legacy_postprocess.py",
+    # 以下は削除した 4 モジュールだけを検証していた。
+    # `CompressStep` / `SummarizerMixin` / `TrimmerMixin` の口を Pi 側は持たない。
+    ROOT / "tests" / "unit" / "test_compress_step.py",
+    ROOT / "tests" / "unit" / "test_summarizer.py",
+    ROOT / "tests" / "unit" / "test_trimmer.py",
+    ROOT / "tests" / "unit" / "test_compress_artifact_refs.py",
 ]
 
 # 一部のケースだけが旧経路依存。それを落としても残りは生き残る。
@@ -212,6 +236,19 @@ PIPELINE_PARTIAL_TESTS = [
     ),
     ("tests/unit/test_vision_textonly_guard.py", ["test_inference_skips_image_injection_for_text_only"]),
     ("tests/unit/test_prompt_inject_events.py", ["test_retrieved_contains_only_inserted_memories"]),
+    # 以下は削除する 4 モジュールを直接検証していたケース。
+    #
+    # `CompressStep` の予算判定は Pi の自前 compaction に受け皿が無い（数える
+    # 対象が消える）。`PromptBuildStep` の組み立ては静的部分を
+    # `tests/meta/test_prompt_blocks_reach_pi.py`、揮発分を
+    # `tests/unit/test_injection_block.py` が同じ下請け関数を直接叩いて守る。
+    ("tests/unit/test_chat_pipeline.py", ["TestTrimOrderToolResultsBeforeMemorySections"]),
+    (
+        "tests/unit/test_active_skills.py",
+        ["_build_prompt_with_skills", "test_prompt_injects_active_skill_body"],
+    ),
+    ("tests/unit/test_prompt_relationship.py", ["test_context_appended_to_prompt"]),
+    ("tests/unit/test_injection_block.py", ["test_chat_and_api_paths_produce_identical_block"]),
     ("tests/unit/test_tool_approval.py", ["TestInferenceGate"]),
 ]
 
@@ -764,16 +801,21 @@ def main() -> int:
     # ここが空になって初めて「旧コードが消えた」と言える。黙って自動削除はしない。
     orphans = check_reachable()
     if orphans:
-        print("\nまだ本番から到達できないモジュールが残っている（消すか、使うか決める）:")
+        # ここで 0 を返すと「消した」という嘘になる。旧経路を消しても本番入口から
+        # 到達できないモジュールが残っていれば、カードの完了条件（旧コードが消え）は
+        # 満たされていない。試運転では 4 本 719 行が黙って残り、exit 0 だった。
+        print("\nNG: 本番から到達できないモジュールが残っている（消すか、使うか決める）:")
         for line in orphans:
             print(f"  - {line}")
         print(
-            "  \n  テストが緑でも、それらは本番で一度も実行されない。\n"
+            "\n  テストが緑でも、それらは本番で一度も実行されない。\n"
             "  一括削除すると、テストが守っている振る舞いまで一緒に消える。\n"
-            "  1 本ずつ「生きた経路が受け取っているか」を確かめてから決めること。"
+            "  1 本ずつ「生きた経路が受け取っているか」を確かめて `PIPELINE_TARGETS`\n"
+            "  に入れるか、受取先を書いて除外すること。"
         )
-    else:
-        print("OK: 旧パイプラインのディレクトリに、本番から到達できないモジュールは無い")
+        return 1
+
+    print("OK: 旧パイプラインのディレクトリに、本番から到達できないモジュールは無い")
     return 0
 
 

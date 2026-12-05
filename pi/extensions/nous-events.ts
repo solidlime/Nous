@@ -483,11 +483,15 @@ export default function nousEvents(pi: ExtensionAPI): void {
     return { type, timestamp: new Date().toISOString(), summary, detail, metadata: null };
   }
 
-/** nous の関連記憶検索（GET /api/search/{persona}）。失敗は throw（呼び出し元で握る）。 */
+/** nous の関連記憶検索（GET /api/search/{persona}）。失敗は throw（呼び出し元で握る）。
+ *
+ * `inject=1` は「この結果をプロンプトに載せる」の印。手動検索と区別するために送る
+ * （サーバーはこの印があるときだけ `prompt_inject` の配線イベントを流す）。
+ */
   async function fetchRecall(query: string, limit: number, project: string): Promise<unknown> {
     const base = new URL(config.endpoint).origin;
     const suffix = project ? `&project=${encodeURIComponent(project)}` : "";
-    const url = `${base}/api/search/${encodeURIComponent(config.persona)}?q=${encodeURIComponent(query)}&limit=${limit}${suffix}`;
+    const url = `${base}/api/search/${encodeURIComponent(config.persona)}?q=${encodeURIComponent(query)}&limit=${limit}&inject=1${suffix}`;
     const res = await fetch(url, {
       headers: { authorization: `Bearer ${config.searchApiKey}` },
       signal: AbortSignal.timeout(RECALL_TIMEOUT_MS),

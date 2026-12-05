@@ -103,7 +103,7 @@ class TestPrecedenceBlock:
     """PRECEDENCE_BLOCK にセッション事実・ユーザー指示の優先文面が含まれること。"""
 
     def test_session_facts_ranked_second(self):
-        from nous.application.chat.pipeline.prompt import PRECEDENCE_BLOCK
+        from nous.application.chat.prompt_blocks import PRECEDENCE_BLOCK
 
         assert "現在のセッション内の事実" in PRECEDENCE_BLOCK
         assert "ユーザーの明示的な指示" in PRECEDENCE_BLOCK
@@ -111,7 +111,7 @@ class TestPrecedenceBlock:
         assert PRECEDENCE_BLOCK.index("セッション内の事実") < PRECEDENCE_BLOCK.index("キャラクター厳守")
 
     def test_contradiction_rule_present(self):
-        from nous.application.chat.pipeline.prompt import PRECEDENCE_BLOCK
+        from nous.application.chat.prompt_blocks import PRECEDENCE_BLOCK
 
         assert "注入文脈を黙って信奉しない" in PRECEDENCE_BLOCK
         assert "答えられない場合はそう伝えてよい" in PRECEDENCE_BLOCK
@@ -121,7 +121,7 @@ class TestCharacterAdherenceConsistency:
     """CHARACTER_ADHERENCE_BLOCK に注入データとの矛盾禁止文が含まれること。"""
 
     def test_consistency_lines_present(self):
-        from nous.application.chat.pipeline.prompt import CHARACTER_ADHERENCE_BLOCK
+        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK
 
         # タグ名はリテラル <xx> で書かない（tag-pairing ガード §4.5 の誤検知防止）
         for name in ("current_state", "core_memory", "recalled_memory", "recent_turns"):
@@ -130,7 +130,7 @@ class TestCharacterAdherenceConsistency:
         assert "列挙・読み上げはしない" in CHARACTER_ADHERENCE_BLOCK
 
     def test_persona_format_still_works(self):
-        from nous.application.chat.pipeline.prompt import CHARACTER_ADHERENCE_BLOCK
+        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK
 
         rendered = CHARACTER_ADHERENCE_BLOCK.format(persona="ヘルタ")
         assert "ヘルタ" in rendered
