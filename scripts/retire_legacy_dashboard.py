@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import ast
 import datetime as dt
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -246,8 +247,17 @@ PIPELINE_PARTIAL_TESTS = [
     ("tests/unit/test_injection_block.py", ["test_chat_and_api_paths_produce_identical_block"]),
     (
         "tests/unit/test_prompt_inject_events.py",
-        ["_run_prompt", "test_prompt_inject_emitted_per_inserted_memory", "test_prompt_inject_absent_when_no_memory_inserted"],
+        [
+            "_run_prompt",
+            "test_prompt_inject_emitted_per_inserted_memory",
+            "test_prompt_inject_absent_when_no_memory_inserted",
+        ],
     ),
+    # `post._inserted_retrieved` は「実際に載った記憶だけを retrieved に返す」を
+    # 計算していた。Pi 経路にこの計算が無く、消費側（旧 `memory-retrieved-list`）も
+    # 一緒に消えるので、テストごと落とす。**Pi の done イベントでは retrieved が
+    # 常に空**になる——新画面は読んでいないので実害は無いが、記録として残す。
+    ("tests/unit/test_prompt_inject_events.py", ["test_retrieved_contains_only_inserted_memories"]),
     ("tests/unit/test_tool_approval.py", ["TestInferenceGate"]),
 ]
 
@@ -656,6 +666,16 @@ def main() -> int:
     )
     if r.returncode != 0:
         _fail(f"git rm が失敗した: {r.stderr[:800]}")
+    # `git rm -r` は**追跡下**のファイルしか消さない。`static/node_modules` は
+    # .gitignore 下にあるので残り、ディレクトリごと生きたままになる——そのせいで
+    # 「削除済み」を見る番人の `STATIC.exists()` が真を返し続けた（試運転で発覚）。
+    # 宣言した対象は丸ごと消す。
+    for p in targets:
+        if p.is_dir():
+            try:
+                shutil.rmtree(p)
+            except OSError as exc:
+                _fail(f"{p.relative_to(ROOT)} を消せない: {exc}")
 
     for p in ORPHAN_TESTS:
         if p.exists():
