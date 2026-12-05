@@ -762,6 +762,16 @@ def check_dead_endpoints() -> list[str]:
     return dead
 
 
+def registered_endpoints() -> set[str]:
+    """いま登録されている EP のパス集合。"""
+    out: set[str] = set()
+    for p in PKG.rglob("*.py"):
+        src = p.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r'custom_route\(\s*"([^"]+)"', src):
+            out.add(m.group(1))
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="旧 /dashboard を削除する（不可逆）")
     ap.add_argument("--check", action="store_true", help="前提だけ検証する")
@@ -804,6 +814,11 @@ def main() -> int:
     check_parity()
     check_hold(args.measured, args.today)
     check_clean()
+
+    # 消す**前に**控える。`static/` を消した後では「旧画面が呼んでいた」が
+    # 判定できず、番人が空振りする（実際に空振りしていた——--apply の末尾で
+    # 数えても、旧画面が無いので全部「呼ばれていない」になり、常に 0 件）。
+    legacy_only_eps = check_dead_endpoints()
 
     r = subprocess.run(
         ["git", "rm", "-r", "-q", "--ignore-unmatch", *[str(p.relative_to(ROOT)) for p in targets]],
@@ -986,7 +1001,12 @@ def main() -> int:
     # EP も同じことを確かめる。画面を消しても、その画面だけが呼んでいた
     # EP はサーバー側に残る。モジュールの到達性だけ見ていると、この残骸は
     # 「登録されているが誰も呼ばない」状態で静かに生き続ける。
-    dead_eps = [line for line in (check_dead_endpoints()) if line.split()[0] not in KEPT_ENDPOINTS]
+    # 消す前に控えた「旧画面だけが呼んでいた EP」を、消した後の状態と突き合わせる。
+    # 残っているなら、それは (a) 消し忘れ か (b) 理由を書かずに残したか。
+    still_there = registered_endpoints()
+    dead_eps = [
+        line for line in legacy_only_eps if line.split()[0] in still_there and line.split()[0] not in KEPT_ENDPOINTS
+    ]
     if dead_eps:
         print("\nNG: 旧画面だけが呼んでいた EP が残っている（消すか、`KEPT_ENDPOINTS` に理由を書く）:")
         for line in dead_eps:
@@ -998,7 +1018,10 @@ def main() -> int:
         )
         return 1
 
-    print("OK: 旧画面だけが呼んでいた EP は、消したか理由つきで残した")
+    kept = [line for line in legacy_only_eps if line.split()[0] in KEPT_ENDPOINTS]
+    print(
+        f"OK: 旧画面だけが呼んでいた EP {len(legacy_only_eps)} 本は、消したか理由つきで残した（残した: {len(kept)} 本）"
+    )
     return 0
 
 
