@@ -50,6 +50,19 @@ class TestHold:
             retire.check_hold("2026/12/04", "2027-01-01")
         assert e.value.code == 1
 
+    def test_hold_can_be_waived_only_with_a_reason(self, capsys):
+        # 保留を外す判断は人間ができるが、理由無しには外せない。
+        # 「理由を残さずに開けられた」が今回の不自の型なので、そこを門にする。
+        retire.check_hold("2026-12-04", "2026-12-05", "user decision")
+        out = capsys.readouterr().out
+        assert "保留を解除した" in out
+        assert "user decision" in out
+
+    def test_empty_reason_does_not_waive(self):
+        with pytest.raises(SystemExit) as e:
+            retire.check_hold("2026-12-04", "2026-12-05", "")
+        assert e.value.code == 1
+
 
 class TestDropConstant:
     def test_removes_multiline_assignment(self, tmp_path):

@@ -354,7 +354,7 @@ def check_parity() -> None:
     print("OK: parity 全群 PASS")
 
 
-def check_hold(measured: str | None, today: str | None) -> None:
+def check_hold(measured: str | None, today: str | None, override: str | None = None) -> None:
     if not measured:
         _fail("--measured YYYY-MM-DD を渡すこと（計画書 8章の保留期限の起点）")
     try:
@@ -364,7 +364,12 @@ def check_hold(measured: str | None, today: str | None) -> None:
     now = dt.date.fromisoformat(today) if today else dt.date.today()
     opens = m + dt.timedelta(days=HOLD_DAYS)
     if now < opens:
-        _fail(f"保留中。実測 {m} + {HOLD_DAYS} 日 = {opens} まで削除できない（今日 {now}）")
+        if not override:
+            _fail(f"保留中。実測 {m} + {HOLD_DAYS} 日 = {opens} まで削除できない（今日 {now}）")
+        # 保留を意図的に外す場合は理由を必須にする。既定を緩めると、次に同じ
+        # 穴が開いたとき「なぜ開けたか」が残らない。
+        print(f"注意: 保留を解除した（実測 {m}, 解除予定 {opens}, 今日 {now}）——理由: {override}")
+        return
     print(f"OK: 保留を満たした（実測 {m}, 解除 {opens}, 今日 {now}）")
 
 
@@ -786,6 +791,11 @@ def main() -> int:
     ap.add_argument("--check", action="store_true", help="前提だけ検証する")
     ap.add_argument("--apply", action="store_true", help="実際に削除する")
     ap.add_argument("--measured", help="最後の parity 実測日 YYYY-MM-DD")
+    ap.add_argument(
+        "--waive-hold",
+        metavar="REASON",
+        help="保留を意図的に解除する（理由必須。出力とコミットに残す）",
+    )
     ap.add_argument("--today", help="今日の日付（テスト用）")
     args = ap.parse_args()
 
@@ -815,13 +825,13 @@ def main() -> int:
     if not args.apply:
         if args.check:
             check_parity()
-            check_hold(args.measured, args.today)
+            check_hold(args.measured, args.today, args.waive_hold)
             check_clean()
         print("\n--apply を付けると実行する（今は何もしていない）")
         return 0
 
     check_parity()
-    check_hold(args.measured, args.today)
+    check_hold(args.measured, args.today, args.waive_hold)
     check_clean()
 
     # 消す**前に**控える。`static/` を消した後では「旧画面が呼んでいた」が
