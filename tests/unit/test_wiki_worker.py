@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
@@ -1211,7 +1212,7 @@ class TestJournalIsolation:
             order.append("topic")
             return []
 
-        worker._compile_topic = _compose_topic
+        cast("Any", worker)._compile_topic = _compose_topic
         worker._repair_links = lambda *a, **k: order.append("repair") or 0  # type: ignore[func-returns-value]
         worker._cfg = worker._cfg.model_copy(update={"journal_enabled": True})
         try:

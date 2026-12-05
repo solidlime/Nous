@@ -223,7 +223,7 @@ class SQLiteEquipmentRepository(SQLiteRepository):
         from nous.domain.equipment.entities import EquipmentSlot
 
         result = self.get_equipment()
-        if not result.is_ok:
+        if isinstance(result, Failure):
             return Failure(result.error)
         slots = []
         for slot_name, item_name in result.value.items():

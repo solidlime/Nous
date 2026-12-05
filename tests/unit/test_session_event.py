@@ -238,3 +238,55 @@ class TestSessionEventRepository:
 
         asc_page, _ = repo.get_by_persona_paginated("p", limit=3, order="asc")
         assert [e.summary for e in asc_page] == ["old", "tie-a", "tie-b"]
+
+
+class TestDedupeKeyIsTimestampNotTurn:
+    """dedupe のキーに turn を入れると壊れる、という証拠（#229 の判断の根拠）。
+
+    計画書 12.5.6 のキーは (agent, session, turn, event)。だが **turn は
+    「同一性」ではない**。1ターンの中で同じ道具を同じ要約で2回呼ぶのは正常
+    （`tool_call: read` を2回、など）。turn をキーに足すと2回目が消え、
+    inventory の add_items が片方しか効かなくなる。
+
+    現行のキー (persona, session, event_type, timestamp, summary) は
+    イベントごとに時刻が違うので、この2回を区別できる。
+    """
+
+    def _ev(self, ts: str, summary: str, detail: str | None = None) -> SessionEvent:
+        return SessionEvent(
+            session_id="sess_turn",
+            persona="herta",
+            event_type="tool_call",
+            timestamp=datetime.fromisoformat(ts),
+            summary=summary,
+            detail=detail,
+            metadata=None,
+        )
+
+    def test_same_turn_same_summary_different_time_both_insert(self, repo):
+        """同一ターン内の同文イベントは、時刻が違えば別物として残る。"""
+        a = self._ev("2026-12-05T01:00:00+00:00", "tool_call: read", '{"path": "a.py"}')
+        b = self._ev("2026-12-05T01:00:01+00:00", "tool_call: read", '{"path": "b.py"}')
+
+        assert repo.exists_identical(a) is False
+        repo.insert(a)
+        # 1秒後（= 同一ターンの中で2回目）は「重複」ではない
+        assert repo.exists_identical(b) is False
+        repo.insert(b)
+
+        assert len(repo.get_by_session("sess_turn")) == 2
+
+    def test_exact_resend_is_deduped(self, repo):
+        """まったく同じイベント（同一時刻・同一要約）の再送は弾く。"""
+        a = self._ev("2026-12-05T01:00:00+00:00", "tool_call: read", '{"path": "a.py"}')
+        assert repo.exists_identical(a) is False
+        repo.insert(a)
+        assert repo.exists_identical(a) is True
+        assert len(repo.get_by_session("sess_turn")) == 1
+
+    def test_summary_difference_is_not_a_duplicate(self, repo):
+        """同じ時刻でも要約が違えば別物（1 flush に複数イベントは普通）。"""
+        a = self._ev("2026-12-05T01:00:00+00:00", "tool_call: read")
+        b = self._ev("2026-12-05T01:00:00+00:00", "tool_call: edit")
+        repo.insert(a)
+        assert repo.exists_identical(b) is False

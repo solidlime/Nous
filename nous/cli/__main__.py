@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 from nous.config.settings import Settings
+from nous.domain.shared.result import Failure
 from nous.infrastructure.sqlite.connection import SQLiteConnection
 from nous.migration.exporters.jsonl_exporter import JSONLExporter
 from nous.migration.importers.jsonl_importer import JSONLImporter
@@ -120,13 +121,12 @@ def _handle_import(args: argparse.Namespace, settings: Settings) -> None:
         print(f"Unsupported format: {fmt}")
         sys.exit(1)
 
-    if result.is_ok:
-        print(f"Import successful for persona '{args.persona}':")
-        for table, count in result.value.items():
-            print(f"  {table}: {count} records")
-    else:
+    if isinstance(result, Failure):
         print(f"Import failed: {result.error}")
         sys.exit(1)
+    print(f"Import successful for persona '{args.persona}':")
+    for table, count in result.value.items():
+        print(f"  {table}: {count} records")
 
     conn.close()
 
@@ -137,11 +137,10 @@ def _handle_export(args: argparse.Namespace, settings: Settings) -> None:
     exporter = JSONLExporter()
     result = exporter.export_persona(conn, args.persona, args.output)
 
-    if result.is_ok:
-        print(f"Exported {result.value} records to {args.output}")
-    else:
+    if isinstance(result, Failure):
         print(f"Export failed: {result.error}")
         sys.exit(1)
+    print(f"Exported {result.value} records to {args.output}")
 
     conn.close()
 

@@ -40,10 +40,15 @@ class SessionEventRepository:
     def exists_identical(self, event: SessionEvent) -> bool:
         """同じイベントが既に入っているか（再送の二重適用を防ぐ）。
 
-        計画書 12.5.6 の dedupe キーは (agent, session, turn, event)。turn 番号は
-        ワイヤに乗っていないが、`nous-events.ts` は flush 時に `timestamp` を
-        1回だけ作って全イベントに配るので、再送は同じ時刻で届く。したがって
-        「persona + session + type + timestamp + summary」が実質の同一性になる。
+        計画書 12.5.6 の dedupe キー。当初は (agent, session, turn, event) を
+        予定していたが、turn は 「同一性」 ではないので採らなかった（#229）。
+        1 ターンの中で同じ道具を同じ要約で 2 回呼ぶのは正常で、turn をキーに
+        すると 2 回目が消えて add_items が片方しか効かなくなる。
+
+        時刻は `makeEvent`（`pi/extensions/nous-events.ts:493`）が
+        **イベントごとに** 付け直すので、イベントを区別するに十分。
+        完全な再送（同じ時刻・同じ要約）は弾かれ、同一ターン内の別イベントは残る。
+        ``tests/unit/test_session_event.py::TestDedupeKeyIsTimestampNotTurn`` が固定。
         """
         row = self._db.execute(
             "SELECT 1 FROM session_events"

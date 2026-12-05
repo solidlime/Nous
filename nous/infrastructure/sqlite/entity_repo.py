@@ -513,7 +513,7 @@ class SQLiteEntityRepository(SQLiteRepository):
         """Build a sub-graph centred on *entity_id* up to *depth* hops."""
         try:
             center_result = self.get_entity(entity_id)
-            if not center_result.is_ok:
+            if isinstance(center_result, Failure):
                 return Failure(center_result.error)
             center = center_result.value
             if center is None:
@@ -528,7 +528,7 @@ class SQLiteEntityRepository(SQLiteRepository):
                 next_frontier: set[str] = set()
                 for eid in frontier:
                     rels_result = self.get_relations(eid)
-                    if not rels_result.is_ok:
+                    if isinstance(rels_result, Failure):
                         continue
                     for rel in rels_result.value:
                         all_relations.append(rel)
@@ -543,12 +543,12 @@ class SQLiteEntityRepository(SQLiteRepository):
             related_entities: list[Entity] = []
             for rid in related_ids:
                 ent_result = self.get_entity(rid)
-                if ent_result.is_ok and ent_result.value is not None:
+                if not isinstance(ent_result, Failure) and ent_result.value is not None:
                     related_entities.append(ent_result.value)
 
             # Collect memory keys
             mem_result = self.get_entity_memories(entity_id)
-            memories = mem_result.value if mem_result.is_ok else []
+            memories = [] if isinstance(mem_result, Failure) else mem_result.value
 
             return Success(
                 EntityGraph(

@@ -7,6 +7,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from nous.domain.shared.result import Failure
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ def run_auto_import(
             importer = LegacyImporter(connection, persona)
             result = importer.import_from_zip(str(zip_path))
 
-            if not result.is_ok:
+            if isinstance(result, Failure):
                 logger.error(
                     "Import failed for '%s': %s",
                     persona,
@@ -82,7 +83,7 @@ def run_auto_import(
                         memories_for_vector: list[tuple[str, str]] = [(row["key"], row["content"]) for row in rows]
                         if memories_for_vector:
                             upsert_result = await _ctx.vector_store.upsert_batch(_persona, memories_for_vector)  # type: ignore[misc]
-                            if upsert_result.is_ok:
+                            if not isinstance(upsert_result, Failure):
                                 logger.info(
                                     "Vector store synced for '%s': %d points",
                                     _persona,

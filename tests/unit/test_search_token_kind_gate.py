@@ -146,7 +146,7 @@ async def test_or_fallback_drops_candidates_below_bar():
         or_pairs=[(_mem("noise", "確認のみ一致"), 0.5), (_mem("strong", "確認お願い"), 0.9)],
     )
     result = await _engine(repo).search(SearchQuery(text="確認 お願い", top_k=5))
-    assert result.is_ok
+    assert isinstance(result, Success), result
     assert repo.calls == ["and", "or"]
     assert {r.memory.key for r in result.value} == {"strong"}
 
@@ -159,6 +159,7 @@ async def test_all_term_exact_survives_bar_via_boost():
         or_pairs=[(_mem("hit", "確認をお願いします"), 0.1), (_mem("weak", "確認のみ"), 0.1)],
     )
     result = await _engine(repo).search(SearchQuery(text="確認 お願い", top_k=5))
+    assert isinstance(result, Success), result
     assert {r.memory.key for r in result.value} == {"hit"}
 
 
@@ -168,6 +169,7 @@ async def test_and_path_not_gated():
     and_pairs = [(_mem(f"m{i}", f"確認{i}"), 0.1) for i in range(FTS_OR_FALLBACK_MIN)]
     repo = _FtsRepo(and_pairs)
     result = await _engine(repo).search(SearchQuery(text="確認 お願い", top_k=10))
+    assert isinstance(result, Success), result
     assert repo.calls == ["and"]
     assert {r.memory.key for r in result.value} == {f"m{i}" for i in range(FTS_OR_FALLBACK_MIN)}
 
@@ -184,6 +186,7 @@ async def test_mixed_query_disables_gate():
         result = await _engine(repo).search(SearchQuery(text="確認 お願い", top_k=5))
     finally:
         fts_tokenize.tokenize_for_fts = orig  # type: ignore[assignment]
+    assert isinstance(result, Success), result
     assert "noise" in {r.memory.key for r in result.value}
 
 
@@ -191,4 +194,5 @@ async def test_mixed_query_disables_gate():
 async def test_empty_bar_config_disables_gate():
     repo = _FtsRepo(and_pairs=[], or_pairs=[(_mem("noise", "確認のみ"), 0.05)])
     result = await _engine(repo, injection_max_bm25={}).search(SearchQuery(text="確認 お願い", top_k=5))
+    assert isinstance(result, Success), result
     assert "noise" in {r.memory.key for r in result.value}
