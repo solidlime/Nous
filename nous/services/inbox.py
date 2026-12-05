@@ -322,7 +322,8 @@ class InboxService:
         placeholders = ", ".join("?" * len(WAKE_KINDS))
         with closing(self.ledger._connect()) as conn:
             rows = conn.execute(
-                f"SELECT * FROM inbox_messages WHERE kind IN ({placeholders}) AND status = ? "
+                # placeholders は定数タプル WAKE_KINDS の長さだけ。値は全て param で束縛。
+                f"SELECT * FROM inbox_messages WHERE kind IN ({placeholders}) AND status = ? "  # nosec B608
                 "ORDER BY created_at, rowid LIMIT ?",
                 (*WAKE_KINDS, STATUS_PENDING, limit),
             ).fetchall()
