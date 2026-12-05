@@ -10,9 +10,9 @@ from nous.api.http.deps import _resolve_persona_from_request
 from nous.api.http.errors import api_error
 from nous.api.http.routers.persona.persona_helpers import _resolve_request
 
-# データ組み立ては persona_views へ切り出してある。旧画面を消すときに
-# 新画面 v2 が使う数字まで一緒に消えないよう、ここでは再輸出だけする
-# （persona_dashboard_v2.py と test_move_tool.py はこの経路で import している）。
+# データ組み立ては persona_views へ切り出してある。新画面 v2 が使う数字を
+# 旧画面と共有していた名残りで、旧画面は #203 で消えたが、この再輸出は
+# persona_dashboard_v2.py と test_move_tool.py が import しているので残す。
 from nous.api.http.routers.persona.persona_views import (  # noqa: F401
     _build_equipment,
     _build_generated_images,
@@ -36,8 +36,7 @@ async def dashboard_page(request: Request) -> HTMLResponse:
     """GET / — 新画面（改訂21）。ここが本番の入口。
 
     S8（#203）の 8群 32 操作の parity 実測が揃ったので、既定を新画面にした。
-    旧画面は `/dashboard/{persona}` にだけ残してある（削除予定日まで退路）。
-    戻すときはこの関数を `_render_old_dashboard(persona)` に替えるだけでよい。
+    旧画面とその退路（`/dashboard/{persona}`）は 2026-12-05 に削除した。
     """
     try:
         persona = _resolve_persona_from_request(request)
