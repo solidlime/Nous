@@ -1396,7 +1396,7 @@ wheels = [
 
 [[package]]
 name = "nous"
-version = "4.0.1"
+version = "5.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "fastapi" },
