@@ -54,38 +54,6 @@ def _turn_ctx(**kwargs) -> ChatTurnContext:
 # ---------------------------------------------------------------------------
 
 
-def test_chat_and_api_paths_produce_identical_block():
-    """同一入力なら chat（PromptBuildStep）と API（build_injection_block）が同一文字列。"""
-    from nous.application.chat.pipeline.prompt import PromptBuildStep
-
-    ctx = _ctx([_recent("直近のできごと")])
-    config = _config()
-    state_raw = {"emotion": "joy", "emotion_intensity": 0.9}
-    context_section = ("感情: joy（強い）", "重要: 記憶（k1）")
-    memories = "- （確か・最近）記憶1（k2）"
-
-    turn_ctx = _turn_ctx()
-    turn_ctx.time_context = TIME_LINE
-    turn_ctx.state_raw = state_raw
-    turn_ctx.context_section = context_section
-    turn_ctx.related_memories = memories
-    PromptBuildStep().run(ctx, config, turn_ctx)
-    chat_block = turn_ctx.volatile_context
-
-    api_block = build_injection_block(
-        ctx,
-        time_context=TIME_LINE,
-        state_raw=state_raw,
-        context_section=context_section,
-        memories=memories,
-        config=config,
-    )
-
-    assert chat_block == api_block
-    assert chat_block.startswith("[NOUS CONTEXT]\n")
-    assert chat_block.count("[NOUS CONTEXT]") == 1
-
-
 def test_section_order_is_fixed():
     """今 → 直近 → 常時 → 検索 → 知識 の順（タグ付きの実ブロックで検査）。"""
     ctx = _ctx([_recent("直近のできごと")])

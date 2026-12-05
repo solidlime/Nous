@@ -53,3 +53,18 @@ def _auto_persona_dirs(_reset_singletons):
     AppContextRegistry.get = classmethod(_get_with_mkdir)  # type: ignore[attr-defined]
     yield
     AppContextRegistry.get = classmethod(original_get)  # type: ignore[attr-defined]
+
+
+@pytest.fixture(autouse=True)
+def _stub_pi_turns(monkeypatch):
+    """HTTP 結合テストのチャットを Pi サブプロセスへ行かせない。
+
+    ここが見たいのはセッションの分離であってターンの中身ではない。本物の
+    `pi` が PATH にあるとターンが終わらず teardown が固まる。
+    """
+    from nous.application.chat.service import ChatService
+
+    async def _fake_pi_turn_events(self, ctx, config, session_id, user_message, **kwargs):  # noqa: ANN001, ANN202
+        yield 'data: {"type": "done"}\n\n'
+
+    monkeypatch.setattr(ChatService, "_pi_turn_events", _fake_pi_turn_events)

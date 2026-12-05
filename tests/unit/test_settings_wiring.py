@@ -37,10 +37,6 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 _EXCLUDE_DIR_NAMES = {"node_modules"}
 _EXCLUDE_RELATIVE_FILES = {
     "nous/domain/config/session_config.py",
-    "nous/api/http/static/chat/settings/save.js",
-    "nous/api/http/static/chat/settings/reset.js",
-    "nous/api/http/static/chat/settings/apply.js",
-    "nous/api/http/static/chat/settings/apply-groups.js",
 }
 # 設定 UI の受け渡し / メタデータモジュール。キー名リテラルがここにしか無い
 # キーは「機能的な読み手がいない」候補として test #5 で追加検証する。

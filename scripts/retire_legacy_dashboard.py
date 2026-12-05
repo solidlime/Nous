@@ -281,9 +281,7 @@ PIPELINE_CONFTEST_APPEND = (
     '    """\n'
     "    from nous.application.chat.service import ChatService\n"
     "\n"
-    "    async def _fake_pi_turn_events(\n"
-    "        self, ctx, config, session_id, user_message, **kwargs\n"
-    "    ):  # noqa: ANN001, ANN202\n"
+    "    async def _fake_pi_turn_events(self, ctx, config, session_id, user_message, **kwargs):  # noqa: ANN001, ANN202\n"
     '        yield \'data: {"type": "done"}\\n\\n\'\n'
     "\n"
     '    monkeypatch.setattr(ChatService, "_pi_turn_events", _fake_pi_turn_events)\n',
@@ -383,10 +381,10 @@ def check_clean() -> None:
 
 
 def _drop_trailing_blank(text: str) -> str:
-    """関数を抜いた跡の空行を3行以上残さない。"""
+    """関数を抜いた跡の空行を3行以上残さない。EOF の余分な空行も落とす。"""
     while "\n\n\n\n" in text:
         text = text.replace("\n\n\n\n", "\n\n\n")
-    return text
+    return text.rstrip("\n") + "\n"
 
 
 def _drop_import_line(path: Path, needle: str) -> bool:

@@ -8,7 +8,6 @@ import json
 import pytest
 
 from nous.application.chat.pi_rpc_bridge import DialogResponse, PiRpcBridge, PiRpcConfig, _Session
-from nous.application.chat.service import _chat_backend
 
 
 def _fake_session(dialogs: dict, exited: bool = False) -> _Session:
@@ -71,16 +70,6 @@ class TestSubmitDialog:
         bridge._sessions["p1"] = _fake_session({"r1": fut})
         assert await bridge.submit_dialog("p1", "r1", DialogResponse(value="late")) is False
         assert fut.result().cancelled is True
-
-
-class TestChatBackend:
-    def test_default_is_legacy(self, monkeypatch):
-        monkeypatch.delenv("NOUS_CHAT_BACKEND", raising=False)
-        assert _chat_backend() == "legacy"
-
-    def test_env_selects_pi(self, monkeypatch):
-        monkeypatch.setenv("NOUS_CHAT_BACKEND", "pi")
-        assert _chat_backend() == "pi"
 
 
 class _FakeProc:

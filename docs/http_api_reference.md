@@ -403,11 +403,6 @@ Memory relationship graph for visualization (nodes + edges).
 
 ## Persona Dashboard Pages
 
-### `GET /dashboard/{persona}`
-
-Serve the **old** dashboard UI (HTML). Kept as a fallback until the old screen
-is deleted (S8). It reads `static/`, not `static-next/`.
-
 ---
 
 ## Project Context (kanban #8)
@@ -481,13 +476,6 @@ Activity タブの上部に 1 行で出る。
 ---
 
 ## Chat Persona
-
-### `GET /api/chat/{persona}/layout`
-
-Chat タブの内側（記憶パネル・本体・サイドバー）だけを返す。v4 は shell を
-SSR し、chat.chunk.js がこの HTML を空の `#chat-layout` へ注入してから chat の
-各 script を読む（script が自分の DOM を見つけられる順序を守るため、wrapper も
-asset タグも含めない）。存在しない persona は 404。
 
 ### `POST /api/chat/{persona}/approval`
 

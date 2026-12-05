@@ -144,28 +144,6 @@ async def test_prepare_records_episodes_structurally() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_retrieved_contains_only_inserted_memories() -> None:
-    from nous.application.chat.pipeline.post import _inserted_retrieved
-
-    tctx = ChatTurnContext(session_id="s", user_message="hi")
-    tctx.memories_objects = [
-        SimpleNamespace(key="a", content="ca"),
-        SimpleNamespace(key="b", content="cb"),
-    ]
-    tctx.memories_raw = [
-        {"content": "ca", "importance": 0.9, "score": 0.8, "cosine": 0.7},
-        {"content": "noninserted", "importance": 0.5, "score": 0.6, "cosine": 0.5},
-        {"content": "cb", "importance": 0.4, "score": 0.3, "cosine": 0.2},
-    ]
-    tctx.episodes_objects = [{"key": "episode:e1", "topic": "t", "summary": "es", "episode_id": "e1"}]
-
-    out = _inserted_retrieved(tctx)
-    assert [d["content"] for d in out] == ["ca", "cb", "es"]
-    # 既存 shape（content/importance/score/cosine）を保つ。
-    assert out[0]["score"] == 0.8
-    assert out[0]["importance"] == 0.9
-
-
 # ---------------------------------------------------------------------------
 # (5) per-hop 集約
 # ---------------------------------------------------------------------------

@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, MagicMock
 
-from nous.application.chat.pipeline.inference import InferenceStep
 from nous.application.chat.tools.approval import approval_payload, approval_required
 from nous.application.chat.turn_hub import TurnHub
 from nous.domain.config.chat_config import ChatConfig
-from nous.infrastructure.llm.base import ToolCallEvent
 
 # ---------------------------------------------------------------------------
 # ポリシー
@@ -113,32 +110,3 @@ class TestTurnHubApproval:
 # ---------------------------------------------------------------------------
 # inference のゲート
 # ---------------------------------------------------------------------------
-
-
-class TestInferenceGate:
-    async def _gate(self, decision: str, config: ChatConfig, monkeypatch, calls: list):
-        hub = MagicMock()
-        hub.request_approval = AsyncMock(return_value=decision)
-        monkeypatch.setattr("nous.application.chat.service.get_turn_hub", lambda: hub)
-        ctx = MagicMock()
-        ctx.persona = "p"
-        tc = ToolCallEvent(tool_name="bash", tool_input={"command": "ls"}, tool_use_id="t1")
-        step = InferenceStep.__new__(InferenceStep)
-        return await step._approval_denied(ctx, config, tc)
-
-    async def test_denied_returns_denied_result(self, monkeypatch):
-        denied = await self._gate("deny", ChatConfig(shell_approval_mode="ask"), monkeypatch, [])
-        assert denied is not None
-        assert denied["status"] == "denied"
-
-    async def test_allowed_returns_none(self, monkeypatch):
-        assert await self._gate("allow", ChatConfig(shell_approval_mode="ask"), monkeypatch, []) is None
-
-    async def test_auto_mode_never_asks(self, monkeypatch):
-        hub = MagicMock()
-        hub.request_approval = AsyncMock()
-        monkeypatch.setattr("nous.application.chat.service.get_turn_hub", lambda: hub)
-        step = InferenceStep.__new__(InferenceStep)
-        tc = ToolCallEvent(tool_name="bash", tool_input={"command": "ls"}, tool_use_id="t1")
-        assert await step._approval_denied(MagicMock(), ChatConfig(shell_approval_mode="auto"), tc) is None
-        hub.request_approval.assert_not_awaited()

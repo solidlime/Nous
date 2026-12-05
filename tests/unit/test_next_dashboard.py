@@ -46,14 +46,6 @@ def test_static_next_rejects_traversal():
     assert res.status_code == 404
 
 
-def test_old_dashboard_still_served():
-    # 退路の保証。ここが落ちると旧画面を見られなくなる（= 戻せない）。
-    res = _client().get("/dashboard/herta")
-    assert res.status_code == 200
-    # 旧画面はタブ付きの SPA。新画面とは別物であることを中身で確かめる。
-    assert "/static/features/" in res.text
-
-
 def test_root_serves_next_screen():
     """`/` が新画面を返す（S8 の切替）。
 

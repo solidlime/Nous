@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import html
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from starlette.exceptions import HTTPException
@@ -25,37 +24,12 @@ from nous.api.http.routers.persona.persona_views import (  # noqa: F401
     _latest_self_portrait,
     _place_since,
 )
-from nous.config.settings import get_settings
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
     from starlette.requests import Request
 
 logger = get_logger(__name__)
-
-
-async def _render_old_dashboard(persona: str | None = None) -> str:
-    """旧 /dashboard の HTML。S8 の削除対象。
-
-    0 人のときだけ新画面へ逃がす。旧 setup ページが `static/setup.js` と
-    `static/vendor/lucide.min.js` を読んでおり、旧 static の削除で最初の1人を
-    作る入口ごと消えるため。#221 でその入口は新画面へ移したので、この分岐は
-    もう要らないが、`/dashboard` を直接叩かれる経路のために残してある。
-    """
-    if persona is None:
-        settings = get_settings()
-        data_path = Path(settings.persona_dir)
-        persona_count = 0
-        if data_path.exists():
-            persona_count = len(
-                [d for d in data_path.iterdir() if d.is_dir() and (d / "db" / "memory.sqlite").exists()]
-            )
-        if persona_count == 0:
-            return _render_next_page(None)
-
-    from nous.api.http.dashboard import render_dashboard
-
-    return render_dashboard(persona)
 
 
 async def dashboard_page(request: Request) -> HTMLResponse:
@@ -71,12 +45,6 @@ async def dashboard_page(request: Request) -> HTMLResponse:
         # まだ 1 人も居ない。新画面は 0 人でも開く（作成フォームが要る）。
         persona = None
     return HTMLResponse(_render_next_page(persona))
-
-
-async def dashboard_page_persona(request: Request) -> HTMLResponse:
-    """GET /dashboard/{persona} — 旧画面。S8 で消すまで退路として残す。"""
-    persona = _resolve_persona_from_request(request)
-    return HTMLResponse(await _render_old_dashboard(persona))
 
 
 def _render_next_page(persona: str | None) -> str:

@@ -21,16 +21,6 @@ class TestPreliminaryFlag:
         payload2 = json.loads(pre.to_sse().split("data: ", 1)[1])
         assert payload2["preliminary"] is True
 
-    def test_service_has_no_preliminary_sse(self):
-        """速報（preliminary=True）は廃止。検索は PrepareStep の 1 回だけ。"""
-        import inspect
-
-        from nous.application.chat import service as svc
-
-        src = inspect.getsource(svc.ChatService.chat)
-        assert "preliminary=True" not in src
-        assert "_search_keyword_fast" not in src
-
 
 class TestSavedOnlyTracking:
     @pytest.mark.asyncio
@@ -138,14 +128,3 @@ class TestSavedOnlyTracking:
 
         assert result["facts"][0].get("_saved") is True
         assert result["facts"][0].get("memory_key") == "mem_123"
-
-
-class TestPostBuildsSavedOnlySSE:
-    def test_post_source_filters_unsaved(self):
-        import inspect
-
-        from nous.application.chat.pipeline import post as post_mod
-
-        src = inspect.getsource(post_mod.PostProcessStep.run)
-        assert "_saved" in src
-        assert "memory_key" in src or '"key"' in src

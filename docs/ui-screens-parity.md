@@ -91,7 +91,7 @@ HTTP サーバー、`~/.pi/kanban/token`、GUI は `http://127.0.0.1:8789/`）�
 
 8章の5群のうち、5（可観測性）が 2/4 で未了。**1（承認キュー）も閉じていない**——
 UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙が無く、
-`request_approval` を呼ぶのは旧 `nous/application/chat/pipeline/inference.py:473` だけ（2026-12-03 実測）。
+`request_approval` を呼ぶのは旧 `pipeline/inference.py` だけだった（2026-12-03 実測）。その後 `pi_rpc_bridge.py` へ移植し、本番で両方向（allow / deny）を実測した（2026-12-04）。旧経路は削除した。
 旧画面の `activity`（活動フィード）・metrics・関係グラフ・プロジェクト文脈にあたる。
 5群全体の実測値は `scripts/parity_dashboard.py` で再現できる。
 

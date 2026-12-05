@@ -228,71 +228,6 @@ class TestWikiReadApi:
         assert resp.status_code == 404
 
 
-def test_dashboard_renders_wiki_tab():
-    """SPA に Wiki タブ・パネル・JS が配線されている（回帰ガード）。"""
-    from nous.api.http.dashboard import render_dashboard
-
-    html = render_dashboard("herta")
-    assert 'data-tab="wiki"' in html
-    assert 'id="tab-wiki"' in html
-    assert "/static/features/wiki.js" in html
-
-
-def test_dashboard_nav_wiring_is_complete():
-    """#93: nav の data-tab 集合 == パネル id 集合、全ボタンに loader。
-
-    タブ定義の真実の源は dashboard.py の tabs リスト。セクション側の
-    id="tab-*" は手書きのままなので、ここがずれると #91 型の
-    （永久スケルトン／内容上書き）に戻る——この不変条件で固定する。
-    """
-    import re
-
-    from nous.api.http.dashboard import render_dashboard
-
-    html = render_dashboard("herta")
-    nav_tabs = re.findall(r'class="tab-btn[^"]*"[^>]*data-tab="([^"]+)"', html)
-    assert nav_tabs, "nav buttons not rendered"
-    # S5 (#184): 5 top-level tabs, two of them parents owning sub-tabs. A parent
-    # has no panel of its own, so "every button loads itself" became
-    # "every *leaf* button has a loader; every parent names its first child".
-    top_btns = re.findall(r'<button class="tab-btn[^"]*"[^>]*data-tab="[^"]+"[^>]*>', html)
-    parents = [b for b in top_btns if "data-subtab" not in b and "data-first-child" in b]
-    leaves = [b for b in top_btns if "data-subtab" in b]
-    assert len(parents) == 2, f"expected 2 parent tabs, got {len(parents)}"
-    assert len(leaves) == 8, f"expected 8 sub-tabs, got {len(leaves)}"
-    for btn in parents:
-        m = re.search(r'data-first-child="([^"]+)"', btn)
-        assert m is not None, f"parent without first-child: {btn}"
-        first = m.group(1)
-        assert f'data-tab="{first}"' in html, f"parent points at missing child: {first}"
-    for btn in leaves:
-        assert "data-loader=" in btn, f"leaf button without loader: {btn}"
-    panel_ids = set(re.findall(r'id="tab-([^"]+)"', html))
-    assert panel_ids == set(nav_tabs), f"nav/panel drift: nav={sorted(nav_tabs)} panels={sorted(panel_ids)}"
-    # SSR 'active' is authored in two places (nav first tab / its first child
-    # panel) — keep both pointing at the same view.
-    m0 = re.search(r'data-first-child="([^"]+)"', parents[0])
-    assert m0 is not None, "first parent has no data-first-child"
-    first_child = m0.group(1)
-    active_nav = re.findall(r'class="tab-btn active"[^>]*data-tab="([^"]+)"', html)
-    active_panel = re.findall(r'id="tab-([^"]+)" class="sub-panel active"', html)
-    # Two buttons are active by design: the parent tab and its first child.
-    # switchTab() re-applies exactly this pair, so SSR and runtime agree.
-    assert set(active_nav) == {parents[0].split('data-tab="')[1].split('"')[0], first_child}, (
-        f"active nav drift: {active_nav} vs parent+{first_child}"
-    )
-    assert active_panel == [first_child], f"active panel drift: {active_panel} vs {first_child}"
-    # #93: attributes the JS side reads must survive render — self-managed
-    # markers and loader args come from the same dashboard.py source.
-    sm_tabs = re.findall(r'data-tab="([^"]+)"[^>]*data-self-managed', html)
-    assert sm_tabs, "no self-managed markers rendered"
-    assert 'data-loader-args="[true]"' in html, "activity loaderArgs [true] missing from SSR"
-    # loader-args appears exactly once (activity), on a self-managed tab
-    args_tabs = re.findall(r'data-tab="([^"]+)"[^>]*data-loader-args', html)
-    assert args_tabs == ["activity"], f"unexpected loaderArgs tabs: {args_tabs}"
-    assert "activity" in sm_tabs, "activity must be self-managed"
-
-
 # ---------------------------------------------------------------------------
 # PUT /api/wiki/{persona}/{slug:path} — ダッシュボードからの手書き保存
 # ---------------------------------------------------------------------------
@@ -476,14 +411,6 @@ class TestWikiDeleteApi:
         assert resp.status_code == 404
 
 
-def test_dashboard_renders_delete_button():
-    """削除ボタンが Wiki タブに描画される（配線の回帰ガード）。"""
-    from nous.api.http.sections.wiki import render_wiki_tab
-
-    html = render_wiki_tab()
-    assert 'id="wiki-btn-delete"' in html
-
-
 # ---------------------------------------------------------------------------
 # GET /api/wiki/{persona}?q= — ダッシュボードの検索
 # ---------------------------------------------------------------------------
@@ -542,9 +469,3 @@ class TestWikiSearchApi:
         with patch("nous.api.http.routers.memory.wiki._safe_get_context", return_value=ctx):
             resp = await mcp.route("/api/wiki/{persona}", "GET")(_get_request(q="   "))
         assert len(json.loads(bytes(resp.body))["pages"]) == 1
-
-
-def test_dashboard_renders_search_box():
-    from nous.api.http.sections.wiki import render_wiki_tab
-
-    assert 'id="wiki-search"' in render_wiki_tab()

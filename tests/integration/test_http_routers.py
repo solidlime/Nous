@@ -159,57 +159,6 @@ class TestObservationsRecentEndpoint:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.integration
-class TestDashboardEndpoints:
-    """GET /  GET /dashboard/{persona}  GET /api/dashboard/{persona}."""
-
-    async def test_root_returns_html(self, client):
-        resp = await client.get("/")
-        assert resp.status_code == 200
-        ct = resp.headers.get("content-type", "")
-        assert "html" in ct.lower()
-
-    async def test_dashboard_persona_returns_html(self, client):
-        resp = await client.get(f"/dashboard/{PERSONA}")
-        assert resp.status_code == 200
-        ct = resp.headers.get("content-type", "")
-        assert "html" in ct.lower()
-
-    async def test_dashboard_has_no_inline_scripts(self, client):
-        """#92 再発防止: JS は <script src> (defer) 列挙のみで配信し、
-        セクション HTML へのインライン埋め込みを禁止する。
-        ただし type="application/json" のデータブロック（lazy-manifest）は
-        実行可能コードではないため対象外。"""
-        import re
-
-        resp = await client.get(f"/dashboard/{PERSONA}")
-        assert resp.status_code == 200
-        inline = [
-            tag
-            for tag in re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", resp.text)
-            if 'type="application/json"' not in tag
-        ]
-        assert inline == [], f"inline <script> tags found: {len(inline)}"
-
-    async def test_api_dashboard_returns_json(self, client):
-        resp = await client.get(f"/api/dashboard/{PERSONA}")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["persona"] == PERSONA
-
-    async def test_api_dashboard_contains_required_keys(self, client):
-        resp = await client.get(f"/api/dashboard/{PERSONA}")
-        data = resp.json()
-        for key in ("stats", "context", "recent", "equipment", "items"):
-            assert key in data, f"Missing key: {key}"
-
-    async def test_api_dashboard_recent_populated_after_create(self, client):
-        await client.post(f"/api/memories/{PERSONA}", json={"content": "dashboard mem"})
-        resp = await client.get(f"/api/dashboard/{PERSONA}")
-        assert resp.json()["stats"]["total_count"] >= 1
-        assert len(resp.json()["recent"]) >= 1
-
-
 # ---------------------------------------------------------------------------
 # persona.py — persona CRUD
 # ---------------------------------------------------------------------------
@@ -641,23 +590,6 @@ class TestItemEndpoints:
 
 
 @pytest.mark.integration
-class TestDashboardStateRestoration:
-    """Regression tests for dashboard state restoration helpers."""
-
-    def test_dashboard_uses_consistent_persona_storage_helpers(self):
-        """Persona persistence should use shared helpers instead of split localStorage keys."""
-        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        base_js_path = os.path.join(base_dir, "nous", "api", "http", "static", "base.js")
-        with open(base_js_path, encoding="utf-8") as f:
-            js = f.read()
-
-        assert "function getStoredPersona()" in js
-        assert "function setStoredPersona(persona)" in js
-        assert 'localStorage.setItem("selected_persona"' in js
-        assert 'localStorage.setItem("mmcp-persona"' in js
-
-
-@pytest.mark.integration
 class TestEditMessageEndpoint:
     """PUT /api/chat/{persona}/sessions/{session_id}/messages/{msg_id}."""
 
@@ -914,27 +846,6 @@ class TestGetSessionPagination:
 
 
 @pytest.mark.integration
-class TestStaticServingSecurity:
-    """_mount_static_files: path traversal (../ and absolute paths) must 404."""
-
-    async def test_traversal_blocked(self, client):
-        resp = await client.get("/static/%2e%2e/pyproject.toml")
-        assert resp.status_code == 404
-
-    async def test_nested_traversal_blocked(self, client):
-        resp = await client.get("/static/core/%2e%2e/%2e%2e/pyproject.toml")
-        assert resp.status_code == 404
-
-    async def test_windows_absolute_path_blocked(self, client):
-        resp = await client.get("/static/C:/Windows/win.ini")
-        assert resp.status_code == 404
-
-    async def test_valid_asset_served(self, client):
-        resp = await client.get("/static/package.json")
-        assert resp.status_code == 200
-
-
-@pytest.mark.integration
 class TestFileServePersonaValidation:
     """File-serving routes must reject invalid persona (.. etc.) with 400."""
 
@@ -1119,39 +1030,6 @@ class TestCompatLegacySwitch:
         assert body["data"] is None
         assert body["error"]["code"] == "INTERNAL"
         assert "state unavailable" in body["error"]["message"]
-
-
-class TestChatLayout:
-    """GET /api/chat/{persona}/layout — v4 lazy chat body (BLOCK-1/2 回帰網)."""
-
-    async def test_layout_returns_inner_only(self, client):
-        """200 + inner 本体を含み、wrapper・資産タグを含まない（BLOCK-1/2）。"""
-        resp = await client.get(f"/api/chat/{PERSONA}/layout")
-        assert resp.status_code == 200
-        html = resp.text
-        # inner 本体
-        assert 'id="chat-input"' in html
-        assert 'id="chat-messages"' in html
-        assert 'id="chat-layout"' not in html  # shell 側が SSR する
-        assert 'id="tab-chat"' not in html  # 二重化防止（BLOCK-1）
-        assert "highlight.min.js" not in html  # chunk が JS で読む（BLOCK-2）
-        assert "avatar.css" not in html
-
-    async def test_layout_invalid_persona_400(self, client):
-        """pattern 不正 persona は 400（middleware 検証）。"""
-        resp = await client.get("/api/chat/bad!persona/layout")
-        assert resp.status_code == 400
-
-    async def test_dashboard_ssrs_chat_shell(self, client):
-        """dashboard が chat shell（空 #chat-layout + tab-head）を SSR する。"""
-        resp = await client.get(f"/dashboard/{PERSONA}")
-        assert resp.status_code == 200
-        html = resp.text
-        assert 'id="tab-chat"' in html
-        assert 'id="chat-layout"' in html
-        assert 'id="chat-persona-avatar"' in html  # prefix の tab-head
-        # 75KB inner は first-paint に載せない
-        assert 'id="chat-input"' not in html
 
 
 # ---------------------------------------------------------------------------

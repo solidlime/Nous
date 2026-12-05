@@ -4,7 +4,6 @@ from nous.api.http.routers.persona.persona_crud import create_persona, delete_pe
 from nous.api.http.routers.persona.persona_dashboard import (
     dashboard_data,
     dashboard_page,
-    dashboard_page_persona,
     next_dashboard_page,
     next_dashboard_page_persona,
 )
@@ -25,7 +24,6 @@ def register_persona_routes(mcp) -> None:
     # 改訂21 → S8: `/` は新画面が本番。旧画面は `/dashboard/{persona}` に退路として
     # 残す（削除予定日まで）。`/next` は昔のブックマークを切らないために残す。
     mcp.custom_route("/", methods=["GET"])(dashboard_page)
-    mcp.custom_route("/dashboard/{persona}", methods=["GET"])(dashboard_page_persona)
     mcp.custom_route("/next", methods=["GET"])(next_dashboard_page)
     mcp.custom_route("/next/{persona}", methods=["GET"])(next_dashboard_page_persona)
     mcp.custom_route("/api/dashboard/{persona}", methods=["GET"])(dashboard_data)
