@@ -27,6 +27,7 @@ BRIDGE = ROOT / "nous" / "application" / "chat" / "pi_rpc_bridge.py"
 BLOCKS = ROOT / "nous" / "application" / "chat" / "prompt_blocks.py"
 SEARCH = ROOT / "nous" / "api" / "http" / "routers" / "memory" / "search.py"
 INJECTION = ROOT / "nous" / "application" / "chat" / "pipeline" / "injection.py"
+PROMPT = ROOT / "nous" / "application" / "chat" / "pipeline" / "prompt.py"
 
 # 移植した（= 本番の Pi 経路で効く必要がある）ブロック
 MIGRATED = ("PRECEDENCE_BLOCK", "CHARACTER_ADHERENCE_BLOCK")
@@ -58,8 +59,11 @@ def test_them_block_reaches_the_pi_injection() -> None:
 
 
 def test_prompt_py_does_not_own_anything_the_pi_path_needs() -> None:
-    """prompt.py は prompt_blocks / injection からの再輸出だけ（消しても Pi は動く）。"""
-    src = _read(ROOT / "nous" / "application" / "chat" / "pipeline" / "prompt.py")
+    """prompt.py は再輸出だけ（消しても Pi は動く）。消えていれば満点。"""
+    # #203 で消えるので、無いことは失敗ではなく完成。
+    if not (PROMPT).exists():
+        return
+    src = _read(PROMPT)
     for name in MIGRATED:
         assert not re.search(rf"^{name} = ", src, re.MULTILINE), f"{name} を prompt.py が再定義している"
     # 逆向きの依存（prompt_blocks → prompt）を作っていない
@@ -70,5 +74,3 @@ def test_dropped_blocks_are_not_reached_from_the_pi_path() -> None:
     """捨てた判断: ツールガイドラインは Pi 経路に載らない（載せるなら移植と記録が必要）。"""
     for path in (BRIDGE, INJECTION, SEARCH, BLOCKS):
         assert "TOOL_USAGE_GUIDELINES" not in _read(path), f"{path.name} が捨てた判断に反している"
-    # まだ prompt.py には残っている（#203 で消える）
-    assert "TOOL_USAGE_GUIDELINES" in _read(ROOT / "nous" / "application" / "chat" / "pipeline" / "prompt.py")
