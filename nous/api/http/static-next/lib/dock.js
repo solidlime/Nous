@@ -180,10 +180,15 @@ export function mountDock(root, bodies = {}, custom = null) {
   const right = name("right");
 
   for (const [where, spec] of Object.entries(layout || LAYOUT)) {
-    for (const p of spec)
-      cols[where].append(
-        dpanel(p.id, p.title, bodies[p.id] || el("p", { class: "muted" }, "…")),
-      );
+    for (const p of spec) {
+      const n = dpanel(p.id, p.title, bodies[p.id] || el("p", { class: "muted" }, "…"));
+      // `.dpanel` は display:flex なので hidden 属性だけでは隠れない（next.css:561）。
+      if (p.hidden) {
+        n.hidden = true;
+        n.style.display = "none";
+      }
+      cols[where].append(n);
+    }
   }
 
   const colResizer = () => {

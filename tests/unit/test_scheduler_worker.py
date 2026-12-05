@@ -509,7 +509,7 @@ def test_inbox_handler_skips_when_the_row_is_not_pending(awake, ledger):
     woke: list[str] = []
 
     def handler(job: dict) -> dict:
-        row = next((r for r in inbox.pending_consults() if r["message_id"] == message_id), None)
+        row = next((r for r in inbox.pending_wakeups() if r["message_id"] == message_id), None)
         if row is None:
             return {"action": "skipped", "reason": "not pending"}
         woke.append(message_id)
@@ -536,7 +536,7 @@ def test_inbox_handler_wakes_for_a_pending_row(awake, ledger):
     woke: list[str] = []
 
     def handler(job: dict) -> dict:
-        row = next((r for r in inbox.pending_consults() if r["message_id"] == message_id), None)
+        row = next((r for r in inbox.pending_wakeups() if r["message_id"] == message_id), None)
         if row is None:
             return {"action": "skipped", "reason": "not pending"}
         inbox.ack(message_id)

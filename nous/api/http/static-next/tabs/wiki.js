@@ -22,6 +22,20 @@ export async function loadWiki(root) {
   const list = el("div", { class: "wiki-list" });
   const body = el("div", { class: "wiki-body glass" });
   const title = el("h3", {}, "ページを選ぶ");
+  // 検索。モックの #wiki-search と同じく一覧だけ畳む。本文は触らないので選択は壊れない。
+  const search = el("input", {
+    class: "wiki-search",
+    type: "text",
+    placeholder: "ページ検索…",
+    "aria-label": "ページ検索",
+  });
+  search.addEventListener("input", () => {
+    const q = search.value.trim().toLowerCase();
+    for (const b of list.querySelectorAll(".wiki-item")) {
+      const t = String(b.dataset.title || b.dataset.slug || "").toLowerCase();
+      b.style.display = !q || t.includes(q) ? "" : "none";
+    }
+  });
 
   const open = async (slug) => {
     title.textContent = slug;
@@ -39,7 +53,7 @@ export async function loadWiki(root) {
     list.append(
       el(
         "button",
-        { class: "wiki-item", type: "button", "data-slug": p.slug, onclick: () => open(p.slug) },
+        { class: "wiki-item", type: "button", "data-slug": p.slug, "data-title": p.title || p.slug, onclick: () => open(p.slug) },
         p.title || p.slug,
       ),
     );
@@ -48,6 +62,7 @@ export async function loadWiki(root) {
   render(
     root,
     el("h2", {}, "Wiki"),
+    pages.length ? search : false,
     pages.length ? el("div", { class: "wiki-layout" }, list, el("div", {}, title, body)) : el("p", { class: "muted" }, "ページがまだ無い。"),
   );
 }

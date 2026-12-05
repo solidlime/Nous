@@ -14,6 +14,7 @@ from mcp.shared.exceptions import MCPError
 if TYPE_CHECKING:
     from starlette.requests import Request
 
+    from nous.application.workers.scheduler_worker import SchedulerWorker
     from nous.services.orchestrator import OrchestratorLedger
 
 from nous import __version__
@@ -198,13 +199,15 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
         mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
-#: 巡回1回で積む相談の上限。`pending_consults()` の既定（50）のままだと、予算で翌日送りに
-#: された相談が窓を占めて、51件目以降の新規相談が自動起床から飢える（REVIEW 指摘 #7）。
+#: 巡回1回で積む起床材料の上限。`pending_wakeups()` の既定（50）のままだと、予算で翌日送りに
+#: された行が窓を占めて、51件目以降の新しい相談・雑談が自動起床から飢える（REVIEW 指摘 #7）。
 _INBOX_DRAIN_LIMIT = 200
 
 
 def _inbox_prompt(row: dict[str, Any]) -> str:
-    """相談1通を、宛先の1ターンぶんの文面にする。本文の正本は ``body_json``（16.3）。"""
+    """起床1通を、宛先の1ターンぶんの文面にする。本文の正本は ``body_json``（16.3）。"""
+    from nous.services.inbox import FOLLOWUP_KIND
+
     body = row.get("body_json")
     try:
         decoded = json.loads(body) if isinstance(body, str) else body
@@ -212,6 +215,22 @@ def _inbox_prompt(row: dict[str, Any]) -> str:
         decoded = None
     text = decoded.get("text") if isinstance(decoded, dict) else None
     sender = row["sender_id"]
+
+    if row.get("kind") == FOLLOWUP_KIND:
+        # 依頼元を再開させるだけの合図。返信を作らせないので「答えよ」とは書かない。
+        return (
+            f"---\n{str(text or '').strip()}\n---\n"
+            "あなたが投げた相談には返答が揃った。返信は要らない。"
+            "集まった返答を踏まえて、ここまでの結論を1〜2文で自分の記憶に残せ。"
+        )
+    if row.get("kind") == "chat":
+        # 雑談に「相談に答えよ」と書くと、モデルが助言を探し始めて返事が固くなる。
+        # 返信の送り方は consult と同じ（下のコメント）。
+        return (
+            f"{sender} から雑談の声かけが届いている。\n"
+            f"---\n{str(text or '').strip()}\n---\n"
+            "タスクは無い。1〜2文で、あなた自身として返せ（あなたの文がそのまま返信になる）。"
+        )
     # 返信はオーケストレータが送る（16.5「READ をモデルのツール経由にせず」と同じ理屈）。
     # ツールでも送らせると、従順なモデルでは返信が二重に届く。
     return (
@@ -222,8 +241,12 @@ def _inbox_prompt(row: dict[str, Any]) -> str:
     )
 
 
-async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
-    """相談を1ターンに注入し、その本文を返信として送る。"""
+async def _run_inbox_turn(ctx: Any, row: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """起床1件ぶんのターンを回し、(本文, usage) を返す。``None`` はユーザーターン中。
+
+    返信を送るかどうかは呼び元の責務。consult / chat は返信し、継続行は記憶に流す
+    だけで返信しない（返すと依頼元と返答者が互いを起こし続ける）。
+    """
     from nous.application.chat.service import ChatService, get_turn_hub
     from nous.domain.memory.session_ids import ACTIVITY_SESSION_PREFIX
     from nous.domain.shared.time_utils import get_now
@@ -231,14 +254,15 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
     hub = get_turn_hub()
     if not hub.begin_background_turn(ctx.persona):
         # ユーザーターン中は重ねない（kanban #67）。ack はまだ打たない——
-        # 打つと「読んだのに答えない」で相談が消える。呼び元が次の巡回へ送る。
-        return {"action": "busy"}
+        # 打つと「読んだのに答えない」で行が消える。呼び元が次の巡回へ送る。
+        return None
     usage: dict[str, Any] = {}
+    prompt = _inbox_prompt(row)
     try:
         parts: list[str] = []
         # 内部ターンの接頭辞は既存の語彙を使う（idle タイマーを自分でリセットしない）。
         session_id = f"{ACTIVITY_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
-        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, _inbox_prompt(row)):
+        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, prompt):
             if not sse.startswith("data: "):
                 continue
             try:
@@ -259,10 +283,6 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
         hub.end_background_turn(ctx.persona)
 
     answer = "".join(parts).strip()
-    if not answer:
-        # 空のまま ack すると、誰にも届かないまま行が消える（expire も unreplied も
-        # pending しか見ないため取り戻せない）。例外にして再試行に乗せる。
-        raise RuntimeError("consult への回答が空")
     # 記憶化。Web チャットのターンは pi 拡張が `turn.completed` を HTTP で投稿し、
     # `routers/chat/events.py` の hook がそれを拾う。相談の内側ターンはループを
     # プロセス内で回すので**その投稿を通らない**——ここで同じ hook を直接呼ばないと、
@@ -276,12 +296,28 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
             ctx.persona,
             {
                 "type": "turn.completed",
-                "detail": {"user_text": _inbox_prompt(row), "assistant_text": answer},
+                "detail": {"user_text": prompt, "assistant_text": answer},
             },
             session_id,
         )
     except Exception:
         get_logger("scheduler").exception("inbox: memory extraction failed (message=%s)", row["message_id"])
+    return answer, usage
+
+
+async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """起床1件（consult / chat）を1ターンに注入し、その本文を返信として送る。
+
+    名前は consult だけだった頃のまま。chat も文面が違うだけで経路は同じ。
+    """
+    turn = await _run_inbox_turn(ctx, row)
+    if turn is None:
+        return {"action": "busy"}
+    answer, usage = turn
+    if not answer:
+        # 空のまま ack すると、誰にも届かないまま行が消える（expire も unreplied も
+        # pending しか見ないため取り戻せない）。例外にして再試行に乗せる。
+        raise RuntimeError("起床ターンの回答が空")
     try:
         service.send(
             str(row["recipient_id"]),
@@ -301,6 +337,23 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
     return {"action": "replied", "usage": usage}
 
 
+async def _absorb_continuation(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
+    """継続行（返答が揃った合図）を1ターンに注入し、**返信せず**記憶に流す。
+
+    返信を送ると、依頼元が起きてまた返信し、返答者がまた起きる（自動返信ループ）。
+    ここで起きる理由は統合だけなので、本文は記憶化にしか使わない。
+    """
+    turn = await _run_inbox_turn(ctx, row)
+    if turn is None:
+        return {"action": "busy"}
+    if not turn[0]:
+        # 配送はしないが、空回答を嫌って ack すると「統合が走らなかった」ことが
+        # 何処にも残らない。consult と同じく例外にして再試行と試行上限に乗せる。
+        raise RuntimeError("継続ターンの回答が空")
+    service.ack(str(row["message_id"]))
+    return {"action": "absorbed", "usage": turn[1]}
+
+
 def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str, Any]:
     """``kind="inbox"`` の1回。pending でなければ起きずに ``skipped`` を返す。
 
@@ -314,13 +367,13 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     """
     from nous.application.chat.pi_rpc_bridge import run_tick
     from nous.application.workers.scheduler_worker import QuietHoursError
-    from nous.services.inbox import InboxService
+    from nous.services.inbox import FOLLOWUP_KIND, InboxService
 
     service = InboxService(ledger)
     message_id = str(job["job_id"]).rsplit(":", 1)[-1]
-    # shortcut: 未処理 consult が _INBOX_DRAIN_LIMIT を超えると取りこぼす。超えたら単行取得の口を足す。
+    # shortcut: 未処理の起床材料が _INBOX_DRAIN_LIMIT を超えると取りこぼす。超えたら単行取得の口を足す。
     row = next(
-        (r for r in service.pending_consults(limit=_INBOX_DRAIN_LIMIT) if r["message_id"] == message_id),
+        (r for r in service.pending_wakeups(limit=_INBOX_DRAIN_LIMIT) if r["message_id"] == message_id),
         None,
     )
     if row is None:
@@ -332,7 +385,9 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
         raise QuietHoursError(f"unavailable: {exc}") from exc
     if ctx.config is None:
         raise QuietHoursError("no config")
-    result = run_tick(_answer_consult(service, ctx, row))
+    # 継続行の turn は返信を送らない（送ると依頼元と返答者が互いを起こし続ける）。
+    handler = _absorb_continuation if row["kind"] == FOLLOWUP_KIND else _answer_consult
+    result = run_tick(handler(service, ctx, row))
     if result.get("action") in ("busy", "reply_failed"):
         # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
         # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は
@@ -341,6 +396,41 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
         # に戻して再試行する。
         raise QuietHoursError(f"{result['action']}: retry next cycle")
     return result
+
+
+def _drain_inbox(ledger: OrchestratorLedger) -> int:
+    """Inbox の巡回（S6-3）。期限切れの確定・継続行の積み増し・起床ジョブ。
+
+    - TTL を過ぎた consult を ``expired`` で確定する。依頼元は返答を待たずに
+      進む設計なので、ここが遅れてもターンは止まらない（止まるのは「未回答の
+      まま放置」だけ）。落とさないと、相手が永久に寝ていた場合に限って
+      依頼元のキューが膨らみ続ける。
+    - 返答が揃った相関は継続行として依頼元へ1回だけ積む。返信(reply)を起床対象に
+      すると、依頼元が起きてまた返信する自動返信ループになる。
+    - 未処理の起床材料（consult / chat / 継続行）は ``kind="inbox"`` のジョブとして
+      積む（宛先の本人が起きる）。``activity`` を流用してはいけない:
+      ``recur("activity")`` に引かれて毎周期再武装し、1件が丸一日ぶん起床と
+      予算を焼く。``recur`` を張らない kind は、1回走ったら JOB_DONE で閉じる。
+    """
+    from nous.domain.shared.time_utils import get_now
+    from nous.services.inbox import InboxService
+
+    logger = get_logger("scheduler")
+    service = InboxService(ledger)
+    for message_id in service.expire():
+        logger.info("inbox: consult expired (%s)", message_id)
+    for message_id in service.queue_continuations():
+        logger.info("inbox: continuation queued (%s)", message_id)
+    added = 0
+    for row in service.pending_wakeups(limit=_INBOX_DRAIN_LIMIT):
+        ledger.add_job(
+            f"inbox:{row['recipient_id']}:{row['message_id']}",
+            "inbox",
+            str(row["recipient_id"]),
+            next_run_at=get_now(),
+        )
+        added += 1
+    return added
 
 
 def _run_dev_job(job: dict) -> dict:
@@ -364,6 +454,19 @@ def _run_dev_job(job: dict) -> dict:
         logger = get_logger("scheduler")
         logger.info("dev worker busy: %s", exc)
         raise QuietHoursError(f"worker busy: {exc}") from exc
+
+
+def _wire_inbox_jobs(scheduler: SchedulerWorker) -> None:
+    """inbox の配線（種別ハンドラと巡回フック）。``start()`` は呼ばない。
+
+    切り出してあるのはテストのため。``_start_scheduler`` の中に埋めると、配線が
+    切れても ``_drain_inbox`` / ``_run_inbox_job`` を直接呼ぶテストは緑のままになる。
+    テストはこの関数で配線した scheduler の ``run_cycle`` で第二ターンまで回す。
+    """
+    # inbox は recur を張らない（1件1回で閉じる）。
+    scheduler.on("inbox", lambda job: _run_inbox_job(job, scheduler.ledger))
+    # 巡回ごとに期限切れの確定・継続行の積み増し・起床ジョブの追加を行う。
+    scheduler.on_cycle(lambda: _drain_inbox(scheduler.ledger))
 
 
 def _start_scheduler(settings, activity_worker) -> None:
@@ -416,36 +519,10 @@ def _start_scheduler(settings, activity_worker) -> None:
         """
         return register_scheduler_jobs(scheduler.ledger, AppContextRegistry.all_personas(), get_now(), kind="activity")
 
-    def _drain_inbox() -> None:
-        """Inbox の自動処理（S6-3）。期限切れの確定と consult の起床。
-
-        - TTL を過ぎた consult を ``expired`` で確定する。依頼元は返答を待たずに
-          進む設計なので、ここが遅れてもターンは止まらない（止まるのは「未回答の
-          まま放置」だけ）。落とさないと、相手が永久に寝ていた場合に限って
-          依頼元のキューが膨らみ続ける。
-        - 未処理の consult は ``kind="inbox"`` のジョブとして積む（宛先の本人が起きる）。
-          ``activity`` を流用してはいけない: ``recur("activity")`` に引かれて毎周期
-          再武装し、1件の相談が丸一日ぶん起床と予算を焼く。``recur`` を張らない
-          kind は、1回走ったら ``JOB_DONE`` で閉じる。
-        """
-        from nous.services.inbox import InboxService
-
-        service = InboxService(scheduler.ledger)
-        for message_id in service.expire():
-            logger.info("inbox: consult expired (%s)", message_id)
-        for row in service.pending_consults(limit=_INBOX_DRAIN_LIMIT):
-            job_id = f"inbox:{row['recipient_id']}:{row['message_id']}"
-            scheduler.ledger.add_job(
-                job_id,
-                "inbox",
-                str(row["recipient_id"]),
-                next_run_at=get_now(),
-            )
-
     scheduler.on("activity", _run_activity)
     scheduler.recur("activity", timedelta(seconds=lead))
-    # inbox は recur を張らない（1件1回で閉じる。上の docstring を参照）。
-    scheduler.on("inbox", lambda job: _run_inbox_job(job, scheduler.ledger))
+    # inbox は recur を張らない（1件1回で閉じる）。配線は _wire_inbox_jobs に切り出す。
+    _wire_inbox_jobs(scheduler)
     # dev も recur を張らない（1件1回）。
     scheduler.on("dev", _run_dev_job)
 
@@ -456,7 +533,6 @@ def _start_scheduler(settings, activity_worker) -> None:
         return len(ApprovalService(scheduler.ledger).expire())
 
     scheduler.on_cycle(_register_all)
-    scheduler.on_cycle(_drain_inbox)
     scheduler.on_cycle(_expire_approvals)
 
     try:

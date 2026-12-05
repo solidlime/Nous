@@ -911,6 +911,7 @@ class PiRpcBridge:
             ThinkingDeltaSSE,
             ToolCallSSE,
             ToolResultSSE,
+            UIEventSSE,
         )
 
         etype = evt.get("type")
@@ -988,9 +989,11 @@ class PiRpcBridge:
                 return []
             if method not in FIRE_AND_FORGET_METHODS:
                 logger.info("pi rpc unknown fire-and-forget ui method=%s persona=%s", method, persona)
-            # setStatus の statusText には ANSI が混ざる(実測)。表示側で剥がす前提だが、
-            # ブリッジでは捨てる(UI の状態表示は別経路で持つ)。
-            return []
+                # 未知の method は流さない(画面が解釈できない形を送らない)。無言では捨てない。
+                return []
+            # setStatus の statusText には ANSI が混ざる(実測)。剥がすのは表示側の責務なので、
+            # ここでは Pi が送った文字列をそのまま流す(削ると色付きの進捗が崩れる)。
+            return [UIEventSSE(method=method, params=evt.get("params") or {}).to_sse()]
 
         if etype == "extension_error":
             logger.warning(

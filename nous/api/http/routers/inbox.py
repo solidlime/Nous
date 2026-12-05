@@ -29,6 +29,11 @@ logger = get_logger(__name__)
 #: タイムラインの1回の返却件数（暴走の歯止め）。画面は correlation 単位で畳む。
 _MAX_THREADS = 50
 
+#: この口から送れる種別。task は S6-4 まで受け皿が無く、follow-up は
+#: queue_continuations だけが積む内部種別（ここから積めると起床予算を通らずに
+#: 起床行を作れる）。service 側でも拒否するが、入口でも絞る。
+_SENDABLE_KINDS = frozenset({"consult", "chat", "reply", "report"})
+
 
 def register_inbox_routes(mcp) -> None:
     @mcp.custom_route("/api/inbox/timeline", methods=["GET"])
@@ -74,6 +79,8 @@ def register_inbox_routes(mcp) -> None:
             # task の受け皿（開発ワーカーの起動）は S6-4。今は誰も起こさず TTL も無いので、
             # 黙って永久 pending の dead letter を作らずに入口で断る（REVIEW 指摘 #8）。
             return api_error(400, "task はまだ受け取れない（S6-4 で開発ワーカーが受ける）。consult を使う")
+        if kind not in _SENDABLE_KINDS:
+            return api_error(400, f"この口から送れる種別ではない: {kind}")
 
         try:
             from nous.services.inbox import InboxService

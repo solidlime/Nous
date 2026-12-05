@@ -85,7 +85,7 @@ def _patch(monkeypatch):
 
 def _row(inbox, sender="a", recipient="b"):
     message_id = inbox.send(sender, [recipient], "consult", {"text": "助言くれ"}, now=T0)[0]
-    return next(r for r in inbox.pending_consults(limit=50) if r["message_id"] == message_id)
+    return next(r for r in inbox.pending_wakeups(limit=50) if r["message_id"] == message_id)
 
 
 @pytest.mark.asyncio
@@ -118,7 +118,7 @@ async def test_answer_keeps_pending_when_the_turn_emits_nothing(inbox, ctx, _pat
     with pytest.raises(RuntimeError):
         await _answer_consult(inbox, ctx, row)
 
-    assert [r["message_id"] for r in inbox.pending_consults(limit=50)] == [row["message_id"]]
+    assert [r["message_id"] for r in inbox.pending_wakeups(limit=50)] == [row["message_id"]]
     assert _patch.ended == ["b"]
 
 
@@ -131,7 +131,7 @@ async def test_answer_surfaces_stream_errors(inbox, ctx, _patch):
     with pytest.raises(RuntimeError, match="boom"):
         await _answer_consult(inbox, ctx, row)
 
-    assert inbox.pending_consults(limit=50)
+    assert inbox.pending_wakeups(limit=50)
 
 
 @pytest.mark.asyncio
@@ -148,7 +148,7 @@ async def test_answer_acks_only_after_the_reply_lands(inbox, ctx, _patch, monkey
     result = await _answer_consult(inbox, ctx, row)
 
     assert result["action"] == "reply_failed"
-    assert [r["message_id"] for r in inbox.pending_consults(limit=50)] == [row["message_id"]]
+    assert [r["message_id"] for r in inbox.pending_wakeups(limit=50)] == [row["message_id"]]
 
 
 def test_reply_failure_is_deferred_not_done(tmp_path, monkeypatch):
@@ -189,7 +189,7 @@ def test_unavailable_context_is_deferred(tmp_path, monkeypatch):
         _run_inbox_job(job, ledger)
 
     # 行は pending のまま。次の巡回でまた積まれる。
-    assert [r["message_id"] for r in inbox.pending_consults(limit=50)] == [message_id]
+    assert [r["message_id"] for r in inbox.pending_wakeups(limit=50)] == [message_id]
 
 
 def test_quiet_label_records_the_cause(tmp_path, monkeypatch):
@@ -257,3 +257,19 @@ async def test_answer_still_replies_when_extraction_fails(inbox, ctx, _patch, mo
     replies = [r for r in inbox.thread(row["correlation_id"]) if r["kind"] == "reply"]
     assert replies and replies[0]["sender_id"] == "b"
     assert json.loads(replies[0]["body_json"])["text"] == "2"
+
+
+@pytest.mark.asyncio
+async def test_chat_gets_the_small_talk_prompt_and_still_replies(inbox, ctx, _patch):
+    """chat（雑談の声かけ）を consult の文言で起こさない。返信は同じ経路で返る。"""
+    _EVENTS.extend([_sse({"type": "text_delta", "content": "元気だ"})])
+    message_id = inbox.send("a", ["b"], "chat", {"text": "元気か"}, now=T0)[0]
+    row = next(r for r in inbox.pending_wakeups(limit=50) if r["message_id"] == message_id)
+
+    result = await _answer_consult(inbox, ctx, row)
+
+    assert result["action"] == "replied"
+    assert _PROMPTS and "a から雑談の声かけが届いている" in _PROMPTS[0]
+    assert "相談" not in _PROMPTS[0]
+    replies = [r for r in inbox.thread(row["correlation_id"]) if r["kind"] == "reply"]
+    assert replies and json.loads(replies[0]["body_json"])["text"] == "元気だ"

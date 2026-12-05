@@ -109,6 +109,25 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 
 ---
 
+## 7. モック（`prototype/webui-mock/index.html`）との差分 — カード #212
+
+基準は `nous/api/http/static-next/`。モックは設計時の資料なので、**動く口があるものから順に**寄せた。
+実ブラウザ確認は CDP 上の Chrome で `/next/herta` を開いて行った（そのためのスタブは `scripts/ui_stub_server.py`。
+本番は postgres/qdrant が必須で、この環境では立たない）。
+
+| 項目 | 判定 | 実体 |
+|---|---|---|
+| デザイントークン | **動く**（ブラウザ確認済） | モック `prototype/webui-mock/index.html:7-20` の 20 値を `next.css:12-33` へ移植。`next.css:522` 以降の「移した器」が参照していた `--glass-*` / `--text-*` / `--accent-*` / `--radius-*` がフォールバック崩れを起こしていたのを止めた。`lib/css.test.js` が `:root` 未定義参照を機械判定 |
+| `uiEvent`（notify/setStatus/setWidget） | **動く**（ブラウザ確認済） | モック `:1886-1914` 相当を `nous/api/http/static-next/lib/shell.js:76` に、SSE の `ui_event` を `tabs/dev.js` のハンドラで受ける（バックエンドは `nous/application/chat/events.py` の `UIEventSSE`） |
+| Wiki 検索 | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/wiki.js:25` の `.wiki-search`。一覧だけ畳み本文は壊さない（モック `:944-957` と同じ規則） |
+| エージェントの4モーダル | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/agents.js:86` `openModal(kind)`（mem/state/diary/settings）。読み取りのみ。settings の編集 UI は作らない（正本は `agent.yaml`） |
+| ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | 設計だけ | モックの `dock-term` / `dock-ftree` / `dock-kanban` は API 側が無い（`tabs/dev.js` の「S6 で繋ぐ」）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
+
+**モックに寄せないと決めたもの**: `#proj-sel`（承認スコープ）は project 概念がサーバー側に無い。
+`dock-widget` は `setWidget` の受け皿だけ置き、常設はしない（モックも受信時に出すだけ）。
+
+---
+
 ## まとめ
 
 | # | 項目 | 判定 |
@@ -119,6 +138,7 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 | 4 | アバターと表情差分 | 設計だけ（表情アセットが存在しない） |
 | 5 | 雑談 / カンバン内包 | 雑談は**動く** / カンバンは設計だけ（別オリジン） |
 | 6 | 可観測性の移植 | 設計だけ（5群が揃うまで削除に進めない） |
+| 7 | モックとの差分（#212） | トークン / `uiEvent` / Wiki 検索 / 4モーダルは**動く**、`dock-term` 等は設計だけ |
 
 未着手のまま残る決定: VRM か静止画か（4）、kanban の正本をどちらに置くか（5）、
 metrics/プロジェクト文脈を常設タブにするかドックにするか（6、常設タブは増やさない方針だけ決めた）。

@@ -30,7 +30,10 @@ logger = get_logger(__name__)
 MAX_RECIPIENTS = 3
 #: 相談の許可世代。起点 depth=0 なので 0・1・2 が通り、depth=3 の書込を拒否（16.7）。
 MAX_DEPTH = 3
-#: consult の1日上限。宛先行数で数える（3人招集=3件。16.7）。
+#: 起床（consult / chat）の1日上限。宛先行数で数える（3人招集=3件。16.7）。
+#: 予算は「相談の数」ではなく**相手を起こす回数**の枠なので、chat も同じ枠を食う
+#: （数えないと、本文を変えた雑談だけで起床を無限に積める）。列名 consults_sent は
+#: 当時のままで据え置く（スキーマ変更は範囲外）。
 MAX_CONSULTS_PER_DAY = 20
 #: consult の応答期限（16.7）。他の種別は expires_at を持たない。
 CONSULT_TTL_SECONDS = 86400.0
@@ -48,8 +51,25 @@ UNREPLIED_HORIZON_SECONDS = 3600.0
 #: 状態の語彙（16.5）。expired は終状態で、pending には戻さない。
 STATUS_PENDING, STATUS_ACKED, STATUS_EXPIRED, STATUS_FAILED = "pending", "acked", "expired", "failed"
 
-#: 送れる種別（16.3）。同格から出せるのは consult / reply / report だけ。
+#: 送れる種別の語彙（16.3）。同格から出せるのは consult / reply / report だけ。
+#: ``follow-up`` は語彙には残すが send() は**誰からも**受け取らない（queue_continuations
+#: が SQL で直に積む内部種別）。
 KINDS = frozenset({"task", "consult", "reply", "report", "steer", "follow-up", "possess", "chat"})
+
+#: 依頼元の継続行の種別（既存の語彙）。返信を起床対象にしない代わりの「合図」。
+FOLLOWUP_KIND = "follow-up"
+#: 継続行の本文（返答全文を貼る）の上限文字数。
+_CONTINUATION_MAX_CHARS = 4000
+#: 継続行の送信者。actor ではないので、reply の宛先縛りも予算も受けない。
+FOLLOWUP_SENDER = "system"
+#: 受信者を起こす種別（起床の材料）。chat は雑談の声かけ、follow-up は
+#: 「相談の返答が揃った」合図（依頼元を1回だけ再開させる）。
+#: task を入れないのは ``sender_is_authority=True`` を渡す呼び元がどこにも無いから
+#: ——権限を判定する分岐を起床経路にだけ開けて、誰も通らない道を作らない。
+WAKE_KINDS = ("consult", "chat", FOLLOWUP_KIND)
+#: 起床予算を食う種別。継続行は system 名義の自動生成なので数えない
+#: （数えると、招集の数だけで依頼元の起床枠が消える）。
+BUDGET_KINDS = ("consult", "chat")
 
 _JST = ZoneInfo("Asia/Tokyo")
 
@@ -110,6 +130,11 @@ class InboxService:
         """宛先ごとに1行を書き、``message_id`` を宛先順で返す。
 
         畳まれた行・冪等な再送は既存の ``message_id`` を返す（新規行を作らない）。
+
+        ``task`` は権限ある送信元だけが積める。``follow-up`` は**誰も**積めない——
+        依頼元を起こす合図は queue_continuations だけが作る。ここに口を開けると、
+        権限を持つ呼び元（HTTP の口は常に sender_is_authority=True）が起床予算を通らずに
+        起床行を作れる。
         """
         moment = _aware(now)
         # 重複宛先は1つに畳む（宛先上限は人数で数える）。
@@ -124,6 +149,11 @@ class InboxService:
             raise InboxRejected(f"未知の種別: {kind}")
         if kind == "task" and not sender_is_authority:
             raise InboxRejected("task は人間・親・Orchestrator だけが発行できる")
+        if kind == FOLLOWUP_KIND:
+            # 継続行は system が queue_continuations で積むもの。sender_is_authority で
+            # 分岐させない——HTTP の口は常に authority なので、分岐を残すと
+            # BUDGET_KINDS を通らない起床行を投稿だけで作れる（REVIEW 指摘）。
+            raise InboxRejected("follow-up は system（queue_continuations）だけが積める")
 
         seed = idempotency_key or uuid.uuid4().hex
         body_json = json.dumps(body, sort_keys=True, ensure_ascii=False)
@@ -191,16 +221,18 @@ class InboxService:
                     continue
                 fresh.append((recipient, key))
 
-            consults = len(fresh) if kind == "consult" else 0
-            if consults:
+            # 予算は「起こす回数」の枠。chat を数えないと、本文を変えた雑談だけで
+            # 相手の1日の起床を使い切れてしまう。
+            wakeups = len(fresh) if kind in BUDGET_KINDS else 0
+            if wakeups:
                 used_row = conn.execute(
                     "SELECT consults_sent FROM agent_usage WHERE agent_id = ? AND local_date = ?",
                     (sender_id, day),
                 ).fetchone()
                 used = int(used_row["consults_sent"]) if used_row is not None else 0
-                if used + consults > MAX_CONSULTS_PER_DAY:
+                if used + wakeups > MAX_CONSULTS_PER_DAY:
                     raise InboxRejected(
-                        f"consult の1日上限 {MAX_CONSULTS_PER_DAY} を超える（使用 {used}、今回 {consults}）"
+                        f"起床（consult/chat）の1日上限 {MAX_CONSULTS_PER_DAY} を超える（使用 {used}、今回 {wakeups}）"
                     )
 
             lineage = parent_message_id or (parent["message_id"] if parent is not None else None)
@@ -229,12 +261,12 @@ class InboxService:
                     ),
                 )
                 ids.append(message_id)
-            if consults:
+            if wakeups:
                 conn.execute(
                     "INSERT INTO agent_usage (agent_id, local_date, consults_sent) VALUES (?, ?, ?) "
                     "ON CONFLICT(agent_id, local_date) DO UPDATE SET "
                     "consults_sent = consults_sent + excluded.consults_sent",
-                    (sender_id, day, consults),
+                    (sender_id, day, wakeups),
                 )
 
         if fresh:
@@ -281,18 +313,106 @@ class InboxService:
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def pending_consults(self, limit: int = 50) -> list[dict[str, Any]]:
-        """未処理の consult（起床の材料）。Scheduler が宛先ごとにジョブを積む。
+    def pending_wakeups(self, limit: int = 50) -> list[dict[str, Any]]:
+        """未処理の起床材料（``WAKE_KINDS`` = consult / chat）。Scheduler が宛先ごとにジョブを積む。
 
         ``poll`` と違い **lease を取らない**。起床ジョブを積むだけで、実際に
         読むのは起きたセッション自身（同じ行を二重に握らせない）。
         """
+        placeholders = ", ".join("?" * len(WAKE_KINDS))
         with closing(self.ledger._connect()) as conn:
             rows = conn.execute(
-                "SELECT * FROM inbox_messages WHERE kind = 'consult' AND status = ? ORDER BY created_at, rowid LIMIT ?",
-                (STATUS_PENDING, limit),
+                f"SELECT * FROM inbox_messages WHERE kind IN ({placeholders}) AND status = ? "
+                "ORDER BY created_at, rowid LIMIT ?",
+                (*WAKE_KINDS, STATUS_PENDING, limit),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def queue_continuations(self, limit: int = 50, *, now: datetime | None = None) -> list[str]:
+        """返答が揃った相関の依頼元へ、継続行を1回だけ積む（``FOLLOWUP_KIND``）。
+
+        reply を起床対象にすると、依頼元が起きてまた返信する自動返信ループになる。
+        そこで起床の理由を「返信が来た」ではなく「その相談が全部終わった」に変える。
+        pending の consult が1つでも残っていれば積まない（早期完了を起こさない）。
+        二重起動の防止は ``UNIQUE (sender_id, idempotency_key)`` が担う。
+        """
+        created = _iso(_aware(now))
+        queued: list[str] = []
+        with self.ledger._tx() as conn:
+            rows = conn.execute(
+                "SELECT r.correlation_id AS correlation_id, "
+                # 依頼元は**根 consult（in_reply_to IS NULL）の送信者**。相関内の sender を
+                # MIN で選ぶと、herta -> aya の相談に aya が in_reply_to 付きで第三者へ
+                # 再相談しただけで sender が {herta, aya} になり、aya に返って herta に届かない。
+                # 根が複数ある異常時は created_at, rowid の先頭（最初に積まれた根）を採る。
+                "(SELECT root.sender_id FROM inbox_messages root "
+                "WHERE root.correlation_id = r.correlation_id AND root.kind = 'consult' "
+                "AND root.in_reply_to IS NULL "
+                "ORDER BY root.created_at, root.rowid LIMIT 1) AS requester, "
+                "MIN(r.depth) AS depth, "
+                "(SELECT COUNT(*) FROM inbox_messages x WHERE x.correlation_id = r.correlation_id "
+                "AND x.kind = 'reply') AS replies "
+                "FROM inbox_messages r WHERE r.kind = 'consult' "
+                "AND NOT EXISTS (SELECT 1 FROM inbox_messages p WHERE p.correlation_id = r.correlation_id "
+                "AND p.kind = 'consult' AND p.status = :pending) "
+                "AND NOT EXISTS (SELECT 1 FROM inbox_messages f WHERE f.correlation_id = r.correlation_id "
+                "AND f.kind = :followup) "
+                "GROUP BY r.correlation_id ORDER BY MIN(r.created_at), MIN(r.rowid) LIMIT :limit",
+                {"pending": STATUS_PENDING, "followup": FOLLOWUP_KIND, "limit": limit},
+            ).fetchall()
+            for row in rows:
+                if row["requester"] is None:
+                    # 根の consult が無い相関（chat 起点など）は依頼元が決まらない。
+                    # MIN(sender_id) で埋めると宛先が実装依存で動くので、積まない。
+                    continue
+                correlation = str(row["correlation_id"])
+                body = {"text": self._continuation_text(conn, correlation, int(row["replies"]))}
+                message_id = uuid.uuid4().hex
+                conn.execute(
+                    "INSERT OR IGNORE INTO inbox_messages (message_id, sender_id, recipient_id, kind, "
+                    "in_reply_to, parent_message_id, depth, body_json, body_digest, idempotency_key, "
+                    "correlation_id, status, attempts, created_at, expires_at) "
+                    "VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, 0, ?, NULL)",
+                    (
+                        message_id,
+                        FOLLOWUP_SENDER,
+                        str(row["requester"]),
+                        FOLLOWUP_KIND,
+                        int(row["depth"]),
+                        json.dumps(body, sort_keys=True, ensure_ascii=False),
+                        _digest(body),
+                        f"{FOLLOWUP_KIND}:{correlation}",
+                        correlation,
+                        STATUS_PENDING,
+                        created,
+                    ),
+                )
+                queued.append(message_id)
+        return queued
+
+    @staticmethod
+    def _continuation_text(conn: Any, correlation: str, replies: int) -> str:
+        """継続行の本文。**返答の本文を入れる**。
+
+        件数だけだと、起きた依頼元は返答を読む口（inbox poll）を持たない前提で
+        統合できず、「揃った」と言われただけで何も統合しない。
+        """
+        rows = conn.execute(
+            "SELECT sender_id, body_json FROM inbox_messages WHERE correlation_id = ? "
+            "AND kind = 'reply' ORDER BY created_at, rowid",
+            (correlation,),
+        ).fetchall()
+        lines = [f"相談 {correlation[:8]} に返答が {replies} 件揃った。"]
+        for reply in rows:
+            try:
+                decoded = json.loads(reply["body_json"])
+            except (TypeError, ValueError):
+                continue
+            text = str(decoded.get("text") or "").strip() if isinstance(decoded, dict) else ""
+            if text:
+                lines.append(f"- {reply['sender_id']}: {text}")
+        # ターン全文が入るので、プロンプトを食い潰さないよう上限を切る。
+        return "\n".join(lines)[:_CONTINUATION_MAX_CHARS]
 
     def recent_threads(self, limit: int = 50) -> list[list[dict[str, Any]]]:
         """新しい相関から順に、相関単位でまとめて返す（タイムラインの入口）。"""

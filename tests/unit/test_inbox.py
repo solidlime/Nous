@@ -9,13 +9,18 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from nous.services.inbox import InboxRejected, InboxService
 from nous.services.orchestrator import OrchestratorLedger
+
+if TYPE_CHECKING:
+    from nous.application.use_cases import AppContext
 
 JST = ZoneInfo("Asia/Tokyo")
 T0 = datetime(2026, 12, 1, 12, 0, 0, tzinfo=JST)
@@ -125,8 +130,9 @@ def test_coalesces_duplicate_body_within_window(inbox):
     assert len([row for row in inbox.thread("d4") if row["recipient_id"] == "b"]) == 1
 
     # 窓（直近50行）を埋めると、同じ本文でも畳まれず新しい行になる。
+    # chat は起床予算を食うので、窓を埋めるのは予算の対象外の report で行う。
     for index in range(50):
-        inbox.send("a", ["b"], "chat", {"n": index}, now=T0)
+        inbox.send("a", ["b"], "report", {"n": index}, now=T0)
 
     newest = inbox.send("a", ["b"], "consult", body, correlation_id="d4", now=T0)[0]
 
@@ -297,7 +303,7 @@ def test_drain_is_idempotent_across_cycles(ledger, inbox):
 
     # main.py の _drain_inbox と同じ手順を3巡回ぶん回す
     for _ in range(3):
-        for row in inbox.pending_consults():
+        for row in inbox.pending_wakeups():
             ledger.add_job(f"inbox:{row['recipient_id']}:{row['message_id']}", "activity", row["recipient_id"])
 
     assert len(ledger.jobs()) == 1, "巡回ごとにジョブが増えている"
@@ -427,3 +433,55 @@ def test_ack_requires_recipient(inbox):
 
     assert inbox.ack(mid, recipient="c") is False, "他人宛の行を ack できてしまう"
     assert inbox.ack(mid, recipient="b") is True
+
+
+# ---- 起床を種別で絞らない（chat の解禁） ----
+
+
+def test_pending_wakeups_returns_consult_and_chat_and_still_polls(inbox):
+    """起床材料は consult と chat の両方。report/reply は起きる理由にならない。"""
+    consult = inbox.send("a", ["b"], "consult", {"q": "助言くれ"}, now=T0)[0]
+    chat = inbox.send("a", ["b"], "chat", {"text": "元気か"}, now=T0 + timedelta(seconds=1))[0]
+    report = inbox.send("a", ["b"], "report", {"r": 1}, now=T0 + timedelta(seconds=2))[0]
+    inbox.send("b", ["a"], "reply", {"text": "はい"}, in_reply_to=consult, now=T0 + timedelta(seconds=3))
+
+    rows = inbox.pending_wakeups()
+
+    assert {row["message_id"] for row in rows} == {consult, chat}
+    # lease を取らないので、起きたセッション側の poll がそのまま読める。
+    polled = inbox.poll("b", now=T0 + timedelta(seconds=4))
+    assert {row["message_id"] for row in polled} == {consult, chat, report}
+
+
+def test_chat_counts_against_the_wakeup_budget(inbox, ledger):
+    """chat も同じ consults_sent を食う（予算は相談の数ではなく起こす回数）。"""
+    inbox.send("a", ["b"], "chat", {"text": "元気か"}, now=T0)
+    assert ledger.usage("a", "2026-12-01")["consults_sent"] == 1
+
+    for index in range(19):
+        inbox.send("a", ["z"], "chat", {"text": f"雑談{index}"}, now=T0)
+    assert ledger.usage("a", "2026-12-01")["consults_sent"] == 20
+
+    with pytest.raises(InboxRejected):
+        inbox.send("a", ["z"], "consult", {"q": "21件目"}, now=T0)
+
+
+async def test_mcp_tool_accepts_chat_from_a_peer_and_still_rejects_task(inbox, monkeypatch):
+    """MCP の口から同格が chat を送れる。task は権限の文言で止まる。"""
+    from nous.api.mcp import _tools_inbox
+
+    monkeypatch.setattr(_tools_inbox, "_service", lambda: inbox)
+    # ctx は口の形を揃えるためだけの引数（actor は persona で渡す）。
+    ctx = cast("AppContext", None)
+
+    sent = json.loads(
+        await _tools_inbox._tool_inbox(ctx, "a", "send", recipient_ids=["b"], kind="chat", body={"text": "元気か"})
+    )
+    assert sent["ok"] is True
+    assert [row["kind"] for row in inbox.pending_wakeups()] == ["chat"]
+
+    denied = json.loads(
+        await _tools_inbox._tool_inbox(ctx, "a", "send", recipient_ids=["b"], kind="task", body={"text": "やれ"})
+    )
+    assert denied["ok"] is False
+    assert "人間・親・Orchestrator" in denied["error"]["message"]

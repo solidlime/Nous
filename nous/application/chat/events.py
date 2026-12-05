@@ -85,6 +85,17 @@ class ToolResultSSE:
 
 
 @dataclass
+class UIEventSSE:
+    """Pi 拡張の UI 要求（setStatus / setWidget / notify）。"""
+
+    method: str
+    params: dict
+
+    def to_sse(self) -> str:
+        return _sse_encode("ui_event", {"method": self.method, "params": self.params})
+
+
+@dataclass
 class DebugInfoSSE:
     data: dict
 

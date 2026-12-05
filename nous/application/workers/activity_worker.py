@@ -5,7 +5,8 @@
 ついて状態（場所・感情・体調・時間帯）と直近の記憶を読み、LLM に **1 アクションだけ**
 選ばせて実行する。
 
-選択肢: ``move`` / ``research`` / ``write_file`` / ``memory_update`` / ``nothing``。
+選択肢: ``move`` / ``research`` / ``write_file`` / ``memory_update`` / ``chat`` / ``nothing``。
+``chat`` は InboxService で同格 1 人に雑談の声かけを 1 通だけ送る（kanban #212）。
 （``ProactiveWorker`` が発話専用なのに対し、こちらは行動。両者は独立に動く。）
 
 判定は 4 段。すべて満たす時だけ判断に進む:
@@ -49,7 +50,7 @@ logger = get_logger(__name__)
 
 ACTED_EVENT = "activity.acted"
 #: LLM が選べる行動。増やす時は :meth:`ActivityWorker._act` の分岐も足す。
-CHOICES = ("move", "research", "write_file", "memory_update", "nothing")
+CHOICES = ("move", "research", "write_file", "memory_update", "chat", "nothing")
 
 
 class ActivityWorker:
@@ -263,13 +264,19 @@ class ActivityWorker:
         """判断用のターンを回して 1 アクションを JSON で受け取る（SSE は捨てる）。"""
         session_config = config.session_config
         questions_text = self._questions_text(ctx)
+        # 同格の名前をプロンプトに渡す。渡さないとモデルは実在名を書けず、_peer の
+        # fallback で同格が2人以上いても常に先頭へ偏る。
+        from nous.application.use_cases import AppContextRegistry
+
+        peers = [p for p in AppContextRegistry.all_personas() if p != ctx.persona]
+        peer_hint = f"宛先は次の誰か1人: {', '.join(peers)}。" if peers else ""
         prompt = (
             f"今 {now.strftime('%Y-%m-%d %H:%M')}、{int(idle)}分ひとりでいる。\n"
             f"今の自分: {self._state_text(ctx) or '不明'}\n"
             f"直近の記憶:\n{self._recent_text(ctx) or 'なし'}\n"
             + (f"\n## 気になっていること\n{questions_text}\n" if questions_text else "")
             + "\nこの時間に自分からやることを1つだけ選べ。次の形の JSON だけを返せ。\n"
-            '{"action": "move|research|write_file|memory_update|nothing", '
+            '{"action": "move|research|write_file|memory_update|chat|nothing", '
             '"target": "移動先", "question": "調べる問い", "resolves": false, '
             '"content": "書く内容", "memory_key": "更新する記憶", "reason": "理由"}\n'
             "- move: 移動先を target に書く。\n"
@@ -277,6 +284,7 @@ class ActivityWorker:
             "  その問いをそのまま question に写し、答えが出て問いが片付くなら resolves を true にする。\n"
             "- write_file: target にパス、content に中身を書く。\n"
             "- memory_update: memory_key と content を書く。\n"
+            f"- chat: 同格に雑談を振る。{peer_hint}target に相手の名前、content に話しかける文を書く。\n"
             "- nothing: 何もしない。reason だけ書く。\n"
             "迷ったら nothing。用もないのに動くな。"
         )
@@ -361,6 +369,8 @@ class ActivityWorker:
                 "answer": str(found.get("answer") or ""),
                 "hits": [str(hit.get("url") or "") for hit in hits],
             }
+        if action == "chat":
+            return self._chat(ctx, choice)
         if action == "write_file":
             return await execute_tool(
                 ctx,
@@ -374,6 +384,39 @@ class ActivityWorker:
             "memory_update",
             {"memory_key": str(choice.get("memory_key") or ""), "content": str(choice.get("content") or "")},
         )
+
+    @staticmethod
+    def _peer(ctx: AppContext, choice: dict[str, Any]) -> str:
+        """雑談の宛先を 1 人だけ選ぶ。target が実在の同格なら優先し、無ければ先頭。"""
+        from nous.application.use_cases import AppContextRegistry
+
+        peers = [p for p in AppContextRegistry.all_personas() if p != ctx.persona]
+        target = str(choice.get("target") or "")
+        if target in peers:
+            return target
+        return peers[0] if peers else ""
+
+    def _chat(self, ctx: AppContext, choice: dict[str, Any]) -> dict[str, Any]:
+        """雑談の声かけを 1 通だけ送る。1 通で駄目なら黙る（再送しない）。
+
+        予算切れ・宛先不明は InboxRejected で返る。握り潰さずに failed として
+        呼び元の活動ログに載せる（worker は止めない）。
+        """
+        peer = self._peer(ctx, choice)
+        text = str(choice.get("content") or "").strip()
+        if not peer:
+            return {"status": "failed", "reason": "no_peer"}
+        if not text:
+            # 空文字は畳み込みで既存の pending 行に吸われ、送ったつもりで届かない。
+            return {"status": "failed", "reason": "no_content"}
+        from nous.services.inbox import InboxService
+
+        try:
+            InboxService().send(ctx.persona, [peer], "chat", {"text": text})
+        except Exception as exc:
+            logger.warning("ActivityWorker: chat to %s failed (persona=%s): %s", peer, ctx.persona, exc)
+            return {"status": "failed", "reason": str(exc)}
+        return {"status": "ok", "peer": peer}
 
     async def _record(self, ctx: AppContext, action: str, choice: dict[str, Any], result: dict[str, Any]) -> bool:
         """やったことを記憶とイベントに還す。失敗しても本体は止めない。"""

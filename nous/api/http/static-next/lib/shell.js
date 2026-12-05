@@ -51,3 +51,43 @@ export function setSseState(ok) {
   const n = document.getElementById("sse-dot");
   if (n) n.className = `dot ${ok ? "on" : "warn"}`;
 }
+
+/* ---- pi の UI イベント (notify/setStatus/setWidget)。モックの uiEvent と同じ規則。
+ * SSE の ui_event を各タブのハンドラから流す。受け皿の DOM が無ければ何もしない。 ---- */
+const ANSI_RE = /\u001b\[[0-9;]*m/g;
+
+// ANSI を剥がして文字列にする (モックの clean と同じ)。
+function stripAnsi(s) {
+  return String(s ?? "").replace(ANSI_RE, "");
+}
+
+// toast を1つ出す。置き場が無ければ捨てる (タブによっては toast-host が無い)。
+export function toast(message, level) {
+  const host = document.getElementById("toast-host");
+  if (!host) return;
+  const t = document.createElement("div");
+  t.className = "toast" + (level ? " " + level : "");
+  t.textContent = stripAnsi(message);
+  host.append(t);
+  setTimeout(() => t.remove(), 4000);
+}
+
+// pi からの UI イベントを捌く。未知の method は無視 (モックと同じ)。
+export function uiEvent(method, params) {
+  const p = params || {};
+  if (method === "notify") {
+    toast(p.message, p.level);
+  } else if (method === "setStatus") {
+    setHeaderStatus(stripAnsi(p.text ?? ""));
+  } else if (method === "setWidget") {
+    const panel = document.getElementById("dock-widget");
+    const body = document.getElementById("widget-body");
+    if (!panel || !body) return;
+    // 隠しを解く。hidden 運用と style.display 運用のどちらでも開く。
+    panel.hidden = false;
+    panel.style.display = "";
+    const ttl = panel.querySelector(".dhead .t");
+    if (ttl && p.title) ttl.textContent = stripAnsi(p.title);
+    body.textContent = stripAnsi(p.content ?? "");
+  }
+}

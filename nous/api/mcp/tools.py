@@ -536,9 +536,10 @@ def register_tools(mcp: MCPServer) -> None:
         correlation_id: str = "",
         peeking: bool = False,
     ) -> str:
-        """他のエージェントと相互通信する（相談・返答・報告）。actor は自分固定。
+        """他のエージェントと相互通信する（相談・雑談・返答・報告）。actor は自分固定。
         op: send / poll / ack / thread / unreplied。
-        send: recipient_ids は最大3。kind は consult|reply|report のみ（task は人間・親だけ）。
+        send: recipient_ids は最大3。kind は consult|chat|reply|report のみ（task は人間・親だけ）。
+        分担が必要な依頼は自分で抱えず consult で配る（雑談は chat）。
         連鎖は2世代で止まり（深さ3の書込は拒否）、同じ本文の連投は畳まれる。
         返答は待たない —— 相手が寝ていれば期限切れになり、こちらは助言なしで進む。
         poll は行を握る（ack するまで再配送しない）。見るだけなら peeking=true。"""

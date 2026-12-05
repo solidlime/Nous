@@ -166,6 +166,10 @@ function mount(host) {
 
   render(host, topbar(), main);
   host.classList.add("nous-shell");
+  // toast の置き場 (モックの #toast-host と同じ器)。二重 mount でも1つだけ作る。
+  if (!document.getElementById("toast-host")) {
+    host.append(el("div", { class: "toast-host", id: "toast-host", "aria-live": "polite" }));
+  }
   window.addEventListener("hashchange", () => show(tabOf(location.hash)));
   window.addEventListener("nous:refresh", () => show(state.tab));
   show(tabOf(location.hash));

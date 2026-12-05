@@ -8,6 +8,29 @@
   --ok: #63d29b;
   --warn: #e6c05a;
   --bad: #ff8f8f;
+
+  /* 改訂22の器が参照するモックの器。prototype/webui-mock/index.html:7-20 から移植。
+   * 上の既存値は他画面が依存するので変えない。 */
+  --bg-primary: #1c1c1e;
+  --bg-secondary: #2c2c2e;
+  --bg-tertiary: #3a3a3c;
+  --glass-bg: rgba(28, 28, 30, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --glass-hover: rgba(56, 56, 58, 0.6);
+  --glass-subtle: rgba(44, 44, 46, 0.5);
+  --text-primary: #fff;
+  --text-secondary: rgba(235, 235, 245, 0.72);
+  --text-muted: rgba(235, 235, 245, 0.55);
+  --accent-blue: #007aff;
+  --accent-green: #30d158;
+  --accent-yellow: #ffd60a;
+  --accent-orange: #ff9f0a;
+  --accent-red: #ff453a;
+  --accent-teal: #64d2ff;
+  --accent-purple: #bf5af2;
+  --accent-pink: #ff375f;
+  --radius-md: 14px;
+  --radius-sm: 8px;
 }
 
 * { box-sizing: border-box; }
@@ -668,4 +691,104 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   .graph-wrap { grid-template-columns: minmax(0, 1fr); }
   .graph-canvas { height: 320px; }
   .graph-detail { max-height: 200px; }
+}
+
+/* ---- pi の UI イベント (notify/setStatus/setWidget) の受け皿。モックから移植。 ---- */
+#toast-host, .toast-host {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.toast {
+  max-width: 340px;
+  background: rgba(20, 20, 24, 0.96);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: h-fade 4s ease forwards;
+}
+
+.toast.warn { border-color: rgba(255, 214, 10, 0.5); }
+.toast.err { border-color: rgba(255, 69, 58, 0.55); }
+
+#widget-body {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@keyframes h-fade {
+  0% { opacity: 0; transform: translateY(-3px); }
+  10% { opacity: 1; transform: translateY(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* ---- Wiki 検索。モックの #wiki-search と同じく一覧の上に置く。 ---- */
+.wiki-search {
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: #0e1119;
+  color: var(--fg);
+  font: inherit;
+}
+
+/* ---- エージェントのモーダル。モック prototype/webui-mock/index.html:322-327 と同じ器。
+ * 開いている間だけ DOM に置く (存在 = 開) ので、常時 display:flex でよい。 ---- */
+.modal-back {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 20px;
+}
+
+.modal-back.open { display: flex; }
+
+.modal {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  backdrop-filter: blur(20px) saturate(180%);
+  max-width: 720px;
+  width: 100%;
+  max-height: 84vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--glass-border);
+  font-weight: 600;
+}
+
+.modal-body {
+  overflow: auto;
+  padding: 14px 16px;
+  min-height: 0;
 }

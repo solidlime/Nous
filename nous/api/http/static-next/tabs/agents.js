@@ -56,6 +56,10 @@ function agentCard(id, ov, agent = {}) {
       { class: "actions" },
       el("button", { class: "btn", type: "button", onclick: () => openDev(id) }, "チャット"),
       el("button", { class: "btn ghost", type: "button", onclick: () => openWiki(id) }, "Wiki"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "mem", "data-agent": id, onclick: () => openModal("mem", id) }, "相談"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "state", "data-agent": id, onclick: () => openModal("state", id) }, "状態"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "diary", "data-agent": id, onclick: () => openModal("diary", id) }, "日誌"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "settings", "data-agent": id, onclick: () => openModal("settings", id) }, "設定"),
       // 削除は誤操作の代償が大きいので、色を変えて右端へ分ける。
       agent?.onDelete
         ? el(
@@ -77,6 +81,147 @@ function openWiki(id) {
   state.persona = id;
   if (location.hash === "#wiki") refresh();
   else location.hash = "#wiki";
+}
+
+/* ---- カードのモーダル (相談/状態/日誌/設定)。モックの openModal と同じ4種。
+ * データはこの画面が既に取ったものだけ (overview + personas)。新しい口は叩かない。
+ * 日誌だけは既存の /api/v2/recent を開いた瞬間に読む (一覧では取らない)。 ---- */
+const MODAL_TITLES = { mem: "記憶", state: "状態", diary: "日記", settings: "設定" };
+
+// この画面が取った overview / personas をモーダル用に残す (開くたびに取り直さない)。
+const overviewById = new Map();
+const metaById = new Map();
+
+export function closeModal() {
+  document.removeEventListener("keydown", onModalEsc);
+  for (const n of document.querySelectorAll(".modal-back")) n.remove();
+}
+
+function onModalEsc(e) {
+  if (e.key === "Escape") closeModal();
+}
+
+// モックと同じく backdrop 押下と Esc で閉じる。開き直したら器は1つだけ残す。
+export async function openModal(kind, agentKey) {
+  closeModal();
+  const id = String(agentKey ?? "");
+  const ov = overviewById.get(id) || null;
+  const back = el("div", { class: "modal-back" });
+  const shut = el("button", { class: "btn ghost", type: "button", onclick: () => closeModal() }, "閉じる");
+  const box = el(
+    "div",
+    { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" },
+    el("div", { class: "modal-head" }, el("span", { id: "modal-title" }, `${MODAL_TITLES[kind] || "詳細"} — ${id}`), shut),
+    el("div", { class: "modal-body" }),
+  );
+  back.append(box);
+  back.addEventListener("click", (e) => {
+    if (e.target === back) closeModal();
+  });
+  document.addEventListener("keydown", onModalEsc);
+  document.body.append(back);
+  const body = box.querySelector(".modal-body");
+  if (kind === "mem") body.append(memBody(ov));
+  else if (kind === "state") body.append(stateBody(ov));
+  else if (kind === "settings") body.append(settingsBody(id));
+  else body.append(await diaryBody(id));
+  return back;
+}
+
+// 相談 (記憶)。overview の stats / wiki だけ出す (persona_dashboard_v2.py:72-80)。
+function memBody(ov) {
+  const stats = ov?.stats || {};
+  const wiki = ov?.wiki || {};
+  const total = stats.total_count ?? 0;
+  const ratio = typeof stats.linked_ratio === "number" ? `${Math.round(stats.linked_ratio * 100)} %` : "—";
+  const reading = Array.isArray(wiki.reading) ? wiki.reading : [];
+  return el(
+    "div",
+    {},
+    kv([
+      ["記憶", `${total} 件`],
+      ["紐付け率", ratio],
+      ["Wiki", `${wiki.pages ?? 0} 枚 / ${wiki.projects ?? 0} 件`],
+    ]),
+    el("h3", {}, "今日の読み物"),
+    reading.length
+      ? el("ul", { class: "unplaced" }, reading.map((r) => el("li", {}, r.title || r.slug || "")))
+      : el("p", { class: "muted" }, "読み物の記録はまだ無い。"),
+  );
+}
+
+// 状態。overview の context / stats / state_memories だけ出す (装備の追加取得はしない)。
+function stateBody(ov) {
+  const c = ov?.context || {};
+  const stats = ov?.stats || {};
+  const sm = ov?.state_memories || {};
+  const emotion = EMOTION_LABEL[c.emotion] || c.emotion || "—";
+  const intensity = typeof c.emotion_intensity === "number" ? c.emotion_intensity.toFixed(2) : "—";
+  const place = c.environment || "場所未設定";
+  const since = stats.place_since ? ` (滞在: ${stats.place_since})` : "";
+  const fatigue = c.fatigue ?? stats.fatigue ?? "—";
+  const heart = c.heart_rate ?? stats.heart_rate ?? "—";
+  return el(
+    "div",
+    {},
+    kv([
+      ["感情", `${emotion} ${intensity}`],
+      ["場所", `${place}${since}`],
+      ["体調", `疲労 ${fatigue} / 心拍 ${heart}`],
+      ["外見", c.appearance || "—"],
+      ["最終会話", c.last_conversation_time || "—"],
+    ]),
+    el("h3", {}, "体の記憶"),
+    el("p", { class: "muted" }, sm.physical_state?.content || "体の記録はまだ無い。"),
+    el("h3", {}, "心の記憶"),
+    el("p", { class: "muted" }, sm.mental_state?.content || "心の記録はまだ無い。"),
+  );
+}
+
+// 日誌。専用の口が無いので既存の /api/v2/recent を10件読む (persona_dashboard_v2.py:184)。
+async function diaryBody(id) {
+  const res = await get(`/api/v2/recent/${encodeURIComponent(id)}?limit=10`);
+  if (!res.ok) return el("p", { class: "err" }, `日誌の取得に失敗した: ${res.error}`);
+  const rows = res.data.recent || [];
+  if (!rows.length) return el("p", { class: "muted" }, "日誌はまだ無い。");
+  return el(
+    "div",
+    {},
+    rows.map((m) =>
+      el(
+        "div",
+        { class: "card" },
+        el("div", { class: "muted" }, m.created_at || m.key || ""),
+        el("div", {}, m.content || ""),
+      ),
+    ),
+  );
+}
+
+// 設定。/api/personas の roles/models を見せるだけ。正本は agent.yaml なので書かない。
+function settingsBody(id) {
+  const meta = metaById.get(String(id)) || {};
+  return el(
+    "div",
+    {},
+    el("p", { class: "muted" }, `正本は config/agents/${id}/agent.yaml。ここは読みの導線で、二重管理しない。`),
+    kv([
+      ["ロール", meta.role || "—"],
+      ["モデル", meta.model || "—"],
+    ]),
+    el(
+      "div",
+      { class: "actions" },
+      el("button", { class: "btn ghost", type: "button", onclick: () => openConfig() }, "設定タブを開く"),
+    ),
+  );
+}
+
+// モックの「設定タブを開く」と同じ導線。モーダルを閉じて #config へ飛ぶ。
+function openConfig() {
+  closeModal();
+  if (location.hash === "#config") refresh();
+  else location.hash = "#config";
 }
 
 // 0..100 の値を横棒で見せる。数値だけだと 82 と 91 の差が読めない。
@@ -233,6 +378,13 @@ export async function loadAgents(root) {
   // 計測は1人ずつ取る（一括の口が無い）。検索とツールはプロセス内の値なので
   // 再起動で 0 に戻る。そのことを画面に書くために scopes を一緒に返させている。
   const metrics = await Promise.all(ids.map((id) => get(`/api/metrics/${encodeURIComponent(id)}`)));
+  // モーダル用に残す (開くたびに取り直さない)。overview は persona 単位の正本。
+  overviewById.clear();
+  metaById.clear();
+  ids.forEach((id, i) => {
+    if (overviews[i].ok) overviewById.set(id, overviews[i].data);
+    metaById.set(id, { role: roles[id] || "", model: models[id] || "" });
+  });
   render(
     root,
     el("h2", {}, "エージェント"),

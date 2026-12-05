@@ -294,6 +294,85 @@ class TestActions:
         assert len(tools) == 1
 
 
+class TestChat:
+    """chat は雑談の声かけ（kanban #212）。1通だけ送り、失敗しても worker を止めない。"""
+
+    def _run_with_peer(self, monkeypatch, ctx, inbox_cls, peers=("peer",)) -> None:
+        import nous.services.inbox as inbox_mod
+        from nous.application.use_cases import AppContextRegistry
+
+        monkeypatch.setattr(inbox_mod, "InboxService", inbox_cls)
+        monkeypatch.setattr(AppContextRegistry, "all_personas", classmethod(lambda cls: [PERSONA, *peers]))
+        monkeypatch.setattr(AppContextRegistry, "get", classmethod(lambda cls, persona: ctx))
+        activity_worker.ActivityWorker().run_cycle()
+
+    def test_chat_sends_exactly_one_peer_message(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        sent: list[tuple] = []
+
+        class _FakeInbox:
+            def send(self, sender, recipients, kind, body, **_kw):
+                sent.append((sender, recipients, kind, body))
+                return ["m1"]
+
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "chat", "target": "peer", "content": "最近どう？"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        self._run_with_peer(monkeypatch, ctx, _FakeInbox)
+
+        assert len(sent) == 1
+        sender, recipients, kind, body = sent[0]
+        assert sender == PERSONA
+        assert recipients == ["peer"]
+        assert kind == "chat"
+        assert body == {"text": "最近どう？"}
+
+    def test_prompt_lists_peer_candidates(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        """同格の名前をプロンプトに渡す。無いとモデルは実在名を書けず先頭へ偏る。"""
+
+        class _FakeInbox:
+            def send(self, *_a, **_kw):
+                return ["m1"]
+
+        _insert(sqlite_conn, "chat.message", 300)
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        self._run_with_peer(monkeypatch, ctx, _FakeInbox, peers=("aya", "betty"))
+
+        assert "aya" in chat["prompt"]
+        assert "betty" in chat["prompt"]
+
+    def test_unknown_target_falls_back_to_first_peer(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        """モデルが実在しない名前を返しても壊れない。先頭の同格に落とす。"""
+        sent: list[tuple] = []
+
+        class _FakeInbox:
+            def send(self, sender, recipients, kind, body, **_kw):
+                sent.append((sender, recipients, kind, body))
+                return ["m1"]
+
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "chat", "target": "ghost", "content": "やあ"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        self._run_with_peer(monkeypatch, ctx, _FakeInbox, peers=("aya", "betty"))
+
+        assert sent[0][1] == ["aya"]
+
+    def test_chat_failure_is_contained(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        """予算切れ・宛先不明でも worker を落とさず、活動ログには失敗として残す。"""
+
+        class _BrokenInbox:
+            def send(self, *_a, **_kw):
+                raise RuntimeError("起床の1日上限 20 を超える")
+
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "chat", "target": "peer", "content": "やあ"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        self._run_with_peer(monkeypatch, ctx, _BrokenInbox)
+
+        content = ctx.memory_service.create_memory.await_args.kwargs["content"]
+        assert "(failed)" in content
+        assert activity_worker.ACTED_EVENT in _acted(sqlite_conn)
+
+
 class TestRecording:
     def test_creates_memory_and_event(self, sqlite_conn, chat, tools, monkeypatch) -> None:
         _insert(sqlite_conn, "chat.message", 300)

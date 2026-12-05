@@ -33,6 +33,7 @@ const {
   resolveMcpUrl,
   mcpHeaders,
   MCP_TOOLS,
+  COLLAB_PROTOCOL,
 } = mod;
 
 let fail = 0;
@@ -191,11 +192,27 @@ for (const [endpoint, expect] of [
 // `invoke_skill` は pi ネイティブ、`move` は update_context(environment=…) が移動として扱い、
 // `image_generate` は画像生成拡張の担当で、いずれも nous-events では出さない。
 // S6-1: 共有 sandbox の dev_workspace を追加 (8本)。
+// #212: 同格への相談経路。inbox が無いとモデルが consult を出す口を持たない（自律協業が始まらない）。
 const expectTools =
-  "dev_workspace,image_generate,item_add,item_equip,item_search,memory_create,memory_search,memory_update,schedule_task,update_context";
+  "dev_workspace,image_generate,inbox,item_add,item_equip,item_search,memory_create,memory_search,memory_update,schedule_task,update_context";
 if ([...MCP_TOOLS].sort().join(",") !== expectTools) {
   console.error("FAIL MCP_TOOLS: " + [...MCP_TOOLS].sort().join(",")); fail++;
 }
 
 console.log(fail === 0 ? "SELF-CHECK OK" : `SELF-CHECK FAILED ${fail}`);
+// #212: 分担・雑談のプロトコルは注入ブロックに毎ターン載る（recall の有無に依らない）。
+// 長いとモデルの注意を食うので 2-3 行に固定する。
+{
+  const lines = COLLAB_PROTOCOL.split("\n").filter((l) => l.trim());
+  if (lines.length < 2 || lines.length > 3) {
+    console.error("FAIL COLLAB_PROTOCOL lines: " + lines.length); fail++;
+  }
+  if (!/inbox/.test(COLLAB_PROTOCOL) || !/consult/.test(COLLAB_PROTOCOL)) {
+    console.error("FAIL COLLAB_PROTOCOL consult: " + COLLAB_PROTOCOL); fail++;
+  }
+  if (!/chat/.test(COLLAB_PROTOCOL)) {
+    console.error("FAIL COLLAB_PROTOCOL chat"); fail++;
+  }
+}
+
 if (fail > 0) process.exitCode = 1;

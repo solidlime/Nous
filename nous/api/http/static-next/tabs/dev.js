@@ -24,7 +24,7 @@ import {
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
 import { assignPatterns, collapseFanout, fromInbox, legend } from "../lib/group.js";
-import { isAbsent, setHeaderStatus, setSseState } from "../lib/shell.js";
+import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
 import { audioSrc } from "./media.js";
 import {
   chunkSrc,
@@ -79,6 +79,8 @@ const DOCK = {
   right: [
     { id: "dock-kanban", title: "カンバン" },
     { id: "dock-approvals", title: "承認キュー" },
+    // pi の setWidget（lib/shell.js）が開く板。初期は hidden、届いたら開く。
+    { id: "dock-widget", title: "ウィジェット", hidden: true },
   ],
 };
 
@@ -828,6 +830,10 @@ export async function loadDev(root, ctx) {
         // setStatus（応答不要）。ANSI を剥がして出すだけ。
         status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
         break;
+      case "ui_event":
+        // モックの uiEvent と同じ受け口（notify / setStatus / setWidget）。
+        uiEvent(evt.method, evt.params);
+        break;
       case "error":
         closeTurn("error");
         status.textContent = "エラー";
@@ -1269,6 +1275,7 @@ export async function loadDev(root, ctx) {
       "dock-kanban": el("p", { class: "muted" }, "カンバンは S6 で繋ぐ。"),
       "dock-approvals": approvalsPanel(persona),
       "dock-group": groupPanel(),
+      "dock-widget": el("div", { id: "widget-body" }),
     },
     DOCK,
   );

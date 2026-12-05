@@ -240,6 +240,7 @@ interface RecallConfig {
 
 // nous の MCP からモデルへ直接見せる道具。チャット経路の `MEMORY_TOOLS` のうち、
 // 記憶・状態・所持品の7本 + 共有 sandbox の `dev_workspace`(S6-1)。
+// `inbox` だけは記憶ではなく同格との通信路(#212)。無いとモデルは consult を出す口を持たない。
 // `invoke_skill` は pi ネイティブのスキル機構が担い、`move` は
 // `update_context(environment=…)` が移動として扱い、`image_generate` は画像生成拡張の担当、
 // いずれもここには置かない。束ね直し(op ディスパッチャ)は別カード。増やすときは実測してから。
@@ -257,7 +258,17 @@ export const MCP_TOOLS = [
   // 画像は base64 を返さず保存先だけ（モデルに 9MB を流さない）。
   "image_generate",
   "schedule_task",
+  // #212: 同格への相談・雑談。これが無いとモデルは協業を始めない（受け身のまま）。
+  "inbox",
 ] as const;
+
+// #212: 分担・雑談の規約。recall の注入ブロックに毎ターン載せる（履歴には残さない）。
+// ツールの細則（連鎖上限・連投畳み・期限切れ）は inbox の docstring 側が正（二重正本を作らない）。
+export const COLLAB_PROTOCOL = [
+  "[同格協業] 独立した作業は抱え込まず、同格へ inbox consult で分担を振る。",
+  "集まった返答は統合して1つの成果にまとめ、完了まで進める。",
+  "手が空いたら chat で同格に雑談を振ってよい。",
+].join("\n");
 
 /**
  * ingest の URL から MCP の URL を作る。nous.json の url は MCP 用(/mcp)だが、
@@ -539,8 +550,10 @@ export default function nousEvents(pi: ExtensionAPI): void {
         pendingInjection = "";
         if (isChild) return; // 人形には本体の記憶を注入しない
         refreshProject(ctx?.sessionManager?.getCwd?.() ?? "");
-        if (!config.recall?.enabled || !config.searchApiKey) return;
         if (event?.messageType !== "user") return; // custom 起点の run には差し込まない
+        // 分担・雑談の規約は recall の有無に依らず毎ターン載せる（recall が無効でも協業は止めない）。
+        pendingInjection = COLLAB_PROTOCOL;
+        if (!config.recall?.enabled || !config.searchApiKey) return;
         const prompt = String(event.prompt ?? "").replace(/\s+/g, " ").trim();
         if (!prompt) return;
         const query = buildRecallQuery(prompt, projectSlug);
@@ -574,7 +587,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
         setStatus(
           `nous recall: ${hits.length}💭 ${wikiHits.length}📚${stateInjected ? " +state" : ""} · top ${(wikiHits[0]?.score ?? hits[0]?.score ?? 0).toFixed(2)} · ${ms}ms`,
         );
-        pendingInjection = injection;
+        pendingInjection = [COLLAB_PROTOCOL, injection].join("\n\n");
         return;
       } catch (err) {
         setStatus("nous recall: error");

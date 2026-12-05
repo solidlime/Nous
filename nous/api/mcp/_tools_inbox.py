@@ -3,6 +3,10 @@
 MCP 面と builtin 面が共用する。**actor は必ず persona（引数で受け取らない）** ——
 `sender_id` を引数にすると「他人として送る」抜け道になり、同格 task の禁止も
 consults_sent の課金も迂回できてしまう。lease と同じ規則。
+
+同格が送れるのは consult（相談）/ chat（雑談の声かけ）/ reply / report。chat も
+相手を起こすので、consult と同じ1日の起床予算（``agent_usage.consults_sent``）を食う
+—— 予算は相談の数ではなく**起こす回数**の上限だから。
 """
 
 from __future__ import annotations
@@ -15,7 +19,8 @@ if TYPE_CHECKING:
     from nous.application.use_cases import AppContext
 
 #: 同格（エージェント同士）が送れる種別。task は人間・親・Orchestrator だけ。
-PEER_KINDS = ("consult", "reply", "report")
+#: chat は雑談の声かけ（相手を起こし、consult と同じ起床予算を食う）。
+PEER_KINDS = ("consult", "chat", "reply", "report")
 
 OPS = ("send", "poll", "ack", "thread", "unreplied")
 
@@ -41,7 +46,8 @@ async def _tool_inbox(
 ) -> str:
     """Inbox の送受信。op は send|poll|ack|thread|unreplied。
 
-    宛先は最大3。同格から送れるのは consult / reply / report だけ（task は不可）。
+    宛先は最大3。同格から送れるのは consult / chat / reply / report だけ（task は不可）。
+    chat は雑談の声かけで、consult と同じ1日の起床予算を食う（相手が起きて返す）。
     深さは起点0で、3になる consult の書込は拒否される（連鎖は2世代で止まる）。
     同じ本文の連投は直近50件の窓で1件に畳まれる（冪等）。
     返答は待たない —— 相手が寝ていれば期限切れになり、こちらは助言なしで進む。
