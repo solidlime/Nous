@@ -85,6 +85,33 @@ describe("node", () => {
   });
 });
 
+describe("node の外枠（モック 519–543行の .msg 構造）", () => {
+  it("顔 .avatar-img と .body > .who を持ち、本文は .who の後ろに積む", () => {
+    const card = node({ persona: "herta", role_: "オーケストレーター" });
+    expect(card.root.querySelector("img.avatar-img")).not.toBeNull();
+    const body = card.root.querySelector(".body");
+    expect(body).not.toBeNull();
+    expect(body.firstElementChild.className).toContain("who");
+    expect(body.querySelector(".who").textContent).toContain("ヘルタ - オーケストレーター");
+    const seg = textSegment("本文");
+    card.body.append(seg);
+    expect(card.body.lastElementChild).toBe(seg);
+  });
+
+  it("利用者の発言は .msg.me（モックの色分け規則）", () => {
+    const card = node({ role: "user" });
+    expect(card.root.classList.contains("me")).toBe(true);
+    expect(card.root.querySelector("span.avatar-img")).not.toBeNull();
+  });
+
+  it("状態を変えても .me / .body の器は失わない", () => {
+    const card = node({ role: "user", state: "streaming" });
+    card.setState("done");
+    expect(card.root.classList.contains("me")).toBe(true);
+    expect(card.root.querySelector(".body")).toBe(card.body);
+  });
+});
+
 describe("usageText", () => {
   it("input/output の別名も受ける", () => {
     expect(usageText({ input_tokens: 5, output_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");

@@ -104,7 +104,7 @@ export async function loadHousing(root) {
   const areas = loadAreas();
   let editing = false;
   // 背景はモックと同じ住居画像（assets/ に同梱）。無ければ CSS の単色に落ちる。
-  const bg = el("div", { class: "residence", style: "background-image:url(/static-next/assets/residence.webp)" });
+  const bg = el("div", { class: "residence-bg", style: "background-image:url(/static-next/assets/residence.webp)" });
   const actors = el("div", { class: "actors" });
   bg.append(actors);
 
@@ -158,29 +158,70 @@ export async function loadHousing(root) {
   );
   const hint = el("p", { class: "muted" });
 
-  const unplaced = el("ul", { class: "unplaced" });
+  // モックの「いま起きてること」。エリアに入れた者も入れなかった者も落とさない。
+  const hnow = el("ul", { class: "hnow" });
+  const status = el("tbody", {});
 
   render(
     root,
     el("h2", {}, "住居"),
     el("div", { class: "housing-tools" }, editBtn, resetBtn),
     hint,
-    el("div", { class: "housing" }, bg),
-    unplaced,
+    el(
+      "div",
+      { class: "housing-layout" },
+      el(
+        "div",
+        {},
+        bg,
+        el("div", { class: "card", style: "margin-top:12px" }, el("h3", {}, "いま起きてること"), hnow),
+      ),
+      // 右はモックの談話ログの席。ログの口がサーバーに無いので、在席者の実データだけ置く。
+      el(
+        "div",
+        { class: "card" },
+        el("h3", {}, "在席と状態"),
+        el(
+          "table",
+          {},
+          el("thead", {}, el("tr", {}, el("th", {}, "誰"), el("th", {}, "疲労"), el("th", {}, "温もり"), el("th", {}, "着いてから"))),
+          status,
+        ),
+      ),
+    ),
   );
 
   redraw();
 
   const ids = state.personas;
   const res = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
+
+  // 数値は stats に平坦化して載っている（persona_views._build_stats_context）。
+  const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
+  const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
+  ids.forEach((id, i) => {
+    const data = res[i].ok ? res[i].data || {} : {};
+    const stats = data.stats || {};
+    const place = data.context?.environment ?? stats.environment ?? null;
+    hnow.append(el("li", {}, `${id} — ${place || "場所未設定"}`));
+    status.append(
+      el(
+        "tr",
+        {},
+        el("td", {}, id),
+        el("td", {}, num(stats.fatigue)),
+        el("td", {}, num(stats.warmth)),
+        el("td", {}, since(stats.place_since)),
+      ),
+    );
+  });
+  if (!ids.length) hnow.append(el("li", { class: "muted" }, "誰も居ない。"));
+
   let placed = 0;
   ids.forEach((id, i) => {
     const place = res[i].ok ? res[i].data?.context?.environment : null;
     const area = areaFor(place, areas);
-    if (!area) {
-      unplaced.append(el("li", {}, `${id} — ${place || "場所未設定"}`));
-      return;
-    }
+    if (!area) return;
     placed += 1;
     // 同じエリアに複数居ると重なるので、縦に少しずつずらす。
     const offset = actors.querySelectorAll(`[data-in="${area.name}"]`).length;
@@ -199,5 +240,5 @@ export async function loadHousing(root) {
     );
   });
 
-  if (!placed) unplaced.prepend(el("li", { class: "muted" }, "誰もエリアに居ない。"));
+  if (!placed) hnow.prepend(el("li", { class: "muted" }, "誰もエリアに居ない。"));
 }

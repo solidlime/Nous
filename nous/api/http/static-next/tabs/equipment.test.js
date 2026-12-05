@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { SLOTS, slotOf, sortItems, stockLabel } from "./equipment.js";
 
@@ -59,5 +59,73 @@ describe("SLOTS", () => {
   it("空でなく重複もない", () => {
     expect(SLOTS.length).toBeGreaterThan(0);
     expect(new Set(SLOTS).size).toBe(SLOTS.length);
+  });
+});
+
+// ---- 器（モックのデザイン規則: card / frow+ctl / table / actions）----
+import { loadEquipment } from "./equipment.js";
+import { state } from "../lib/core.js";
+
+function jsonOf(body) {
+  return { ok: true, status: 200, statusText: "", text: async () => JSON.stringify(body) };
+}
+
+beforeEach(() => {
+  state.persona = "ヘルタ";
+  state.personas = ["ヘルタ"];
+  globalThis.fetch = async (url) => {
+    const p = String(url);
+    if (p === "/api/personas") return jsonOf({ personas: ["ヘルタ"] });
+    if (p.startsWith("/api/v2/items/")) return jsonOf({ equipment: { head: "赤い帽子" } });
+    if (p.startsWith("/api/items/"))
+      return jsonOf({
+        items: [
+          { item_name: "石", quantity: 0, description: "そのへんの石" },
+          { item_name: "赤い帽子", category: "帽子", quantity: 2, description: "赤い" },
+        ],
+      });
+    return { ok: false, status: 404, statusText: "not found", text: async () => "" };
+  };
+});
+
+describe("loadEquipment の器", () => {
+  it("面は section.card（.glass を使わない）", async () => {
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    expect(root.querySelector("h2").textContent).toContain("装備");
+    expect(root.querySelectorAll("section.card").length).toBeGreaterThan(0);
+    expect(root.querySelector(".glass")).toBeNull();
+  });
+
+  it("所持品は table の th/td で出す（.row/.rows/.grow を残さない）", async () => {
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    const table = root.querySelector("table");
+    expect(table).not.toBeNull();
+    expect([...table.querySelectorAll("th")].map((n) => n.textContent)).toEqual([
+      "名前",
+      "分類",
+      "在庫",
+      "説明",
+      "操作",
+    ]);
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(table.querySelector("tbody tr .badge.g").textContent).toBe("head");
+    expect(root.querySelector(".row, .rows, .grow")).toBeNull();
+  });
+
+  it("追加の入力は .frow の .ctl に入れる", async () => {
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    expect(root.querySelectorAll(".frow .ctl input").length).toBeGreaterThan(0);
+    expect(root.querySelector(".additem")).toBeNull();
+  });
+
+  it("操作ボタンは .actions に並べる", async () => {
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    const actions = root.querySelector("tbody tr .actions");
+    expect(actions).not.toBeNull();
+    for (const b of actions.querySelectorAll("button")) expect(b.className).toContain("btn");
   });
 });

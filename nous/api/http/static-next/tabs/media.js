@@ -37,7 +37,7 @@ export async function loadMedia(root) {
   if (!persona) return render(root, el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
 
   // ---- 読み上げ ----
-  const text = el("textarea", { rows: "3", placeholder: "読み上げる文" });
+  const text = el("textarea", { class: "composer-input", rows: "3", placeholder: "読み上げる文" });
   const out = el("div", { class: "ttsout" });
   const speakBtn = el("button", { class: "btn small", type: "button" }, "読み上げ");
   speakBtn.addEventListener("click", async () => {
@@ -68,7 +68,8 @@ export async function loadMedia(root) {
   });
 
   // ---- アバター ----
-  const avatarBox = el("div", { class: "avatar" });
+  // .avatar は 38px の丸アイコン（agents 用）。ここは面の器なので別名。
+  const avatarBox = el("div", { class: "avatar-box" });
   const paintAvatar = async () => {
     const modelsRes = await get(`/api/chat/${encodeURIComponent(persona)}/avatar/models`);
     const models = modelsRes.ok ? modelsRes.data?.models || [] : [];
@@ -84,23 +85,32 @@ export async function loadMedia(root) {
     avatarBox.replaceChildren(
       el("p", { class: "muted" }, summary),
       el(
-        "p",
-        {},
+        "div",
+        { class: "actions" },
         el(
           "a",
           // 経路のリテラルを href の隣に置き、クエリは足し算で外に出す。
           // 計器（scripts/parity_dashboard.py）は href を GET として読むので、
           // 組み立てを関数に隠したり `model${q}` のように経路の末尾に連接したりすると
           // セグメントが崩れて偽陰性になる。
-          { href: `/api/chat/${encodeURIComponent(persona)}/avatar/model` + avatarQuery(chosen), target: "_blank", rel: "noreferrer" },
+          {
+            class: "btn ghost",
+            href: `/api/chat/${encodeURIComponent(persona)}/avatar/model` + avatarQuery(chosen),
+            target: "_blank",
+            rel: "noreferrer",
+          },
           "既定モデルを取得",
         ),
       ),
       models.length
         ? el(
-            "ul",
-            {},
-            models.map((m) => el("li", { class: "muted" }, `${m.name}${m.size ? ` — ${m.size} bytes` : ""}`)),
+            "dl",
+            { class: "kv" },
+            // el() の kids.flat() は1段だけ。配列の配列を渡すと文字列になる。
+            models.flatMap((m) => [
+              el("dt", {}, m.name),
+              el("dd", {}, m.size ? `${m.size} bytes` : "—"),
+            ]),
           )
         : null,
     );
@@ -109,8 +119,15 @@ export async function loadMedia(root) {
   render(
     root,
     el("h2", {}, `メディア — ${persona}`),
-    el("section", { class: "glass" }, el("h3", {}, "読み上げ"), text, speakBtn, out),
-    el("section", { class: "glass" }, el("h3", {}, "アバター"), avatarBox),
+    el(
+      "section",
+      { class: "card" },
+      el("h3", {}, "読み上げ"),
+      el("div", { class: "chat-input" }, text),
+      out,
+      el("div", { class: "actions" }, speakBtn),
+    ),
+    el("section", { class: "card" }, el("h3", {}, "アバター"), avatarBox),
   );
   await paintAvatar();
 }

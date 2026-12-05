@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { memoryTitle, pageLabel, sortByImportance, summarizeGraph } from "./memory.js";
 
@@ -90,5 +90,90 @@ describe("pageLabel", () => {
   it("範囲外の現在ページは丸める", () => {
     expect(pageLabel(99, 5)).toBe("5/5");
     expect(pageLabel(0, 5)).toBe("1/5");
+  });
+});
+
+// ---- 器（モックのデザイン規則: card / frow+ctl / kv / actions）----
+import { loadMemory } from "./memory.js";
+import { state } from "../lib/core.js";
+
+function okJson(body) {
+  return { ok: true, status: 200, statusText: "", text: async () => JSON.stringify(body) };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+beforeEach(() => {
+  state.persona = "ヘルタ";
+  state.personas = ["ヘルタ"];
+  globalThis.fetch = async (url) => {
+    const p = String(url);
+    if (p === "/api/personas") return okJson({ personas: ["ヘルタ"] });
+    if (p.startsWith("/api/memories/"))
+      return okJson({
+        memories: [{ key: "k1", content: "模擬宇宙の設計", importance: 0.8, tags: ["設計"] }],
+        total: 1,
+      });
+    if (p.startsWith("/api/project/"))
+      return okJson({
+        tag: "nous",
+        counts: { memories: 3, decisions: 1, open_questions: 2, wiki: 4 },
+        decisions: [],
+        open_questions: [],
+        wiki: [],
+        timeline: [],
+      });
+    return { ok: false, status: 404, statusText: "not found", text: async () => "" };
+  };
+});
+
+const mount = async () => {
+  const root = document.createElement("div");
+  await loadMemory(root, {});
+  // loadMemory は show() を待たない（初回ビューは裏で描かれる）。描画を待つ。
+  await tick();
+  await tick();
+  return root;
+};
+
+describe("loadMemory の器", () => {
+  it("面は .card、記憶の本文は h3 の見出し", async () => {
+    const root = await mount();
+    expect(root.querySelector("h2").textContent).toBe("記憶");
+    expect(root.querySelectorAll("section.card").length).toBeGreaterThan(0);
+    expect(root.querySelector(".glass")).toBeNull();
+    expect(root.querySelector("article.card h3").textContent).toBe("模擬宇宙の設計");
+  });
+
+  it("追加の入力は .frow の .ctl に入れる", async () => {
+    const root = await mount();
+    expect(root.querySelector(".frow .ctl textarea")).not.toBeNull();
+    expect(root.querySelectorAll(".frow .ctl input").length).toBeGreaterThan(0);
+  });
+
+  it("探索の検索語と方式は .frow の .ctl に入れる", async () => {
+    const root = await mount();
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "探索").click();
+    await tick();
+    const ctl = root.querySelector(".frow .ctl");
+    expect(ctl.querySelector('input[type="search"]')).not.toBeNull();
+    expect(ctl.querySelector("select")).not.toBeNull();
+  });
+
+  it("文脈の集計は dl.kv で出す", async () => {
+    const root = await mount();
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "文脈").click();
+    await tick();
+    root.querySelector(".frow .ctl input").value = "nous";
+    [...root.querySelectorAll("button")].find((b) => b.textContent === "見る").click();
+    await tick();
+    const kv = root.querySelector("dl.kv");
+    expect(kv).not.toBeNull();
+    expect([...kv.querySelectorAll("dt")].map((n) => n.textContent)).toEqual([
+      "記憶",
+      "決定",
+      "未解決の問い",
+      "Wiki",
+    ]);
   });
 });

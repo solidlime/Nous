@@ -143,20 +143,23 @@ function agentsPanel(persona) {
 }
 
 function sessionsPanel(persona) {
-  const box = el("div", { class: "sess-list" });
+  // 器はモック 488–505行（.card の中の検索欄 + .sess-mini の行）。
+  const box = el("div", { class: "card sess-list" });
   const note = el("p", { class: "muted", style: "font-size:12px" }, "読み込み中…");
   // 検索（#213 C）。サーバーに全文検索の口は無いので、取った一覧をタイトルで
   // 絞る（クライアント側）。中身の検索が要るならサーバーに口を増やす別カード。
+  // 器は .chat-input で包む——UA 既定の箱のままだと他の入力欄と揃わない。
   const find = el("input", {
     class: "sess-find",
-    type: "search",
+    type: "text",
     placeholder: "会話を絞る（タイトル）",
   });
+  const findRow = el("div", { class: "chat-input" }, find);
   let rows = [];
   const draw = () => {
     const q = find.value.trim().toLowerCase();
     const shown = q ? rows.filter((s) => String(s.title || "").toLowerCase().includes(q)) : rows;
-    box.replaceChildren(find, note);
+    box.replaceChildren(findRow, note);
     note.textContent = q && !shown.length ? "一致する会話が無い。" : "";
     for (const s of shown) {
       const isCur = s.session_id === sessionId();
@@ -250,7 +253,7 @@ function sessionsPanel(persona) {
   const load = async () => {
     const res = await get(`/api/chat/${encodeURIComponent(persona)}/sessions`);
     if (!res.ok) {
-      box.replaceChildren(find, el("p", { class: "muted" }, `一覧を取れない: ${res.error}`));
+      box.replaceChildren(findRow, el("p", { class: "muted" }, `一覧を取れない: ${res.error}`));
       return;
     }
     rows = res.data.sessions || [];
@@ -366,6 +369,22 @@ function groupPanel() {
   return el("div", {}, note, box);
 }
 
+/** カンバン枠。API が無いので列の見出しだけを出す（嘘のカードは置かない）。 */
+function kanbanPanel() {
+  return el(
+    "div",
+    {},
+    el(
+      "div",
+      { class: "kanban" },
+      ["TODO", "DOING", "DONE"].map((label) =>
+        el("div", { class: "kcol" }, el("h3", {}, label)),
+      ),
+    ),
+    el("p", { class: "muted" }, "カンバン API は未実装。S6 で繋ぐ。"),
+  );
+}
+
 function approvalsPanel(persona) {
   const list = el("div", { class: "approvals" });
   const note = el("p", { class: "muted" }, "読み込み中…");
@@ -376,6 +395,7 @@ function approvalsPanel(persona) {
     value: state.project || "",
   });
   const instruction = el("textarea", {
+    class: "composer-input",
     rows: "2",
     placeholder: "依頼内容（開発ワーカーに渡す）",
   });
@@ -420,6 +440,7 @@ function approvalsPanel(persona) {
     reload();
   }
 
+  // モック 597–625行: .card.approval > .grid.three（kv / hash 入力 / 操作）。
   function rowNode(row) {
     const blocked = mergeBlockedReason(row);
     // hash は「表示した値をそのまま送る」ため、入力欄の初期値にも diff_hash を入れる。
@@ -461,30 +482,38 @@ function approvalsPanel(persona) {
     denyBtn.onclick = () =>
       act(row, "decide", { decision: "deny", reviewer: persona }, "拒否した。");
 
-    return el(
-      "div",
-      { class: "approval", "data-approval": row.approval_id },
+    const kv = el(
+      "dl",
+      { class: "kv" },
+      el("dt", {}, "project"),
+      el("dd", {}, row.project || "—"),
+      el("dt", {}, "状態"),
       el(
-        "div",
-        { class: "dhead" },
+        "dd",
+        {},
         el(
           "span",
           { class: `badge ${row.status === "approved" ? "g" : "gray"}` },
           STATUS_LABEL[row.status] || row.status,
         ),
-        el("span", { class: "t" }, row.project || ""),
       ),
-      el("div", { class: "msg-body" }, row.summary || ""),
+      el("dt", {}, "base_commit"),
+      el("dd", {}, shortHash(row.base_commit)),
+      el("dt", {}, "diff_hash"),
+      el("dd", {}, shortHash(row.diff_hash)),
+    );
+
+    return el(
+      "div",
+      { class: "card approval", "data-approval": row.approval_id },
       el(
-        "p",
-        { class: "muted", style: "font-size:12px" },
-        `base ${shortHash(row.base_commit)} / diff ${shortHash(row.diff_hash)}`,
+        "div",
+        { class: "grid three" },
+        el("div", {}, el("div", { class: "agent-name" }, row.summary || "—"), kv),
+        el("div", {}, hash),
+        el("div", { class: "actions" }, mergeBtn, allowBtn, denyBtn),
       ),
-      hash,
-      el("div", { class: "dlg-opts" }, allowBtn, denyBtn, mergeBtn),
-      blocked
-        ? el("p", { class: "muted", style: "font-size:12px" }, blocked)
-        : null,
+      blocked ? el("p", { class: "muted" }, blocked) : null,
     );
   }
 
@@ -503,8 +532,9 @@ function approvalsPanel(persona) {
   return el(
     "div",
     {},
-    el("div", { class: "dlg-row" }, project, taskBtn),
-    instruction,
+    el("div", { class: "frow" }, el("label", {}, "project"), project),
+    el("div", { class: "frow" }, el("label", {}, "依頼内容"), instruction),
+    el("div", { class: "actions" }, taskBtn),
     note,
     list,
   );
@@ -866,8 +896,13 @@ export async function loadDev(root, ctx) {
     };
     const card = el(
       "div",
-      { class: "dlg glass" },
-      el("div", { class: "dlg-head" }, `承認 — ${who}`),
+      { class: "dlg glass wait" },
+      el(
+        "div",
+        { class: "dlg-head" },
+        el("span", { class: "badge y" }, "承認待ち"),
+        el("span", {}, `承認 — ${who}`),
+      ),
       evt.detail ? el("div", { class: "dlg-msg" }, String(evt.detail)) : null,
       el(
         "div",
@@ -907,6 +942,8 @@ export async function loadDev(root, ctx) {
     if (dlgQueue.length === 1) renderDialog();
   }
 
+  // 器はモック 549–560行:
+  // .dlg.wait > .dlg-head(.badge + 種別) + .dlg-title + .dlg-opts(.dlg-opt) + .dlg-input + .dlg-foot
   function renderDialog() {
     const evt = dlgQueue[0];
     if (!evt) {
@@ -924,63 +961,49 @@ export async function loadDev(root, ctx) {
       renderDialog();
     };
 
+    // 選択肢は .dlg-opt（番号 + ラベル + 補足）。素の button を画面に出さない。
+    const opt = (n, label, onclick, desc) =>
+      el(
+        "button",
+        { class: "dlg-opt", type: "button", onclick },
+        el("span", { class: "num" }, String(n)),
+        el(
+          "span",
+          {},
+          label,
+          desc ? el("span", { class: "desc" }, ` — ${desc}`) : null,
+        ),
+      );
+
     let field;
     if (evt.method === "confirm") {
       field = el(
         "div",
         { class: "dlg-opts" },
-        el(
-          "button",
-          {
-            class: "btn",
-            type: "button",
-            onclick: () => answer({ confirmed: true }),
-          },
-          "はい",
-        ),
-        el(
-          "button",
-          {
-            class: "btn ghost",
-            type: "button",
-            onclick: () => answer({ confirmed: false }),
-          },
-          "いいえ",
-        ),
+        opt(1, "はい", () => answer({ confirmed: true })),
+        opt(2, "いいえ", () => answer({ confirmed: false })),
       );
     } else if (evt.method === "select" && opts.length) {
-      const labels = opts.map((o) =>
-        typeof o === "string" ? o : (o.label ?? o.value ?? ""),
-      );
+      const pick = (o) => (typeof o === "string" ? { label: o, value: o } : (o || {}));
       field = el(
         "div",
         { class: "dlg-opts" },
-        labels.map((label, i) =>
-          el(
-            "button",
-            {
-              class: "btn ghost",
-              type: "button",
-              onclick: () => answer({ value: opts[i]?.value ?? label }),
-            },
-            label,
-          ),
-        ),
+        opts.map((raw, i) => {
+          const o = pick(raw);
+          const label = o.label ?? o.value ?? "";
+          return opt(i + 1, label, () => answer({ value: o.value ?? label }), o.description);
+        }),
       );
     } else if (evt.method === "editor") {
       const ta = el("textarea", { rows: "6" }, evt.prefill || "");
       field = el(
         "div",
         {},
-        ta,
+        el("div", { class: "dlg-input" }, ta),
         el(
-          "button",
-          {
-            class: "btn",
-            type: "button",
-            onclick: () => answer({ value: ta.value }),
-          },
-          "送る",
+          "div",
+          { class: "dlg-foot" },
+          el("button", { class: "btn", type: "button", onclick: () => answer({ value: ta.value }) }, "送る"),
         ),
       );
     } else {
@@ -991,16 +1014,12 @@ export async function loadDev(root, ctx) {
       });
       field = el(
         "div",
-        { class: "dlg-row" },
-        inp,
+        {},
         el(
-          "button",
-          {
-            class: "btn",
-            type: "button",
-            onclick: () => answer({ value: inp.value }),
-          },
-          "送る",
+          "div",
+          { class: "dlg-input" },
+          inp,
+          el("button", { class: "btn", type: "button", onclick: () => answer({ value: inp.value }) }, "送る"),
         ),
       );
     }
@@ -1008,22 +1027,30 @@ export async function loadDev(root, ctx) {
     dlgHost.replaceChildren(
       el(
         "div",
-        { class: "dlg glass" },
+        { class: "dlg glass wait" },
         el(
           "div",
           { class: "dlg-head" },
-          `${METHOD_LABEL[evt.method] || evt.method} — ${evt.title || ""}${dlgQueue.length > 1 ? `（他 ${dlgQueue.length - 1} 件待ち）` : ""}`,
+          el("span", { class: "badge" }, "応答待ち"),
+          el("span", {}, `${METHOD_LABEL[evt.method] || evt.method} — ${evt.title || ""}`),
+          el(
+            "span",
+            { style: "margin-left:auto" },
+            dlgQueue.length > 1 ? `ターン停止中（他 ${dlgQueue.length - 1} 件待ち）` : "ターン停止中",
+          ),
         ),
+        evt.title ? el("div", { class: "dlg-title" }, evt.title) : null,
         evt.message ? el("div", { class: "dlg-msg" }, evt.message) : null,
         field,
         el(
-          "button",
-          {
-            class: "btn ghost small",
-            type: "button",
-            onclick: () => answer({ cancelled: true }),
-          },
-          "キャンセル",
+          "div",
+          { class: "dlg-foot" },
+          el("span", { class: "dlg-note" }, "未応答のまま 120 秒で自動取消"),
+          el(
+            "button",
+            { class: "btn ghost small", type: "button", onclick: () => answer({ cancelled: true }) },
+            "キャンセル",
+          ),
         ),
       ),
     );
@@ -1081,7 +1108,7 @@ export async function loadDev(root, ctx) {
     if (!res.ok) {
       const box = el(
         "div",
-        { class: "msg err" },
+        { class: "msg sys sysmsg err" },
         res.status === 409 ? "前のターンがまだ終わっていない。" : res.error,
       );
       // 失敗ターンの再試行（#213 C）。送った文を入れ直すだけでは添付が消えるので、
@@ -1272,7 +1299,7 @@ export async function loadDev(root, ctx) {
         "ファイルツリーは S6 で繋ぐ（API 未実装）。",
       ),
       "dock-chat": chatPanel,
-      "dock-kanban": el("p", { class: "muted" }, "カンバンは S6 で繋ぐ。"),
+      "dock-kanban": kanbanPanel(),
       "dock-approvals": approvalsPanel(persona),
       "dock-group": groupPanel(),
       "dock-widget": el("div", { id: "widget-body" }),

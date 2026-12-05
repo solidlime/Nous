@@ -2,6 +2,7 @@
  * ペルソナの私的Wikiはサーバー側で混ざらない前提なので、ここでは共有分だけ出す。
  */
 import { el, ensurePersona, get, render } from "../lib/core.js";
+import { renderMarkdown } from "../lib/markdown.js";
 
 async function page(persona, slug) {
   return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
@@ -19,8 +20,8 @@ export async function loadWiki(root) {
   if (!res.ok) return render(root, el("p", { class: "err" }, `Wiki の取得に失敗した: ${res.error}`));
 
   const pages = res.data.pages || [];
-  const list = el("div", { class: "wiki-list" });
-  const body = el("div", { class: "wiki-body glass" });
+  const list = el("div", { class: "wiki-list", id: "wiki-list" });
+  const body = el("div", { class: "wiki-body" });
   const title = el("h3", {}, "ページを選ぶ");
   // 検索。モックの #wiki-search と同じく一覧だけ畳む。本文は触らないので選択は壊れない。
   const search = el("input", {
@@ -45,7 +46,8 @@ export async function loadWiki(root) {
       body.textContent = `取得に失敗した: ${one.error}`;
       return;
     }
-    body.textContent = one.data.content ?? one.data.body ?? JSON.stringify(one.data, null, 2);
+    // 本文は Markdown。renderMarkdown は innerHTML を使わないのでここが XSS の閉じ込め先。
+    body.replaceChildren(renderMarkdown(one.data.content ?? one.data.body ?? JSON.stringify(one.data, null, 2)));
     for (const b of list.querySelectorAll(".wiki-item")) b.classList.toggle("sel", b.dataset.slug === slug);
   };
 
@@ -59,10 +61,18 @@ export async function loadWiki(root) {
     );
   }
 
+  // モックと同じ 3 段: 検索カード → 2 カラム（左に一覧、右に本文）。
   render(
     root,
     el("h2", {}, "Wiki"),
-    pages.length ? search : false,
-    pages.length ? el("div", { class: "wiki-layout" }, list, el("div", {}, title, body)) : el("p", { class: "muted" }, "ページがまだ無い。"),
+    pages.length ? el("div", { class: "card wiki-searchbox" }, search) : false,
+    pages.length
+      ? el(
+          "div",
+          { class: "wiki-layout" },
+          el("div", { class: "card" }, el("h3", {}, "ページ一覧"), list),
+          el("div", { class: "card" }, title, body),
+        )
+      : el("p", { class: "muted" }, "ページがまだ無い。"),
   );
 }

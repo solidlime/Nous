@@ -205,6 +205,10 @@ export function pendingRow({ id = "", role = "", to = "", many = false, patterns
   );
 }
 
+/** 状態 → .badge の修飾子。next.css の .badge が持つ語彙は .y .g .r .p .gray
+ *  だけなので、知らない状態は gray に落とす（色を発明すると凡例と食い違う）。 */
+const STATUS_BADGE = { pending: "y", acked: "g", expired: "r", failed: "r" };
+
 /** 発言1件。rows は inbox の行でも、画面で作った行でも同じ形で渡せる。
  *
  * ``{ from, to, text, kind, status, at }``:
@@ -237,7 +241,7 @@ function groupRow({
   const meta = el("div", { class: "grp-meta" });
   if (kindLabel) meta.append(el("span", { class: "grp-kind" }, kindLabel));
   if (statusLabel) {
-    meta.append(el("span", { class: `grp-status ${status || ""}` }, statusLabel));
+    meta.append(el("span", { class: `badge ${STATUS_BADGE[status] || "gray"} grp-status ${status}` }, statusLabel));
   }
   const time = clock(at);
   if (time) meta.append(el("time", { class: "grp-time", datetime: isoOf(at) }, time));

@@ -55,15 +55,7 @@ export async function loadEquipment(root) {
     const items = itemsRes.data.items || [];
     const equipment = v2Res.ok ? v2Res.data.equipment || {} : {};
 
-    const addForm = el(
-      "div",
-      { class: "additem" },
-      el("input", { placeholder: "名前", "data-add": "item_name" }),
-      el("input", { placeholder: "分類（任意）", "data-add": "category" }),
-      el("input", { placeholder: "説明", "data-add": "description" }),
-      el("input", { placeholder: "見た目", "data-add": "visual_desc" }),
-      el("input", { type: "number", value: "1", min: "1", "data-add": "quantity" }),
-    );
+    const addForm = el("div", {}, ADD_FIELDS.map(addField));
     const addBtn = el("button", { class: "btn small", type: "button" }, "追加");
     addBtn.addEventListener("click", async () => {
       const payload = {};
@@ -85,32 +77,25 @@ export async function loadEquipment(root) {
 
     body.replaceChildren(
       el("h2", {}, `装備 — ${persona}`),
-      el("section", { class: "glass" }, el("h3", {}, "追加"), addForm, addBtn),
-      el("section", { class: "glass" }, el("h3", {}, "装備中"), slotList(equipment, paint)),
+      el("section", { class: "card" }, el("h3", {}, "追加"), addForm, el("div", { class: "actions" }, addBtn)),
+      el("section", { class: "card" }, el("h3", {}, "装備中"), slotList(equipment, paint)),
       el(
         "section",
-        { class: "glass" },
+        { class: "card" },
         el("h3", {}, `所持品 ${items.length} 件`),
         items.length
-          ? el(
-              "div",
-              { class: "rows" },
-              sortItems(items, equipment).map((it) => itemRow(it, equipment, paint)),
-            )
+          ? itemTable(sortItems(items, equipment), equipment, paint)
           : el("p", { class: "muted" }, "まだ何も持っていない。"),
       ),
     );
   };
 
+  const flashBox = el("p", { class: "err" });
   const flash = (text) => {
-    const box = body.querySelector(".flash");
-    if (box) {
-      box.textContent = text;
-      box.className = "flash err";
-    }
+    flashBox.textContent = text;
   };
 
-  render(root, el("div", { class: "flash muted" }), body);
+  render(root, flashBox, body);
   await paint();
 }
 
@@ -140,6 +125,34 @@ function slotList(equipment, repaint) {
     ),
   );
   return rows.length ? el("div", {}, rows) : el("p", { class: "muted" }, "何も装備していない。");
+}
+
+const ADD_FIELDS = [
+  ["item_name", "名前", { placeholder: "名前" }],
+  ["category", "分類（任意）", { placeholder: "分類（任意）" }],
+  ["description", "説明", { placeholder: "説明" }],
+  ["visual_desc", "見た目", { placeholder: "見た目" }],
+  ["quantity", "数量", { type: "number", value: "1", min: "1" }],
+];
+
+function addField([name, label, attrs]) {
+  return el(
+    "div",
+    { class: "frow" },
+    el("label", {}, label),
+    el("div", { class: "ctl" }, el("input", { ...attrs, "data-add": name })),
+  );
+}
+
+/** 所持品の表。見出しセルは muted（モックの表と同じ扱い）。 */
+function itemTable(items, equipment, repaint) {
+  const th = (label) => el("th", { class: "muted" }, label);
+  return el(
+    "table",
+    {},
+    el("thead", {}, el("tr", {}, th("名前"), th("分類"), th("在庫"), th("説明"), th("操作"))),
+    el("tbody", {}, items.map((it) => itemRow(it, equipment, repaint))),
+  );
 }
 
 function itemRow(item, equipment, repaint) {
@@ -180,19 +193,17 @@ function itemRow(item, equipment, repaint) {
   }
 
   return el(
-    "div",
-    { class: "row", "data-item": name },
+    "tr",
+    { "data-item": name },
     el(
-      "div",
-      { class: "grow" },
+      "td",
+      {},
       el("strong", {}, name),
       slot ? el("span", { class: "badge g" }, slot) : null,
-      item.category ? el("span", { class: "badge" }, item.category) : null,
-      el("span", { class: "muted" }, stockLabel(item)),
-      item.description ? el("div", { class: "muted" }, item.description) : null,
     ),
-    equipBtn,
-    editBtn,
-    delBtn,
+    el("td", {}, item.category ? el("span", { class: "badge" }, item.category) : ""),
+    el("td", { class: "muted" }, stockLabel(item)),
+    el("td", { class: "muted" }, item.description || ""),
+    el("td", {}, el("div", { class: "actions" }, equipBtn, editBtn, delBtn)),
   );
 }

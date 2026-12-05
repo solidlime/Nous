@@ -30,6 +30,19 @@ function typeSearch(root, q) {
   return [...root.querySelectorAll(".wiki-item")].filter((b) => b.style.display !== "none");
 }
 
+/** 本文の Markdown を見るため、1ページだけ返す stub。 */
+function stubOnePage(content) {
+  return vi.fn(async (url) => {
+    const u = String(url);
+    const body = u.includes("/api/personas")
+      ? { personas: ["herta"] }
+      : u.includes("/api/wiki/herta/ops")
+        ? { content }
+        : { pages: [{ slug: "ops", title: "運用規約" }] };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -63,5 +76,26 @@ describe("loadWiki の検索", () => {
     expect(root.querySelector('[data-slug="ops"]').style.display).toBe("none");
     expect(root.querySelector('[data-slug="ops"]').classList.contains("sel")).toBe(true);
     expect(root.querySelector(".wiki-body").textContent).toContain("運用の本文");
+  });
+});
+
+describe("loadWiki の表示", () => {
+  it("本文は Markdown として組む（生テキストを流し込まない）", async () => {
+    vi.stubGlobal("fetch", stubOnePage("## 見出し\n\n本文です"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-body .md-h").textContent).toBe("見出し");
+  });
+
+  it("モックの2カラム: 一覧は左カード、本文は右カード", async () => {
+    vi.stubGlobal("fetch", stubOnePage("本文"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    const [left, right] = root.querySelectorAll(".wiki-layout > .card");
+    expect(left.querySelector("#wiki-list .wiki-item")).not.toBeNull();
+    expect(right.querySelector("h3")).not.toBeNull();
+    expect(right.querySelector(".wiki-body")).not.toBeNull();
   });
 });

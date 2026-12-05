@@ -219,3 +219,32 @@ describe("待ちの主体", () => {
     expect(row.querySelector(".grp-pending-text").textContent).toBe("doll-003 が考えている…");
   });
 });
+
+
+/* 状態はモックの語彙（.badge + 修飾 .y .g .r .p .gray）で出す。next.css の
+   .grp-status はそのまま残す（線種や余白の上書きは .grp-status 側が持つ）。 */
+describe("状態バッジの語彙", () => {
+  const badgeOf = (status) =>
+    fromInbox({ ...ROWS[0], status }, { statusLabels: { pending: "未処理", failed: "失敗", acked: "受領" } })
+      .querySelector(".grp-status");
+
+  it("pending は .badge.y、acked は .badge.g、failed は .badge.r", () => {
+    expect(badgeOf("pending").classList.contains("badge")).toBe(true);
+    expect(badgeOf("pending").classList.contains("y")).toBe(true);
+    expect(badgeOf("acked").classList.contains("g")).toBe(true);
+    expect(badgeOf("failed").classList.contains("r")).toBe(true);
+  });
+
+  it("知らない状態は .badge.gray（色を発明しない）", () => {
+    const b = fromInbox({ ...ROWS[0], status: "read" }, { statusLabels: { read: "既読" } }).querySelector(".grp-status");
+    expect(b.classList.contains("badge")).toBe(true);
+    expect(b.classList.contains("gray")).toBe(true);
+  });
+
+  it("修飾子は .y .g .r .p .gray のどれか1つだけ", () => {
+    for (const s of ["pending", "acked", "failed", "expired"]) {
+      const mods = [...badgeOf(s).classList].filter((c) => ["y", "g", "r", "p", "gray"].includes(c));
+      expect(mods.length).toBe(1);
+    }
+  });
+});

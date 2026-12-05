@@ -1,7 +1,10 @@
 /* エージェントタブ。ペルソナ一覧 + 各自の最新状態。
  * 状態の正本は /api/v2/overview（既存 API）。ここでは表示だけ。
+ * 器はモック prototype/webui-mock/index.html:402-468
+ * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
 import { del, el, get, post, refresh, render, skeleton, state } from "../lib/core.js";
+import { displayName, faceFor } from "../lib/chatmsg.js";
 
 const EMOTION_LABEL = {
   neutral: "平静",
@@ -23,6 +26,15 @@ function kv(rows) {
   );
 }
 
+// 種別のバッジ（モック 412-413 / 419-420 と同じ3種）。
+// サーバーに種別の概念は無いので、id が読める分だけ付ける。知らない id には付けない。
+function kindBadge(id) {
+  if (id === "herta") return el("span", { class: "badge" }, "本体");
+  if (id === "ruan-mei") return el("span", { class: "badge p" }, "アドバイザー");
+  if (/^doll/i.test(id)) return el("span", { class: "badge gray" }, "人形");
+  return null;
+}
+
 function agentCard(id, ov, agent = {}) {
   const role = agent.role || "";
   const c = ov?.context || {};
@@ -31,15 +43,20 @@ function agentCard(id, ov, agent = {}) {
   const intensity = typeof c.emotion_intensity === "number" ? c.emotion_intensity.toFixed(2) : "—";
   return el(
     "article",
-    { class: "card agent", "data-agent": id },
+    { class: "card", "data-agent": id },
     el(
       "header",
       { class: "agent-head" },
-      el("span", { class: "avatar", "aria-hidden": "true" }, id.slice(0, 1).toUpperCase()),
+      el("img", {
+        class: "avatar-img",
+        src: `/static-next/assets/char-${faceFor(id)}.webp`,
+        alt: id,
+        loading: "lazy",
+      }),
       el(
         "div",
         {},
-        el("div", { class: "agent-name" }, id),
+        el("div", { class: "agent-name" }, displayName(id, role), " ", kindBadge(id)),
         // 表示は「{名前} - {ロール}」（計画書8章）。正本は agent.yaml。
         el("div", { class: "agent-role muted" }, role ? `${id} - ${role}` : id),
       ),
@@ -55,16 +72,15 @@ function agentCard(id, ov, agent = {}) {
       "div",
       { class: "actions" },
       el("button", { class: "btn", type: "button", onclick: () => openDev(id) }, "チャット"),
-      el("button", { class: "btn ghost", type: "button", onclick: () => openWiki(id) }, "Wiki"),
-      el("button", { class: "btn ghost", type: "button", "data-modal": "mem", "data-agent": id, onclick: () => openModal("mem", id) }, "相談"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "mem", "data-agent": id, onclick: () => openModal("mem", id) }, "記憶"),
       el("button", { class: "btn ghost", type: "button", "data-modal": "state", "data-agent": id, onclick: () => openModal("state", id) }, "状態"),
-      el("button", { class: "btn ghost", type: "button", "data-modal": "diary", "data-agent": id, onclick: () => openModal("diary", id) }, "日誌"),
+      el("button", { class: "btn ghost", type: "button", "data-modal": "diary", "data-agent": id, onclick: () => openModal("diary", id) }, "日記"),
       el("button", { class: "btn ghost", type: "button", "data-modal": "settings", "data-agent": id, onclick: () => openModal("settings", id) }, "設定"),
       // 削除は誤操作の代償が大きいので、色を変えて右端へ分ける。
       agent?.onDelete
         ? el(
             "button",
-            { class: "btn ghost small danger", type: "button", onclick: agent.onDelete },
+            { class: "btn danger", type: "button", onclick: agent.onDelete },
             "削除",
           )
         : null,
@@ -77,13 +93,48 @@ function openDev(id) {
   if (location.hash === "#dev") refresh();
   else location.hash = "#dev";
 }
-function openWiki(id) {
-  state.persona = id;
-  if (location.hash === "#wiki") refresh();
-  else location.hash = "#wiki";
+
+/* ---- 直近イベント（モック 404-409 の .card + .sysmsg）。
+ * 口は既存の /api/inbox/timeline（timeline タブと同じもの）。新しい口は叩かない。
+ * 取れない・空のときはこのカード自体を出さない。 ---- */
+function eventText(raw) {
+  if (!raw) return "";
+  try {
+    const d = JSON.parse(raw);
+    if (typeof d === "object" && d !== null)
+      return String(d.message ?? d.question ?? d.text ?? d.summary ?? "");
+    return String(d);
+  } catch {
+    return String(raw);
+  }
 }
 
-/* ---- カードのモーダル (相談/状態/日誌/設定)。モックの openModal と同じ4種。
+function eventLine(r) {
+  const t = String(r.created_at || "");
+  const hhmm = (/T(\d\d:\d\d)/.exec(t) || [])[1] || t.slice(0, 16);
+  const body = eventText(r.body_json);
+  return el(
+    "div",
+    { class: "sysmsg" },
+    `${hhmm} ${r.sender_id || ""} → ${r.recipient_id || ""} ${r.kind || ""}${body ? `「${body}」` : ""}`.trim(),
+  );
+}
+
+function eventsCard(threads) {
+  const rows = [];
+  for (const t of threads || []) {
+    if (!Array.isArray(t)) continue;
+    for (const r of t) {
+      rows.push(r);
+      if (rows.length >= 3) break;
+    }
+    if (rows.length >= 3) break;
+  }
+  if (!rows.length) return null;
+  return el("section", { class: "card" }, el("h3", {}, "直近イベント"), ...rows.map(eventLine));
+}
+
+/* ---- カードのモーダル (記憶/状態/日記/設定)。モックの openModal と同じ4種。
  * データはこの画面が既に取ったものだけ (overview + personas)。新しい口は叩かない。
  * 日誌だけは既存の /api/v2/recent を開いた瞬間に読む (一覧では取らない)。 ---- */
 const MODAL_TITLES = { mem: "記憶", state: "状態", diary: "日記", settings: "設定" };
@@ -128,7 +179,7 @@ export async function openModal(kind, agentKey) {
   return back;
 }
 
-// 相談 (記憶)。overview の stats / wiki だけ出す (persona_dashboard_v2.py:72-80)。
+// 記憶。overview の stats / wiki だけ出す (persona_dashboard_v2.py:72-80)。
 function memBody(ov) {
   const stats = ov?.stats || {};
   const wiki = ov?.wiki || {};
@@ -236,20 +287,18 @@ function meter(value, label) {
   );
 }
 
-/** 相手ごとの関係（12.5.7）。読み取りだけ — 書くのはターン中の抽出。 */
-function relationCard(id, data) {
+/* 関係と使用量は .grid.two の2枚に畳む（モックにこの節は無いので器だけ寄せる）。
+ * カードの器は loadAgents が持つ。ここは中身の列だけ返す。 */
+function relationContent(id, data) {
+  const head = el("div", { class: "agent-name" }, id);
   if (!data?.relationships?.length) {
-    return el(
-      "article",
-      { class: "card relation", "data-relation": id },
-      el("header", { class: "agent-name" }, id),
+    return [
+      head,
       el("p", { class: "muted" }, "関係の記録はまだ無い。会話の中で関係が動くと、そのターンに書かれる。"),
-    );
+    ];
   }
-  return el(
-    "article",
-    { class: "card relation", "data-relation": id },
-    el("header", { class: "agent-name" }, id),
+  return [
+    head,
     el(
       "div",
       { class: "relation-rows" },
@@ -269,13 +318,14 @@ function relationCard(id, data) {
         ),
       ),
     ),
-  );
+  ];
 }
 
 /** 使用量の計測（5群の残り）。プロセス内の値と永続値が混ざるので、
- *  応答の `scopes` を見て「この数字は何の範囲か」を添える。 */
-function metricsCard(id, data) {
-  if (!data) return el("article", { class: "card", "data-metrics": id }, el("header", { class: "agent-name" }, id), el("p", { class: "muted" }, "計測を取れなかった。"));
+ *  応答の scopes を見て「この数字は何の範囲か」を添える。 */
+function metricsContent(id, data) {
+  const head = el("div", { class: "agent-name" }, id);
+  if (!data) return [head, el("p", { class: "muted" }, "計測を取れなかった。")];
   const search = data.search || {};
   const tools = data.tools || {};
   const wiki = data.wiki || {};
@@ -286,10 +336,8 @@ function metricsCard(id, data) {
     ["ツール", Number(tools.count ?? tools.total ?? 0), scope.tools],
     ["Wiki 編纂", wikiTotal, scope.wiki],
   ];
-  return el(
-    "article",
-    { class: "card", "data-metrics": id },
-    el("header", { class: "agent-name" }, id),
+  return [
+    head,
     el(
       "dl",
       { class: "kv" },
@@ -298,15 +346,15 @@ function metricsCard(id, data) {
         el("dd", {}, `${v}${sc ? ` (${sc})` : ""}`),
       ]),
     ),
-  );
+  ];
 }
 
 /** ペルソナの追加・削除。名前の検証（英数・-・_）はサーバーの役目なので
  *  ここで先回りしない。失敗の文言はサーバーの error.message をそのまま出す。 */
 function personaAdmin(reload) {
-  const name = el("input", { placeholder: "新しいペルソナ名（英数・-・_）" });
-  const add = el("button", { class: "btn small", type: "button" }, "作成");
-  const msg = el("span", { class: "muted" }, "");
+  const name = el("input", { type: "text", placeholder: "新しいペルソナ名（英数・-・_）" });
+  const add = el("button", { class: "btn", type: "button" }, "作成");
+  const msg = el("p", { class: "muted" }, "");
 
   add.addEventListener("click", async () => {
     const v = name.value.trim();
@@ -327,9 +375,10 @@ function personaAdmin(reload) {
 
   return el(
     "section",
-    { class: "glass tight" },
+    { class: "card" },
     el("h3", {}, "ペルソナを追加"),
-    el("div", { class: "row" }, name, add, msg),
+    el("div", { class: "chat-input" }, name, add),
+    msg,
   );
 }
 
@@ -378,6 +427,9 @@ export async function loadAgents(root) {
   // 計測は1人ずつ取る（一括の口が無い）。検索とツールはプロセス内の値なので
   // 再起動で 0 に戻る。そのことを画面に書くために scopes を一緒に返させている。
   const metrics = await Promise.all(ids.map((id) => get(`/api/metrics/${encodeURIComponent(id)}`)));
+  // 直近イベントは timeline タブと同じ口。取れない・空なら出さない（新しい口は叩かない）。
+  const tl = await get("/api/inbox/timeline");
+  const threads = tl.ok && Array.isArray(tl.data.threads) ? tl.data.threads : [];
   // モーダル用に残す (開くたびに取り直さない)。overview は persona 単位の正本。
   overviewById.clear();
   metaById.clear();
@@ -388,10 +440,10 @@ export async function loadAgents(root) {
   render(
     root,
     el("h2", {}, "エージェント"),
-    personaAdmin(() => loadAgents(root)),
+    eventsCard(threads),
     el(
       "div",
-      { class: "cards" },
+      { class: "grid agents" },
       ids.map((id, i) =>
         agentCard(
           id,
@@ -404,27 +456,32 @@ export async function loadAgents(root) {
         ),
       ),
     ),
-    el("h2", {}, "関係"),
-    el(
-      "p",
-      { class: "muted" },
-      "相手ごとの信頼と親密。ターン中に抽出された値で、画面からは編集しない。",
-    ),
+    personaAdmin(() => loadAgents(root)),
     el(
       "div",
-      { class: "cards tight" },
-      ids.map((id, i) => relationCard(id, relations[i].ok ? relations[i].data : null)),
-    ),
-    el("h2", {}, "使用量"),
-    el(
-      "p",
-      { class: "muted" },
-      "検索とツールはプロセス内の値（再起動で 0 に戻る）。Wiki は DB に残る。",
-    ),
-    el(
-      "div",
-      { class: "cards tight" },
-      ids.map((id, i) => metricsCard(id, metrics[i].ok ? metrics[i].data : null)),
+      { class: "grid two" },
+      el(
+        "section",
+        { class: "card" },
+        el("h3", {}, "関係"),
+        el(
+          "p",
+          { class: "muted" },
+          "相手ごとの信頼と親密。ターン中に抽出された値で、画面からは編集しない。",
+        ),
+        ...ids.flatMap((id, i) => relationContent(id, relations[i].ok ? relations[i].data : null)),
+      ),
+      el(
+        "section",
+        { class: "card" },
+        el("h3", {}, "使用量"),
+        el(
+          "p",
+          { class: "muted" },
+          "検索とツールはプロセス内の値（再起動で 0 に戻る）。Wiki は DB に残る。",
+        ),
+        ...ids.flatMap((id, i) => metricsContent(id, metrics[i].ok ? metrics[i].data : null)),
+      ),
     ),
   );
 }

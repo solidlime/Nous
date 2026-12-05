@@ -142,3 +142,34 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 
 未着手のまま残る決定: VRM か静止画か（4）、kanban の正本をどちらに置くか（5）、
 metrics/プロジェクト文脈を常設タブにするかドックにするか（6、常設タブは増やさない方針だけ決めた）。
+
+---
+
+## 8. デザイン基準の一本化（カード #233 / 2026-12-05）
+
+`prototype/webui-mock/index.html` の `<style>` を `next.css` の末尾に**逐語で移植**し、以後の正本を
+モックに置いた（`next.css` 内のバナー「モック正本: …」で区切ってある）。
+
+- トークンはモックの `:root`（`--bg-*` `--text-*` `--accent-*` `--glass-*` `--radius-*`）。
+  旧アプリの `--fg` / `--ok` / `--accent` は互換エイリアスとして残している。
+- 部品の語彙: `.card`（面と `h3` 見出し）/ `.grid.agents`（カードの並び）/ `.frow`（ラベル+制御）/
+  `.setnav`+`.setbody`+`.setpane`（設定・記憶の縦タブ）/ `.badge`（`.y .g .r .p .gray` のみ）/
+  `.btn`（`.ghost` `.g` `.danger` `.small`）/ `.actions`（押せるものの列）/ `.kv`（キーと値）/
+  `.chat-input`+`.composer`（入力）/ `.md-*`（Markdown）。
+- モックに無いタブ（記憶・装備・メディア・タイムライン）も同じ語彙で組んだ。固有の器
+  （`.housing-layout` `.hnow` `.wiki-layout` `.settings-shell` `.skillrow` `.avatar-box`）は
+  `next.css` 側に規則を持つ。
+
+**アプリ固有でモックと違う点（意図的）**
+
+| 箇所 | モック | 実装 | 理由 |
+|---|---|---|---|
+| 設定の保存 | `.setbar` で一括 | 1フィールド単位の `保存` | 一括保存は触っていない項目まで巻き戻す（`tabs/config.js` 冒頭の事故） |
+| ペインの表示 | `.panel.active` | `hidden` 属性 | `app.js` のタブ切替が `hidden`。`.panel:not([hidden])` を `next.css` で受ける |
+| 狭い器 | 2カラム前提 | `.dbody` / `.approval` 内は1カラム | ドック右列 340px に `.frow`（180px+1fr）を置くと値が1文字幅に潰れる |
+| 住居 | 談話ログと予算 `dl` | 出さない | ログの口がサーバーに無い。でっち上げない |
+| メディア | 表情モーダル | 出さない | 表情アセットが存在しない（項目4） |
+
+**検証**: `npx vitest run nous/api/http/static-next` = 22 files / 543 tests pass。
+実ブラウザ（`/next` + `scripts/ui_stub_server.py` のフィクスチャ）で9タブを撮って、空状態・
+横スクロール・白飛びが無いことを確認した。`scripts/parity_dashboard.py` は PASS。

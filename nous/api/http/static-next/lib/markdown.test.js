@@ -43,6 +43,11 @@ describe("renderInline", () => {
     expect(a.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
+  it("リンクは md-a（next.css の .md-a が色を持つ）", () => {
+    const span = renderInline("[e](https://x.y/)");
+    expect(span.querySelector("a.md-a")).not.toBeNull();
+  });
+
   it("javascript: リンクはリンクにせず文字だけ残す", () => {
     const span = renderInline("[押す](javascript:alert(1))");
     expect(span.querySelector("a")).toBeNull();

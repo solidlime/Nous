@@ -70,3 +70,75 @@ describe("mountDock 実マウント後の setWidget", () => {
     expect(root.querySelector("#widget-body").textContent).toBe("残 62%");
   });
 });
+
+describe("ドックの中身（モック 470–660行の構造）", () => {
+  const mount = async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return root;
+  };
+
+  it("カンバンは3列の骨組みだけ。カードは出さない（API が無い）", async () => {
+    const root = await mount();
+    const k = root.querySelector("#dock-kanban .kanban");
+    expect(k).not.toBeNull();
+    expect([...k.querySelectorAll(".kcol h3")].map((h) => h.textContent)).toEqual([
+      "TODO",
+      "DOING",
+      "DONE",
+    ]);
+    expect(k.querySelector(".kcard")).toBeNull();
+    expect(root.querySelector("#dock-kanban .muted")).not.toBeNull();
+  });
+
+  it("会話の絞り込みは .card の中の .chat-input に載る（UA 既定の箱を出さない）", async () => {
+    const root = await mount();
+    const box = root.querySelector("#dock-sessions .card");
+    expect(box).not.toBeNull();
+    const row = box.querySelector(".chat-input");
+    expect(row).not.toBeNull();
+    const find = row.querySelector("input.sess-find");
+    expect(find).not.toBeNull();
+    expect(find.getAttribute("type")).toBe("text");
+  });
+
+  it("承認1件は .card.approval の3列（kv / hash / 操作）", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u === "/api/personas") return json({ personas: [{ id: "herta", role: "owner" }] });
+        if (u.endsWith("/sessions")) return json({ sessions: [] });
+        if (u.includes("/sessions/")) return json({ messages: [] });
+        if (u === "/api/inbox/timeline") return json({ threads: [] });
+        if (u === "/api/dev/approvals")
+          return json({
+            approvals: [
+              {
+                approval_id: "ap1",
+                project: "nous",
+                summary: "job j-207 — 低残高警告の修正",
+                status: "pending",
+                base_commit: "5b51e95aaaaaaaa",
+                diff_hash: "906e8dbbbbbbbb",
+              },
+            ],
+          });
+        return json({});
+      }),
+    );
+    const root = await mount();
+    const card = root.querySelector("#dock-approvals .card.approval");
+    expect(card).not.toBeNull();
+    expect(card.querySelector(".grid.three")).not.toBeNull();
+    expect(card.querySelector("dl.kv dd").textContent).toBe("nous");
+    expect(card.querySelector('input[type="text"]').value).toBe("906e8dbbbbbbbb");
+    const btns = [...card.querySelectorAll(".actions button")];
+    expect(btns.map((b) => b.className)).toEqual([
+      "btn",
+      "btn ghost",
+      "btn ghost",
+    ]);
+  });
+});

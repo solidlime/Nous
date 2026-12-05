@@ -1,3 +1,4 @@
+// @vitest-environment node — node:fs で next.css を読むので jsdom では collect 段階で落ちる
 /* モックの CSS が static-next に移ったかを見る回帰網。
  * 画面の見た目はモックが正本（改訂22）。クラス名が消えると操作要件も消える。
  * モックの静的 HTML は持ってこない（データ層を本物に差し替えるため）ので、

@@ -72,7 +72,7 @@ function inlineInto(parent, src) {
       if (href) {
         // target=_blank は rel 無しだと reverse tabnabbing になる。両方付ける。
         parent.append(
-          el("a", { href, target: "_blank", rel: "noopener noreferrer" }, label || href),
+          el("a", { class: "md-a", href, target: "_blank", rel: "noopener noreferrer" }, label || href),
         );
       } else {
         // 通せない URL はリンクにせず、書かれたとおり出す（黙って消さない）。

@@ -58,7 +58,7 @@ function badge(text, cls = "") {
 
 function memoryCard(m, onChanged) {
   const key = String(m?.key ?? "");
-  const body = el("p", {}, memoryTitle(m));
+  const body = el("h3", {}, memoryTitle(m));
   const meta = el(
     "div",
     { class: "muted" },
@@ -188,11 +188,13 @@ async function viewMemories(root, persona) {
     root,
     el("h2", {}, "記憶"),
     el(
-      "div",
-      { class: "glass" },
+      "section",
+      { class: "card" },
       el("h3", {}, "新しく覚えさせる"),
-      content,
-      el("div", { class: "actions" }, importance, tags, add),
+      el("div", { class: "frow" }, el("label", {}, "本文"), el("div", { class: "ctl" }, content)),
+      el("div", { class: "frow" }, el("label", {}, "重要度"), el("div", { class: "ctl" }, importance)),
+      el("div", { class: "frow" }, el("label", {}, "タグ"), el("div", { class: "ctl" }, tags)),
+      el("div", { class: "actions" }, add),
     ),
     note,
     list,
@@ -245,7 +247,18 @@ async function viewSearch(root, persona) {
     if (e.key === "Enter") run();
   });
 
-  render(root, el("h2", {}, "探索"), el("div", { class: "actions" }, q, mode, go), note, list);
+  render(
+    root,
+    el("h2", {}, "探索"),
+    el(
+      "div",
+      { class: "frow" },
+      el("label", {}, "検索語"),
+      el("div", { class: "ctl" }, q, mode, go),
+    ),
+    note,
+    list,
+  );
 }
 
 async function viewObservations(root, persona) {
@@ -501,23 +514,20 @@ async function viewProject(root, persona) {
     const section = (title, items) =>
       el(
         "section",
-        { class: "glass" },
+        { class: "card" },
         el("h3", {}, title),
         items.length
           ? el("ul", {}, items.map((it) => el("li", {}, String(it.content ?? it.title ?? it).slice(0, 200))))
           : el("p", { class: "muted" }, "無し。"),
       );
+    const countsRows = [
+      ["記憶", counts.memories],
+      ["決定", counts.decisions],
+      ["未解決の問い", counts.open_questions],
+      ["Wiki", counts.wiki],
+    ].flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v ?? 0))]);
     box.replaceChildren(
-      el(
-        "div",
-        { class: "cards tight" },
-        [
-          ["記憶", counts.memories],
-          ["決定", counts.decisions],
-          ["未解決の問い", counts.open_questions],
-          ["Wiki", counts.wiki],
-        ].map(([k, v]) => el("div", { class: "card" }, el("strong", {}, String(v ?? 0)), el("p", { class: "muted" }, k))),
-      ),
+      el("section", { class: "card" }, el("dl", { class: "kv" }, countsRows)),
       section("決定事項", d.decisions || []),
       section("未解決の問い", d.open_questions || []),
       section("Wiki", (d.wiki || []).map((w) => w.title ?? w)),
@@ -530,7 +540,13 @@ async function viewProject(root, persona) {
     if (e.key === "Enter") run();
   });
 
-  render(root, el("h2", {}, "文脈"), el("div", { class: "actions" }, slug, go), note, box);
+  render(
+    root,
+    el("h2", {}, "文脈"),
+    el("div", { class: "frow" }, el("label", {}, "プロジェクト名"), el("div", { class: "ctl" }, slug, go)),
+    note,
+    box,
+  );
 }
 
 const VIEWS = [
@@ -562,6 +578,6 @@ export async function loadMemory(root, ctx) {
       el("button", { type: "button", role: "tab", "data-view": v.id, onclick: () => show(v.id) }, v.label),
     );
   }
-  render(root, el("div", { class: "glass" }, nav), body);
+  render(root, el("div", { class: "card" }, nav), body);
   show(VIEWS[0].id);
 }

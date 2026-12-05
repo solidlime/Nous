@@ -4,9 +4,27 @@
  * ドラッグが定数そのものを書き換え、「初期配置に戻す」がドラッグ後の値を復元する。
  * テストが緑でも画面は壊れていた型なので、ここで参照の独立性を直接見る。
  */
-import { defaultAreas, loadAreas } from "./housing.js";
+import { state } from "../lib/core.js";
+import { defaultAreas, loadAreas, loadHousing } from "./housing.js";
 
-beforeEach(() => localStorage.clear());
+function stubFetch() {
+  return vi.fn(async (url) => {
+    const u = String(url);
+    const body = u.includes("/api/personas")
+      ? { personas: ["herta", "doll-011"] }
+      : u.includes("/overview/herta")
+        ? { context: { environment: "ラウンジで休んでいる" }, stats: { fatigue: 0.2, warmth: 0.6, place_since: "2026-01-01T00:00:00" } }
+        : { context: { environment: "知らない場所" }, stats: {} };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  state.persona = null;
+  state.personas = [];
+  vi.unstubAllGlobals();
+});
 
 test("初期配置は呼ぶたびに別の配列を返す（定数を共有しない）", () => {
   const a = defaultAreas();
@@ -46,4 +64,28 @@ test("壊れた JSON でも初期配置に落ちる（画面を空にしない�
 test("空配列は「保存なし」として初期配置を返す", () => {
   localStorage.setItem("nous.housing.areas", "[]");
   expect(loadAreas()).toEqual(defaultAreas());
+});
+
+test("モックの2カラム: 左に背景＋いま起きてること、右に状態の表", async () => {
+  vi.stubGlobal("fetch", stubFetch());
+  const root = document.createElement("div");
+  await loadHousing(root);
+
+  const layout = root.querySelector(".housing-layout");
+  expect(layout.querySelector(".residence-bg")).not.toBeNull();
+  expect(root.querySelector(".area")).not.toBeNull();
+  expect(root.querySelector(".card .hnow").textContent).toContain("ラウンジ");
+
+  const right = layout.querySelectorAll(":scope > .card, :scope > div > .card");
+  expect(right.length).toBeGreaterThan(0);
+  expect(layout.textContent).toContain("herta");
+});
+
+test("エリアに居ないペルソナは「いま起きてること」に残す（消さない）", async () => {
+  vi.stubGlobal("fetch", stubFetch());
+  const root = document.createElement("div");
+  await loadHousing(root);
+  const hnow = root.querySelector(".hnow").textContent;
+  expect(hnow).toContain("ラウンジ");
+  expect(hnow).toContain("知らない場所");
 });

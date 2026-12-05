@@ -24,11 +24,13 @@ const STATUS_LABEL = {
   failed: "失敗",
 };
 
+// .badge の修飾子は .y .g .r .p .gray だけ（next.css）。"off" / "err" は
+// バッジの語彙に無いので色が付かなかった。未処理は黄、処理済みは緑（group.js の STATUS_BADGE と揃える）。
 const STATUS_CLASS = {
-  pending: "g",
-  acked: "gray",
-  expired: "off",
-  failed: "err",
+  pending: "y",
+  acked: "g",
+  expired: "gray",
+  failed: "r",
 };
 
 function shortTime(iso) {
@@ -103,11 +105,11 @@ function threadCard(rows) {
   const alive = rows.filter((r) => r.status === "pending").length;
   const card = el(
     "section",
-    { class: "tl-thread glass", "data-correlation-id": head.correlation_id || "" },
+    { class: "card tl-thread", "data-correlation-id": head.correlation_id || "" },
     el(
-      "header",
+      "div",
       { class: "tl-thread-head" },
-      el("strong", {}, `${rows.length} 件`),
+      el("h3", {}, `${rows.length} 件`),
       el("span", { class: "muted" }, shortTime(head.created_at)),
       alive ? el("span", { class: "badge g" }, `未処理 ${alive}`) : null,
       el("span", { class: "tl-cid muted", title: head.correlation_id }, String(head.correlation_id || "").slice(0, 8)),

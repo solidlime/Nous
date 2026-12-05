@@ -1,5 +1,6 @@
-/* エージェントのカードとモーダル (相談/状態/日誌/設定)。
- * モックの openModal と同じ4種。データはこの画面が既に取った overview のみ。
+/* エージェントのカードとモーダル (記憶/状態/日記/設定)。
+ * モック prototype/webui-mock/index.html:416 と同じ4種＋チャット。データは
+ * この画面が既に取った overview のみ。
  * `api()` は `res.text()` を読むので、`json()` ではなく `text()` を返す。 */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,7 +26,22 @@ const recent = {
   recent: [{ key: "e-1", content: "diff を承認キューに積んだ", created_at: "11-28" }],
 };
 
-/** personas / overview / recent / relationships / metrics を捌く最小の fetch。 */
+const timeline = {
+  threads: [
+    [
+      {
+        message_id: "m-1",
+        sender_id: "herta",
+        recipient_id: "doll-011",
+        kind: "report",
+        body_json: JSON.stringify({ message: "diff を承認キューに積んだ" }),
+        created_at: "2026-12-05T22:31:00",
+      },
+    ],
+  ],
+};
+
+/** personas / overview / recent / timeline / relationships / metrics を捌く最小の fetch。 */
 function stubFetch() {
   return vi.fn(async (url) => {
     const u = String(url);
@@ -33,6 +49,7 @@ function stubFetch() {
     if (u.includes("/api/personas")) body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "opus" } };
     else if (u.includes("/api/v2/overview/")) body = overview;
     else if (u.includes("/api/v2/recent/")) body = recent;
+    else if (u.includes("/api/inbox/timeline")) body = timeline;
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   });
 }
@@ -72,14 +89,99 @@ describe("loadAgents", () => {
     expect(root.querySelector('[data-agent="herta"]')).not.toBeNull();
   });
 
-  it("カードに相談/状態/日誌/設定の4口を出す", async () => {
+  it("一覧は .grid.agents のカード群で出す", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    // モック 410 行目の器。単列の .cards ではない。
+    expect(root.querySelector(".grid.agents")).not.toBeNull();
+    expect(root.querySelector('.grid.agents [data-agent="herta"]')).not.toBeNull();
+  });
+
+  it("カードに記憶/状態/日記/設定の4口を出す", async () => {
+    // モック 416 行目の文言に寄せた（相談→記憶、日誌→日記）。検証の意図は同じ：
+    // カードから4種のモーダルが開けること。
     const { loadAgents } = await import("./agents.js");
     const root = document.createElement("div");
 
     await loadAgents(root);
 
     const labels = [...root.querySelectorAll('[data-agent="herta"] button[data-modal]')].map((b) => b.textContent);
-    expect(labels).toEqual(["相談", "状態", "日誌", "設定"]);
+    expect(labels).toEqual(["記憶", "状態", "日記", "設定"]);
+  });
+
+  it("カード頭は顔画像＋名前＋種別バッジ、本文は dl.kv", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    const card = root.querySelector('[data-agent="herta"]');
+    const img = card.querySelector("img.avatar-img");
+    expect(img).not.toBeNull();
+    expect(img.getAttribute("src")).toContain("char-herta.webp");
+    expect(card.querySelector(".agent-name").textContent).toContain("本体");
+    const dts = [...card.querySelectorAll("dl.kv dt")].map((d) => d.textContent);
+    expect(dts).toEqual(["場所", "感情", "モデル", "記憶", "Wiki"]);
+  });
+
+  it("先頭に直近イベントのカードを出す（取れない時は出さない）", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    // timeline スタブが1件あるので .sysmsg が1行出る。
+    const sysmsgs = [...root.querySelectorAll(".sysmsg")];
+    expect(sysmsgs.length).toBeGreaterThan(0);
+    expect(root.textContent).toContain("直近イベント");
+    expect(sysmsgs[0].textContent).toContain("diff を承認キューに積んだ");
+  });
+
+  it("直近イベントが空ならカード自体を出さない", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        let body = {};
+        if (u.includes("/api/personas"))
+          body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "opus" } };
+        else if (u.includes("/api/v2/overview/")) body = overview;
+        else if (u.includes("/api/inbox/timeline")) body = { threads: [] };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      }),
+    );
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    expect(root.textContent).not.toContain("直近イベント");
+  });
+
+  it("関係と使用量は .grid.two の2枚に畳む", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    expect(root.querySelector(".grid.two")).not.toBeNull();
+    const heads = [...root.querySelectorAll(".grid.two h3")].map((h) => h.textContent);
+    expect(heads).toEqual(["関係", "使用量"]);
+  });
+
+  it("ペルソナ追加は .chat-input の器（input＋作成ボタン）", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    const box = root.querySelector(".chat-input");
+    expect(box).not.toBeNull();
+    expect(box.querySelector("input")).not.toBeNull();
+    expect(box.querySelector("button.btn").textContent).toBe("作成");
   });
 });
 

@@ -48,15 +48,17 @@ const STATE_LABEL = {
   awaiting: "承認待ち",
 };
 
-/** 吹き出しの外枠。role は "user" | "assistant" | "system"。 */
+/** 吹き出しの外枠。role は "user" | "assistant"。
+ *  器はモック 519–543行の `.msg` > `.avatar-img` + `.body` > `.who` に合わせる。
+ *  旧 class（`.msg-chip` 系・`.msg-body`）は残す——CSS 側の移植が追いつくまで両方で描く。 */
 export function node({ role = "assistant", persona = "", role_ = "", state = "done" } = {}) {
   const mine = role === "user";
   const who = mine ? "あなた" : displayName(persona, role_);
 
   const avatar = mine
-    ? el("span", { class: "chip-face chip-me", "aria-hidden": "true" }, "あ")
+    ? el("span", { class: "avatar-img chip-face chip-me", "aria-hidden": "true" }, "あ")
     : el("img", {
-        class: "chip-face",
+        class: "avatar-img chip-face",
         src: `/static-next/assets/char-${faceFor(persona)}.webp`,
         alt: "",
         loading: "lazy",
@@ -65,28 +67,30 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
 
   const badge = el("span", { class: "chip-state" }, STATE_LABEL[state] || state);
   const usage = el("span", { class: "chip-usage" });
-  const chip = el(
+  // 名前・状態・使用量は .who に畳む（モックは名前だけ。増やすものは同じ行に置く）。
+  const head = el(
     "div",
-    { class: "msg-chip" },
-    avatar,
+    { class: "who" },
     el("span", { class: "chip-name" }, who),
     badge,
     usage,
   );
 
-  const body = el("div", { class: "msg-body" });
+  const body = el("div", { class: "body msg-body" }, head);
   const root = el(
     "div",
-    { class: `msg ${mine ? "user" : "agent"} state-${state}`, "data-state": state },
-    chip,
+    { class: `msg ${mine ? "me user" : "agent"} state-${state}`, "data-state": state },
+    avatar,
     body,
   );
 
   return {
     root,
     body,
+    /** 本文の差し込み位置は .who の直後（思考を先頭に挿しても名前の上に出ない）。 */
+    head,
     setState(next) {
-      root.className = `msg ${mine ? "user" : "agent"} state-${next}`;
+      root.className = `msg ${mine ? "me user" : "agent"} state-${next}`;
       root.setAttribute("data-state", next);
       badge.textContent = STATE_LABEL[next] || next;
     },

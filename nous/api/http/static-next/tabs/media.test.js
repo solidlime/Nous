@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { audioSrc, avatarQuery, emotionLabel } from "./media.js";
+import { audioSrc, avatarQuery, emotionLabel, loadMedia } from "./media.js";
 
 describe("audioSrc", () => {
   it("base64 があれば data URL を作る", () => {
@@ -47,5 +47,93 @@ describe("emotionLabel", () => {
   it("未指定は既定と書く", () => {
     expect(emotionLabel("")).toBe("（既定）");
     expect(emotionLabel(null)).toBe("（既定）");
+  });
+});
+
+// ---- 器（モック 404–416行の規則） ----
+// ここから下は実マウント。ensurePersona が /api/personas を踏むので fetch を差す。
+function json(body) {
+  return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
+}
+
+function stubFetch(models = [{ name: "sample.vrm", size: 1234 }]) {
+  return vi.fn(async (url) => {
+    const u = String(url);
+    if (u === "/api/personas") return json({ personas: ["herta"] });
+    if (u.includes("/avatar/models")) return json({ models });
+    return json({});
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.innerHTML = "";
+});
+
+async function mount(models) {
+  vi.stubGlobal("fetch", stubFetch(models));
+  const root = document.createElement("div");
+  document.body.append(root);
+  await loadMedia(root);
+  return root;
+}
+
+describe("面は .card（見出し h3）", () => {
+  it("読み上げとアバターが別々の .card。.glass を直に敷かない", async () => {
+    const root = await mount();
+    const cards = [...root.querySelectorAll("section.card")];
+    expect(cards.map((c) => c.querySelector("h3").textContent)).toEqual(["読み上げ", "アバター"]);
+    expect(root.querySelector(".glass")).toBeNull();
+  });
+
+  it("画面全体は h2（タブ名）", async () => {
+    const root = await mount();
+    expect(root.querySelector("h2").textContent).toBe("メディア — herta");
+  });
+});
+
+describe("入力欄は .chat-input の器の中（UA 既定の箱を見せない）", () => {
+  it("textarea は .chat-input の中にあり、.composer-input を持つ", async () => {
+    const root = await mount();
+    const box = root.querySelector(".chat-input");
+    expect(box).not.toBeNull();
+    const ta = box.querySelector("textarea");
+    expect(ta).not.toBeNull();
+    expect(ta.classList.contains("composer-input")).toBe(true);
+  });
+});
+
+describe("操作は .actions に並べた button.btn", () => {
+  it("読み上げは button.btn。素の button を出さない", async () => {
+    const root = await mount();
+    const btn = root.querySelector(".actions button");
+    expect(btn).not.toBeNull();
+    expect(btn.classList.contains("btn")).toBe(true);
+    expect(btn.textContent).toBe("読み上げ");
+    expect(root.querySelector("button:not(.btn)")).toBeNull();
+  });
+
+  it("アバター取得は href を保ったまま .btn.ghost（計器は href を GET として読む）", async () => {
+    const root = await mount();
+    const link = root.querySelector(".actions a");
+    expect(link).not.toBeNull();
+    expect(link.getAttribute("href")).toBe("/api/chat/herta/avatar/model?name=sample.vrm");
+    expect(link.classList.contains("btn")).toBe(true);
+    expect(link.classList.contains("ghost")).toBe(true);
+  });
+});
+
+describe("モデル一覧はキー/値（dl.kv）", () => {
+  it("名前と大きさを出す", async () => {
+    const root = await mount();
+    const kv = root.querySelector("dl.kv");
+    expect(kv.querySelector("dt").textContent).toBe("sample.vrm");
+    expect(kv.querySelector("dd").textContent).toContain("1234");
+  });
+
+  it("モデルが無ければ一覧を出さず .muted で言う（嘘を並べない）", async () => {
+    const root = await mount([]);
+    expect(root.querySelector("dl.kv")).toBeNull();
+    expect(root.querySelector(".muted").textContent).toContain("モデルが無い");
   });
 });
