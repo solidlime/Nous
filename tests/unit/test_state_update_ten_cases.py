@@ -119,7 +119,9 @@ class TestCase02Consume:
     async def test_consume_removes_item(self):
         ctx = _ctx()
         ev = _event("紅茶の葉を使い切った")
-        with _run(ctx, ev, context_result=_result(), item_result=_result(inventory_update={"remove_items": ["紅茶の葉"]})):
+        with _run(
+            ctx, ev, context_result=_result(), item_result=_result(inventory_update={"remove_items": ["紅茶の葉"]})
+        ):
             await _extract(ctx, ev)
 
         ctx.equipment_service.remove_item.assert_called_once_with("紅茶の葉")
@@ -134,7 +136,9 @@ class TestCase03Equip:
     async def test_equip_writes_slot(self):
         ctx = _ctx()
         ev = _event("赤い帽子を被った")
-        with _run(ctx, ev, context_result=_result(), item_result=_result(inventory_update={"equip": {"head": "赤い帽子"}})):
+        with _run(
+            ctx, ev, context_result=_result(), item_result=_result(inventory_update={"equip": {"head": "赤い帽子"}})
+        ):
             await _extract(ctx, ev)
 
         ctx.equipment_service.equip.assert_called_once_with({"head": "赤い帽子"}, auto_add=True)
