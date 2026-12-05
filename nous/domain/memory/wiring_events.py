@@ -31,10 +31,15 @@ meta 契約（暗黙にしない）:
   必須。``turn_id`` は発話単位の相関（連鎖の境界は kind ではなくこの変わり目）。
 - ``prompt_inject``: そのターンで実際に system プロンプトへ挿入された記憶 1 件 =
   1 イベント（``<recalled_memory>`` 分岐の成立時に emit、``source`` = 記憶の key）。
-  ``meta`` は ``{persona, turn_id}`` を**必須**とし、任意で ``session_id`` /
-  ``origin``（``note`` / ``episode``）を持つ。**``request_id`` は載せない**: 挿入は
-  2 クエリ（+ episode fallback）の合成結果であり単一 request_id に還元できない。
-  すなわち ``prompt_inject`` は ``turn_id`` 相関であり ``request_id`` 非依存 —
+  ``meta`` は ``{persona, injection_id}`` を**必須**とし、任意で ``turn_id`` /
+  ``session_id`` / ``origin``（``note`` / ``episode``）を持つ。
+  **``injection_id`` は注入の組み立て 1 回につき 1 つ**（サーバーが採番）:
+  同じ値のイベント群が「同じ 1 回の挿入で入った」の単位になる。Pi の拡張は
+  ターン番号を正確に知らない（``before_agent_start`` の時点で採番できない）
+  ので、``turn_id`` は**あれば載る**であって必須ではない。
+  **``request_id`` は載せない**: 挿入は 2 クエリ（+ episode fallback）の合成結果
+  であり単一 request_id に還元できない。
+  すなわち ``prompt_inject`` は ``injection_id`` 相関であり ``request_id`` 非依存 —
   消費側はこの kind に ``request_id`` 一致を要求してはならない。
   証明できるのは「プロンプトに入った」までで、LLM が実際にその記憶を使って
   応答を生成したかは**観測不能**（挿入の確定であって使用の証明ではない）。

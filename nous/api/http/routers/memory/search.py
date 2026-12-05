@@ -306,7 +306,10 @@ def _emit_prompt_inject(persona: str, turn_id: str, inserted: list) -> None:
         for m in inserted:
             key = getattr(m, "key", "")
             if isinstance(key, str) and key:
-                meta = {"persona": persona, "origin": "note", "injection_id": injection_id}
+                # ``origin`` は載せない。ここに来る memories は note と episode の
+                # 合成結果で、どちら由来かは行単位でしか分からない。推測を書くと
+                # 契約（``note``/``episode``）を満たしたように見えて実は嘘になる。
+                meta = {"persona": persona, "injection_id": injection_id}
                 if turn_id:
                     meta["turn_id"] = turn_id
                 wiring_events.emit("prompt_inject", source=key, meta=meta)

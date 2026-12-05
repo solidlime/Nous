@@ -61,12 +61,13 @@ def test_prompt_inject_emitted_per_inserted_memory() -> None:
 
     events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
     assert [e["source"] for e in events] == ["m1", "m2"]
-    assert [e["meta"]["origin"] for e in events] == ["note", "note"]
     for e in events:
         assert e["meta"]["persona"] == "herta"
         assert e["meta"]["turn_id"] == "turn-1"
         # 挿入は検索の合成結果なので request_id に還元できない。
         assert "request_id" not in e["meta"]
+        # origin は書かない（note/episode の合成で行単位でしか分からない）。
+        assert "origin" not in e["meta"]
     # 同じ 1 回の注入で入った記憶は同じ injection_id を持つ。
     assert len({e["meta"]["injection_id"] for e in events}) == 1
 
