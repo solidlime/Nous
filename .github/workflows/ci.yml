@@ -199,8 +199,12 @@ jobs:
         run: uv run pytest tests/contracts/consumer -q --timeout=60
 
   # ------------------------------------------------------------------
-  # Frontend: vitest + JS syntax lint (stylelint runs via lint:css locally;
-  # npm audit is report-only - devDependency advisories tracked via dependabot)
+  # Frontend: vitest + JS syntax lint (npm audit is report-only -
+  # devDependency advisories tracked via dependabot)
+  #
+  # S8（#203）で旧 `nous/api/http/static/` を消したので、入口は**リポジトリ直下**の
+  # `package.json` / `package-lock.json` に移った。`vitest.config.js` が
+  # `static-next/**` と `extensions/**` の両方を見る。
   # ------------------------------------------------------------------
   frontend:
     runs-on: ubuntu-latest
@@ -215,13 +219,13 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: nous/api/http/static/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
-        run: npm ci --prefix nous/api/http/static
+        run: npm ci
 
       - name: Run vitest
-        run: npm test --prefix nous/api/http/static
+        run: npm test
 
       - name: Run pi extension self-check
         # nous-events.ts の純関数（注入位置・MCP_TOOLS の露出面など）は vitest の
@@ -230,17 +234,18 @@ jobs:
         # pi 本体や jiti は要らない（node:module のフックで getAgentDir だけ差し替える）。
         run: node pi/extensions/_selfcheck.mjs
 
-      - name: Check generated shell.js is fresh
-        # shell.js は scripts/build-css.mjs の生成物 — ソース（core/sse.js 等）を
-        # 編集して再生を忘れると「本番は旧エンジンのまま、テストは新コード」
-        # という検証と実装の乘離が起きる（2026-11-22 事故）。
-        run: node scripts/build-css.mjs --check
-
-      - name: Run JS lint
-        run: npm run lint:js --prefix nous/api/http/static
+      - name: Run JS syntax lint
+        # eslint は旧 static と一緒に消えた。構文誤りだけを見る `node --check` で足りる
+        # （旧画面の JS はすでに無い。新画面は module なので import 解決は vitest 側が見る）。
+        run: |
+          fail=0
+          for f in $(find nous/api/http/static-next -name '*.js'); do
+            node --check "$f" || fail=1
+          done
+          exit $fail
 
       - name: npm audit (report-only)
-        run: npm audit --prefix nous/api/http/static --audit-level=moderate
+        run: npm audit --audit-level=moderate
         continue-on-error: true
 
   # ------------------------------------------------------------------

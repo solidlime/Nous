@@ -53,8 +53,8 @@ class EventHandlersMixin:
         """EventBus のイベントを同名の SSE イベントとして chat hub へ流す。
 
         ``config.updated`` / ``context.*`` は publish 側だけで購読者が無く、
-        フロント（``nous/api/http/static/core/sse.js``）の同名ハンドラに届かなかった
-        （kanban #81 W4）。名前を変えないので、handlers はそのまま反応する。
+        フロント（旧 ``static/core/sse.js``、今は ``static-next/lib/events.js``）の
+        同名ハンドラに届かなかった（kanban #81 W4）。名前を変えないので、handlers はそのまま反応する。
         """
         try:
             persona = (data or {}).get("persona") or getattr(self, "persona", None)
