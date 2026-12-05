@@ -404,3 +404,43 @@ class TestRealRace:
         assert bulk["fatigue"] == 1
         assert bulk["warmth"] == 0
         assert bulk["arousal"] is None, "未書き込み key は None（repo は 0 に丸めない）"
+
+
+# ---------------------------------------------------------------------------
+# 12.5.6: 「確認したが変化なし」と「実行していない」を区別する
+# ---------------------------------------------------------------------------
+
+
+class TestStateChecked:
+    """``last_checked_at``（見た時刻）は ``last_state_update``（値が変わった時刻）と別。
+
+    計画書 12.5.6 の要求: 抽出が成功して空を返したときに値が動かないのは正常だが、
+    それと「抽出が走っていない」が同じ見た目になってはいけない。
+    """
+
+    def test_mark_state_checked_sets_last_checked_at(self, service):
+        service.mark_state_checked(PERSONA)
+        state = _unwrap(service.get_context(PERSONA))
+        assert state.last_checked_at is not None
+
+    def test_mark_state_checked_does_not_touch_last_state_update(self, service):
+        """「見た」だけで「変わった」にはしない（値の捏造を避ける）。"""
+        service.mark_state_checked(PERSONA)
+        state = _unwrap(service.get_context(PERSONA))
+        assert state.last_state_update is None
+
+    def test_value_change_still_moves_last_state_update(self, service):
+        """従来の意味は保つ: 値を書けば last_state_update が進む。"""
+        service.update_physical_state(PERSONA, fatigue=0.3)
+        state = _unwrap(service.get_context(PERSONA))
+        assert state.last_state_update is not None
+
+    def test_already_applied_check_is_independent_of_never_checked(self, service):
+        """変化なし（見たが値は同じ）と未実行（一度も見ていない）が区別できる。"""
+        never = _unwrap(service.get_context(PERSONA))
+        assert never.last_checked_at is None and never.last_state_update is None
+
+        service.mark_state_checked(PERSONA)
+        unchanged = _unwrap(service.get_context(PERSONA))
+        assert unchanged.last_checked_at is not None
+        assert unchanged.last_state_update is None, "値は変わっていないので進まない"

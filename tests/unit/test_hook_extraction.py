@@ -394,3 +394,74 @@ class TestRelationshipStatusApply:
             await run_hook_extraction(ctx, "herta", _turn_event(), "sess_rel_3")
 
         ctx.persona_service.update_relationship.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# 12.5.6: 変化なし（no_change）と未実行の区別
+# ---------------------------------------------------------------------------
+
+
+class TestStateCheckedWiring:
+    """抽出が成功して空を返したときは「見た」を残し、失敗では残さない。
+
+    計画書 12.5.6「変化なしは正常結果: ``no_change`` のときは ``last_checked_at``
+    だけ進める。API 失敗・未実行と区別する」の配線。
+    """
+
+    async def test_no_change_marks_state_checked(self):
+        """facts 0 件・context_update 空（正常な no_change）→ mark_state_checked が呼ばれる。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(return_value=_llm_result()),
+        ):
+            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_checked_1")
+
+        ctx.persona_service.mark_state_checked.assert_called_once_with("herta")
+
+    async def test_empty_llm_result_does_not_mark_checked(self):
+        """LLM が空を返した＝見ていない → mark_state_checked を呼ばない。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(return_value={}),
+        ):
+            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_checked_2")
+
+        ctx.persona_service.mark_state_checked.assert_not_called()
+
+    async def test_llm_exception_does_not_mark_checked(self):
+        """timeout・API 失敗＝見ていない → mark_state_checked を呼ばない。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(side_effect=TimeoutError("llm timeout")),
+        ):
+            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_checked_3")
+
+        ctx.persona_service.mark_state_checked.assert_not_called()
+
+    async def test_marking_failure_does_not_lose_extracted_facts(self):
+        """「見た」の記録が落ちても、抽出した記憶は捨てない（best-effort）。"""
+        from nous.application.hooks.memory_extraction import run_hook_extraction
+
+        ctx = _mock_ctx(_settings())
+        ctx.persona_service.mark_state_checked.side_effect = RuntimeError("db locked")
+        result = _llm_result(facts=[{"content": "紅茶が好き", "importance": 0.6, "tags": []}])
+
+        with patch(
+            "nous.application.hooks.memory_extraction.MemoryLLM.process",
+            new=AsyncMock(return_value=result),
+        ):
+            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_checked_4")
+
+        ctx.memory_service.create_memory.assert_awaited_once()

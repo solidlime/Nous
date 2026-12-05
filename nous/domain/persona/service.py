@@ -298,6 +298,21 @@ class PersonaService:
         except Exception:  # noqa: BLE001 - best-effort（Result の Failure も同様に捨てる）
             _logger.debug("last_state_update touch failed", exc_info=True)
 
+    def mark_state_checked(self, persona: str) -> None:
+        """抽出が状態を見たことを記録する（値の変更とは独立。計画書 12.5.6）。
+
+        ``last_state_update`` は値が変わったときしか進まないので、それだけでは
+        「確認したが変化なし」と「抽出が実行されていない／失敗した」が同じ見た目に
+        なる。抽出が**成功して空を返した**場合（``no_change``）はこちらだけ進める。
+        LLM の失敗・timeout では呼ばない——それは「見ていない」だから。
+
+        best-effort（失敗しても抽出結果の保存は妨げない）。
+        """
+        try:
+            self._repo.update_state(persona, "last_checked_at", get_now().isoformat())
+        except Exception:  # noqa: BLE001 - best-effort
+            _logger.debug("last_checked_at touch failed", exc_info=True)
+
     def record_conversation_time(self, persona: str) -> Result[None, DomainError]:
         """Record current time as last conversation time."""
         now = get_now()

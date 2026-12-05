@@ -61,7 +61,7 @@ def _build_stats_context(persona: str, ctx) -> tuple[dict, dict]:
 
     context_result = ctx.persona_service.get_context(persona)
     context = asdict(context_result.value) if context_result.is_ok else {}
-    for _dt_key in ("last_conversation_time", "last_state_update"):
+    for _dt_key in ("last_conversation_time", "last_state_update", "last_checked_at"):
         if _dt_key in context and context[_dt_key] is not None:
             context[_dt_key] = context[_dt_key].isoformat()
 

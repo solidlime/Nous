@@ -31,6 +31,9 @@ class PersonaState:
     persona_info: dict = field(default_factory=dict)
     last_conversation_time: datetime | None = None
     last_state_update: datetime | None = None
+    #: 抽出が状態を見た時刻。``last_state_update``（値が変わった時刻）とは別物で、
+    #: 「確認したが変化なし」と「実行していない」を区別するために持つ（計画書 12.5.6）。
+    last_checked_at: datetime | None = None
 
 
 @dataclass

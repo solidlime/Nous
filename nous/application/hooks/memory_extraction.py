@@ -149,6 +149,10 @@ async def run_hook_extraction(ctx: AppContext, persona: str, event: dict[str, An
             n_facts,
             persona,
         )
+        # 適用まで終わってから「見た」を残す。値が変わらなかった（no_change）場合でも
+        # 進める——そうしないと「確認したが変化なし」と「未実行／失敗」が同じ見た目に
+        # なる（計画書 12.5.6）。空結果と例外では呼ばない。それは「見ていない」。
+        ctx.persona_service.mark_state_checked(persona)
     except Exception as e:
         logger.warning("hook_extraction failed: %s", e)
         _record_failure(ctx, persona, session_id, str(e))

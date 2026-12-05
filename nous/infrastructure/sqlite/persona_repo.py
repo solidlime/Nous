@@ -79,6 +79,7 @@ class SQLitePersonaRepository(SQLiteRepository):
                     persona_info=persona_info,
                     last_conversation_time=_resolve_last_conversation_time(self._db, state_map),
                     last_state_update=_parse_or_none(state_map.get("last_state_update")),
+                    last_checked_at=_parse_or_none(state_map.get("last_checked_at")),
                 )
             )
         except Exception as e:
