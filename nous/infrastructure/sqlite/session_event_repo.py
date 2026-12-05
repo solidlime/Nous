@@ -37,6 +37,27 @@ class SessionEventRepository:
     # Insert
     # ------------------------------------------------------------------
 
+    def exists_identical(self, event: SessionEvent) -> bool:
+        """同じイベントが既に入っているか（再送の二重適用を防ぐ）。
+
+        計画書 12.5.6 の dedupe キーは (agent, session, turn, event)。turn 番号は
+        ワイヤに乗っていないが、`nous-events.ts` は flush 時に `timestamp` を
+        1回だけ作って全イベントに配るので、再送は同じ時刻で届く。したがって
+        「persona + session + type + timestamp + summary」が実質の同一性になる。
+        """
+        row = self._db.execute(
+            "SELECT 1 FROM session_events"
+            " WHERE persona=? AND session_id=? AND event_type=? AND timestamp=? AND summary=? LIMIT 1",
+            (
+                event.persona,
+                event.session_id,
+                event.event_type,
+                format_iso(event.timestamp),
+                event.summary,
+            ),
+        ).fetchone()
+        return row is not None
+
     def insert(self, event: SessionEvent) -> int:
         """Insert a session event and return its row id."""
         self._db.execute(

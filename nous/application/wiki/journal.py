@@ -209,6 +209,12 @@ class JournalMixin:
             body = _strip_code_fence(raw or "")
             if not body:
                 raise ValueError("llm returned no journal body")
+            # 副作用は「本文ができた」時点で即座に走らせる。ページの保存より前に置くのは、
+            # 保存が失敗（予算超過・disk・write_page の拒否）しても状態反映と翌日予定を
+            # 落とさないため。両方とも内部で try/except を持つので、ここで落ちても
+            # 本文の保存は妨げない（計画書 12.5.5 の副作用の分離）。
+            self._apply_journal_state(ctx, persona, slug, memories, body)
+            self._schedule_tomorrow(ctx, persona, body, now)
             written = store.write_page(
                 slug, title, body, sources=sources, tags=("journal", tag), max_bytes=self._cfg.max_page_bytes
             )
@@ -234,8 +240,6 @@ class JournalMixin:
                     **(self._last_llm or {}),
                 },
             )
-            self._apply_journal_state(ctx, persona, slug, memories, body)
-            self._schedule_tomorrow(ctx, persona, body, now)
         except Exception as e:
             logger.warning("WikiWorker: journal %s failed: %s", day, e)
             self._record_event(ctx, persona, f"error: journal {day}: {e}", None)

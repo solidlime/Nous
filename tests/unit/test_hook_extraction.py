@@ -238,12 +238,16 @@ class TestIngestTurnCompletedHook:
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch("nous.api.http.routers.chat.events._safe_get_context", return_value=ctx),
+            # ctx は MagicMock なので実 repo を撃つと「既にある」側に化ける。
+            # ここで測るのは抽出の起動であって保存ではない。
+            patch("nous.api.http.routers.chat.events.SessionEventRepository") as repo_cls,
             patch(
                 "nous.application.hooks.memory_extraction.run_hook_extraction",
                 new=AsyncMock(),
             ) as mock_hook,
             client,
         ):
+            repo_cls.return_value.exists_identical.return_value = False
             resp = client.post(
                 "/api/events/ingest",
                 json=body,

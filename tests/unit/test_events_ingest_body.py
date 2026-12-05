@@ -48,6 +48,8 @@ def _post_events(env: SimpleNamespace, events: list[dict]) -> tuple[int, dict, S
             ),
             patch("nous.api.http.routers.chat.events.SessionEventRepository") as repo_cls,
         ):
+            # 既定は「未保存」＝重複ではない。重複テストだけが True にする。
+            repo_cls.return_value.exists_identical.return_value = False
             resp = env.client.post("/api/events/ingest", json=body, headers={"Authorization": "Bearer k"})
             inserted = None
             if repo_cls.return_value.insert.call_args:
@@ -213,6 +215,7 @@ class TestIngestDecayPass:
                 patch("nous.api.mcp._tools_helpers._apply_body_decay", new=AsyncMock(return_value=state)),
                 patch("nous.api.mcp._tools_helpers._apply_circadian_drift", new=MagicMock(side_effect=_drift)),
             ):
+                repo_cls.return_value.exists_identical.return_value = False
                 repo_cls.return_value.insert.side_effect = _insert
                 resp = env.client.post(
                     "/api/events/ingest",

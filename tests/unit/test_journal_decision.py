@@ -182,3 +182,46 @@ def test_disabled_never_asks_the_decision(tmp_path) -> None:
         assert [e[0] for e in _events(conn) if e[0].startswith("journal.")] == []
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 12.5.5 副作用の分離: 保存が失敗しても状態反映と翌日予定は落ちない
+# ---------------------------------------------------------------------------
+
+
+def test_write_failure_still_schedules_tomorrow(tmp_path) -> None:
+    """write_page が落ちても翌日予定は積まれる（本文はできているのだから）。
+
+    計画書 12.5.5「副作用の分離」の実装。旧実装は `_apply_journal_state` と
+    `_schedule_tomorrow` を `write_page` の**後**に置いていたので、予算超過や
+    disk 失敗で日記の保存が落ちると、本文が正しくできていても副作用が両方
+    消えていた。2026-12-05 に実測（`max_page_bytes=40` で再現）。
+    """
+    conn, worker, ctx, scheduled, _prompts = _setup(tmp_path, decision=_decision("write", "材料がある"))
+    worker._cfg = worker._cfg.model_copy(update={"max_page_bytes": 40})
+    try:
+        store = _run(conn, worker, ctx, tmp_path)
+        assert store.read_page(SLUG).is_ok is False, "本文は保存されない（予算超過）"
+        assert len(scheduled) == 1, "それでも翌日予定は積まれる"
+    finally:
+        conn.close()
+
+
+def test_state_apply_runs_before_the_page_is_saved(tmp_path) -> None:
+    """状態反映も保存の成否より前に走る（順序の固定）。"""
+    conn, worker, ctx, _scheduled, _prompts = _setup(tmp_path, decision=_decision("write", "材料がある"))
+    order: list[str] = []
+    worker._apply_journal_state = lambda *a, **k: order.append("state")  # type: ignore[method-assign]
+    original_write = WikiStore.write_page
+
+    def _write(*a, **k):
+        order.append("write")
+        return original_write(*a, **k)
+
+    WikiStore.write_page = _write  # type: ignore[method-assign]
+    try:
+        _run(conn, worker, ctx, tmp_path)
+        assert order == ["state", "write"]
+    finally:
+        WikiStore.write_page = original_write  # type: ignore[method-assign]
+        conn.close()

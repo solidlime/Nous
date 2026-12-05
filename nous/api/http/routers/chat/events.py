@@ -255,6 +255,7 @@ def register_events_routes(mcp) -> None:
         repo = SessionEventRepository(ctx.connection)
         inserted = 0
         skipped = 0
+        inserted_events: list[dict[str, Any]] = []
         for ev in raw_events:
             if not isinstance(ev, dict):
                 skipped += 1
@@ -297,8 +298,15 @@ def register_events_routes(mcp) -> None:
                 metadata=metadata,
             )
             try:
+                # 同じイベントが既にあれば挿入しない。再送（クライアントの retry・
+                # 二重 POST）で inventory の add_items が二重に効くのを防ぐ
+                # （計画書 12.5.6 の dedupe。二重適用が無いこと）。
+                if repo.exists_identical(event):
+                    skipped += 1
+                    continue
                 repo.insert(event)
                 inserted += 1
+                inserted_events.append(ev)
             # イベント単位のエラーはスキップして継続
             except Exception:
                 logger.exception("Failed to insert session event for persona '%s'", persona)
@@ -342,8 +350,8 @@ def register_events_routes(mcp) -> None:
         )
         from nous.domain.memory.service import _track_background_task
 
-        for ev in raw_events:
-            if isinstance(ev, dict) and ev.get("type") in HOOK_EXTRACTION_EVENT_TYPES:
+        for ev in inserted_events:
+            if ev.get("type") in HOOK_EXTRACTION_EVENT_TYPES:
                 _track_background_task(run_hook_extraction(ctx, persona, ev, session_id))
 
         # 7. Return success response
