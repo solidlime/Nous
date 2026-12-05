@@ -558,6 +558,7 @@ def _nous_import_allowed() -> None:
 def export_memories_jsonl(data_root: Path, persona: str, target: Path) -> dict[str, Any]:
     """既存の JSONLExporter をそのまま使う（表の一覧を二重管理しない）。"""
     _nous_import_allowed()
+    from nous.domain.shared.result import Failure
     from nous.infrastructure.sqlite.connection import SQLiteConnection
     from nous.migration.exporters.jsonl_exporter import JSONLExporter
 
@@ -566,7 +567,8 @@ def export_memories_jsonl(data_root: Path, persona: str, target: Path) -> dict[s
         result = JSONLExporter().export_persona(conn, persona, str(target))
     finally:
         conn.close()
-    if not result.is_ok:
+    # isinstance で狭窄する（`not result.is_ok` は pyright が Success 側を絞れない）
+    if isinstance(result, Failure):
         raise RuntimeError(f"JSONL export failed: {result.error}")
     try:
         with open(target, encoding="utf-8") as f:
@@ -652,7 +654,7 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="backup_restore", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(prog="backup_restore", description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     b = sub.add_parser("backup", help="整合バックアップ（SQLite + wiki + config + Qdrant snapshot）")
