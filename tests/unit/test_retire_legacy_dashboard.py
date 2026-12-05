@@ -421,3 +421,23 @@ class TestDeadEndpoints:
         """実リポジトリで、判断待ちの EP がゼロであること。"""
         left = [d for d in retire.check_dead_endpoints() if d.split()[0] not in retire.KEPT_ENDPOINTS]
         assert left == [], f"消すか KEPT_ENDPOINTS に理由を書くこと: {left}"
+
+    def test_guard_sees_the_post_deletion_state(self):
+        """番人は「消す前のスナップショット」と「消した後の登録状態」を突き合わせる。
+
+        これを削除前のコーパスで判定すると、`static/` が消えた後は全部
+        「呼ばれていない」になり、**必ず通る門番**になる。実際にそうなっていた。
+        """
+        snapshot = ["/api/ghost  (r.py)", "/api/kept  (r.py)"]
+        still = {"/api/ghost", "/api/kept"}
+        kept = {"/api/kept": "理由"}
+        assert retire.undecided_endpoints(snapshot, still, kept) == ["/api/ghost  (r.py)"]
+
+    def test_guard_accepts_a_deleted_endpoint(self):
+        snapshot = ["/api/ghost  (r.py)"]
+        assert retire.undecided_endpoints(snapshot, set(), {}) == []
+
+    def test_guard_reports_nothing_when_every_survivor_has_a_reason(self):
+        snapshot = ["/api/a  (r.py)", "/api/b  (r.py)"]
+        kept = {"/api/a": "理由1", "/api/b": "理由2"}
+        assert retire.undecided_endpoints(snapshot, {"/api/a", "/api/b"}, kept) == []

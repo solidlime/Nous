@@ -762,6 +762,15 @@ def check_dead_endpoints() -> list[str]:
     return dead
 
 
+def undecided_endpoints(legacy_only: list[str], still_registered: set[str], kept: dict[str, str]) -> list[str]:
+    """消す前に控えた EP のうち、まだ登録されていて理由も無いものを返す。
+
+    `still_registered` を引数で受けるのは、これが「消した後の状態」を見る
+    判定だから。`check_dead_endpoints()` は削除前しか意味を持たない。
+    """
+    return [line for line in legacy_only if line.split()[0] in still_registered and line.split()[0] not in kept]
+
+
 def registered_endpoints() -> set[str]:
     """いま登録されている EP のパス集合。"""
     out: set[str] = set()
@@ -1003,10 +1012,7 @@ def main() -> int:
     # 「登録されているが誰も呼ばない」状態で静かに生き続ける。
     # 消す前に控えた「旧画面だけが呼んでいた EP」を、消した後の状態と突き合わせる。
     # 残っているなら、それは (a) 消し忘れ か (b) 理由を書かずに残したか。
-    still_there = registered_endpoints()
-    dead_eps = [
-        line for line in legacy_only_eps if line.split()[0] in still_there and line.split()[0] not in KEPT_ENDPOINTS
-    ]
+    dead_eps = undecided_endpoints(legacy_only_eps, registered_endpoints(), KEPT_ENDPOINTS)
     if dead_eps:
         print("\nNG: 旧画面だけが呼んでいた EP が残っている（消すか、`KEPT_ENDPOINTS` に理由を書く）:")
         for line in dead_eps:
