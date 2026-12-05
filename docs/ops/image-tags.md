@@ -16,16 +16,21 @@ Nous のイメージタグがどう増え、どう戻すかの決まり。事故
 この 1 変数で両方が一緒に動く。片方だけ古い版で動く状態は作らない
 （manager と nous の API が食い違うと sandbox の起動が失敗する）。
 
-## 現在の状態（2026-12-04 時点の実測）
+## 現在の状態（2026-12-05 時点の実測）
 
 | スタック | `NOUS_IMAGE_TAG` | 実際のイメージ | revision ラベル |
 |---|---|---|---|
-| 37 `nous`（本番） | `s5-next` | `ghcr.io/solidlime/nous:s5-next` | `c609e839`（2026-11-30T23:10Z ビルド） |
+| 37 `nous`（本番） | `s8-e90df119` | `ghcr.io/solidlime/nous:s8-e90df119` | `e90df119`（2026-12-04T13:05Z ビルド） |
 | 83 `nous-s6test-v2` | `s8-4e2bd83c` | `ghcr.io/solidlime/nous:s8-4e2bd83c` | `4e2bd83c`（2026-12-04T11:57Z ビルド） |
 
-**本番は `latest` ではない。** `NOUS_IMAGE_TAG=s5-next` を明示している。
-なので「`latest` を push したから本番が更新される」ことはない。逆に言えば、
-`latest` は今どのスタックの正でもない。
+**本番は `latest` ではない。** なので「`latest` を push したから本番が更新される」ことはない。
+逆に言えば、`latest` は今どのスタックの正でもない。
+
+**版は `/health.build` でしか分からない。** イメージのビルド日時や `NOUS_IMAGE_TAG` は
+「何を動かすつもりだったか」であって「何が動いているか」ではない。2026-12-04 に
+本番が 4 世代前のイメージのまま動いていた（`NOUS_CHAT_BACKEND=pi` なのに Pi 経路が
+一度も走っていない）のは、確認する口が無かったから。配備のたびに
+`scripts/verify_deploy.py --expect-sha <sha>` を通す。
 
 ノード上のタグ（2026-12-02 実測）:
 
