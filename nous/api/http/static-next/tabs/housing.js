@@ -4,6 +4,7 @@
  * 増減したら places.py と両方直す。
  */
 import { el, emptyCard, ensurePersona, get, render, state } from "../lib/core.js";
+import { displayName, faceFor } from "../lib/chatmsg.js";
 
 const AREAS_KEY = "nous.housing.areas";
 
@@ -49,7 +50,7 @@ function makeDraggable(node, area, onCommit) {
   node.addEventListener("pointerdown", (ev) => {
     const host = node.parentElement.getBoundingClientRect();
     if (!host.width || !host.height) return;
-    const resize = ev.target.classList.contains("area-resize");
+    const resize = ev.target.classList.contains("grip");
     const startX = ev.clientX;
     const startY = ev.clientY;
     const start = { left: area.left, top: area.top, width: area.width, height: area.height };
@@ -85,11 +86,6 @@ function makeDraggable(node, area, onCommit) {
   });
 }
 
-const FACES = ["herta", "ruan-mei", "doll-001", "doll-009", "doll-011", "doll-042", "doll-057"];
-function faceFor(id) {
-  return FACES.includes(id) ? id : "doll-001";
-}
-
 // environment は自由記述（「自室。部屋も外も冷えている。」）。名前を含むかで照合する。
 function areaFor(place, areas) {
   if (!place) return null;
@@ -118,8 +114,8 @@ export async function loadHousing(root) {
           "data-area": i,
           style: `left:${a.left}%;top:${a.top}%;width:${a.width}%;height:${a.height}%`,
         },
-        el("span", { class: "area-name" }, a.name),
-        editing ? el("span", { class: "area-resize", title: "ドラッグで大きさを変える" }) : null,
+        el("i", {}, a.name),
+        editing ? el("b", { class: "grip", title: "ドラッグで大きさを変える" }) : null,
       );
       if (editing) makeDraggable(node, a, () => saveAreas(areas));
       bg.insertBefore(node, actors);
@@ -158,9 +154,157 @@ export async function loadHousing(root) {
   );
   const hint = el("p", { class: "muted" });
 
-  // モックの「いま起きてること」。エリアに入れた者も入れなかった者も落とさない。
+  // ---- キャラチップ。モック 1474–1660 行の `.tok` と同じ器で組む ----------------
+  // 動きは CSS の担当: .tok の left/top の transition が「歩き」、`.tok.emo-*` の
+  // `.hface` animation が「感情で揺れる」。JS はクラスを当てるだけで座標を書かない。
+  const EMO_LOOK = {
+    joy: "joy", excitement: "joy", gratitude: "joy", love: "joy", pride: "joy",
+    contentment: "joy", awe: "joy", relief: "joy", trust: "joy",
+    curiosity: "thinking", anticipation: "thinking", surprise: "thinking",
+    anger: "thinking", fear: "thinking",
+    sadness: "tired", grief: "tired", loneliness: "tired", anxiety: "tired",
+    shame: "tired", guilt: "tired", envy: "tired", contempt: "tired",
+    frustration: "tired", disgust: "tired",
+  };
+  const EMO_JA = {
+    joy: "喜び", excitement: "興奮", gratitude: "感謝", love: "愛情", pride: "誇り",
+    contentment: "充足", awe: "畏怖", relief: "安堵", trust: "信頼",
+    curiosity: "好奇心", anticipation: "期待", surprise: "驚き", anger: "怒り",
+    fear: "恐れ", sadness: "悲しみ", grief: "悲嘆", loneliness: "孤独",
+    anxiety: "不安", shame: "恥", guilt: "罪悪", envy: "妬み", contempt: "軽蔑",
+    frustration: "焦り", disgust: "嫌悪", neutral: "平静",
+  };
+  // 役割 → ネームプレートのアイコン（モックの rico-* 7種）。当たらなければ雑務。
+  const ICON_BY_ROLE = [
+    ["オーケストレータ", "crown"], ["orchestr", "crown"],
+    ["相談", "advice"], ["advisor", "advice"], ["助言", "advice"],
+    ["実装", "build"], ["implement", "build"],
+    ["探索", "scout"], ["explor", "scout"],
+    ["司書", "book"], ["図書", "book"], ["librar", "book"],
+    ["デザイン", "design"], ["design", "design"],
+  ];
+  const look = (emotion) => EMO_LOOK[String(emotion || "neutral")] || "calm";
+  const jaEmotion = (e) => EMO_JA[String(e || "neutral")] || String(e || "—");
+  function iconFor(id, role) {
+    const s = String(role || "").toLowerCase();
+    const hit = ICON_BY_ROLE.find(([k]) => s.includes(k.toLowerCase()));
+    if (hit) return hit[1];
+    return id === "herta" ? "crown" : "chore";
+  }
+
+  // 同じエリアの人数から、重ならない位置を決める（モックの hSlot と同じ螺旋）。
+  function slot(area, idx, total) {
+    const cx = area.left + area.width / 2;
+    const cy = area.top + area.height / 2;
+    if (total <= 1) return { x: cx, y: cy };
+    const ang = -Math.PI / 2 + (idx / total) * Math.PI * 2;
+    const rad = Math.min(area.width * 0.3, area.height * 0.4) * (0.55 + (0.45 * Math.min(total, 5)) / 5);
+    return {
+      x: clamp(cx + Math.cos(ang) * rad * 1.4, area.left + 7, area.left + area.width - 7),
+      y: clamp(cy + Math.sin(ang) * rad, area.top + 12, area.top + area.height - 8),
+    };
+  }
+
   const hnow = el("ul", { class: "hnow" });
   const status = el("tbody", {});
+  const toks = new Map(); // id -> { node, face, panel, last }
+  const nowLines = [];
+
+  // 「いま起きてること」。モックは変化の札だけを流すが、こちらは変化が起きた直後
+  // だけでは誰がどこに居るか読めないので、変化の札（3件）の下に在席の一覧を敷く。
+  function pushNow(line) {
+    nowLines.unshift(line);
+    nowLines.length = Math.min(nowLines.length, 3);
+    renderNow();
+  }
+  let seated = [];
+  function renderNow() {
+    hnow.replaceChildren(
+      ...nowLines.map((l) => el("li", {}, l)),
+      ...seated.map((l) => el("li", { class: "muted" }, l)),
+    );
+  }
+
+  // 変化の札（モックの hToast）。2.3秒で消える。積みすぎない。
+  function toast(node, text) {
+    let box = node.querySelector(".htosts");
+    if (!box) {
+      box = el("span", { class: "htosts" });
+      node.append(box);
+    }
+    const t = el("span", { class: "htost" }, text);
+    box.append(t);
+    setTimeout(() => t.remove(), 2300);
+    while (box.children.length > 3) box.firstElementChild.remove();
+  }
+
+  function chipFor(id, person) {
+    const node = el("div", { class: "tok", id: `htok-${id}` });
+    const plate = el(
+      "span",
+      { class: "hplate" },
+      el("i", { class: `rico rico-${person.icon}` }),
+      el("span", { class: "hname" }, person.name),
+    );
+    const face = el(
+      "span",
+      { class: "hface" },
+      el("img", {
+        class: "himg",
+        src: `/static-next/assets/char-${faceFor(id)}.webp`,
+        alt: person.name,
+        width: "76",
+        height: "76",
+      }),
+    );
+    const panel = el("span", { class: "hpanel" });
+    node.append(plate, face, panel);
+    // モックと同じ: 押すと固定（ホバーが外れてもパネルが残る）、もう一度で解除。
+    node.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const on = node.classList.contains("pinned");
+      actors.querySelectorAll(".tok.pinned").forEach((x) => x.classList.remove("pinned"));
+      if (!on) node.classList.add("pinned");
+    });
+    actors.append(node);
+    return { node, face, panel, last: null };
+  }
+
+  function paint(person, idx, total) {
+    const rec = toks.get(person.id) || chipFor(person.id, person);
+    toks.set(person.id, rec);
+    const area = person.area;
+    const p = area ? slot(area, idx, total) : { x: 50, y: 90 };
+    rec.node.style.left = `${p.x}%`;
+    rec.node.style.top = `${p.y}%`;
+    // ruan は「どの部屋にも居ない」印（モックの未割当と同じ見た目）。low は画面の
+    // 上半分に居るときで、詳細パネルを下に開く。
+    rec.node.className =
+      "tok" +
+      (area ? "" : " ruan") +
+      ` emo-${look(person.emotion)}` +
+      (p.y < 45 ? " low" : "") +
+      (rec.node.classList.contains("pinned") ? " pinned" : "");
+    rec.face.title = jaEmotion(person.emotion);
+    const rows = [
+      ["場所", area ? area.name : "未割り当て"],
+      ["活動", person.activity || "—"],
+      ["感情", `${jaEmotion(person.emotion)} ${person.intensity.toFixed(2)}`],
+    ];
+    if (person.role) rows.push(["属性", person.role]);
+    rec.panel.replaceChildren(
+      el("b", {}, person.name),
+      ...rows.map(([k, v]) => el("span", { class: "hr" }, el("span", {}, k), el("span", {}, v))),
+    );
+    if (rec.last) {
+      if (rec.last.place !== person.place) {
+        toast(rec.node, `→ ${area ? area.name : "未割り当て"}`);
+        pushNow(`${person.name} が ${area ? area.name : "未割り当て"} へ移動`);
+      }
+      if (rec.last.emotion !== person.emotion) toast(rec.node, `→ ${jaEmotion(person.emotion)}`);
+    }
+    rec.last = { place: person.place, emotion: person.emotion };
+  }
 
   render(
     root,
@@ -176,7 +320,7 @@ export async function loadHousing(root) {
         bg,
         el("div", { class: "card", style: "margin-top:12px" }, el("h3", {}, "いま起きてること"), hnow),
       ),
-      // 右はモックの談話ログの席。ログの口がサーバーに無いので、在席者の実データだけ置く。
+      // 右はモックの談話室ログの席。雑談ログの口がサーバーに無いので、在席と状態を出す。
       el(
         "div",
         { class: "card" },
@@ -192,53 +336,69 @@ export async function loadHousing(root) {
   );
 
   redraw();
+  pushNow("住居を開いた");
 
-  const ids = state.personas;
-  const res = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
+  // roles は /api/personas が返す agent.yaml の列。名前とアイコンの元。
+  const people = await get("/api/personas");
+  const roles = people.ok ? people.data?.roles || {} : {};
 
-  // 数値は stats に平坦化して載っている（persona_views._build_stats_context）。
-  const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
-  const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
-  ids.forEach((id, i) => {
-    const data = res[i].ok ? res[i].data || {} : {};
-    const stats = data.stats || {};
-    const place = data.context?.environment ?? stats.environment ?? null;
-    hnow.append(el("li", {}, `${id} — ${place || "場所未設定"}`));
-    status.append(
-      el(
-        "tr",
-        {},
-        el("td", {}, id),
-        el("td", {}, num(stats.fatigue)),
-        el("td", {}, num(stats.warmth)),
-        el("td", {}, since(stats.place_since)),
-      ),
-    );
-  });
-  if (!ids.length) hnow.append(el("li", { class: "muted" }, "誰も居ない。"));
+  const draw = async () => {
+    const ids = state.personas;
+    const res = await Promise.all(ids.map((id) => get(`/api/v2/overview/${encodeURIComponent(id)}`)));
+    const rows = [];
+    status.replaceChildren();
+    const grouped = new Map();
+    const persons = ids.map((id, i) => {
+      const data = res[i].ok ? res[i].data || {} : {};
+      const c = data.context || {};
+      const stats = data.stats || {};
+      const place = c.environment ?? stats.environment ?? null;
+      const area = areaFor(place, areas);
+      const person = {
+        id,
+        name: displayName(id, roles[id]),
+        role: roles[id] || "",
+        icon: iconFor(id, roles[id]),
+        // 活動は状態の自由記述（心 → 身体の順）。場所から決め打ちしない（改訂16）。
+        activity: c.mental_state || c.physical_state || "",
+        emotion: c.emotion ?? "neutral",
+        intensity: Number(c.emotion_intensity ?? 0) || 0,
+        place,
+        area,
+      };
+      if (area) grouped.set(area.name, [...(grouped.get(area.name) || []), person]);
+      rows.push([id, stats]);
+      return person;
+    });
+    for (const members of grouped.values()) members.forEach((person, idx) => paint(person, idx, members.length));
+    // どの部屋にも入らなかった者は下端に寄せる（モックの未割当と同じ扱い）。
+    const outside = persons.filter((p) => !p.area);
+    outside.forEach((person, idx) => paint(person, idx, outside.length));
+    for (const [id, stats] of rows) {
+      const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
+      const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
+      status.append(
+        el("tr", {}, el("td", {}, id), el("td", {}, num(stats.fatigue)), el("td", {}, num(stats.warmth)), el("td", {}, since(stats.place_since))),
+      );
+    }
+    if (!ids.length) {
+      seated = ["誰も居ない。"];
+      renderNow();
+      return;
+    }
+    seated = persons.map((p) => `${p.name} — ${p.area ? p.area.name : p.place || "場所未設定"}`);
+    if (!persons.some((p) => p.area)) seated.unshift("誰もエリアに居ない。");
+    renderNow();
+  };
 
-  let placed = 0;
-  ids.forEach((id, i) => {
-    const place = res[i].ok ? res[i].data?.context?.environment : null;
-    const area = areaFor(place, areas);
-    if (!area) return;
-    placed += 1;
-    // 同じエリアに複数居ると重なるので、縦に少しずつずらす。
-    const offset = actors.querySelectorAll(`[data-in="${area.name}"]`).length;
-    actors.append(
-      el(
-        "div",
-        {
-          class: "actor",
-          "data-in": area.name,
-          style: `left:${area.left + 3}%;top:${area.top + 6 + offset * 7}%`,
-          title: `${id} — ${place}`,
-        },
-        el("img", { class: "actor-face", src: `/static-next/assets/char-${faceFor(id)}.webp`, alt: id, loading: "lazy" }),
-        el("span", {}, id),
-      ),
-    );
-  });
-
-  if (!placed) hnow.prepend(el("li", { class: "muted" }, "誰もエリアに居ない。"));
+  await draw();
+  // 6秒ごとに実データを取り直す。動くのはサーバーの状態が変わったときだけ
+  // （モックの乱数タイマーは真似しない）。タブを離れて root が外れたら止める。
+  const timer = setInterval(() => {
+    if (!root.isConnected) {
+      clearInterval(timer);
+      return;
+    }
+    void draw();
+  }, 6000);
 }
