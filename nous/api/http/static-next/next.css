@@ -1129,7 +1129,7 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
    140px まで潰れた）。basis を持たせて、入りきらない時は説明側を次行へ落とす。 */
 .frow .ctl> :is(input,select,textarea){flex:1 1 240px;min-width:0}
 .avatar-big{width:120px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)}
-@media(max-width:1100px){.settings-layout{grid-template-columns:minmax(0,1fr)}.setnav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--glass-border)}.frow{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1100px){.settings-layout{grid-template-columns:minmax(0,1fr)}.setnav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--glass-border)}.frow{grid-template-columns:minmax(0,1fr)}.frow .ctl> :is(input,select,textarea){flex-basis:100%}}
 @media(max-width:1000px){.grid.two,.grid.twoeq,.kanban,.wiki-layout,.sess-layout{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(4,minmax(0,1fr))}.residence-bg{grid-template-columns:minmax(0,1fr)}.housing-layout{grid-template-columns:minmax(0,1fr)}}
 .agent-head .avatar-img{width:60px;height:60px;border-radius:12px}
 /* v5 dock */
