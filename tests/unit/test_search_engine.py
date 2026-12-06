@@ -71,7 +71,8 @@ class TestRRFRanker:
         assert ranked[0].memory.key == "key_a"
         assert ranked[-1].memory.key == "key_c"
         for r in ranked:
-            assert r.source == "hybrid"
+            # 語彙しか寄与していないので hybrid とは名乗らない（#258）。
+            assert r.source == "keyword"
 
     def test_multi_source_fusion(self):
         ranker = RRFRanker(k=60)
@@ -159,6 +160,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="hello", mode="keyword"))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].source == "keyword"
         kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=None)
@@ -171,6 +173,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw, semantic_search=sem)
         result = await engine.search(SearchQuery(text="hello", mode="semantic"))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].source == "semantic"
 
@@ -180,6 +183,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw, semantic_search=None)
         result = await engine.search(SearchQuery(text="hello", mode="semantic"))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].memory.key == "kw1"
 
@@ -192,6 +196,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw, semantic_search=sem)
         result = await engine.search(SearchQuery(text="hello", mode="hybrid", top_k=10))
         assert result.is_ok
+        assert isinstance(result, Success)
         keys = {r.memory.key for r in result.value}
         assert "kw_key" in keys
         assert "sem_key" in keys
@@ -204,6 +209,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw, semantic_search=sem)
         result = await engine.search(SearchQuery(text="hello", mode="hybrid", top_k=10))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert sum(1 for r in result.value if r.memory.key == "shared_key") == 1
 
     @pytest.mark.asyncio
@@ -230,6 +236,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw, semantic_search=sem)
         result = await engine.search(SearchQuery(text="hello", mode="hybrid"))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value == []
 
     @pytest.mark.asyncio
@@ -264,6 +271,7 @@ class TestSearchEngineSearch:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="test", mode="hybrid", top_k=3))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) <= 3
 
 
@@ -282,6 +290,8 @@ class TestQueryCache:
         r2 = await engine.search(q)
 
         assert r1.is_ok and r2.is_ok
+        assert isinstance(r1, Success)
+        assert isinstance(r2, Success)
         assert [x.memory.key for x in r1.value] == [x.memory.key for x in r2.value]
         assert kw.search.call_count == 1, "second identical query should hit the cache"
 
@@ -294,9 +304,11 @@ class TestQueryCache:
         q = SearchQuery(text="copy query", mode="hybrid", top_k=5)
 
         r1 = await engine.search(q)
+        assert isinstance(r1, Success)
         r1.value.append(SearchResult(memory=_mem("k2"), score=9.9, source="semantic"))
 
         r2 = await engine.search(q)
+        assert isinstance(r2, Success)
         assert len(r2.value) == 1
         assert r2.value[0].memory.key == "k1"
 
@@ -319,6 +331,7 @@ class TestQueryCache:
         _query_cache[key] = (ts - 31.0, results)  # age past the 30s TTL
 
         r2 = await engine.search(q)
+        assert isinstance(r2, Success)
         assert r2.is_ok and len(r2.value) == 1
         assert kw.search.call_count == 2, "expired entry should re-execute the query"
 
@@ -355,9 +368,11 @@ class TestQueryCache:
         q = SearchQuery(text="mood query", mode="hybrid", top_k=5)
 
         r1 = await engine.search(q)
+        assert isinstance(r1, Success)
         assert len(r1.value) == 1
         r2 = await engine.search(SearchQuery(text="mood query", mode="hybrid", top_k=5, emotion="sad"))
         assert r2.is_ok
+        assert isinstance(r2, Success)
         assert r2.value == [], "emotion filter must be applied on every request"
 
     @pytest.mark.asyncio
@@ -428,6 +443,7 @@ class TestSearchEngineSortByUpdatedAt:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="", mode="hybrid", top_k=10, sort="updated_at"))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["new", "mid", "old"]
 
     @pytest.mark.asyncio
@@ -447,6 +463,7 @@ class TestSearchEngineSortByUpdatedAt:
             SearchQuery(text="", mode="hybrid", top_k=2, tags=["project:nous"], sort="updated_at")
         )
         assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["new", "mid"]
         memory_repo.get_by_tags.assert_called_once_with(["project:nous"])
 
@@ -463,6 +480,7 @@ class TestSearchEngineSortByUpdatedAt:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="", mode="hybrid", top_k=10))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["old", "new"]  # score order preserved
 
 
@@ -557,6 +575,7 @@ class TestSearchEngineTags:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="hello", mode="keyword", tags=["project:nous"]))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=["project:nous"])
 
@@ -582,6 +601,7 @@ class TestSearchEngineTags:
         engine = SearchEngine(keyword_search=_make_keyword_strategy(), memory_repo=memory_repo)
         result = await engine.search(SearchQuery(text="", mode="keyword", tags=["project:nous"]))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].memory.key == "k1"
         assert result.value[0].source == "keyword"
@@ -596,6 +616,7 @@ class TestSearchEngineTags:
         engine = SearchEngine(keyword_search=_make_keyword_strategy(), memory_repo=memory_repo)
         result = await engine.search(SearchQuery(text="", mode="hybrid", tags=["project:nous"]))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].memory.key == "k1"
         memory_repo.get_by_tags.assert_called_once_with(["project:nous"])
@@ -631,6 +652,7 @@ class TestFilterByTags:
         engine = SearchEngine(keyword_search=kw, semantic_search=sem)
         result = await engine.search(SearchQuery(text="hello", mode="hybrid", tags=["project:nous"]))
         assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["tagged"]
 
 

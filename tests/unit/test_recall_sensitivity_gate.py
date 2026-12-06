@@ -81,3 +81,26 @@ def test_intimate_terms_do_not_misfire_on_common_words(text: str):
         assert is_intimate(text) is True  # 既知の限界（短い語は部分一致で拾う）
     else:
         assert is_intimate(text) is False
+
+
+def _sr(key: str, source: str, score: float = 0.5) -> SearchResult:
+    return SearchResult(memory=_mem(key, f"content {key}"), score=score, source=source)
+
+
+@pytest.mark.parametrize(
+    "sources,expected",
+    [
+        (["semantic"], "semantic"),
+        (["semantic", "semantic"], "semantic"),
+        (["fts"], "fts"),
+        (["keyword"], "keyword"),
+        (["semantic", "fts"], "hybrid"),
+        (["semantic", "keyword"], "hybrid"),
+    ],
+)
+def test_ranked_source_names_only_channels_that_contributed(sources, expected):
+    from nous.domain.search.ranker import RRFRanker
+
+    rows = [ _sr("a", s, 0.9 - i * 0.01) for i, s in enumerate(sources)]
+    out = RRFRanker().rank(rows, SearchQuery(text="x"))
+    assert out[0].source == expected

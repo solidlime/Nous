@@ -82,3 +82,18 @@ A（意図フィルタ）と B（state の二重注入）を先に入れた。C 
 数え直すと 0 件。**計測スクリプトの取り違えを、実装の不具合と誤認しないこと。**
 
 残り: C（keyword 側の正直な source 表示）。#258 に切り出し済み。
+
+## C: `source` の正直な表示（#258）
+
+語彙側（FTS/keyword）が 1 件も寄与していない行まで `hybrid` と名乗っていたため、
+注入側から「語彙一致あり」を判定できなかった。本番 `/api/search` の source 分布
+（6 クエリ × limit=10、計測時点 57c415a4）:
+
+| 時点 | semantic | keyword | fts | hybrid |
+|---|---|---|---|---|
+| 変更前 | 0 | 0 | 0 | **47** |
+
+RRF のマージ後 1 件の `source` を「実際に寄与した経路」に変える
+（`nous/domain/search/ranker.py`、`channels[key]` を集めて判定）。
+`test_search_engine.py::test_single_source_ranking` の期待値も `hybrid` → `keyword` に直した
+（旧期待値は「マージしたら常に hybrid」という誤った前提を固定していた）。

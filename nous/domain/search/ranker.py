@@ -18,7 +18,13 @@ class RRFRanker:
 
     ``SearchQuery.vector_weight`` applies to ``source="semantic"``.
     ``SearchQuery.keyword_weight`` applies to ``source="keyword"`` and ``source="fts"``.
+
+    ``source`` はマージ後の1件に必ず1値しか入らない。ここでは「実際に寄与した経路」を
+    正直に返す（語彙が 0 件なら ``semantic``）——マージしたからという理由で常に
+    ``hybrid`` と呼ぶと、注入側が「語彙一致あり」を前提にした判定を作れない（#258）。
     """
+
+    _LEXICAL_SOURCES = frozenset({"keyword", "fts"})
 
     def __init__(self, k: int = 60) -> None:
         self.k = k
@@ -39,6 +45,7 @@ class RRFRanker:
         # Group by memory key, accumulating RRF scores
         scores: dict[str, float] = {}
         result_map: dict[str, SearchResult] = {}
+        channels: dict[str, set[str]] = {}
 
         # Sort each source group by original score to get ranks
         by_source: dict[str, list[SearchResult]] = {}
@@ -50,6 +57,7 @@ class RRFRanker:
             group.sort(key=lambda x: x.score, reverse=True)
             for rank, r in enumerate(group):
                 key = r.memory.key
+                channels.setdefault(key, set()).add(source)
                 rrf_score = weight / (self.k + rank + 1)
                 scores[key] = scores.get(key, 0.0) + rrf_score
                 if key not in result_map or r.score > result_map[key].score:
@@ -85,11 +93,15 @@ class RRFRanker:
             # relevance（semantic cosine の re-encode 省略）と lexical（語一致）
             # 項が構造的に 0 になり、engine 側 composite がデッドコード化する
             # （oracle BLOCK F1）。
+            # 寄与した経路をそのまま名乗る（語彙が当たっていない行を hybrid と呼ばない）。
+            hit = channels.get(key, set())
+            lexical = bool(hit & self._LEXICAL_SOURCES)
+            source = "hybrid" if lexical and hit - self._LEXICAL_SOURCES else ",".join(sorted(hit)) or "semantic"
             merged.append(
                 SearchResult(
                     memory=original.memory,
                     score=adjusted_score,
-                    source="hybrid",
+                    source=source,
                     similarity_flag=original.similarity_flag,
                     cosine=original.cosine,
                     lexical_score=original.lexical_score,

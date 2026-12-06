@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.shared.result import Result, Success
 from nous.infrastructure.logging.structured import get_logger
@@ -17,6 +17,13 @@ logger = get_logger(__name__)
 
 class MemorySearchMixin:
     """Mixin providing FTS and keyword search for SQLiteMemoryRepository."""
+
+    # 合成先 (SQLiteRepository / MemoryCrudMixin) が提供する属性・メソッドの宣言。
+    _db: Any
+
+    if TYPE_CHECKING:
+
+        def _row_to_memory(self, row: Any) -> Memory: ...
 
     def search_fts(
         self,

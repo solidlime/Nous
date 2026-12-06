@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.shared.errors import RepositoryError
 from nous.domain.shared.result import Failure, Result, Success
@@ -15,6 +15,16 @@ logger = get_logger(__name__)
 
 class MemoryStatsMixin:
     """Mixin providing paginated queries, stats, search logging, and smart queries."""
+
+    # 合成先 (SQLiteRepository / MemoryCrudMixin) が提供する属性・メソッドの宣言。
+    _db: Any
+
+    if TYPE_CHECKING:
+
+        @staticmethod
+        def _active_where() -> str: ...
+
+        def _row_to_memory(self, row: Any) -> Memory: ...
 
     # ------------------------------------------------------------------
     # Paginated queries (dashboard)
