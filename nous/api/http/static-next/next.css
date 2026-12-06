@@ -1206,3 +1206,8 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
 .frow .ctl > :is(input, select, textarea):focus { border-color: var(--accent-blue); }
 /* 「保存」が2行に折れて縦長になっていた（説明文に押されて幅が足りない行）。 */
 .btn { white-space: nowrap; }
+
+/* カンバン（実データ。#251）。既存の .kanban / .kcol / .kcard はそのまま、
+   上部の project + 追加の行だけ足す。 */
+.kanban-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.kanban-bar .txt{flex:1 1 140px}

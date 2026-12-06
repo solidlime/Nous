@@ -68,6 +68,13 @@ from nous.api.mcp._tools_item import (  # noqa: E402, F401
     _tool_item_search,
     _tool_item_unequip,
 )
+from nous.api.mcp._tools_kanban import (  # noqa: E402, F401
+    _tool_kanban_add,
+    _tool_kanban_list,
+    _tool_kanban_move,
+    _tool_kanban_remove,
+    _tool_kanban_update,
+)
 from nous.api.mcp._tools_media import (  # noqa: E402, F401
     _tool_image_generate,
 )
@@ -122,6 +129,11 @@ TOOL_DISPATCH: dict[str, Any] = {
     "approval": _tool_approval,
     "image_generate": _tool_image_generate,
     "schedule_task": _tool_schedule_task,
+    "kanban_list": _tool_kanban_list,
+    "kanban_add": _tool_kanban_add,
+    "kanban_update": _tool_kanban_update,
+    "kanban_move": _tool_kanban_move,
+    "kanban_remove": _tool_kanban_remove,
 }
 
 
@@ -634,6 +646,57 @@ def register_tools(mcp: MCPServer) -> None:
         ``recur`` を渡すと繰り返す（毎日 / 毎週 / 毎月）。期限が来ると自走ターンで話しかける。"""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_schedule_task(AppContextRegistry.get(p), p, when, prompt, recur or None))
+
+    # ── kanban（#251: 開発タブのカンバンを MCP 面からも触る） ──
+
+    @_tool("kanban_list")
+    async def kanban_list(project: str) -> str:
+        """カンバンのカードを列ごとに返す（todo / doing / done の3列。空の列も含む）。
+        project: ボードのキー（[a-z0-9._-]+。foo_bar と foo-bar は別ボード）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_kanban_list(AppContextRegistry.get(p), p, project))
+
+    @_tool("kanban_add")
+    async def kanban_add(project: str, body: str, col: str = "todo", priority: int = 0, labels: str = "") -> str:
+        """カンバンにカードを1枚足す。body が空なら VALIDATION_ERROR。
+        col は todo / doing / done の3つだけ（語彙外は VALIDATION_ERROR）。
+        priority は大きいほど上に出る（既定 0）。labels はカンマ区切りの自由文字列。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_kanban_add(
+                AppContextRegistry.get(p), p, project, body, col=col, priority=priority, labels=labels
+            )
+        )
+
+    @_tool("kanban_update")
+    async def kanban_update(
+        project: str,
+        card_id: int,
+        body: str | None = None,
+        priority: int | None = None,
+        labels: str | None = None,
+    ) -> str:
+        """カンバンのカードを部分更新する（渡した項目だけ変わる）。列の移動は kanban_move。
+        card_id が無ければ NOT_FOUND。body を空文字にすると VALIDATION_ERROR。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_kanban_update(
+                AppContextRegistry.get(p), p, project, card_id, body=body, priority=priority, labels=labels
+            )
+        )
+
+    @_tool("kanban_move")
+    async def kanban_move(project: str, card_id: int, col: str) -> str:
+        """カードを別の列へ移す。col は todo / doing / done の3つだけ。
+        card_id が無ければ NOT_FOUND、語彙外の col は VALIDATION_ERROR。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_kanban_move(AppContextRegistry.get(p), p, project, card_id, col))
+
+    @_tool("kanban_remove")
+    async def kanban_remove(project: str, card_id: int) -> str:
+        """カードを1枚消す（取り消せない）。無い card_id は NOT_FOUND。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_kanban_remove(AppContextRegistry.get(p), p, project, card_id))
 
 
 def _resolve_persona() -> str:

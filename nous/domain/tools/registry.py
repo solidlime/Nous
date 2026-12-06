@@ -586,6 +586,65 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             ),
         },
     ),
+    "kanban_list": ToolSpec(
+        name="kanban_list",
+        summary="カンバンのカードを列ごとに返す（todo / doing / done の3列。空の列も含む）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (ToolParam("project", "string", required=True),),
+        },
+    ),
+    "kanban_add": ToolSpec(
+        name="kanban_add",
+        summary="カンバンにカードを1枚足す（body / col / priority / labels）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("project", "string", required=True),
+                ToolParam("body", "string", required=True),
+                ToolParam("col", "string", required=False),
+                ToolParam("priority", "integer", required=False),
+                ToolParam("labels", "string", required=False),
+            ),
+        },
+    ),
+    "kanban_update": ToolSpec(
+        name="kanban_update",
+        summary="カンバンのカードを部分更新する（渡した項目だけ変わる。列の移動は kanban_move）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("project", "string", required=True),
+                ToolParam("card_id", "integer", required=True),
+                ToolParam("body", "string|null", required=False),
+                ToolParam("priority", "integer|null", required=False),
+                ToolParam("labels", "string|null", required=False),
+            ),
+        },
+    ),
+    "kanban_move": ToolSpec(
+        name="kanban_move",
+        summary="カンバンのカードを別の列へ移す（col は todo / doing / done の3つだけ）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("project", "string", required=True),
+                ToolParam("card_id", "integer", required=True),
+                ToolParam("col", "string", required=True),
+            ),
+        },
+    ),
+    "kanban_remove": ToolSpec(
+        name="kanban_remove",
+        summary="カンバンのカードを1枚消す（取り消せない。無い id は NOT_FOUND）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("project", "string", required=True),
+                ToolParam("card_id", "integer", required=True),
+            ),
+        },
+    ),
 }
 
 

@@ -79,7 +79,7 @@ describe("ドックの中身（モック 470–660行の構造）", () => {
     return root;
   };
 
-  it("カンバンは3列の骨組みだけ。カードは出さない（API が無い）", async () => {
+  it("カンバンは読み込み前、3列の骨組みだけを出す（空を捏造しない）", async () => {
     const root = await mount();
     const k = root.querySelector("#dock-kanban .kanban");
     expect(k).not.toBeNull();
@@ -140,5 +140,108 @@ describe("ドックの中身（モック 470–660行の構造）", () => {
       "btn ghost",
       "btn ghost",
     ]);
+  });
+});
+
+
+/* カンバン（計画書 plans/2026-12-06-nous-kanban.md の UI 節）。3列を実データで描く。 */
+describe("カンバン（実データ）", () => {
+  const BOARD = {
+    project: "nous",
+    columns: {
+      todo: [{ id: 7, body: "請求書を送る", col: "todo", priority: 2, labels: "経理" }],
+      doing: [],
+      done: [{ id: 3, body: "見積もり", col: "done", priority: 0, labels: "" }],
+    },
+  };
+
+  /** 既存の GET 群はそのまま、/api/kanban だけを差し替えて呼び出しを記録する。 */
+  function kanbanStub(calls, columns = BOARD.columns) {
+    const base = stubFetch();
+    return vi.fn(async (url, init) => {
+      const u = String(url);
+      if (!u.startsWith("/api/kanban/")) return base(url, init);
+      calls.push({ url: u, method: (init && init.method) || "GET", body: init && init.body });
+      if (u === "/api/kanban/nous/cards") return json({ card: { id: 9 } });
+      if (u.includes("/cards/")) return json({ card: { id: 7 }, removed: true });
+      return json({ project: "nous", columns });
+    });
+  }
+
+  const mount = async (calls, columns) => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", kanbanStub(calls, columns));
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return root;
+  };
+
+  it("GET の 3 列を .kcard で描く（title と meta）", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    await vi.waitFor(() => expect(root.querySelector("#dock-kanban .kcard")).not.toBeNull());
+
+    const [todo] = root.querySelectorAll("#dock-kanban .kcol");
+    const card = todo.querySelector(".kcard");
+    expect(card.querySelector(".title").textContent).toBe("請求書を送る");
+    const meta = card.querySelector(".meta").textContent;
+    expect(meta).toContain("#7");
+    expect(meta).toContain("経理");
+    expect(meta).toContain("!2");
+    // 空の DOING は「空」、DONE には次の列が無いので → を押させない。
+    expect(root.querySelectorAll("#dock-kanban .kcol")[1].querySelector(".muted").textContent).toBe("空");
+    expect(card.querySelector('[data-move="prev"]').disabled).toBe(true);
+    expect(root.querySelectorAll("#dock-kanban .kcol")[2].querySelector('[data-move="next"]').disabled).toBe(true);
+    expect(calls.filter((c) => c.method === "GET" && c.url === "/api/kanban/nous")).toHaveLength(1);
+  });
+
+  it("→ は PUT /cards/{id} に {col: doing} を送り、成功後に取り直す", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    await vi.waitFor(() => expect(root.querySelector("#dock-kanban .kcard")).not.toBeNull());
+
+    root.querySelector('#dock-kanban .kcard [data-move="next"]').click();
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
+    const sent = calls.find((c) => c.method === "PUT");
+    expect(sent.url).toBe("/api/kanban/nous/cards/7");
+    expect(JSON.parse(sent.body)).toEqual({ col: "doing" });
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.method === "GET" && c.url === "/api/kanban/nous")).toHaveLength(2),
+    );
+  });
+
+  it("追加フォームは POST /cards に body を送る", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    await vi.waitFor(() => expect(root.querySelector("#dock-kanban .kcard")).not.toBeNull());
+
+    const panel = root.querySelector("#dock-kanban");
+    panel.querySelector('input[placeholder="やること"]').value = "見積もりを出す";
+    panel.querySelector('[data-act="add"]').click();
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "POST")).toHaveLength(1));
+    const sent = calls.find((c) => c.method === "POST");
+    expect(sent.url).toBe("/api/kanban/nous/cards");
+    expect(JSON.parse(sent.body)).toEqual({ body: "見積もりを出す" });
+  });
+
+  it("API が落ちたら理由を .muted に出し、空の列にしない", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.startsWith("/api/kanban/")) return { ok: false, status: 500, statusText: "Server Error", text: async () => "" };
+        return stubFetch()(url);
+      }),
+    );
+    await loadDev(root, {});
+    await vi.waitFor(() =>
+      expect(root.querySelector("#dock-kanban .muted").textContent).toContain("Server Error"),
+    );
+    expect(root.querySelector("#dock-kanban .kcard")).toBeNull();
   });
 });
