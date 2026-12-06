@@ -24,7 +24,10 @@ def _mem(key: str) -> Memory:
 
 def _ctx_with(mems: list[Memory]) -> MagicMock:
     ctx = MagicMock()
-    results = [SearchResult(memory=m, score=1.0 - i * 0.01, source="semantic") for i, m in enumerate(mems)]
+    results = [
+        SearchResult(memory=m, score=1.0 - i * 0.01, source="semantic", admission_cosine=0.9)
+        for i, m in enumerate(mems)
+    ]
     ctx.search_engine.search = AsyncMock(return_value=Success(results))
     return ctx
 
@@ -124,8 +127,16 @@ async def test_prepare_passes_session_set_to_search():
     )
     with (
         _patch("nous.application.chat.pipeline.prepare._search_memories", _fake_search),
-        _patch("nous.application.chat.pipeline.prepare._build_context_section", AsyncMock(return_value=("", ""))),
+        _patch(
+            "nous.application.chat.pipeline.prepare._build_context_section", AsyncMock(return_value=("", "", set()))
+        ),
         nullcontext(),
     ):
-        await PrepareStep().run(ctx, session, ChatTurnContext(session_id="s", user_message="hi"), config)
+        # session / config はテストダブル（SimpleNamespace）。実型と一致しないのは既存の作法。
+        await PrepareStep().run(
+            ctx,  # type: ignore[arg-type]
+            session,  # type: ignore[arg-type]
+            ChatTurnContext(session_id="s", user_message="hi"),
+            config,  # type: ignore[arg-type]
+        )
     assert captured.get("injected_keys") is injected

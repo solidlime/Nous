@@ -44,6 +44,25 @@ def _config(**kwargs) -> ChatConfig:
     return ChatConfig(persona=PERSONA, system_prompt="あなたは{persona}その人", enabled_skills=[], **kwargs)
 
 
+def _recalled(key: str, content: str, *, admission_cosine: float | None = 0.9):
+    """注入対象の 1 行。採否の根拠は admission_* だけ（engine が hop 1 で写す値の代役）。"""
+    memory = SimpleNamespace(
+        key=key,
+        content=content,
+        confidence=1.0,
+        created_at=datetime.now(UTC) - timedelta(hours=1),
+        source_type="user_stated",
+        kind="semantic",
+    )
+    return SimpleNamespace(memory=memory, score=1.0, admission_cosine=admission_cosine, admission_lexical=None)
+
+
+def _block(*args, **kwargs) -> str:
+    """組み立てた本文だけ（採否の記録は _admission 側の関心）。"""
+    block, _admission = build_injection_block(*args, **kwargs)
+    return block
+
+
 def _turn_ctx(**kwargs) -> ChatTurnContext:
     turn_ctx = ChatTurnContext(session_id="s", user_message="やあ", **kwargs)
     return turn_ctx
@@ -57,12 +76,12 @@ def _turn_ctx(**kwargs) -> ChatTurnContext:
 def test_section_order_is_fixed():
     """今 → 直近 → 常時 → 検索 → 知識 の順（タグ付きの実ブロックで検査）。"""
     ctx = _ctx([_recent("直近のできごと")])
-    block = build_injection_block(
+    block = _block(
         ctx,
         time_context=TIME_LINE,
         state_raw={"emotion": "joy", "emotion_intensity": 0.9},
-        context_section=("感情: joy（強い）", "重要: 記憶（k1）"),
-        memories="- 記憶1（k2）",
+        context_section=("感情: joy（強い）", "重要: 記憶（k1）", {"k1"}),
+        recalled_rows=[_recalled("k2", "記憶1")],
         them="- 相手: やあ",
         active_skills="## search\n本文",
         wiki="- [0.9] ページ [p1] 抜粋",
@@ -91,12 +110,12 @@ def test_section_order_is_fixed():
 
 def test_them_survives_right_after_digest():
     """#41 の回帰防止: them は digest の直後（合成メッセージの途中に沈めない）。"""
-    block = build_injection_block(
+    block = _block(
         _ctx([_recent("直近のできごと")]),
         time_context="",
         state_raw={},
-        context_section=("", ""),
-        memories="",
+        context_section=("", "", set()),
+        recalled_rows=[],
         them="- 相手: やあ",
         config=_config(),
     )
@@ -104,12 +123,12 @@ def test_them_survives_right_after_digest():
     assert block.index("<recent_memory>") < block.index("<recent_turns>")
 
     # digest が無ければ them は先頭セクションになる（空セクションは畳まれる）
-    block = build_injection_block(
+    block = _block(
         _ctx(),
         time_context="",
         state_raw={},
-        context_section=("", ""),
-        memories="",
+        context_section=("", "", set()),
+        recalled_rows=[],
         them="- 相手: やあ",
         config=_config(),
     )
@@ -129,12 +148,12 @@ def test_intro_asks_to_weave_instead_of_listing():
 
 
 def test_intro_precedes_all_sections():
-    block = build_injection_block(
+    block = _block(
         _ctx(),
         time_context="",
         state_raw={},
-        context_section=("感情: joy（強い）", ""),
-        memories="",
+        context_section=("感情: joy（強い）", "", set()),
+        recalled_rows=[],
         config=_config(),
     )
     lines = block.splitlines()
@@ -145,12 +164,12 @@ def test_intro_precedes_all_sections():
 
 
 def test_empty_memories_omits_tags():
-    block = build_injection_block(
+    block = _block(
         _ctx(),
         time_context="",
         state_raw={},
-        context_section=("感情: joy（強い）", ""),
-        memories="",
+        context_section=("感情: joy（強い）", "", set()),
+        recalled_rows=[],
         config=_config(),
     )
     for tag in ("recent_memory", "recent_turns", "active_skills", "core_memory", "recalled_memory", "wiki"):
@@ -160,23 +179,23 @@ def test_empty_memories_omits_tags():
 
 def test_all_empty_returns_empty_string():
     assert (
-        build_injection_block(
-            _ctx(), time_context="", state_raw={}, context_section=("", ""), memories="", config=_config()
+        _block(
+            _ctx(), time_context="", state_raw={}, context_section=("", "", set()), recalled_rows=[], config=_config()
         )
         == ""
     )
     # config / state_raw 未指定（None）でも getattr 経路で落ちない
-    assert build_injection_block(_ctx(), time_context="", state_raw={}, context_section=("", ""), memories="") == ""
+    assert _block(_ctx(), time_context="", state_raw={}, context_section=("", "", set()), recalled_rows=[]) == ""
 
 
 def test_state_body_and_time_lead_current_state():
     """時刻は <current_state> の先頭行、向き は末尾（レイアウトの転写）。"""
-    block = build_injection_block(
+    block = _block(
         _ctx(),
         time_context=TIME_LINE,
         state_raw={"emotion": "joy", "emotion_intensity": 0.9},
-        context_section=("感情: joy（強い）\n場所: 自室", ""),
-        memories="",
+        context_section=("感情: joy（強い）\n場所: 自室", "", set()),
+        recalled_rows=[],
         config=_config(),
     )
     body = block.split("<current_state>\n", 1)[1].split("\n</current_state>", 1)[0]
@@ -191,12 +210,12 @@ def test_state_body_and_time_lead_current_state():
 
 def test_chat_only_sections_absent_from_api_block():
     """pi 経路（them/active_skills を渡さない）には chat 専用分が入らない。"""
-    api_block = build_injection_block(
+    api_block = _block(
         _ctx(),
         time_context=TIME_LINE,
         state_raw={},
-        context_section=("感情: joy（強い）", ""),
-        memories="- 記憶1（k2）",
+        context_section=("感情: joy（強い）", "", set()),
+        recalled_rows=[_recalled("k2", "記憶1")],
         wiki="- [0.9] ページ [p1] 抜粋",
         config=_config(),
     )
@@ -204,12 +223,12 @@ def test_chat_only_sections_absent_from_api_block():
     assert "<active_skills>\n" not in api_block
     # pi 側の wiki は載る / chat は wiki を渡さないので載らない
     assert "<wiki>\n" in api_block
-    chat_block = build_injection_block(
+    chat_block = _block(
         _ctx(),
         time_context=TIME_LINE,
         state_raw={},
-        context_section=("感情: joy（強い）", ""),
-        memories="- 記憶1（k2）",
+        context_section=("感情: joy（強い）", "", set()),
+        recalled_rows=[_recalled("k2", "記憶1")],
         config=_config(),
     )
     assert "<wiki>\n" not in chat_block
@@ -243,7 +262,8 @@ def test_format_memory_lines_annotates_and_records_injected_keys():
         kind="semantic",
     )
     injected: set[str] = set()
-    text, memories = format_memory_lines([SimpleNamespace(memory=memory, score=1.0)], injected_keys=injected)
+    row = SimpleNamespace(memory=memory, score=1.0, cosine=0.9, admission_cosine=0.9, admission_lexical=None)
+    text, memories = format_memory_lines([row], injected_keys=injected)
 
     assert text == "- （確か・最近） 記憶の本文（k1）"
     assert injected == {"k1"}
@@ -262,12 +282,12 @@ def test_format_wiki_lines_limits_to_k():
 
 def test_digest_is_japanese_relative_with_memory_key():
     """digest の時刻は日本語 1 語（英語相対のままにしない）＋ 行末に記憶 ID。"""
-    block = build_injection_block(
+    block = _block(
         _ctx([_recent("直近のできごと", key="m9")]),
         time_context="",
         state_raw={},
-        context_section=("", ""),
-        memories="",
+        context_section=("", "", set()),
+        recalled_rows=[],
         config=_config(),
     )
     assert "- [2時間前] 直近のできごと（m9）" in block
@@ -301,7 +321,7 @@ async def test_api_injection_drops_below_min_score_memories(monkeypatch):
     state = PersonaState(persona=PERSONA)
     ctx.persona_service.get_context.return_value = Success(state)
 
-    def _result(key: str, score: float):
+    def _result(key: str, score: float, cosine: float | None = None):
         memory = SimpleNamespace(
             key=key,
             content=f"内容-{key}",
@@ -310,16 +330,19 @@ async def test_api_injection_drops_below_min_score_memories(monkeypatch):
             source_type="user_stated",
             kind="semantic",
         )
-        return SimpleNamespace(memory=memory, score=score)
+        return SimpleNamespace(memory=memory, score=score, cosine=cosine, admission_cosine=cosine, admission_lexical=None)
 
-    rows = [_result("high", 0.9), _result("low", 0.05)]
+    # noise: composite は高いが cosine が既定の下限（0.75）未満 → 注入しない
+    rows = [_result("high", 0.9, cosine=0.9), _result("low", 0.05, cosine=0.6), _result("noise", 0.9, cosine=0.05)]
     config = _config(memory_min_score=0.5)
 
     async def _no_context(*args, **kwargs):
-        return ("", "")
+        return ("", "", set())
 
     monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
-    injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config)
+    # inject=True（= プロンプトへ挿入する拡張の recall）でだけ余弦の床が効く。
+    injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config, inject=True)
 
     assert "内容-high" in injection
     assert "内容-low" not in injection
+    assert "内容-noise" not in injection  # 既定 memory_min_relevance=0.75 が効く

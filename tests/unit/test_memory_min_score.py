@@ -20,7 +20,9 @@ def _mem(key: str) -> Memory:
 
 def _ctx_with(scores: dict[str, float]) -> MagicMock:
     ctx = MagicMock()
-    results = [SearchResult(memory=_mem(k), score=s, source="semantic") for k, s in scores.items()]
+    results = [
+        SearchResult(memory=_mem(k), score=s, source="semantic", admission_cosine=0.9) for k, s in scores.items()
+    ]
     ctx.search_engine.search = AsyncMock(return_value=Success(results))
     return ctx
 

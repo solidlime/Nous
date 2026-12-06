@@ -52,8 +52,8 @@ def _make_state():
 async def _build(ctx, state, compress_mode="auto"):
     from nous.application.chat.pipeline.prepare import _build_context_section
 
-    # 戻り値は (state_body, core_body)。本テストは平坦化した文字列で検査する
-    state_body, core_body = await _build_context_section(ctx, state, compress_mode=compress_mode)
+    # 戻り値は (state_body, core_body, core_keys)。本テストは本文だけ平坦化して検査する
+    state_body, core_body, _core_keys = await _build_context_section(ctx, state, compress_mode=compress_mode)
     return "\n".join(filter(None, (state_body, core_body)))
 
 
@@ -250,3 +250,8 @@ class TestJournalCarrySection:
         result = await _build(self._ctx(carry), _make_state())
         assert "期限切れの伝言" not in result
         assert "新しい伝言" in result
+
+
+def _flat(section) -> str:
+    """(state_body, core_body, core_keys) の本文だけを連結する（key 集合は検査対象外）。"""
+    return "\n".join(section[:2])

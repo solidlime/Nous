@@ -132,15 +132,16 @@ class TestBuildRelationshipContext:
 
     def test_context_appended_to_prompt(self):
         """関係性の行は context_section 経由で注入ブロックに載る。"""
-        prompt = build_injection_block(
+        prompt, _admission = build_injection_block(
             MagicMock(persona="test_persona"),
             time_context="",
             state_raw={},
             context_section=(
                 "感情: neutral（弱い）\n関係: 友好的\n3日前から知り合い。これまで 2 日会話した。",
                 "",
+                set(),
             ),
-            memories="",
+            recalled_rows=[],
             config=MagicMock(enabled_skills=[]),
         )
 

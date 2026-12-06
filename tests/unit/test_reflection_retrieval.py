@@ -145,7 +145,7 @@ class TestReflectionInjectionSimilarity:
         }
         ctx = _ctx_with_reflections(refs, vecs, ChatConfig())
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "related" in section
         assert "unrelated" not in section
 
@@ -158,7 +158,7 @@ class TestReflectionInjectionSimilarity:
         vecs: dict = {}
         ctx = _ctx_with_reflections(refs, vecs, ChatConfig(reflection_injection_min_similarity=0.0))
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "related" in section
         assert "unrelated" in section
         assert not ctx._embedding.encode.called
@@ -172,7 +172,7 @@ class TestReflectionInjectionSimilarity:
         ctx = _ctx_with_reflections(refs, {}, ChatConfig())
         ctx._embedding = None
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "related" in section
         assert "unrelated" in section
 
@@ -200,7 +200,7 @@ class TestReflectionInjectionMargin:
         refs = [_mem("r1", "best"), _mem("r2", "middle"), _mem("r3", "weak")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=0.08))
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "best" in section
         # middle (0.8) は floor 0.45 以上だが max-0.08=0.82 未満 → 落ちる
         assert "middle" not in section
@@ -214,7 +214,7 @@ class TestReflectionInjectionMargin:
         refs = [_mem("r1", "best"), _mem("r2", "middle"), _mem("r3", "weak")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=1.0))
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "best" in section
         assert "middle" in section
         assert "weak" in section
@@ -227,7 +227,7 @@ class TestReflectionInjectionMargin:
         refs = [_mem("r1", "middle")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=0.08))
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(await _build_context_section(ctx, _state(), turn_ctx))
+        section = _flat(await _build_context_section(ctx, _state(), turn_ctx))
         assert "middle" in section  # 0.8 >= floor 0.45 かつ max=自分 → 残る
 
 
@@ -247,8 +247,10 @@ class TestCosineRelevance:
 
         async def _search(q, *a, **kw):
             if q.text == "クエリ":
-                return Success([SearchResult(memory=mem, score=1.4, source="hybrid", cosine=1.0)])
-            return Success([SearchResult(memory=mem, score=0.9, source="hybrid", cosine=0.5)])
+                return Success(
+                    [SearchResult(memory=mem, score=1.4, source="hybrid", cosine=1.0, admission_cosine=1.0)]
+                )
+            return Success([SearchResult(memory=mem, score=0.9, source="hybrid", cosine=0.5, admission_cosine=0.5)])
 
         ctx = MagicMock()
         ctx.search_engine.search = AsyncMock(side_effect=_search)
@@ -294,7 +296,7 @@ class TestPerRequestConfigWins:
         # ctx 側は 0.9（無関係側は落ちる設定）、引数側は 0.0（フィルタ無効 = embed せず先頭3件）
         ctx = _ctx_with_reflections(refs, vecs, ChatConfig(reflection_injection_min_similarity=0.9))
         turn_ctx = ChatTurnContext(session_id="t", user_message="ユーザーの発言")
-        section = "\n".join(
+        section = _flat(
             await _build_context_section(
                 ctx, _state(), turn_ctx, config=ChatConfig(reflection_injection_min_similarity=0.0)
             )
@@ -302,3 +304,8 @@ class TestPerRequestConfigWins:
         assert "related" in section
         assert "unrelated" in section
         assert not ctx._embedding.encode.called
+
+
+def _flat(section) -> str:
+    """(state_body, core_body, core_keys) の本文だけを連結する（key 集合は検査対象外）。"""
+    return "\n".join(section[:2])

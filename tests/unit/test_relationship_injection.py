@@ -142,15 +142,16 @@ def test_block_contains_relationships_section_only_with_a_row(repo):
     ctx = _ctx(repo)
     config = ChatConfig(persona=PERSONA, system_prompt="{persona}", enabled_skills=[])
 
-    def _block():
-        return build_injection_block(
+    def _block() -> str:
+        block, _admission = build_injection_block(
             ctx,
             time_context="2026-12-02 18:00 / 水曜日 夕方",
             state_raw=_state(),
-            context_section=("場所: 食堂", ""),
-            memories="",
+            context_section=("場所: 食堂", "", set()),
+            recalled_rows=[],
             config=config,
         )
+        return block
 
     assert "\n<relationships>\n" not in _block()
 

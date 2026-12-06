@@ -125,9 +125,9 @@ class TestSearchMemoriesReorder:
             episodic_time=(NOW - timedelta(hours=1)).isoformat(),
         )
         return [
-            SearchResult(memory=frag, score=0.88, source="hybrid", cosine=0.95),
-            SearchResult(memory=plain, score=0.79, source="hybrid", cosine=0.80),
-            SearchResult(memory=struct, score=0.70, source="hybrid", cosine=0.70),
+            SearchResult(memory=frag, score=0.88, source="hybrid", cosine=0.95, admission_cosine=0.95),
+            SearchResult(memory=plain, score=0.79, source="hybrid", cosine=0.80, admission_cosine=0.80),
+            SearchResult(memory=struct, score=0.70, source="hybrid", cosine=0.78, admission_cosine=0.78),
         ]
 
     @pytest.mark.asyncio
@@ -165,8 +165,8 @@ class TestStateMarkersDoNotFlood:
         real = _mem("real", importance=0.9)
         real.content = "らうらうと夜の約束を交わした"
         return [
-            SearchResult(memory=marker, score=0.88, source="hybrid", cosine=0.88),
-            SearchResult(memory=real, score=0.80, source="hybrid", cosine=0.80),
+            SearchResult(memory=marker, score=0.88, source="hybrid", cosine=0.88, admission_cosine=0.88),
+            SearchResult(memory=real, score=0.80, source="hybrid", cosine=0.80, admission_cosine=0.80),
         ]
 
     @pytest.mark.asyncio
