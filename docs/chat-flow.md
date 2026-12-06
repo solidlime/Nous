@@ -467,7 +467,8 @@ session.flush()   # done を出す前に必ずディスクへ
 | `max_stored_messages` | service / CompressStep | 保持する LLM メッセージ数（tool も 1 件） |
 | `context_compression_mode` | CompressStep | 圧縮の方式 |
 | `memory_preload_count` | PrepareStep | 先に注入する記憶の件数（既定 5、0 で無効） |
-| `memory_min_score` | PrepareStep | 記憶の足切り |
+| `memory_min_score` | PrepareStep | 記憶の足切り（複合スコア） |
+| `memory_min_relevance` | PrepareStep | `recalled_memory` に載せる生 cosine の下限（既定 0.75）。注入の採否だけに効き `results[]` は絞らない。`lexical_score > 0` は通す。0 以下で無効 |
 | `memory_digest_count` | PrepareStep | recency digest の件数 |
 | `auto_extract` | PostProcessStep | 記憶抽出を行うか |
 | `session_summarize` | PostProcessStep | 退避メッセージの要約 |
