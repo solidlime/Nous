@@ -1121,8 +1121,11 @@ export async function loadDev(root, ctx) {
       case "turn_cancelled":
         // 止めた。バブルは done で閉じる（サーバーが「（中断）」と done を続けて流す）。
         // ここで閉じると、後続の text_delta が新しいバブルを開いてしまう。
-        status.textContent = "中断";
-        setHeaderStatus("中断");
+        // turn が無い（done が先に来た）ときに書くと「中断」のまま固まるので触らない。
+        if (turn) {
+          status.textContent = "中断";
+          setHeaderStatus("中断");
+        }
         break;
       case "error":
         closeTurn("error");

@@ -349,10 +349,13 @@ class ChatService:
         if turn_id not in ("", "current", current):
             return "mismatch"
         _cancelled_turns.add(current)
+        # 先に「止めた」を流す。abort を先に送ると、Pi が即座に settle した回で
+        # ``done`` が ``turn_cancelled`` より先に届き、画面の状態が「中断」で
+        # 止まったままになる（done が先に「待機」へ戻すため）。
+        hub.publish_synthetic(ctx.persona, {"type": "turn_cancelled", "turn_id": current})
         from nous.application.chat.pi_rpc_bridge import get_bridge
 
         moved = await get_bridge().abort_turn(ctx.persona)
-        hub.publish_synthetic(ctx.persona, {"type": "turn_cancelled", "turn_id": current})
         if not moved:
             # プロセスが無い＝旧経路や既に死んでいるセッション。画面には止めたと
             # 伝えたが、実際のターンはサーバー内でまだ走っている（止められない）。
