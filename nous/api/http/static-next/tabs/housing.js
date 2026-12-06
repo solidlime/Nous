@@ -274,7 +274,10 @@ export async function loadHousing(root) {
     const rec = toks.get(person.id) || chipFor(person.id, person);
     toks.set(person.id, rec);
     const area = person.area;
-    const p = area ? slot(area, idx, total) : { x: 50, y: 90 };
+    // 部屋に居ない者は下端に横並び（同じ座標に重ねると1体にしか見えない）。
+    const p = area
+      ? slot(area, idx, total)
+      : { x: 8 + ((idx + 0.5) * 84) / Math.max(total, 1), y: 92 };
     rec.node.style.left = `${p.x}%`;
     rec.node.style.top = `${p.y}%`;
     // ruan は「どの部屋にも居ない」印（モックの未割当と同じ見た目）。low は画面の
