@@ -45,9 +45,7 @@ class TestInternalTurnIsIgnored:
 
     def test_internal_turn_does_not_run_memory_extraction(self) -> None:
         env = _make_env()
-        with patch(
-            "nous.application.hooks.memory_extraction.run_hook_extraction", new=AsyncMock()
-        ) as extraction:
+        with patch("nous.application.hooks.memory_extraction.run_hook_extraction", new=AsyncMock()) as extraction:
             status, j, _ = _post_with_event(env, _internal_turn())
 
         assert status == 200, j

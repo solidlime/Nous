@@ -151,4 +151,3 @@ def test_list_sessions_hides_internal_windows():
     assert [s["session_id"] for s in out] == ["b", "main"]
     # 隠すだけで消さない（後から中身を読みたい場面がある）
     assert db.execute("SELECT count(*) FROM chat_sessions").fetchone()[0] == 5
-
