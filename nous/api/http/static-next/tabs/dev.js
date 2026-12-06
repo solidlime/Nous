@@ -449,7 +449,11 @@ function filesPanel() {
     }
     // path は空（根）か相対。根のときは parent を渡さない。
     for (const entry of entries) tree.append(entryRow(entry, res.data.path || ""));
-    if (!entries.length) note.textContent = "ワークスペースが空。";
+    if (!entries.length) {
+      note.textContent = res.data.missing
+        ? "共有ワークスペースはまだ作られていない（dev_workspace を一度使うと出来る）。"
+        : "ワークスペースが空。";
+    }
   };
 
   const bar = el(
