@@ -127,9 +127,7 @@ def test_put_keeps_unknown_keys(monkeypatch, tmp_path):
     data_root = _setup(tmp_path, monkeypatch)
     path = agent_yaml_path(data_root, "herta")
     path.parent.mkdir(parents=True)
-    path.write_text(
-        yaml.safe_dump({"id": "herta", "role": "old", "future_key": {"nested": 1}}), encoding="utf-8"
-    )
+    path.write_text(yaml.safe_dump({"id": "herta", "role": "old", "future_key": {"nested": 1}}), encoding="utf-8")
     status, _ = _put("herta", {"role": "new"}, monkeypatch, tmp_path)
     assert status == 200
     saved = yaml.safe_load(path.read_text(encoding="utf-8"))
