@@ -217,8 +217,9 @@ class KanbanBoard:
             values.append(str(labels))
         with self._tx() as conn:
             if fields:
+                # fields は下で列挙した固定の列名＋プレースホルダのみ（値は必ず ? で渡す）
                 cursor = conn.execute(
-                    f"UPDATE kanban_cards SET {', '.join(fields)}, updated_at = ? WHERE project = ? AND id = ?",
+                    f"UPDATE kanban_cards SET {', '.join(fields)}, updated_at = ? WHERE project = ? AND id = ?",  # nosec B608
                     (*values, _now_iso(), key, int(card_id)),
                 )
                 if cursor.rowcount == 0:
