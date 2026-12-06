@@ -21,14 +21,22 @@ _TRUE = {"1", "true", "yes", "on"}
 def sandbox_settings(config: ChatConfig) -> tuple[bool, str, str]:
     """(enabled, url, token) を解決する。
 
-    url / token は config.json 優先で、無ければ環境変数（compose スタックだけで
-    動かせるように）。**enabled だけは環境変数が優先** — 障害時のキルスイッチとして
-    `NOUS_SANDBOX_ENABLED=false` を 1 箇所で効かせるため（config 側の true を上書きする）。
+    **優先順位は項目ごとに違う（意図的な非対称）**:
+
+    - ``enabled``: 環境変数が優先 — 障害時のキルスイッチを 1 箇所で効かせる。
+    - ``url``: config.json 優先、無ければ環境変数 — ペルソナ単位で別 manager に
+      向ける用途を残す。
+    - ``token``: 環境変数が優先、無ければ config.json — manager 側は
+      ``NOUS_SANDBOX_MANAGER_TOKEN`` しか見ないので、**両者が同じ源から来ていなければ
+      必ず 401 になる**。2026-12-06 の実測: 回転前の値が persona の config.json に
+      残り（48 文字・hash 19d17e81…）、env（e262fba7…）を覆い隠して dev_workspace が
+      「sandbox token mismatch」で全 op 落ちた。原因はエラー文からは見えない。
+      よって秘密は deployment（env）を正とし、config は env が無い素の起動時の埋め草にする。
     """
     raw_enabled = os.environ.get("NOUS_SANDBOX_ENABLED", "").strip().lower()
     enabled = raw_enabled in _TRUE if raw_enabled else bool(getattr(config, "sandbox_enabled", False))
     url = str(getattr(config, "sandbox_manager_url", "") or os.environ.get("NOUS_SANDBOX_MANAGER_URL", ""))
-    token = str(getattr(config, "sandbox_manager_token", "") or os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", ""))
+    token = str(os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", "") or getattr(config, "sandbox_manager_token", ""))
     return enabled, url.rstrip("/"), token
 
 

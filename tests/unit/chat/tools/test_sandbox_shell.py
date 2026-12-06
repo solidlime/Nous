@@ -207,11 +207,24 @@ class TestEnvFallback:
         monkeypatch.setenv("NOUS_SANDBOX_MANAGER_TOKEN", "tok")
         assert sandbox_settings(ChatConfig()) == (True, "http://manager:8080", "tok")
 
-    def test_url_and_token_config_wins_over_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_url_config_wins_but_token_env_wins(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """url は config 優先、token は env 優先（manager は env しか見ないので）。
+
+        2026-12-06 の実測: persona の config.json に回転前の token が残り、env を覆い隠して
+        全 op が 401 "sandbox token mismatch" になった。token だけ順位を逆にしている。
+        """
         from nous.application.chat.tools.sandbox import sandbox_settings
 
         monkeypatch.setenv("NOUS_SANDBOX_MANAGER_URL", "http://env:8080")
         monkeypatch.setenv("NOUS_SANDBOX_MANAGER_TOKEN", "envtok")
+        config = ChatConfig(sandbox_manager_url="http://cfg:1", sandbox_manager_token="stale")
+        assert sandbox_settings(config)[1:] == ("http://cfg:1", "envtok")
+
+    def test_token_falls_back_to_config_when_env_missing(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """env が無い素の起動（素の uvicorn 等）では config の token を使う。"""
+        from nous.application.chat.tools.sandbox import sandbox_settings
+
+        monkeypatch.delenv("NOUS_SANDBOX_MANAGER_TOKEN", raising=False)
         config = ChatConfig(sandbox_manager_url="http://cfg:1", sandbox_manager_token="cfgtok")
         assert sandbox_settings(config)[1:] == ("http://cfg:1", "cfgtok")
 
