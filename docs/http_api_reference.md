@@ -731,3 +731,21 @@ MCP 側は `kanban_list / kanban_add / kanban_update / kanban_move / kanban_remo
 
 状態遷移は `nous/services/possess.py`、口は `nous/api/http/routers/dev_possess.py`。
 状態変化は SSE の `{"type": "possess", ...}` で流す（画面はポーリングしない）。
+
+### `POST /api/chat/{persona}/turn/{turn_id}/cancel`
+
+走っているターンを止める（kanban #254）。`turn_id` は送信時の 202 が返した id、
+`current` なら走っているターンを指す（画面は id を持ち回らずに済む）。
+
+```json
+202 { "cancelled": true, "turn_id": "current", "persona": "herta" }
+```
+
+止め方: Pi に `abort` を送り、8 秒以内に `agent_settled` が来なければプロセスグループを
+SIGTERM → 3 秒 → SIGKILL（`nous/application/chat/pi_rpc_bridge.py` の `abort_turn`）。
+途中までの本文は通常の終端として履歴に残る（本文が空なら「（中断）」を1行入れる）。
+中断したターンの後処理（要約・記憶化）は回さない。
+
+状態変化は SSE の `{"type": "turn_cancelled", "turn_id": ...}` で流れる。`done` は
+止めた後で普通に届く（画面はそれでバブルを閉じる）。走っていなければ 409
+（`turn not running`）、別ターンの id なら 409（`turn id mismatch`）。
