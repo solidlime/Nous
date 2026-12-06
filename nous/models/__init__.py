@@ -8,18 +8,21 @@
 from __future__ import annotations
 
 from nous.models.memory import (
+    INTIMATE_TERMS,
     MODALITY_BY_SOURCE_TYPE,
     STATE_MARKER_PREFIXES,
     VALID_KINDS,
     VALID_MODALITIES,
     VALID_SOURCE_TYPES,
     Memory,
+    is_intimate,
     is_state_marker,
 )
 from nous.models.persona import BodyStateRecord, ContextEntry, EmotionRecord, PersonaState
 from nous.models.session import SessionEvent
 
 __all__ = [
+    "INTIMATE_TERMS",
     "MODALITY_BY_SOURCE_TYPE",
     "STATE_MARKER_PREFIXES",
     "VALID_KINDS",
@@ -31,5 +34,6 @@ __all__ = [
     "Memory",
     "PersonaState",
     "SessionEvent",
+    "is_intimate",
     "is_state_marker",
 ]

@@ -24,7 +24,10 @@ from nous.domain.shared.result import Success
 from nous.domain.shared.time_utils import get_now
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
+
+    from nous.domain.search.models import ContentEncoder
 
 
 def _mem(key: str, content: str, importance: float = 0.5, created_at: datetime | None = None) -> Memory:
@@ -34,6 +37,8 @@ def _mem(key: str, content: str, importance: float = 0.5, created_at: datetime |
 
 class _CountingEncoder:
     """async_encode_batch の呼び出し回数を記録するテスト用エンコーダ。"""
+
+    model_name: str = "counting-encoder"
 
     def __init__(self, query_vec: np.ndarray) -> None:
         self.query_vec = query_vec
@@ -67,7 +72,12 @@ class _RecordingRetriever:
         return {k: self.key_vecs[k] for k in keys if k in self.key_vecs}
 
 
-def _engine(sem_pairs, keyword_pairs=(), encoder=None, retriever=None) -> SearchEngine:
+def _provider(encoder: ContentEncoder | None) -> Callable[[], ContentEncoder | None]:
+    """encoder を embedding_provider（無引数 callable）契約に包む。"""
+    return lambda: encoder
+
+
+def _engine(sem_pairs, keyword_pairs=(), encoder: ContentEncoder | None = None, retriever=None) -> SearchEngine:
     kw = MagicMock()
     kw.search.return_value = Success(list(keyword_pairs))
     sem = MagicMock()
@@ -75,7 +85,7 @@ def _engine(sem_pairs, keyword_pairs=(), encoder=None, retriever=None) -> Search
     return SearchEngine(
         keyword_search=kw,
         semantic_search=sem,
-        embedding_provider=(lambda: encoder) if encoder is not None else (lambda: None),
+        embedding_provider=_provider(encoder),
         vector_retriever=retriever,
     )
 
@@ -90,7 +100,7 @@ async def test_semantic_candidate_cosine_reused_without_reencode():
     retriever = _RecordingRetriever({"m1": np.array([1.0, 0.0])})
     engine = _engine([(m1, 0.9), (m2, 0.5)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert encoder.reencode_calls == []
     assert encoder.query_calls == []  # semantic cosine carry で query encode も不要
     assert retriever.calls == []
@@ -111,7 +121,7 @@ async def test_keyword_candidates_fetched_from_qdrant_without_reencode():
     )
     engine = _engine([], keyword_pairs=[(m1, 0.9), (m2, 0.8)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert encoder.query_calls == [["q"]]
     assert encoder.reencode_calls == []  # 候補 encode は完全排除
     assert retriever.calls == [["m1", "m2"]]  # 1 バッチで全 key
@@ -130,7 +140,7 @@ async def test_mixed_reuses_semantic_and_retrieves_keyword_only():
     retriever = _RecordingRetriever({"kw": np.array([0.2, 0.8])})
     engine = _engine([(m_sem, 0.7)], keyword_pairs=[(m_kw, 0.9)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert encoder.reencode_calls == []
     assert retriever.calls == [["kw"]]  # cosine 済みの semantic key は取得しない
     by_key = {r.memory.key: r for r in result.value}
@@ -147,7 +157,7 @@ async def test_keys_missing_in_qdrant_get_zero_relevance_no_reencode():
     retriever = _RecordingRetriever({})  # 何もヒットしない
     engine = _engine([], keyword_pairs=[(m1, 0.9)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert encoder.reencode_calls == []
     assert result.value[0].cosine == 0.0
 
@@ -162,7 +172,7 @@ async def test_retriever_failure_fails_open_with_zero_relevance():
     retriever = _RecordingRetriever(raise_error=RuntimeError("qdrant down"))
     engine = _engine([], keyword_pairs=[(m_lo, 0.9), (m_hi, 0.5)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert [r.memory.key for r in result.value] == ["m1", "m2"]
     assert all(r.cosine == 0.0 for r in result.value)
 
@@ -175,7 +185,7 @@ async def test_no_retriever_no_encoder_ranks_without_relevance():
     m_lo = _mem("m2", "低重要", importance=0.2, created_at=fixed)
     engine = _engine([], keyword_pairs=[(m_lo, 0.9), (m_hi, 0.5)])
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert [r.memory.key for r in result.value] == ["m1", "m2"]
     assert all(r.cosine == 0.0 for r in result.value)
 
@@ -189,6 +199,6 @@ async def test_semantic_mode_also_reuses_cosine():
     retriever = _RecordingRetriever()
     engine = _engine([(m1, 0.8)], encoder=encoder, retriever=retriever)
     result = await engine.search(SearchQuery(text="q", mode="semantic", top_k=5, rank_policy=RankPolicy()))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert encoder.reencode_calls == []
     assert result.value[0].cosine == pytest.approx(0.8, abs=1e-6)

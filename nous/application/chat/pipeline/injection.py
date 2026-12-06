@@ -25,6 +25,7 @@ BLOCK_INTRO / _emotion_hint / _build_digest を再輸出する。
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -49,6 +50,9 @@ THEM_LINES = 3
 THEM_PART_CHARS = 60
 THEM_EVENT_TYPES = ("chat.message", "chat.llm_response")
 
+
+# 整形済みブロックの行末に出る記憶 key（`- …（memory_20261207010212_387846_6ce8eaf1）`）。
+_MEMORY_KEY_RE = re.compile(r"memory_\d{14}_\d+_[0-9a-z]+")
 
 def _examined_detail(event: object) -> dict:
     """session_event の detail（JSON 文字列）を dict 化。読めなければ空 dict。"""
@@ -202,6 +206,11 @@ def _relative_ja(ts: datetime | None, now: datetime | None = None) -> str:
     if seconds < 31536000:
         return f"{seconds // 2592000}ヶ月前"
     return f"{seconds // 31536000}年前"
+
+
+def rendered_memory_keys(text: str) -> set[str]:
+    """整形済みブロックの行末括弧に出ている記憶 key を集める。"""
+    return set(_MEMORY_KEY_RE.findall(text or ""))
 
 
 def format_memory_lines(results, *, injected_keys: set[str] | None = None) -> tuple[str, list[Memory]]:
@@ -375,21 +384,44 @@ def build_injection_block(
     active_skills: str = "",
     wiki: str = "",
     config: ChatConfig | None = None,
+    rendered: list[str] | None = None,
 ) -> str:
-    """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。"""
+    """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。
+
+    ``memories``（recalled_memory）は、他のブロックに出ている記憶と同じ key なら落とす。
+    本番実測（2026-12-07）では recalled 30 行のうち 20 行が core_memory と、7 行が
+    recent_memory と重複していた（しかも問いと無関係な行）。
+
+    rendered: 渡すと、実際に本文に残った recalled の key を追記する（件数の根拠。
+    採用行を数える必要がある呼び出し側用）。
+    """
     state_body, core_body = context_section
     state_parts = [s for s in (time_context, (state_body or "").strip()) if s.strip()]
     hint = _emotion_hint(config, state_raw)
     if hint:
         state_parts.append(f"向き: {hint}")
 
+    digest_body = _build_digest(ctx, config)
+    rel_lines = relationship_lines(state_raw, ctx)
+    # 既に別ブロックに出している記憶は recalled から落とす（#256）。
+    if memories:
+        others = "\n".join(
+            s for s in (time_context, digest_body, them, core_body or "", rel_lines) if s
+        )
+        skip = rendered_memory_keys(others)
+        if skip:
+            kept = [ln for ln in memories.splitlines() if not (rendered_memory_keys(ln) & skip)]
+            memories = "\n".join(kept)
+    if rendered is not None:
+        rendered.extend(rendered_memory_keys(memories))
+
     sections = [
         _tag("current_state", "\n".join(state_parts)),
-        _tag("recent_memory", _build_digest(ctx, config)),
+        _tag("recent_memory", digest_body),
         _tag("recent_turns", them),
         _tag("active_skills", active_skills),
         _tag("core_memory", core_body),
-        _tag("relationships", relationship_lines(state_raw, ctx)),
+        _tag("relationships", rel_lines),
         _tag("recalled_memory", memories),
         _tag("wiki", wiki),
     ]

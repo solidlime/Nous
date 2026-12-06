@@ -27,6 +27,35 @@ def is_state_marker(content: str) -> bool:
     return str(content or "").lstrip().startswith(STATE_MARKER_PREFIXES)
 
 
+# 機微な回想（性的な語彙）の判定語（#256）。狭く取る: 「抱」「胸」のような一語は
+# ``抱える`` ``胸をなでおろす`` で誤爆するので使わない。
+INTIMATE_TERMS = (
+    "キス",
+    "快感",
+    "気持ちよ",
+    "挿入",
+    "絶頂",
+    "射精",
+    "性的",
+    "興奮",
+    "濡れ",
+    "舐め",
+    "喘ぎ",
+    "裸",
+    "おっぱい",
+    "フェラ",
+    "セックス",
+    "発情",
+    "媚薬",
+)
+
+
+def is_intimate(text: str) -> bool:
+    """機微な（性的な）回想か。問いと記憶の両方に同じ判定を使う（#256）。"""
+    s = str(text or "")
+    return any(term in s for term in INTIMATE_TERMS)
+
+
 VALID_SOURCE_TYPES = frozenset(
     [
         "user_stated",

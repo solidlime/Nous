@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -127,5 +128,7 @@ async def test_prepare_passes_session_set_to_search():
         _patch("nous.application.chat.pipeline.prepare._build_context_section", AsyncMock(return_value=("", ""))),
         nullcontext(),
     ):
-        await PrepareStep().run(ctx, session, ChatTurnContext(session_id="s", user_message="hi"), config)
+        await PrepareStep().run(
+            ctx, cast("Any", session), ChatTurnContext(session_id="s", user_message="hi"), cast("ChatConfig", config)
+        )
     assert captured.get("injected_keys") is injected

@@ -15,6 +15,7 @@ relevance の候補側は Qdrant stored vector（vector_retriever フェイク�
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import numpy as np
@@ -25,6 +26,11 @@ from nous.domain.search.engine import SearchEngine, SearchQuery, SearchResult
 from nous.domain.search.policy import RankPolicy
 from nous.domain.shared.result import Success
 from nous.domain.shared.time_utils import compute_recency_decay, get_now
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from nous.domain.search.models import ContentEncoder
 
 
 def _mem(
@@ -48,6 +54,8 @@ def _mem(
 class _VecEncoder:
     """async_encode_batch を話すテスト用エンコーダ（ContentEncoder 構造互換）。"""
 
+    model_name: str = "fake-encoder"
+
     def __init__(
         self,
         query_vec: np.ndarray,
@@ -67,19 +75,26 @@ class _VecEncoder:
 class _RaisingEncoder:
     """async_encode_batch が常に失敗するエンコーダ（⑦用）。"""
 
+    model_name: str = "raising-encoder"
+
     async def async_encode_batch(self, texts: list[str], *, is_query: bool = False) -> np.ndarray:
         raise RuntimeError("encoder boom")
 
 
+def _provider(encoder: ContentEncoder | None) -> Callable[[], ContentEncoder | None]:
+    """encoder を embedding_provider（無引数 callable）契約に包む。"""
+    return lambda: encoder
+
+
 def _make_engine(
     pairs: list[tuple[Memory, float]],
-    encoder: object | None = None,
+    encoder: ContentEncoder | None = None,
     key_vecs: dict[str, np.ndarray] | None = None,
 ) -> SearchEngine:
     """keyword-only engine。key_vecs があれば Qdrant retrieve のフェイクを配線する。"""
     strat = MagicMock()
     strat.search.return_value = Success(pairs)
-    provider = (lambda: encoder) if encoder is not None else (lambda: None)
+    provider = _provider(encoder)
 
     async def _retrieve(keys: list[str]) -> dict[str, np.ndarray]:
         return {k: key_vecs[k] for k in keys if key_vecs and k in key_vecs}
@@ -130,7 +145,7 @@ class TestPolicyCompositeOrder:
             },
         )
         result = await engine.search(SearchQuery(text="クエリ", top_k=3, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         keys = [r.memory.key for r in result.value]
         assert keys == ["m3", "m2", "m1"]
 
@@ -152,7 +167,7 @@ class TestPolicyCompositeOrder:
             content_vecs={"逆方向の内容": np.array([-1.0, 0.0])},
         )
         result = await engine.search(SearchQuery(text="クエリ", top_k=3, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert _cos(result.value[0]) == pytest.approx(-1.0, abs=1e-6)
         assert result.value[0].score == pytest.approx(0.3 * decay + 0.15 + 0.4 * -1.0, abs=1e-6)
 
@@ -180,7 +195,7 @@ class TestRegressionRrfBottomCosTop:
 
         engine = _engine_with_encoder(pairs, content_vecs=content_vecs)
         result = await engine.search(SearchQuery(text="クエリ", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert len(result.value) == 5
         assert result.value[0].memory.key == "winner"
         assert _cos(result.value[0]) == pytest.approx(1.0, abs=1e-6)
@@ -202,7 +217,7 @@ class TestRegressionRrfBottomCosTop:
             [(b, 0.9), (a, 0.8)],
             content_vecs={"関連する内容": np.array([1.0, 0.0]), "無関係な内容": np.array([0.0, 1.0])},
         ).search(q)
-        assert r1.is_ok and r2.is_ok
+        assert isinstance(r1, Success) and isinstance(r2, Success)
         assert r1.value[0].memory.key == "a"
         assert r2.value[0].memory.key == "a"
 
@@ -220,9 +235,9 @@ class TestPoolExpansion:
         pairs = [(_mem(f"m{i}", f"内容 {i}", importance=0.5, created_at=fixed), 0.9) for i in range(15)]
         strat = MagicMock()
         strat.search.return_value = Success(pairs)
-        engine = SearchEngine(keyword_search=strat, embedding_provider=lambda: _VecEncoder(np.array([1.0, 0.0])))
+        engine = SearchEngine(keyword_search=strat, embedding_provider=_provider(_VecEncoder(np.array([1.0, 0.0]))))
         result = await engine.search(SearchQuery(text="拡大", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert strat.search.call_args.kwargs["limit"] == 15
 
     @pytest.mark.asyncio
@@ -232,9 +247,9 @@ class TestPoolExpansion:
         pairs = [(_mem(f"m{i}", f"内容 {i}", importance=0.5, created_at=fixed), 0.9) for i in range(60)]
         strat = MagicMock()
         strat.search.return_value = Success(pairs)
-        engine = SearchEngine(keyword_search=strat, embedding_provider=lambda: _VecEncoder(np.array([1.0, 0.0])))
+        engine = SearchEngine(keyword_search=strat, embedding_provider=_provider(_VecEncoder(np.array([1.0, 0.0]))))
         result = await engine.search(SearchQuery(text="拡大", top_k=25, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert strat.search.call_args.kwargs["limit"] == 60
 
     @pytest.mark.asyncio
@@ -243,9 +258,9 @@ class TestPoolExpansion:
         fixed = get_now()
         strat = MagicMock()
         strat.search.return_value = Success([(_mem("m0", "内容", importance=0.5, created_at=fixed), 0.9)])
-        engine = SearchEngine(keyword_search=strat, embedding_provider=lambda: _VecEncoder(np.array([1.0, 0.0])))
+        engine = SearchEngine(keyword_search=strat, embedding_provider=_provider(_VecEncoder(np.array([1.0, 0.0]))))
         result = await engine.search(SearchQuery(text="拡大", top_k=1, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert strat.search.call_args.kwargs["limit"] == 15
 
     @pytest.mark.asyncio
@@ -257,7 +272,7 @@ class TestPoolExpansion:
         strat.search.return_value = Success(pairs)
         engine = SearchEngine(keyword_search=strat)
         result = await engine.search(SearchQuery(text="拡大", top_k=5))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert strat.search.call_args.kwargs["limit"] == 5
 
     @pytest.mark.asyncio
@@ -272,10 +287,10 @@ class TestPoolExpansion:
         engine = SearchEngine(
             keyword_search=strat,
             memory_repo=memory_repo,
-            embedding_provider=lambda: _VecEncoder(np.array([1.0, 0.0])),
+            embedding_provider=_provider(_VecEncoder(np.array([1.0, 0.0]))),
         )
         result = await engine.search(SearchQuery(text="拡大", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert memory_repo.search_fts.call_args.kwargs["top_k"] == 30
 
 
@@ -294,7 +309,7 @@ class TestFailOpenNoProvider:
         m_lo = _mem("m2", "低重要", importance=0.2, created_at=fixed)
         engine = _make_engine([(m_lo, 0.9), (m_hi, 0.5)], encoder=None)
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["m1", "m2"]
         for r in result.value:
             assert r.cosine == 0.0
@@ -321,7 +336,7 @@ class TestReflectionPenaltyEngine:
             },
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(reflection_penalty=0.5)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["p1", "r1"]
         assert result.value[1].score == pytest.approx(result.value[0].score * 0.5, abs=1e-6)
 
@@ -336,7 +351,7 @@ class TestReflectionPenaltyEngine:
             content_vecs={"reflection文です": np.array([1.0, 0.0]), "普通の記憶": np.array([1.0, 0.0])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(reflection_penalty=1.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["r1", "p1"]
 
 
@@ -377,7 +392,7 @@ class TestPolicyCache:
 
         engine = SearchEngine(
             keyword_search=strat,
-            embedding_provider=lambda: encoder,
+            embedding_provider=_provider(encoder),
             vector_retriever=_retrieve,
         )
         q = SearchQuery(text="cache me", mode="hybrid", top_k=5, rank_policy=RankPolicy())
@@ -386,7 +401,7 @@ class TestPolicyCache:
         r2 = await engine.search(q)
 
         assert strat.search.call_count == 1, "second identical query should hit the cache"
-        assert r1.is_ok and r2.is_ok
+        assert isinstance(r1, Success) and isinstance(r2, Success)
         assert len(r2.value) == 5
         assert [r.memory.key for r in r2.value] == [r.memory.key for r in r1.value]
         assert r2.value[0].memory.key == "m19"
@@ -407,7 +422,7 @@ class TestEncoderExceptionFailOpen:
         m_lo = _mem("m2", "低重要", importance=0.2, created_at=fixed)
         engine = _make_engine([(m_lo, 0.9), (m_hi, 0.5)], encoder=_RaisingEncoder())
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["m1", "m2"]
         assert all(r.cosine == 0.0 for r in result.value)
 
@@ -432,7 +447,7 @@ class TestCosineRelevanceEngine:
             },
         )
         result = await engine.search(SearchQuery(text="クエリ", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         # rel: 0.3*~1 + 0.3*0.1 + 0.4*0.9 = 0.69 > unrelated: 0.3*~1 + 0.3*1.0 + 0 = 0.6
         assert result.value[0].memory.key == "m2"
         assert _cos(result.value[0]) == pytest.approx(0.9, abs=1e-3)
@@ -445,7 +460,7 @@ class TestCosineRelevanceEngine:
         m2 = _mem("m2", "記憶その2", importance=0.2, created_at=fixed)
         engine = _make_engine([(m2, 0.9), (m1, 0.5)], encoder=None)
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value[0].memory.key == "m1"
         assert result.value[0].cosine == 0.0
 
@@ -468,7 +483,7 @@ class TestCompositeScoreFormulaEngine:
             content_vecs={"全要素最高": np.array([1.0, 0.0])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value[0].score == pytest.approx(1.0, abs=1e-3)
 
     @pytest.mark.asyncio
@@ -482,7 +497,7 @@ class TestCompositeScoreFormulaEngine:
             content_vecs={"ドンピシャ": np.array([1.0, 0.0]), "関係薄い": np.array([0.1, 0.9])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(0.1, 0.1, 0.8)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value[0].memory.key == "m1"
 
     @pytest.mark.asyncio
@@ -495,7 +510,7 @@ class TestCompositeScoreFormulaEngine:
             content_vecs={"ついさっき": np.array([0.0, 1.0]), "昔の話": np.array([0.0, 1.0])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(0.8, 0.1, 0.1)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value[0].memory.key == "m1"
 
     @pytest.mark.asyncio
@@ -507,7 +522,7 @@ class TestCompositeScoreFormulaEngine:
             content_vecs={"無関係な古い記憶": np.array([0.0, 1.0])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         assert result.value[0].score < 0.01
 
     @pytest.mark.asyncio
@@ -521,6 +536,6 @@ class TestCompositeScoreFormulaEngine:
             content_vecs={"既知内容": np.array([0.8, 0.2])},
         )
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy(lexical_weight=0.0)))
-        assert result.is_ok
+        assert isinstance(result, Success)
         expected = 0.3 * decay + 0.3 * 0.5 + 0.4 * 0.8
         assert result.value[0].score == pytest.approx(expected, abs=1e-6)

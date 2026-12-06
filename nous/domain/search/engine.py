@@ -56,6 +56,7 @@ from nous.domain.shared.time_utils import (
     get_now,
     parse_date_range,
 )
+from nous.models.memory import is_intimate, is_state_marker
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -168,6 +169,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         filtered = self._filter_by_tags(filtered, query.tags)
         effective_valid_at = query.valid_at if query.valid_at is not None else get_now()
         filtered = self._filter_by_valid_at(filtered, effective_valid_at)
+        # 状態マーカーは記憶ではない（#215）。保存側で止めているが、それ以前の行が
+        # 残るので想起側でも落とす。chat の memory_retriever は独自に落としていたが、
+        # REST/MCP の検索は素通しだった（本番実測: 「今日の天気」の top30 のうち 27 件）。
+        filtered = [r for r in filtered if not is_state_marker(r.memory.content or "")]
+        # 機微な回想は、問いがそれを求めていない限り候補から外す（#256）。
+        # コーパスの 12.2% が性的語彙を含むのに、中性クエリの top30 では 23% を占めた。
+        if not is_intimate(query.text):
+            filtered = [r for r in filtered if not is_intimate(r.memory.content or "")]
         if query.sort == "updated_at":
             filtered.sort(key=lambda r: r.memory.updated_at, reverse=True)
         return filtered
