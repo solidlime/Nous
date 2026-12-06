@@ -91,6 +91,13 @@ class ChatConfig(BaseModel):
     memory_min_score: float = Field(
         default=0.35, description="想起結果を注入する最低スコア。これ未満の記憶は文脈に入れない。"
     )  # 0.35: 複合スコア（recency/importance/relevance）の下位ノイズを切る実測閾値
+    memory_min_relevance: float = Field(
+        default=0.75,
+        description=(
+            "注入の採否に使う生 relevance（cosine）の下限。注入の採否だけに効く（results[] は変えない）。"
+            "lexical_score > 0 の候補はこの下限を通す。0 以下で無効。"
+        ),
+    )  # 0.75: ruri-v3-70m は cosine が 0.73-0.85 の狭帯に集まる（実測: 関連消失0 / unrelated 7/24 削減。#256）
     max_attachment_bytes: int = Field(
         default=10 * 1024 * 1024,
         ge=1024 * 1024,

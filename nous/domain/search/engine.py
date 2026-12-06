@@ -230,16 +230,20 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if cache_key is not None:
             cached = _cache_get(cache_key)
             if cached is not None:
-                # cache は strategy 出力（finalize 前）を保持し、policy / post-filter
-                # はリクエスト毎に適用（policy は cache key に含まれる）。
-                return Success(await self._finalize(cached, query))
+                # cache は strategy 出力（finalize 前）と admission の来歴を保持し、
+                # policy / post-filter はリクエスト毎に適用（policy は cache key に含まれる）。
+                return Success(await self._finalize(cached[0], query, cached[1]))
 
+        admission_keys: set[str] | None = None
         if mode == "keyword":
             result = self._keyword_search(query, date_from, date_to)
         elif mode == "semantic":
             result = await self._semantic_search(query, date_from, date_to)
         elif mode == "smart":
-            result = await self._smart_search(query)
+            # smart は展開サブクエリの結果を 1 回の RRF に混ぜる。cosine / lexical は
+            # 当たった問いに対する実測値なので、根拠にできるのは元の問いの取得分だけ。
+            admission_keys = set()
+            result = await self._smart_search(query, admission_keys)
         else:
             result = await self._hybrid_search(query, date_from, date_to)
 
@@ -248,21 +252,22 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         # Never cache empty results: cold-start fallbacks (e.g. embedding not
         # loaded yet) would otherwise poison the cache for the full TTL.
         if cache_key is not None and result.value:
-            _cache_put(cache_key, result.value)
-        recalled = await self._finalize(result.value, query)
+            _cache_put(cache_key, result.value, admission_keys)
+        recalled = await self._finalize(result.value, query, admission_keys)
         return Success(recalled)
 
     async def _finalize(
         self,
         candidates: list[SearchResult],
         query: SearchQuery,
+        admission_keys: set[str] | None = None,
     ) -> list[SearchResult]:
         """Post-filter →（rank_policy 指定時）複合スコア段 → top_k で切る。
 
         「フィルタ後に切る」を唯一の切り口とする。cache hit / fresh 双方で
         同一の最終加工を保証する。
         """
-        final, _ = await self._finalize_with_meta(candidates, query)
+        final, _ = await self._finalize_with_meta(candidates, query, admission_keys=admission_keys)
         # 単発経路は hop ループに入らないので、終端理由は hop 上限と同義。
         self._emit_converge(final, query, hop=1, reason="max_hops")
         return final
@@ -272,6 +277,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         candidates: list[SearchResult],
         query: SearchQuery,
         hop: int = 1,
+        admission_keys: set[str] | None = None,
     ) -> tuple[list[SearchResult], float]:
         """Post-filter → rank_policy → decision gate → top_k。
 
@@ -280,7 +286,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         """
         filtered = self._post_filter(candidates, query)
         if query.rank_policy is not None:
-            filtered = await self._apply_rank_policy(filtered, query)
+            filtered = await self._apply_rank_policy(filtered, query, hop=hop, admission_keys=admission_keys)
         sufficiency = 1.0
         if query.decision_enabled:
             filtered, sufficiency = await self._apply_decision_gate(filtered, query, hop)
@@ -299,25 +305,30 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         mode: str,
         date_from: datetime | None,
         date_to: datetime | None,
+        admission_keys: set[str] | None = None,
     ) -> Result[list[SearchResult], SearchError]:
         """hop 用 retrieval（cache get/put 込み。post-filter/finalize は呼ばない）。"""
         cache_key = self._query_cache_key(query, mode)
         if cache_key is not None:
             cached = _cache_get(cache_key)
             if cached is not None:
-                return Success(cached)
+                # smart の根拠の来歴は cache から復元する（無いと展開由来の行に
+                # 根拠が付く）。
+                if admission_keys is not None and cached[1] is not None:
+                    admission_keys.update(cached[1])
+                return Success(cached[0])
         if mode == "keyword":
             result = self._keyword_search(query, date_from, date_to)
         elif mode == "semantic":
             result = await self._semantic_search(query, date_from, date_to)
         elif mode == "smart":
-            result = await self._smart_search(query)
+            result = await self._smart_search(query, admission_keys)
         else:
             result = await self._hybrid_search(query, date_from, date_to)
         if isinstance(result, Failure):
             return result
         if cache_key is not None and result.value:
-            _cache_put(cache_key, result.value)
+            _cache_put(cache_key, result.value, admission_keys)
         return result
 
     async def _search_with_hops(self, query: SearchQuery) -> Result[list[SearchResult], SearchError]:
@@ -330,6 +341,10 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         """
         date_from, date_to = parse_date_range(query.date_range)
         mode = query.mode or "hybrid"
+        # smart の admission 対象（元の問いで得た key）。hop 1 だけが書き込み、hop>1 は
+        # 使い捨ての集合を渡す（共有すると hop 2 の取得結果が _cache_put で hop 2 の
+        # cache に刻まれ、後で同じテキストを単発で引いた時に根拠として復元される）。
+        admission_keys: set[str] | None = set() if mode == "smart" else None
         accumulated: dict[str, SearchResult] = {}
         finalized: list[SearchResult] = []
         sufficiency = 0.0
@@ -338,7 +353,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         hop = 1
         while True:
             self._emit_hop("hop_start", hop, query)
-            result = await self._retrieve_candidates(current, mode, date_from, date_to)
+            scratch = set() if mode == "smart" and hop > 1 else admission_keys
+            result = await self._retrieve_candidates(current, mode, date_from, date_to, scratch)
             if isinstance(result, Failure):
                 if hop == 1:
                     return result
@@ -360,7 +376,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 self._emit_propagate(
                     [k for k in accumulated if k not in before_keys], accumulated, finalized, query, hop
                 )
-            finalized, sufficiency = await self._finalize_with_meta(list(accumulated.values()), query, hop)
+            finalized, sufficiency = await self._finalize_with_meta(
+                list(accumulated.values()), query, hop, admission_keys=scratch
+            )
             if sufficiency >= query.decision_threshold:
                 reason = "sufficiency"
                 break
@@ -380,6 +398,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         self,
         candidates: list[SearchResult],
         query: SearchQuery,
+        *,
+        hop: int = 1,
+        admission_keys: set[str] | None = None,
     ) -> list[SearchResult]:
         """RankPolicy に基づく複合スコアで candidate を再順位付けする。
 
@@ -393,9 +414,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         1 バッチ取得し、query vector との内積で relevance を計算する（候補の
         re-encode は完全排除 — J4125 で数秒/クエリ消費していた箇所）。
         Qdrant に存在しない key（SQLite のみの記憶）は cosine なし
-        （relevance=0.0、rec/imp/lexical のみで評価）。encode へのフォールバックは
-        レイテンシ再発のため設けない。
-        fail-open: embedding provider 無し・取得失敗時は relevance=0.0 で
+        （relevance 0.0 扱い、rec/imp/lexical のみで評価。cosine は None のまま
+        「未計測」を保つ）。encode へのフォールバックはレイテンシ再発のため設けない。
+        fail-open: embedding provider 無し・取得失敗時は relevance 0.0 扱いで
         rec/imp のみのスコアで継続する。
         """
         policy = query.rank_policy
@@ -444,7 +465,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         # felt（#40）: felt 語はクエリ本文との部分一致で見るので小文字化は 1 回だけ。
         query_lower = query.text.lower() if policy.felt_boost else ""
         for i, orig in enumerate(candidates):
-            rel = rel_by_index.get(i, 0.0)
+            rel = rel_by_index.get(i)
             base = policy.recency_weight * compute_recency_decay(
                 orig.memory.created_at
             ) + policy.importance_weight * float(getattr(orig.memory, "importance", 0.5))
@@ -462,11 +483,21 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             emotion_boost = policy.emotion_salience_weight * max(
                 0.0, min(1.0, float(getattr(orig.memory, "emotion_intensity", 0.0) or 0.0))
             )
-            composite = base + policy.relevance_weight * rel + graph_boost + lexical_boost + emotion_boost
+            composite = base + policy.relevance_weight * (rel or 0.0) + graph_boost + lexical_boost + emotion_boost
             if policy.felt_boost and felt_match(orig.memory.tags, query_lower):
                 composite += policy.felt_boost
             if policy.reflection_penalty != 1.0 and "reflection" in (orig.memory.tags or []):
                 composite *= policy.reflection_penalty
+            # admission_keys は「元の問いの取得に当たった key」（smart の展開結果を除く）。
+            # None は単一の問いだけを通る経路で、全候補が元の問いの実測値。
+            if hop == 1 and (admission_keys is None or orig.memory.key in admission_keys):
+                # 根拠の来歴（#256）: rel は元の問い（hop 1）に対する実測値なので、
+                # ここでだけ admission_* に写す。hop > 1 は問いが書き換わっているため
+                # 初出候補の rel は根拠にならない（orig の None をそのまま残す）。
+                # orig を汚すのは hop ループが accumulated（raw 候補）を再 finalize する
+                # ため — コピーにだけ載せると hop 2 で根拠が消える。
+                orig.admission_cosine = rel
+                orig.admission_lexical = orig.lexical_score
             ranked.append(
                 SearchResult(
                     memory=orig.memory,
@@ -478,6 +509,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     # F1 fix: lexical_score も生存させる。落とすと policy 段を
                     # 2 回通る経路（cache hit 後の再適用等）で語一致信号が消える。
                     lexical_score=orig.lexical_score,
+                    admission_cosine=orig.admission_cosine,
+                    admission_lexical=orig.admission_lexical,
                 )
             )
         ranked.sort(key=lambda r: r.score, reverse=True)
@@ -670,11 +703,16 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             logger.warning("MoT thought fetch failed", exc_info=True)
             return []
 
-    async def _smart_search(self, query: SearchQuery) -> Result[list[SearchResult], SearchError]:
+    async def _smart_search(
+        self, query: SearchQuery, admission_keys: set[str] | None = None
+    ) -> Result[list[SearchResult], SearchError]:
         """Smart search: hybrid search with simple query expansion.
 
         Runs the original query plus extracted sub-queries, then merges
         results using RRF to surface the most relevant memories.
+
+        admission_keys: 元の問いの取得結果の key を書き込む集合（呼び出し元が用意する）。
+        展開サブクエリの cosine / lexical は別の問いの実測値なので根拠にしない。
         """
         all_results: list[SearchResult] = []
 
@@ -682,6 +720,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         original = await self._hybrid_search(query)
         if isinstance(original, Success):
             all_results.extend(original.value)
+            if admission_keys is not None:
+                admission_keys.update(r.memory.key for r in original.value)
 
         # 2. Generate expanded sub-queries and run additional searches
         sub_queries = _expand_query(query.text)

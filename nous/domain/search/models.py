@@ -106,3 +106,7 @@ class SearchResult:
     lexical_score: float | None = None  # rank_policy 適用時に使う 0-1 の語一致スコア。keyword/fts 由来のみ非 None
     jev: float | None = None  # 判定ゲートが使った judge 確率（生値併記用。ゲート前に参照したら None）
     time_weight: float | None = None  # gate 後ソートに使った時間重み（floor 適用後。無効時は None）
+    # 注入の採否の根拠（#256）。**元の問い（hop 1）に対して測った値のみ**。
+    # None = 根拠なし（multi-hop で問いが書き換わった後の初出候補がこれ）。
+    admission_cosine: float | None = None
+    admission_lexical: float | None = None
