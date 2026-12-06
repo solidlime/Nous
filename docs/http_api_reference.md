@@ -141,6 +141,37 @@ Update persona profile fields.
 }
 ```
 
+### `GET /api/agents/{persona}/settings`
+
+Read the persona's `config/agents/<persona>/agent.yaml` (the source of truth for the
+agent's own settings). Missing file → default values; unknown persona → 404.
+
+**Response:**
+
+```json
+{
+  "id": "herta",
+  "name": "ヘルタ",
+  "role": "orchestrator",
+  "system_prompt": "…",
+  "model": "claude-opus-4-6",
+  "enabled_skills": ["project-workflow"],
+  "disabled_tools": []
+}
+```
+
+### `PUT /api/agents/{persona}/settings`
+
+Update any subset of the fields above (`id` comes from the path). Keys that the schema
+does not know are preserved, and the previous file is kept as `agent.yaml.bak`.
+Validation errors → 400, unknown persona → 404.
+
+**Request body:**
+
+```json
+{ "role": "advisor", "disabled_tools": ["bash"] }
+```
+
 ## Dashboard
 
 ### `GET /`
