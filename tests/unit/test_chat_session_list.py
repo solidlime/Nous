@@ -15,7 +15,7 @@ LEGACY = (
 
 def _db() -> sqlite3.Connection:
     db = sqlite3.connect(":memory:")
-    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    db.executescript(LEGACY)  # 定数の DDL（差し込み値なし）
     db.execute(
         "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
         ("herta", "main", '[{"role":"user","content":"  最初の  相談です "}]', "[]", "2026-12-02T01:00:00"),
@@ -59,7 +59,7 @@ def test_list_sessions_counts_list_nodes_layout():
         ' "nodes": [{"id": "a", "role": "user", "content": "新形式"},'
         '           {"id": "b", "role": "assistant", "content": "x"}]}'
     )
-    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    db.executescript(LEGACY)  # 定数の DDL（差し込み値なし）
     db.execute(
         "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
         ("herta", "main", msgs, "[]", "2026-12-02T03:00:00"),
@@ -73,7 +73,7 @@ def test_list_sessions_counts_dict_nodes_layout():
     """nodes が dict の形（id -> node）も読める（将来の schema 変更に耐える）。"""
     db = sqlite3.connect(":memory:")
     msgs = '{"nodes": {"a": {"role": "user", "content": "辞書形式"}}, "active_leaf_id": "a"}'
-    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    db.executescript(LEGACY)  # 定数の DDL（差し込み値なし）
     db.execute(
         "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
         ("herta", "main", msgs, "[]", "2026-12-02T03:00:00"),
@@ -86,7 +86,7 @@ def test_list_sessions_counts_dict_nodes_layout():
 def test_list_sessions_handles_empty_nodes():
     """nodes が空・欠落でも 500 にしない（履歴の無いセッション）。"""
     db = sqlite3.connect(":memory:")
-    db.execute(LEGACY)  # noqa: S608 — 定数の DDL
+    db.executescript(LEGACY)  # 定数の DDL（差し込み値なし）
     for i, raw in enumerate(['{"nodes": []}', "{}", "not json at all"]):
         db.execute(
             "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
@@ -105,7 +105,7 @@ def test_get_messages_returns_usage_and_segments():
     エラーにならないので、画面を見るまで気づけない。
     """
     db = sqlite3.connect(":memory:")
-    db.execute(LEGACY)
+    db.executescript(LEGACY)
     nodes = {
         "root_id": "a",
         "active_leaf_id": "b",

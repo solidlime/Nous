@@ -588,8 +588,11 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .absent-toggle[aria-checked="false"]{background:rgba(235, 235, 245, 0.16); border-color:rgba(235, 235, 245, 0.22);}
 .absent-toggle[aria-checked="true"]::after{transform:translateX(17px);}
 .absent-toggle:focus-visible{outline:2px solid var(--accent-blue); outline-offset:2px;}
-.possess-banner{display:none; margin-bottom:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; background:rgba(255, 69, 58, 0.14); border:1px solid rgba(255, 69, 58, 0.4);}
-.possess-banner.is-on{display:block;}
+.possess-banner{display:flex; gap:8px; align-items:center; margin-bottom:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; background:rgba(255, 69, 58, 0.14); border:1px solid rgba(255, 69, 58, 0.4);}
+.possess-banner[hidden]{display:none;}
+.possess-banner[data-state="active"]{background:rgba(120, 200, 255, 0.14); border-color:rgba(120, 200, 255, 0.45);}
+.possess-banner .btn.tiny{margin-left:auto;}
+.possess-btn.on{background:rgba(120, 200, 255, 0.18);}
 .steer-btn{display:inline-flex; align-items:center; gap:4px;}
 .steer-btn[aria-disabled="true"], .steer-btn:disabled{opacity:0.4; cursor:not-allowed; filter:none;}
 .badge.y{background:rgba(255, 214, 10, 0.13); color:var(--accent-yellow);}

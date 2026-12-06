@@ -4,6 +4,7 @@ from nous.api.http.routers import (
     register_admin_routes,
     register_chat_routes,
     register_dev_files_routes,
+    register_dev_possess_routes,
     register_dev_routes,
     register_events_routes,
     register_image_gen_routes,
@@ -43,4 +44,5 @@ def register_http_routes(mcp) -> None:
     register_inbox_routes(mcp)
     register_kanban_routes(mcp)
     register_dev_files_routes(mcp)
+    register_dev_possess_routes(mcp)
     register_dev_routes(mcp)
