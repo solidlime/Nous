@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from nous.api.http.routers import (
     register_admin_routes,
+    register_agent_settings_routes,
     register_chat_routes,
     register_dev_files_routes,
     register_dev_possess_routes,
@@ -27,6 +28,7 @@ from nous.api.http.routers import (
 def register_http_routes(mcp) -> None:
     """Register HTTP routes on the FastMCP server."""
     register_persona_routes(mcp)
+    register_agent_settings_routes(mcp)
     register_memory_routes(mcp)
     register_search_routes(mcp)
     register_item_routes(mcp)

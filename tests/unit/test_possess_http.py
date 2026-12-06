@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from nous.api.http.routers import dev_possess
+import nous.api.http.routers.dev_possess as dev_possess
 
 
 class _FakeMcp:
@@ -58,7 +58,7 @@ def app(monkeypatch: pytest.MonkeyPatch) -> _FakeMcp:
     # 実台帳を持たずに口だけ通す（persona 存在判定と SSE は差し替える）。
     monkeypatch.setattr(dev_possess, "_safe_get_context", lambda persona: object())
     monkeypatch.setattr(dev_possess, "_publish", lambda persona, payload: None)
-    from nous.services import possess as possess_module
+    import nous.services.possess as possess_module
 
     monkeypatch.setattr(possess_module, "_registry", possess_module.PossessRegistry())
     monkeypatch.setattr(dev_possess, "get_possess", lambda: possess_module._registry)

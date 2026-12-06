@@ -1,0 +1,144 @@
+/* エージェント固有設定モーダル — モック index.html 1127–1163 行と同じ器・同じ行構成。
+ *
+ * 正本は `<data_root>/config/agents/<id>/agent.yaml`。ここは読み書きの導線で、
+ * 画面に写しを持たない（API: GET/PUT /api/agents/{id}/settings）。
+ * モックの選択肢はデモ用の固定値だったので、実データから作る。リスト2つは
+ * モックに合わせて select で代表値を選び、カスタムのときだけ textarea を出す。
+ */
+import { el, get, put } from "./core.js";
+
+const MODAL_CSS = { fontSize: "11.5px", marginBottom: "10px" };
+
+const ALL_TOOLS = "全ツール（既定）";
+const READ_ONLY = "read のみ（読取専用）";
+const READ_ONLY_TOOLS = ["bash", "edit", "write"];
+
+const CUSTOM = "カスタム（個別指定）";
+const ALL_SKILLS = "すべて";
+const NO_SKILLS = "なし";
+
+const asList = (v) => (Array.isArray(v) ? v : String(v || "").split(/[\s,]+/)).map((s) => String(s).trim()).filter(Boolean);
+
+/** select: 現在値が候補に無ければ先頭に足す（保存で値を落とさない）。 */
+function select(name, options, current) {
+  const sel = el("select", { class: "txt", name });
+  const opts = [...new Set([current, ...options].filter((o) => o !== "" && o != null))];
+  for (const o of opts) sel.append(el("option", { value: o, ...(o === current ? { selected: "selected" } : {}) }, o));
+  return sel;
+}
+
+export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
+  const persona = String(id || "");
+  const res = await get(`/api/agents/${encodeURIComponent(persona)}/settings`);
+  const cur = (res.ok && res.data) || {};
+  const people = await get("/api/personas");
+  const models = [...new Set(Object.values((people.ok && people.data?.models) || {}))].filter(Boolean);
+  const roles = [...new Set(Object.values((people.ok && people.data?.roles) || {}))].filter(Boolean);
+  const skills = await get("/api/skills");
+  const raw = skills.ok ? (Array.isArray(skills.data) ? skills.data : skills.data?.skills || []) : [];
+  const skillNames = raw.map((s) => s.name || s).filter(Boolean);
+
+  const tools = asList(cur.disabled_tools);
+  const enabled = asList(cur.enabled_skills);
+
+  // 使用可能ツール: 無効リストが空＝全ツール、既定の読取専用と一致＝read のみ、他＝カスタム。
+  const isReadOnly = tools.length > 0 && READ_ONLY_TOOLS.every((t) => tools.includes(t)) && tools.length === READ_ONLY_TOOLS.length;
+  const toolsPreset = tools.length === 0 ? ALL_TOOLS : isReadOnly ? READ_ONLY : CUSTOM;
+  const skillsPreset = enabled.length === 0 ? ALL_SKILLS : CUSTOM;
+
+  const toolsSel = select("tools", [ALL_TOOLS, READ_ONLY, CUSTOM], toolsPreset);
+  const toolsCustom = el("textarea", { class: "txt", rows: "2", hidden: toolsPreset !== CUSTOM }, tools.join("\n"));
+  toolsSel.addEventListener("change", () => {
+    toolsCustom.hidden = !toolsSel.value.startsWith("カスタム");
+  });
+
+  const skillsSel = select("skills", [ALL_SKILLS, NO_SKILLS, CUSTOM], skillsPreset);
+  const skillsCustom = el("textarea", { class: "txt", rows: "3", hidden: skillsPreset !== CUSTOM }, enabled.join("\n"));
+  skillsSel.addEventListener("change", () => {
+    skillsCustom.hidden = !skillsSel.value.startsWith("カスタム");
+  });
+  const skillsHint = el("span", { class: "muted", style: "font-size:11px" }, skillNames.slice(0, 6).join(" / "));
+
+  const status = el("span", { class: "muted" });
+  const modal = el("div", { class: "modal-back open" });
+  const box = el(
+    "div",
+    { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" },
+    el(
+      "div",
+      { class: "modal-head" },
+      el("span", { id: "modal-title" }, `設定 — ${cur.name || persona}`),
+      el("button", { class: "btn ghost", type: "button", onclick: close }, "閉じる"),
+    ),
+    el(
+      "div",
+      { class: "modal-body" },
+      el(
+        "div",
+        { class: "muted", style: `${MODAL_CSS.fontSize};margin-bottom:${MODAL_CSS.marginBottom}` },
+        `正本は config/agents/${persona}/agent.yaml。ここは読み書きの導線で、二重管理しない。書けるのは人間と管理側だけ。`,
+      ),
+      res.ok ? null : el("p", { class: "err" }, `設定を読めなかった（HTTP ${res.status}）。保存すると新しく作られる。`),
+      row("モデル", el("div", { class: "ctl" }, select("model", models, cur.model || ""))),
+      row("ロール", el("div", { class: "ctl" }, select("role", roles, cur.role || ""))),
+      row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
+      row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
+      row(
+        "プロンプト（核人格・本人と人間のみ）",
+        el("div", { class: "ctl" }, el("textarea", { class: "txt", rows: "5", name: "prompt" }, cur.system_prompt || "")),
+      ),
+      el(
+        "div",
+        { class: "actions" },
+        el("button", { class: "btn", type: "button", onclick: save }, "保存"),
+        onOpenSettingsTab ? el("button", { class: "btn ghost", type: "button", onclick: () => (close(), onOpenSettingsTab()) }, "設定タブを開く") : null,
+        status,
+      ),
+    ),
+  );
+  modal.append(box);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) close();
+  });
+  const onKey = (e) => e.key === "Escape" && close();
+  document.addEventListener("keydown", onKey);
+
+  function close() {
+    document.removeEventListener("keydown", onKey);
+    modal.remove();
+  }
+
+  async function save() {
+    const q = (n) => box.querySelector(`[name="${n}"]`);
+    let disabled;
+    if (toolsSel.value === ALL_TOOLS) disabled = [];
+    else if (toolsSel.value === READ_ONLY) disabled = [...READ_ONLY_TOOLS];
+    else disabled = asList(toolsCustom.value);
+
+    const body = {
+      model: q("model").value,
+      role: q("role").value,
+      disabled_tools: disabled,
+      enabled_skills: skillsSel.value === ALL_SKILLS ? [] : skillsSel.value === NO_SKILLS ? [] : asList(skillsCustom.value),
+      system_prompt: q("prompt").value,
+    };
+    status.className = "muted";
+    status.textContent = "保存中…";
+    const r = await put(`/api/agents/${encodeURIComponent(persona)}/settings`, body);
+    if (!r.ok) {
+      status.className = "err";
+      status.textContent = (r.data && (r.data.detail || r.data.error)) || `保存できなかった（HTTP ${r.status}）`;
+      return;
+    }
+    status.textContent = "保存した（次のターンから効く）";
+  }
+
+  document.body.append(modal);
+  box.querySelector('[name="model"]')?.focus();
+  return true;
+}
+
+/** モックの div.frow > label + div.ctl をそのまま作る。 */
+function row(labelText, ctl) {
+  return el("div", { class: "frow" }, el("label", {}, labelText), ctl);
+}

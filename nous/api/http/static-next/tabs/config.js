@@ -10,6 +10,7 @@
  * 保存は 1 フィールド単位。フォーム全体を送ると、触っていない項目まで
  * 巻き戻す事故が起きるため。
  */
+import { openAgentSettings } from "../lib/agent-settings.js";
 import { el, get, post, put, render, state } from "../lib/core.js";
 import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
 
@@ -18,6 +19,7 @@ const SECTIONS = [
   { id: "model", label: "モデル", groups: ["embedding", "reranker", "qdrant", "api_keys", "memory_enrichment", "search", "memory"] },
   { id: "wiki", label: "Wiki", groups: ["wiki"] },
   { id: "chat", label: "チャット", groups: [] },
+  { id: "agents", label: "エージェント", groups: [] },
   { id: "skills", label: "スキル", groups: [] },
   { id: "plugins", label: "プラグイン", groups: ["plugin", "mcp_client"] },
   { id: "system", label: "システム", groups: ["irodori", "workers"] },
@@ -498,6 +500,27 @@ export async function loadConfig(root) {
 
     if (id === "chat") {
       await chatSection(pane, () => myShow === showSeq);
+      return;
+    }
+    if (id === "agents") {
+      // エージェント固有設定（agent.yaml）。一覧から1体選んでモーダルで編集する。
+      const people = await get("/api/personas");
+      if (myShow !== showSeq) return;
+      const ids = people.ok ? people.data?.personas || [] : [];
+      const roles = people.ok ? people.data?.roles || {} : {};
+      const models = people.ok ? people.data?.models || {} : {};
+      pane.append(
+        el("p", { class: "muted" }, `${ids.length} 体。行の「設定」は agent.yaml を直接書き換える。`),
+        ...ids.map((pid) =>
+          el(
+            "div",
+            { class: "role-row" },
+            el("b", {}, pid),
+            el("span", { class: "muted" }, [roles[pid], models[pid]].filter(Boolean).join(" / ") || "—"),
+            el("button", { class: "btn ghost", type: "button", onclick: () => openAgentSettings(pid) }, "設定"),
+          ),
+        ),
+      );
       return;
     }
     if (id === "skills") {

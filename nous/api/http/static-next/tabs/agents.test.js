@@ -222,11 +222,17 @@ describe("openModal", () => {
     expect(document.querySelector(".modal-back")).toBeNull();
   });
 
-  it("settings: roles/models を出し、Esc で閉じる", async () => {
-    const back = await openViaCard("settings");
+  it("settings: 設定モーダル（モックと同じ行）を開き、Esc で閉じる", async () => {
+    await openViaCard("settings");
+    // 設定モーダルは API を読んでから開く（読み取り専用の器は廃止した）。
+    const back = await vi.waitFor(() => {
+      const n = document.querySelector(".modal-back");
+      if (!n) throw new Error("まだ開いていない");
+      return n;
+    });
     expect(back.textContent).toContain("設定 — herta");
-    expect(back.textContent).toContain("orchestrator");
-    expect(back.textContent).toContain("opus");
+    const labels = [...back.querySelectorAll(".frow > label")].map((n) => n.textContent);
+    expect(labels).toEqual(["モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.querySelector(".modal-back")).toBeNull();
   });

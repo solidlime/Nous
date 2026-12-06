@@ -5,6 +5,7 @@
  */
 import { del, el, emptyCard, get, post, refresh, render, skeleton, state } from "../lib/core.js";
 import { displayName, faceFor } from "../lib/chatmsg.js";
+import { openAgentSettings } from "../lib/agent-settings.js";
 
 const EMOTION_LABEL = {
   neutral: "平静",
@@ -174,7 +175,11 @@ export async function openModal(kind, agentKey) {
   const body = box.querySelector(".modal-body");
   if (kind === "mem") body.append(memBody(ov));
   else if (kind === "state") body.append(stateBody(ov));
-  else if (kind === "settings") body.append(settingsBody(id));
+  else if (kind === "settings") {
+    // 設定は編集器そのもの。器を二重に開かない（モックも単独モーダル）。
+    closeModal();
+    return openAgentSettings(id, { onOpenSettingsTab: openConfig });
+  }
   else body.append(await diaryBody(id));
   return back;
 }
@@ -245,25 +250,6 @@ async function diaryBody(id) {
         el("div", { class: "muted" }, m.created_at || m.key || ""),
         el("div", {}, m.content || ""),
       ),
-    ),
-  );
-}
-
-// 設定。/api/personas の roles/models を見せるだけ。正本は agent.yaml なので書かない。
-function settingsBody(id) {
-  const meta = metaById.get(String(id)) || {};
-  return el(
-    "div",
-    {},
-    el("p", { class: "muted" }, `正本は config/agents/${id}/agent.yaml。ここは読みの導線で、二重管理しない。`),
-    kv([
-      ["ロール", meta.role || "—"],
-      ["モデル", meta.model || "—"],
-    ]),
-    el(
-      "div",
-      { class: "actions" },
-      el("button", { class: "btn ghost", type: "button", onclick: () => openConfig() }, "設定タブを開く"),
     ),
   );
 }

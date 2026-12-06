@@ -17,10 +17,12 @@ from nous.api.http.routers.metrics import register_metrics_routes
 from nous.api.http.routers.orchestrator import register_orchestrator_routes
 from nous.api.http.routers.persona import register_persona_routes
 from nous.api.http.routers.persona.item import register_item_routes
+from nous.api.http.routers.persona.persona_agent_settings import register_agent_settings_routes
 from nous.api.http.routers.persona.skills import register_skills_routes
 
 __all__ = [
     "register_admin_routes",
+    "register_agent_settings_routes",
     "register_chat_routes",
     "register_dev_files_routes",
     "register_dev_possess_routes",

@@ -1,0 +1,106 @@
+"""GET/PUT /api/agents/{persona}/settings — agent.yaml（エージェント定義）の編集 API。
+
+読みは load_agent_yaml（壊れた YAML は既定値に落ちる）、書きは生 dict を保ったまま
+既知キーだけ差し替える。YAML に無いキー（config.json 側の値）を API の保存で消さない。
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import yaml
+from pydantic import ConfigDict, ValidationError
+from starlette.responses import JSONResponse
+
+from nous.api.http.deps import _resolve_persona_from_request
+from nous.api.http.errors import api_error
+from nous.config.settings import get_settings
+from nous.domain.config.agent_yaml import (
+    AgentDefinition,
+    agent_yaml_path,
+    load_agent_yaml,
+    save_agent_yaml,
+)
+from nous.infrastructure.logging.structured import get_logger
+
+if TYPE_CHECKING:
+    from starlette.requests import Request
+
+logger = get_logger(__name__)
+
+# PUT body で上書きを許すキー（id はパスから決める。未知キーは body にあっても無視する）
+_EDITABLE_KEYS = ("name", "role", "system_prompt", "model", "enabled_skills", "disabled_tools")
+
+
+class _PreservingDefinition(AgentDefinition):
+    """未知キーを落とさない検証用。save_agent_yaml は model_dump(exclude_unset=True) を書くので、
+    extra を allow にすれば生 YAML の未知キーもそのまま保存される。"""
+
+    model_config = ConfigDict(extra="allow")
+
+
+def _persona_exists(persona: str) -> bool:
+    """GET /api/personas の一覧と同じ判定（memory.sqlite を持つディレクトリだけが「居る」）。"""
+    return (Path(get_settings().persona_dir) / persona / "db" / "memory.sqlite").exists()
+
+
+def _settings_of(persona: str) -> dict[str, Any]:
+    definition = load_agent_yaml(get_settings().data_root, persona) or AgentDefinition(id=persona)
+    return definition.model_dump()
+
+
+def _load_raw(path: Path) -> dict[str, Any]:
+    """書き込み用の生 dict。壊れていても上書きを止めない（保存時に検証する）。"""
+    if not path.exists():
+        return {}
+    try:
+        data: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        logger.warning("Corrupted agent.yaml at %s, rewriting from body", path)
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+async def get_agent_settings(request: Request) -> JSONResponse:
+    """GET /api/agents/{persona}/settings — YAML 不在なら既定値（画面は常に編集できる）。"""
+    persona = _resolve_persona_from_request(request)
+    if not _persona_exists(persona):
+        return api_error(404, f"Persona '{persona}' not found")
+    return JSONResponse(_settings_of(persona))
+
+
+async def put_agent_settings(request: Request) -> JSONResponse:
+    """PUT /api/agents/{persona}/settings — 渡された既知キーだけ上書きし、未知キーは保つ。"""
+    persona = _resolve_persona_from_request(request)
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, TypeError):
+        logger.exception("put_agent_settings: invalid JSON body")
+        return api_error(400, "Invalid JSON body")
+    if not isinstance(body, dict):
+        return api_error(400, "Body must be a JSON object")
+    if not _persona_exists(persona):
+        return api_error(404, f"Persona '{persona}' not found")
+
+    path = agent_yaml_path(get_settings().data_root, persona)
+    raw = _load_raw(path)
+    for key in _EDITABLE_KEYS:
+        if key in body:
+            raw[key] = body[key]
+    raw["id"] = persona
+    try:
+        definition = _PreservingDefinition(**raw)
+    except ValidationError as exc:
+        return api_error(400, exc)
+    if path.exists():
+        shutil.copyfile(path, path.with_name(path.name + ".bak"))  # 破壊的書き込みの保険（1世代）
+    save_agent_yaml(get_settings().data_root, definition)
+    return JSONResponse({"saved": True, "settings": _settings_of(persona)})
+
+
+def register_agent_settings_routes(mcp) -> None:
+    mcp.custom_route("/api/agents/{persona}/settings", methods=["GET"])(get_agent_settings)
+    mcp.custom_route("/api/agents/{persona}/settings", methods=["PUT"])(put_agent_settings)
