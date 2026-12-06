@@ -40,6 +40,7 @@ from nous.api.http.routers.chat.chat_stream import (  # noqa: F401
     chat_events_epoch,
     chat_follow_up,
     chat_steer,
+    chat_turn_cancel,
 )
 
 
@@ -56,6 +57,7 @@ def register_chat_routes(mcp) -> None:
     mcp.custom_route("/api/chat/{persona}/dialog", methods=["POST"])(chat_dialog)
     mcp.custom_route("/api/chat/{persona}/steer", methods=["POST"])(chat_steer)
     mcp.custom_route("/api/chat/{persona}/follow_up", methods=["POST"])(chat_follow_up)
+    mcp.custom_route("/api/chat/{persona}/turn/{turn_id}/cancel", methods=["POST"])(chat_turn_cancel)
     mcp.custom_route("/api/chat/{persona}/commitments", methods=["GET"])(get_chat_commitments)
     mcp.custom_route("/api/chat/{persona}/sessions", methods=["GET"])(list_chat_sessions)
     mcp.custom_route("/api/chat/{persona}/sessions/{session_id}", methods=["GET"])(get_chat_session)

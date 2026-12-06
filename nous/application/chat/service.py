@@ -55,6 +55,11 @@ class TurnBusyError(Exception):
 #: ``finally`` の ``end_turn`` が走らないまま persona が 409 で固まる。
 _background_tasks: set[asyncio.Task] = set()
 
+#: 中断を頼まれたターン id。``chat_turn`` が turn_id を発行する前に
+#: 中止要求が来ることはないので、id だけで足りる（persona 単位にしないのは、
+#: 次のターンが始まった後に古い要求が当たらないようにするため）。
+_cancelled_turns: set[str] = set()
+
 
 def _spawn_turn(coro) -> asyncio.Task:
     """ターン task を起動し、完了まで強参照を保持する。"""
@@ -327,6 +332,33 @@ class ChatService:
             raise
         return turn_id
 
+    async def cancel_turn(self, ctx: AppContext, turn_id: str) -> str:
+        """走っているターンを止める。
+
+        戻り値: ``"cancelled"`` / ``"not_running"``（走っていない）/ ``"mismatch"``
+        （別のターンの id を指定された）。
+
+        止めるのは Pi のプロセス側（``PiRpcBridge.abort_turn``: abort → settle しなければ
+        SIGTERM/SIGKILL）。部分応答は ``_pi_turn_events`` の通常の終端として履歴に残る。
+        止めたことは SSE の ``turn_cancelled`` で流す（画面はターンの終了を待たない）。
+        """
+        hub = get_turn_hub()
+        current = hub.turn_id_for(ctx.persona)
+        if current is None:
+            return "not_running"
+        if turn_id not in ("", "current", current):
+            return "mismatch"
+        _cancelled_turns.add(current)
+        from nous.application.chat.pi_rpc_bridge import get_bridge
+
+        moved = await get_bridge().abort_turn(ctx.persona)
+        hub.publish_synthetic(ctx.persona, {"type": "turn_cancelled", "turn_id": current})
+        if not moved:
+            # プロセスが無い＝旧経路や既に死んでいるセッション。画面には止めたと
+            # 伝えたが、実際のターンはサーバー内でまだ走っている（止められない）。
+            logger.warning("cancel_turn: no live pi process persona=%s", ctx.persona)
+        return "cancelled"
+
     async def _pi_turn_events(
         self,
         ctx: AppContext,
@@ -442,9 +474,12 @@ class ChatService:
             _collect_segment(segments, sse)
             yield sse
 
+        cancelled = turn_id in _cancelled_turns
+        _cancelled_turns.discard(turn_id)
         full_response = "".join(text)
         if not full_response:
-            full_response = _empty_turn_text("")
+            # 止めた回は空のバブルを残さない。何も出ていないなら「中断」だけ履歴に書く。
+            full_response = "（中断）" if cancelled else _empty_turn_text("")
             yield TextDeltaSSE(content=full_response).to_sse()
 
         total_usage = _sum_usage(usage_parts)
@@ -477,4 +512,7 @@ class ChatService:
         yield DoneSSE(usage=total_usage, user_msg_id=user_msg_id, assistant_msg_id=assistant_msg_id).to_sse()
 
         # done の後に回す（旧パイプラインの後処理の相当分。#203）。
-        await _pi_post_turn(ctx, config, _summary_tasks, full_response)
+        # 中断したターンの後処理は回さない（途中の文を要約・記憶化すると、
+        # 切れた文がそのまま「彼女の見解」として残る）。
+        if not cancelled:
+            await _pi_post_turn(ctx, config, _summary_tasks, full_response)

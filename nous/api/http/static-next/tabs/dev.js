@@ -1118,6 +1118,12 @@ export async function loadDev(root, ctx) {
         // モックの uiEvent と同じ受け口（notify / setStatus / setWidget）。
         uiEvent(evt.method, evt.params);
         break;
+      case "turn_cancelled":
+        // 止めた。バブルは done で閉じる（サーバーが「（中断）」と done を続けて流す）。
+        // ここで閉じると、後続の text_delta が新しいバブルを開いてしまう。
+        status.textContent = "中断";
+        setHeaderStatus("中断");
+        break;
       case "error":
         closeTurn("error");
         status.textContent = "エラー";
@@ -1405,9 +1411,28 @@ export async function loadDev(root, ctx) {
   };
   sendBtn.onclick = send;
 
-  // 送信・停止・steer・follow-up の使い分け（#210 B）。
-  // 停止はサーバーに口が無い（転送中のターンを取り消す API が無い）ので押させない。
-  // 代わりに follow-up を出す——走っているターンが終わった後に続けて渡る。
+  // 停止（#254）。サーバーは Pi に abort を送り、降りなければプロセスごと落とす。
+  // 途中までの本文は履歴に残る（done は止めた後で普通に届く）。
+  const stopBtn = el(
+    "button",
+    { class: "btn ghost stop-btn", type: "button", title: "走っているターンを止める（途中までの本文は残る）" },
+    "停止",
+  );
+  stopBtn.onclick = async () => {
+    const res = await post(`/api/chat/${encodeURIComponent(persona)}/turn/current/cancel`, {});
+    if (res.ok) {
+      sysmsg("停止を頼んだ。途中までの本文は残る。");
+      return;
+    }
+    sysmsg(
+      res.status === 409
+        ? "走っているターンが無い（停止は応答中だけ効く）。"
+        : `停止に失敗: ${res.error}`,
+    );
+  };
+
+  // 送信・停止・steer・follow-up の使い分け（#210 B / #254）。
+  // 停止はターンを取り消す。follow-up は走っているターンが終わった後に続けて渡す。
   const followBtn = el(
     "button",
     {
@@ -1515,6 +1540,7 @@ export async function loadDev(root, ctx) {
       filePick,
       input,
       sendBtn,
+      stopBtn,
       followBtn,
       steerBtn,
       possessBtn,

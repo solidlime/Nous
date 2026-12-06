@@ -309,6 +309,28 @@ async def chat_steer(request: Request) -> JSONResponse:
     return await _interrupt(request, "steer")
 
 
+async def chat_turn_cancel(request: Request) -> JSONResponse:
+    """POST /api/chat/{persona}/turn/{turn_id}/cancel — 走っているターンを止める（#254）。
+
+    ``turn_id`` は送信時に返った id。``current`` を渡すと走っているターンを指す
+    （画面は turn_id を持ち回らずに済む）。止めたことは SSE の ``turn_cancelled`` で
+    流れ、ターンの部分応答は履歴に残る。
+    """
+    persona, ctx = _resolve_request(request)
+    if not ctx:
+        return api_error(404, "Persona not found")
+    turn_id = str(request.path_params.get("turn_id") or "")
+
+    from nous.application.chat.service import ChatService
+
+    outcome = await ChatService().cancel_turn(ctx, turn_id)
+    if outcome == "not_running":
+        return api_error(409, "turn not running")
+    if outcome == "mismatch":
+        return api_error(409, "turn id mismatch")
+    return JSONResponse({"cancelled": True, "turn_id": turn_id or "current", "persona": persona}, status_code=202)
+
+
 async def chat_follow_up(request: Request) -> JSONResponse:
     """POST /api/chat/{persona}/follow_up — follow-up 注入の口。
 

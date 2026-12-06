@@ -35,6 +35,8 @@ class TurnHub:
         # publish された場合に call_soon_threadsafe で安全に配送するため保持。
         self._subscribers: dict[str, list[tuple[asyncio.Queue, asyncio.AbstractEventLoop | None]]] = {}
         self._running: set[str] = set()
+        # 走っているターンの id（停止 API が「同じターンか」を見るため）。
+        self._turn_ids: dict[str, str] = {}
         # 自発ターン（proactive / prospective / activity）の占有。ユーザーターンとは
         # 別に持ち、ユーザーの 409 を自発ターンが誘発しないようにする (kanban #67)。
         self._background: set[str] = set()
@@ -48,11 +50,18 @@ class TurnHub:
 
     def begin_turn(self, persona: str) -> str | None:
         """turn_id 発行。実行中なら None（409 用）。"""
+        turn_id = uuid.uuid4().hex
         with self._lock:
             if persona in self._running:
                 return None
             self._running.add(persona)
-        return uuid.uuid4().hex
+            self._turn_ids[persona] = turn_id
+        return turn_id
+
+    def turn_id_for(self, persona: str) -> str | None:
+        """走っているターンの id。走っていなければ None。"""
+        with self._lock:
+            return self._turn_ids.get(persona)
 
     def is_running(self, persona: str) -> bool:
         """このペルソナでターンが走っているか（削除の事前確認用）。"""
@@ -84,6 +93,7 @@ class TurnHub:
         """実行フラグ解除。バッファは残置（遅延接続のリプレイ用）。"""
         with self._lock:
             self._running.discard(persona)
+            self._turn_ids.pop(persona, None)
 
     def publish(self, persona: str, sse_str: str) -> None:
         """SSE 文字列（evt.to_sse() の戻り値）をバッファ（seq 付与）＋全 subscriber queue へ。

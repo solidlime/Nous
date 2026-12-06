@@ -678,6 +678,44 @@ class PiRpcBridge:
             return
         await self._terminate(sess, persona)
 
+    async def abort_turn(self, persona: str, grace: float = 8.0) -> bool:
+        """走っているターンを止める。戻り値は「動いているターンがあったか」。
+
+        Pi に ``abort`` を送り、``agent_settled`` が ``grace`` 秒以内に来なければ
+        プロセスグループごと落とす（SIGTERM → 3 秒 → SIGKILL）。部分応答は
+        ``stream_turn(text_sink=...)`` に溜まっているので、呼び出し側が
+        ``stream_turn`` の終了後にそのまま保存する（ここでは保存しない）。
+
+        プロセスを落とすと reader が EOF を読み、``stream_turn`` は普通に終わる。
+        中断したセッションは ``exited`` が立つので、次のターンで建て直す。
+        """
+        sess = self._sessions.get(persona)
+        if sess is None or sess.exited or sess.proc.returncode is not None:
+            return False
+        with contextlib.suppress(Exception):
+            await self._write(sess, {"type": "abort"})
+        asyncio.create_task(self._kill_unless_settled(sess, persona, grace))
+        return True
+
+    async def _kill_unless_settled(self, sess: _Session, persona: str, grace: float) -> None:
+        """abort で降りない相手を SIGTERM → SIGKILL で落とす。"""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(sess.settled.wait(), grace)
+            return
+        if sess.exited or sess.proc.returncode is not None:
+            return
+        proc = sess.proc
+        logger.warning("pi rpc abort not settled, terminating persona=%s pid=%s", persona, proc.pid)
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(proc.wait(), 3.0)
+            return
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        with contextlib.suppress(asyncio.TimeoutError, Exception):
+            await asyncio.wait_for(proc.wait(), 5.0)
+
     async def _terminate(self, sess: _Session, persona: str) -> None:
         if sess.exited:
             return
