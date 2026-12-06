@@ -1,6 +1,6 @@
 /* 活動タイムラインの器。モック（prototype/webui-mock/index.html 404–416行）の規則に寄せた:
  * 相関1件 = 1枚の .card、見出しは h3、状態は .badge の修飾（.g .gray .r）、
- * 空は .muted 1行、失敗は .err。木の組み方と fetch は変えない。
+ * 空は .card の中に .muted 1行（#255）、失敗は .err。木の組み方と fetch は変えない。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -135,7 +135,7 @@ describe("状態バッジは .badge の修飾だけを使う（off / err は語�
 });
 
 describe("空と失敗", () => {
-  it("相関が無ければ .muted 1行だけで、カードは出さない", async () => {
+  it("相関が無ければ空状態カード1枚と .muted 2行（説明 + 空）", async () => {
     const root = await mount([]);
     expect(root.querySelector(".tl-thread")).toBeNull();
     expect(root.querySelectorAll("p.muted").length).toBe(2); // 説明1行 + 空状態1行
