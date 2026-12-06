@@ -242,3 +242,38 @@ describe("openModal", () => {
     expect(document.querySelector(".modal-back").textContent).toContain("状態 — herta");
   });
 });
+
+
+/** 指定セレクタ（完全一致）を持つ規則のうち、最後に来るもの＝後勝ちの実際の値。
+ *  node:fs を静的に import すると jsdom 環境の collect 段階で落ちるので、
+ *  vitest の解決を通らない process.getBuiltinModule で取る（このファイルは jsdom が要る）。 */
+const { readFileSync } = process.getBuiltinModule("node:fs");
+const cssText = readFileSync("nous/api/http/static-next/next.css", "utf8"); // vitest の root = repo 直下
+
+function lastRuleFor(sel) {
+  const text = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    sels: m[1].split(",").map((x) => x.trim()),
+    decls: m[2],
+  }));
+  return rules.filter((r) => r.sels.includes(sel)).at(-1);
+}
+
+/* ---- CSS と JS の一致（143e7b5f の退行の再発防止） ----
+ * 既存テストは DOM と本文しか見ていなかったので、モック移植層が後勝ちで
+ * 「display:none / max-height」を上書きしたことに気づけなかった。jsdom は外部
+ * スタイルシートのカスケードを計算しない（getComputedStyle が効かない）ので、
+ * next.css の規則順序と宣言を機械的に判定する。 */
+describe("CSS と JS の一致", () => {
+  it("モーダルは DOM 挿入で見える（.modal-back を display:none にする規則が無い）", async () => {
+    const back = await openViaCard("mem");
+    // JS 側は .open を付けない流儀（開いている間だけ DOM に置く）。
+    expect(back.classList.contains("open")).toBe(false);
+    // その流儀で最後に勝つ規則が display:flex であること（後段の display:none を許さない）。
+    expect(lastRuleFor(".modal-back").decls).toMatch(/display\s*:\s*flex/);
+  });
+
+  it("ドックの .msgs は高さを縛らない（max-height で頭打ちにしない）", () => {
+    expect(lastRuleFor(".msgs").decls).not.toMatch(/max-height/);
+  });
+});
