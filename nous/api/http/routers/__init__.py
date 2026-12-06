@@ -4,6 +4,7 @@ from nous.api.http.routers.chat.events import register_events_routes
 from nous.api.http.routers.chat.project_context import register_project_context_routes
 from nous.api.http.routers.chat.session_events import register_session_events_routes
 from nous.api.http.routers.dev import register_dev_routes
+from nous.api.http.routers.dev_files import register_dev_files_routes
 from nous.api.http.routers.inbox import register_inbox_routes
 from nous.api.http.routers.kanban import register_kanban_routes
 from nous.api.http.routers.media.image_gen import register_image_gen_routes
@@ -20,6 +21,7 @@ from nous.api.http.routers.persona.skills import register_skills_routes
 __all__ = [
     "register_admin_routes",
     "register_chat_routes",
+    "register_dev_files_routes",
     "register_dev_routes",
     "register_events_routes",
     "register_image_gen_routes",

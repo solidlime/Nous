@@ -1211,3 +1211,7 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
    上部の project + 追加の行だけ足す。 */
 .kanban-bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .kanban-bar .txt{flex:1 1 140px}
+
+/* 開発タブのファイルツリー（#252）。行はボタンなので、素の button 装飾を消す。 */
+.ftree button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
+.ftree-view{max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:10px;padding:8px;margin-top:8px}

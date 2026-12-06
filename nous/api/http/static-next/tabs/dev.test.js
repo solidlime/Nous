@@ -245,3 +245,65 @@ describe("カンバン（実データ）", () => {
     expect(root.querySelector("#dock-kanban .kcard")).toBeNull();
   });
 });
+
+describe("ファイルツリー（#252）", () => {
+  const treeStub = () =>
+    vi.fn(async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/dev/files")) {
+        const q = new URL(u, "http://x").searchParams.get("path");
+        if (!q) {
+          return json({
+            path: "",
+            entries: [
+              { name: "projects", type: "dir", size: 0, mtime: 0 },
+              { name: "notes.txt", type: "file", size: 5, mtime: 0 },
+            ],
+          });
+        }
+        return json({ path: "projects", entries: [{ name: "demo", type: "dir", size: 0, mtime: 0 }] });
+      }
+      if (u.startsWith("/api/dev/file")) return json({ path: "notes.txt", size: 5, text: "hello" });
+      return stubFetch()(url);
+    });
+
+  it("根を描き、ディレクトリを遅延展開し、ファイルを開く", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    vi.stubGlobal("fetch", treeStub());
+    await loadDev(root, {});
+
+    const panel = () => root.querySelector("#dock-ftree");
+    await vi.waitFor(() => expect(panel().querySelector(".ftree-file")).not.toBeNull());
+    expect(panel().textContent).toContain("projects");
+
+    const dir = panel().querySelector(".ftree-dir");
+    expect(dir.textContent).toContain("▸");
+    dir.click();
+    await vi.waitFor(() => expect(panel().textContent).toContain("demo"));
+    expect(dir.textContent).toContain("▾");
+
+    panel().querySelector(".ftree-file").click();
+    await vi.waitFor(() => expect(panel().querySelector(".ftree-view").textContent).toBe("hello"));
+  });
+
+  it("ツリーが読めないときは理由を出し、空の一覧を捏造しない", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.startsWith("/api/dev/files")) {
+          return { ok: false, status: 500, statusText: "Server Error", text: async () => "" };
+        }
+        return stubFetch()(url);
+      }),
+    );
+    await loadDev(root, {});
+    await vi.waitFor(() =>
+      expect(root.querySelector("#dock-ftree .muted").textContent).toContain("Server Error"),
+    );
+    expect(root.querySelector("#dock-ftree .ftree-file")).toBeNull();
+  });
+});
