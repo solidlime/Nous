@@ -17,8 +17,9 @@ class ChatTurnContext:
     # 発話単位の相関 ID（wiring イベントの連鎖境界）。service.chat が採番する。
     turn_id: str = ""
     # PrepareStep が埋める
-    # (state_body, core_body)。タグ付けと並び順は injection.build_injection_block が持つ。
-    context_section: tuple[str, str] = ("", "")
+    # (state_body, core_body, core_keys)。タグ付けと並び順は injection.build_injection_block が持つ。
+    # core_keys は core_body に載せた記憶の key（recalled_memory の重複除去に使う）。
+    context_section: tuple[str, str, set[str]] = ("", "", set())
     time_context: str = ""  # 現在時刻の 1 行（[NOUS CONTEXT] の <current_state> 先頭行に入る）
     related_memories: str = ""
     state_raw: dict = field(default_factory=dict)

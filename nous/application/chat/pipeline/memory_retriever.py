@@ -246,7 +246,16 @@ async def _search_memories(
         top[0].score,
     )
 
-    formatted, memories_list = format_memory_lines(top, injected_keys=injected_keys)
+    # 根拠（admission_*）が無い行は棄却する。全行が欠測の時にゲートを自動解除しない —
+    # 欠測は「一致」ではなく、解除すると無関係な記憶がそのまま載る（#256 の設計判断）。
+    formatted, memories_list = format_memory_lines(
+        top,
+        injected_keys=injected_keys,
+        min_relevance=getattr(config, "memory_min_relevance", 0.75),
+    )
+    # debug（= memories_raw の出所）は採用行だけ。admission 前の top を数えると
+    # retrieved_count が過大になり、episode fallback の判定がずれる（#256）。
+    adopted_keys = {str(m.key) for m in memories_list}
     debug_results = [
         {
             "content": getattr(r.memory, "content", str(r.memory)),
@@ -256,6 +265,7 @@ async def _search_memories(
             "structural": round(structural_by_key.get(r.memory.key, 0.0), 4),
         }
         for r in top
+        if str(r.memory.key) in adopted_keys
     ]
     return formatted, {"queries": queries, "results": debug_results}, memories_list
 
