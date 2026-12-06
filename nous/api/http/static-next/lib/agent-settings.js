@@ -23,6 +23,9 @@ const asList = (v) => (Array.isArray(v) ? v : String(v || "").split(/[\s,]+/)).m
 /** select: 現在値が候補に無ければ先頭に足す（保存で値を落とさない）。 */
 function select(name, options, current) {
   const sel = el("select", { class: "txt", name });
+  // 空の値は選択肢に無いので、未設定であることが見えるよう先頭に置く（空文字のまま保存される）。
+  const blank = current === "" || current == null;
+  sel.append(el("option", { value: "", ...(blank ? { selected: "selected" } : {}) }, "（未設定）"));
   const opts = [...new Set([current, ...options].filter((o) => o !== "" && o != null))];
   for (const o of opts) sel.append(el("option", { value: o, ...(o === current ? { selected: "selected" } : {}) }, o));
   return sel;
