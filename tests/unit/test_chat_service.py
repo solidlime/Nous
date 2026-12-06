@@ -842,6 +842,22 @@ class TestChatConfig:
         assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "abc****"
 
     @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_set_of_current_mask(self, mcp_repo):
+        """$set に現在のマスクそのものを送ると、旧い GET の値で実鍵を潰す。"""
+        repo, chat_management = mcp_repo
+        with pytest.raises(chat_management.MaskedHeaderError, match="マスクそのもの"):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {
+                    "mcp_servers": [
+                        {"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": {"$set": "Bear****"}}}
+                    ]
+                },
+            )
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "Bearer secret-hub-token-999"
+
+    @pytest.mark.asyncio
     async def test_mcp_servers_rejects_case_duplicate_secret_headers(self, mcp_repo):
         """大文字小文字だけ違う秘匿ヘッダーが併存すると片方が消えるので拒否する。"""
         _, chat_management = mcp_repo

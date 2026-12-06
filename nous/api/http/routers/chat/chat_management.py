@@ -360,6 +360,11 @@ def _resolve_secret_value(label: str, hk: Any, hv: Any, prev_val: str) -> str | 
         set_val = hv.get("$set")
         if not isinstance(set_val, str) or not set_val:
             raise MaskedHeaderError(f"{label}: ヘッダー {hk!r} の $set には空でない文字列を書く")
+        if prev_val and set_val == ChatConfig._mask_secret_str(prev_val):
+            raise MaskedHeaderError(
+                f"{label}: ヘッダー {hk!r} の $set が現在のマスクそのもの"
+                "（旧い GET のマスクで実鍵を潰すことになる。保持なら省略か null で送る)"
+            )
         return set_val
     if hv is None:
         return prev_val or None
