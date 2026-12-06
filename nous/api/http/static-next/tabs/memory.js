@@ -11,7 +11,7 @@
  * 依存を持たない自前の力学モデルで描く（lib/graph.js）。理由は #223:
  * CDN 依存はオフラインで絵が出ない、フィルタとドラッグは使っていなかった。
  */
-import { apiToken, del, el, empty, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
+import { apiToken, del, el, empty, emptyCard, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
 import { FLASH_MS, edgeIndex, fitToCanvas, flashKeys, hitTest, nodeColor, nodeRadius, seedPositions, stepLayout } from "../lib/graph.js";
 
 const PER_PAGE = 20;
@@ -560,7 +560,7 @@ const VIEWS = [
 export async function loadMemory(root, ctx) {
   const persona = await ensurePersona();
   if (!persona) {
-    render(root, empty("ペルソナがまだ居ない。"));
+    render(root, emptyCard("ペルソナがまだ居ない。"));
     return;
   }
 

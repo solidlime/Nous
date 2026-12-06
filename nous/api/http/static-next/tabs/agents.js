@@ -3,7 +3,7 @@
  * 器はモック prototype/webui-mock/index.html:402-468
  * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
-import { del, el, get, post, refresh, render, skeleton, state } from "../lib/core.js";
+import { del, el, emptyCard, get, post, refresh, render, skeleton, state } from "../lib/core.js";
 import { displayName, faceFor } from "../lib/chatmsg.js";
 
 const EMOTION_LABEL = {
@@ -414,7 +414,7 @@ export async function loadAgents(root) {
     return render(
       root,
       el("h2", {}, "エージェント"),
-      el("p", { class: "muted" }, "まだ誰も居ない。最初の1人を作るところから始めるの。"),
+      emptyCard("まだ誰も居ない。最初の1人を作るところから始めるの。"),
       personaAdmin(() => loadAgents(root)),
     );
   }

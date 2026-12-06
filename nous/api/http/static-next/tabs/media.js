@@ -5,7 +5,7 @@
  * アバターは GET がファイル配信なので、JSON としてではなく URL として扱う
  * （core.js の get() を通すと JSON パースで落ちる）。
  */
-import { el, ensurePersona, get, post, render } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, post, render } from "../lib/core.js";
 
 /** 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
 export function audioSrc(payload) {
@@ -34,7 +34,7 @@ export function avatarQuery(name) {
 
 export async function loadMedia(root) {
   const persona = await ensurePersona();
-  if (!persona) return render(root, el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
+  if (!persona) return render(root, emptyCard("ペルソナがまだ居ない。"));
 
   // ---- 読み上げ ----
   const text = el("textarea", { class: "composer-input", rows: "3", placeholder: "読み上げる文" });

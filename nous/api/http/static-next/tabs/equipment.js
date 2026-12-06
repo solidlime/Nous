@@ -7,7 +7,7 @@
  * recompute_appearance を呼ぶので、画面は結果を取り直すだけでよい。
  * ここで外見を自前で計算しないこと（二重の正本を作らない）。
  */
-import { del, el, ensurePersona, get, post, put, render } from "../lib/core.js";
+import { del, el, emptyCard, ensurePersona, get, post, put, render } from "../lib/core.js";
 
 /** スロットの並び。サーバーの SLOTS と順序を合わせる（表示のためだけ）。 */
 export const SLOTS = ["head", "body", "legs", "feet", "accessory", "hand", "back"];
@@ -40,7 +40,7 @@ export function stockLabel(item) {
 
 export async function loadEquipment(root) {
   const persona = await ensurePersona();
-  if (!persona) return render(root, el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
+  if (!persona) return render(root, emptyCard("ペルソナがまだ居ない。"));
 
   const body = el("div", {});
   const paint = async () => {

@@ -153,6 +153,12 @@ export function empty(text) {
   return el("div", { class: "empty" }, text);
 }
 
+/** 画面の地の空状態。見出し・サブの下に置くので、枠の無い裸の文字は出さない（#255）。
+ *  リストの中の空状態は empty() のまま（.card の中に .card を作らない）。 */
+export function emptyCard(text) {
+  return el("div", { class: "card empty" }, el("p", { class: "muted" }, text));
+}
+
 // 画面全体を差し替える唯一の関数。各タブは root を丸ごと置き換えてよい。
 export function render(root, ...kids) {
   root.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));

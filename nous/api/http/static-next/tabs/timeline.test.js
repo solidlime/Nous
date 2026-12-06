@@ -102,6 +102,17 @@ describe("相関は1件1枚の .card（モック 404–416行）", () => {
   });
 });
 
+describe("空状態はカードの枠に入れる（#255）", () => {
+  it("相関ゼロでも裸の <p> を root に置かない", async () => {
+    const root = await mount([]);
+    // 地の <p> は説明の1行だけ。空状態はカードの中に入る。
+    expect([...root.children].filter((c) => c.tagName === "P").length).toBe(1);
+    const card = root.querySelector(":scope > .card.empty");
+    expect(card).not.toBeNull();
+    expect(card.querySelector("p.muted").textContent).toBe("まだ誰も相談していない。");
+  });
+});
+
 describe("状態バッジは .badge の修飾だけを使う（off / err は語彙に無い）", () => {
   it("未処理は .badge.y、失敗は .badge.r、期限切れは .badge.gray", async () => {
     const root = await mount([ROWS]);

@@ -4,7 +4,7 @@
  * 読むだけのタブ。ここで ack や expire を走らせない —— 画面を開いただけで
  * エージェントのキューが動くと、原因の切り分けができなくなる。
  */
-import { el, ensurePersona, get, render } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, render } from "../lib/core.js";
 
 const KIND_LABEL = {
   consult: "相談",
@@ -139,7 +139,7 @@ export async function loadTimeline(root) {
   );
 
   if (!threads.length) {
-    render(root, head, sub, el("p", { class: "muted" }, "まだ誰も相談していない。"));
+    render(root, head, sub, emptyCard("まだ誰も相談していない。"));
     return;
   }
   const list = el("div", { class: "tl-list" });

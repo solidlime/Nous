@@ -3,7 +3,7 @@
  * ここに名前を書き写しているのは、画面側でサーバー定数を引く口がまだ無いため。
  * 増減したら places.py と両方直す。
  */
-import { el, ensurePersona, get, render, state } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, render, state } from "../lib/core.js";
 
 const AREAS_KEY = "nous.housing.areas";
 
@@ -99,7 +99,7 @@ function areaFor(place, areas) {
 export async function loadHousing(root) {
   // 直接開いても一覧と選択が埋まるようにする（先頭のペルソナを選ばせる）。
   await ensurePersona();
-  if (!state.personas.length) return render(root, el("p", { class: "muted" }, "ペルソナがまだ無い。"));
+  if (!state.personas.length) return render(root, emptyCard("ペルソナがまだ無い。"));
 
   const areas = loadAreas();
   let editing = false;
