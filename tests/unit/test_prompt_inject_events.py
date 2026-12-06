@@ -132,11 +132,10 @@ async def test_prepare_records_episodes_structurally() -> None:
     ):
         await PrepareStep().run(ctx, session, turn_ctx, config)
 
-    assert turn_ctx.related_memories.count("[Recent Episodes]") == 1
+    # 挿入した episode が構造化記録として漏れなく残る（件数と並び順）。
     assert [e["key"] for e in turn_ctx.episodes_objects] == ["episode:e1", "episode:t2"]
-    # 文字列（related_memories）の episode 行数と構造化記録が一致する。
-    episode_lines = [ln for ln in turn_ctx.related_memories.splitlines() if ln.startswith("  [")]
-    assert len(episode_lines) == len(turn_ctx.episodes_objects) == 2
+    assert [e["topic"] for e in turn_ctx.episodes_objects] == ["t1", "t2"]
+    assert len(turn_ctx.episodes_objects) == 2
 
 
 # ---------------------------------------------------------------------------

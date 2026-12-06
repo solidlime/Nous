@@ -101,6 +101,6 @@ def _sr(key: str, source: str, score: float = 0.5) -> SearchResult:
 def test_ranked_source_names_only_channels_that_contributed(sources, expected):
     from nous.domain.search.ranker import RRFRanker
 
-    rows = [ _sr("a", s, 0.9 - i * 0.01) for i, s in enumerate(sources)]
+    rows = [_sr("a", s, 0.9 - i * 0.01) for i, s in enumerate(sources)]
     out = RRFRanker().rank(rows, SearchQuery(text="x"))
     assert out[0].source == expected

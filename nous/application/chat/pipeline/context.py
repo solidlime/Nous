@@ -17,17 +17,14 @@ class ChatTurnContext:
     # 発話単位の相関 ID（wiring イベントの連鎖境界）。service.chat が採番する。
     turn_id: str = ""
     # PrepareStep が埋める
-    # (state_body, core_body)。タグ付けと並び順は injection.build_injection_block が持つ。
-    context_section: tuple[str, str] = ("", "")
     time_context: str = ""  # 現在時刻の 1 行（[NOUS CONTEXT] の <current_state> 先頭行に入る）
-    related_memories: str = ""
     state_raw: dict = field(default_factory=dict)
     memories_raw: list[dict] = field(default_factory=list)
     memories_objects: list = field(default_factory=list)
     # PrepareStep の Episode fallback が挿入した episode の構造化記録
     # （[{"key": "episode:<id>", "topic", "summary", "episode_id"}]）。
-    # related_memories（文字列）と 1:1 で対応し、prompt_inject / SSE retrieved の
-    # 「実際に挿入した集合」を memories_objects と合わせて与える。
+    # prompt_inject / SSE retrieved の「実際に挿入した集合」を
+    # memories_objects と合わせて与える。
     episodes_objects: list[dict] = field(default_factory=list)
     memory_debug: dict = field(default_factory=dict)
     # PromptBuildStep が埋める（静的領域 = キャッシュ対象・バイト不変）

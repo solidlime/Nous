@@ -217,21 +217,17 @@ class PrepareStep:
 
             if not (isinstance(context_section, tuple) and len(context_section) == 2):
                 logger.warning("PrepareStep: context_section build failed: %s", context_section)
-                context_section = ("", "")
             if not isinstance(memory_result, tuple):
                 logger.warning("PrepareStep: memory search failed: %s", memory_result)
-                turn_ctx.related_memories = ""
                 turn_ctx.memory_debug = {}
                 turn_ctx.memories_raw = []
                 turn_ctx.memories_objects = []
                 turn_ctx.episodes_objects = []
             else:
-                turn_ctx.related_memories, debug, memories_list = memory_result
+                _, debug, memories_list = memory_result
                 turn_ctx.memory_debug = debug
                 turn_ctx.memories_raw = debug.get("results", [])
                 turn_ctx.memories_objects = memories_list
-
-            turn_ctx.context_section = context_section
 
             # HiMem 2-tier: Episode Memory fallback when Note Memory insufficient
             if config.episode_search_enabled:
@@ -240,10 +236,8 @@ class PrepareStep:
                     try:
                         ep_results = await _search_episodes(ctx, turn_ctx.user_message, top_k=3)
                         if ep_results:
-                            ep_lines = ["\n[Recent Episodes]"]
                             episode_objects: list[dict] = []
                             for ep in ep_results:
-                                ep_lines.append(f"  [{ep.get('topic', 'episode')}] {ep.get('summary', '')[:80]}")
                                 topic = ep.get("topic", "episode")
                                 episode_objects.append(
                                     {
@@ -253,8 +247,6 @@ class PrepareStep:
                                         "episode_id": ep.get("episode_id", ""),
                                     }
                                 )
-                            turn_ctx.related_memories += "\n" + "\n".join(ep_lines)
-                            # 文字列（related_memories）と構造化記録を 1:1 で一致させる。
                             # ここを落とすと prompt_inject / SSE retrieved から episodes が漏れる。
                             turn_ctx.episodes_objects = episode_objects
                     except Exception:
@@ -264,7 +256,7 @@ class PrepareStep:
             # contextなしで継続
             try:
                 preload_count = getattr(config, "memory_preload_count", 5)
-                turn_ctx.related_memories, debug, memories_list = await _search_memories(
+                _, debug, memories_list = await _search_memories(
                     ctx,
                     _recall_query_with_task_context(ctx, session, turn_ctx.user_message),
                     None,

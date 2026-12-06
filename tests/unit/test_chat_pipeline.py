@@ -70,8 +70,6 @@ class TestSSEEvents:
 class TestChatTurnContext:
     def test_defaults(self):
         ctx = ChatTurnContext(session_id="s1", user_message="hello")
-        assert ctx.context_section == ("", "")
-        assert ctx.related_memories == ""
         assert ctx.system_prompt == ""
         assert ctx.full_response == ""
         assert ctx.tool_call_count == 0
@@ -656,6 +654,7 @@ class TestPrepareStepBodyDecayNote:
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, MagicMock, patch
 
+        from nous.application.chat.pipeline import prepare as prepare_mod
         from nous.application.chat.pipeline.context import ChatTurnContext
         from nous.application.chat.pipeline.prepare import PrepareStep
         from nous.domain.persona.entities import PersonaState
@@ -684,14 +683,23 @@ class TestPrepareStepBodyDecayNote:
             ),
         )
         note = "2時間の間に、joyの感情は減衰した（現在の強度: 0.4）"
+        section: tuple[str, str] = ("", "")
+        real_build = prepare_mod._build_context_section
+
+        async def _capture(*args, **kwargs):
+            nonlocal section
+            section = await real_build(*args, **kwargs)
+            return section
+
         with (
             patch("nous.api.mcp._tools_helpers._apply_emotion_decay", AsyncMock(return_value=(state, note))),
             patch("nous.api.mcp._tools_helpers._apply_body_decay", side_effect=body_decay),
             patch("nous.api.mcp._tools_helpers._apply_relationship_decay", AsyncMock(return_value="")),
             patch("nous.application.chat.pipeline.prepare._search_memories", AsyncMock(return_value=("", {}, []))),
+            patch("nous.application.chat.pipeline.prepare._build_context_section", side_effect=_capture),
         ):
             await PrepareStep().run(ctx, session, turn_ctx, config)
-        return turn_ctx.context_section
+        return section
 
     @pytest.mark.asyncio
     async def test_body_decay_delta_line_appended(self):
