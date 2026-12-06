@@ -31,7 +31,7 @@ _PROMPTS: list[tuple[str, str]] = []
 class _Chat:
     """``ChatService`` の差し替え。台本の1行を流すだけ。"""
 
-    def turn_events(self, ctx, config, session_id, prompt):
+    def turn_events(self, ctx, config, session_id, prompt, **_kw):
         _PROMPTS.append((ctx.persona, prompt))
         text = _SCRIPT[ctx.persona]
 

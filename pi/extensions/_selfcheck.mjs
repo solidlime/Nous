@@ -34,6 +34,8 @@ const {
   mcpHeaders,
   MCP_TOOLS,
   COLLAB_PROTOCOL,
+  splitInternalMark,
+  INTERNAL_TURN_MARK,
 } = mod;
 
 let fail = 0;
@@ -213,6 +215,22 @@ console.log(fail === 0 ? "SELF-CHECK OK" : `SELF-CHECK FAILED ${fail}`);
   if (!/chat/.test(COLLAB_PROTOCOL)) {
     console.error("FAIL COLLAB_PROTOCOL chat"); fail++;
   }
+}
+
+// kanban #252: nous が内部ターンに付けた印を剥がす。剥がし漏れると判断プロンプトが
+// 最終発言時刻・記憶抽出に載る（サーバ側の internal: true だけが防波堤になる）。
+{
+  const inner = splitInternalMark(`${INTERNAL_TURN_MARK}
+今 10:55、7443分ひとりでいる。`);
+  if (!inner.internal) { console.error("FAIL splitInternalMark: not internal"); fail++; }
+  if (inner.text !== "今 10:55、7443分ひとりでいる。") {
+    console.error("FAIL splitInternalMark text: " + JSON.stringify(inner.text)); fail++;
+  }
+  const user = splitInternalMark("おはよう");
+  if (user.internal || user.text !== "おはよう") { console.error("FAIL splitInternalMark user"); fail++; }
+  // 印は行頭だけ。本文の途中に出てくる同名の文字列は本文のまま（ユーザーの発言を捨てない）。
+  const mid = splitInternalMark("これは " + INTERNAL_TURN_MARK + " の話");
+  if (mid.internal) { console.error("FAIL splitInternalMark mid-text"); fail++; }
 }
 
 if (fail > 0) process.exitCode = 1;

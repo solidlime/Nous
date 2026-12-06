@@ -7,7 +7,10 @@
 
 選択肢: ``move`` / ``research`` / ``write_file`` / ``memory_update`` / ``chat`` / ``nothing``。
 ``chat`` は InboxService で同格 1 人に雑談の声かけを 1 通だけ送る（kanban #212）。
-（``ProactiveWorker`` が発話専用なのに対し、こちらは行動。両者は独立に動く。）
+（``ProactiveWorker`` が「話す」担当、こちらは「行動する」担当。同じ idle を
+別々に数えるが、**ユーザーの履歴・フィードに出るのは ProactiveWorker の本文だけ**。
+こちらの判断プロンプトは内部ターン扱いで、chat.message にも chat_sessions にも書かない
+（kanban #248。以前は両方のプロンプトが履歴に延々と並んだ）。）
 
 判定は 4 段。すべて満たす時だけ判断に進む:
 
@@ -299,8 +302,9 @@ class ActivityWorker:
         try:
             parts: list[str] = []
             usage: dict[str, Any] | None = None
+            # internal=True: 判断プロンプトはユーザーの発話ではない（kanban #252）。
             async for sse in ChatService().turn_events(
-                ctx, config, f"{ACTIVITY_SESSION_PREFIX}{now.strftime('%Y-%m-%d')}", prompt
+                ctx, config, f"{ACTIVITY_SESSION_PREFIX}{now.strftime('%Y-%m-%d')}", prompt, internal=True
             ):
                 if not sse.startswith("data: "):
                     continue

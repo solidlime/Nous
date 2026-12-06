@@ -16,6 +16,9 @@
 （main には「話すと決めた本文」だけを assistant として追記する）。
 応答が ``<silent>`` なら何も残さない。
 
+**「話す」担当はここだけ**（``ActivityWorker`` は行動担当で、ユーザーの履歴には何も出さない）。
+判断プロンプトは内部ターン扱いで chat.message にも chat_sessions にも書かない（kanban #248）。
+
 注意: 巡回対象は ``AppContextRegistry.personas()``、すなわち **一度でも
 HTTP/チャットでアクセスされた persona だけ**（AppContext は遅延生成）。
 """
@@ -243,7 +246,8 @@ class ProactiveWorker:
             return ""
         try:
             parts: list[str] = []
-            async for sse in ChatService().turn_events(ctx, config, session_id, prompt):
+            # internal=True: 判断プロンプトはユーザーの発話ではない（kanban #252）。
+            async for sse in ChatService().turn_events(ctx, config, session_id, prompt, internal=True):
                 if not sse.startswith("data: "):
                     continue
                 try:

@@ -270,14 +270,21 @@ class ChatService:
         debug: bool = False,
         images: list[dict] | None = None,
         turn_id: str | None = None,
+        internal: bool = False,
     ) -> AsyncIterator[str]:
         """バックエンドを選んで1ターン分の SSE を返す。**選択はここだけ**。
 
         ``chat_turn``（画面）と inbox の配達（``main._answer_consult``）の両方が
         ここを通る。以前は配達側が ``chat()`` を直に呼んでいたため、``pi`` 環境でも
         旧パイプラインが走り、人格の ``api_key`` が空で全件落ちていた（実測）。
+
+        internal=True は「ユーザーの発話ではないターン」（worker の判断プロンプト・
+        inbox 起床）。呼び出し元だけが知っているので、セッション ID の接頭辞では
+        判定しない（旧内部窓へユーザーが投稿したら普通に保存する）。
         """
-        return self._pi_turn_events(ctx, config, session_id, user_message, turn_id or "", images or [])
+        return self._pi_turn_events(
+            ctx, config, session_id, user_message, turn_id or "", images or [], internal=internal
+        )
 
     async def chat_turn(
         self,
@@ -328,6 +335,7 @@ class ChatService:
         user_message: str,
         turn_id: str,
         images: list[dict],
+        internal: bool = False,
     ) -> AsyncIterator[str]:
         """Pi RPC バックエンドの1ターン。SSE 文字列を yield する。
 
@@ -335,7 +343,7 @@ class ChatService:
         後処理（MemoryLLM）は旧パイプライン専用なので回さない。
         """
         from nous.application.chat.events import DoneSSE, TextDeltaSSE
-        from nous.application.chat.pi_rpc_bridge import get_bridge
+        from nous.application.chat.pi_rpc_bridge import INTERNAL_TURN_MARK, get_bridge
 
         persona = ctx.persona
         if images:
@@ -344,8 +352,18 @@ class ChatService:
             # キャプション経路で本文に溶かす（inference.py:294-310 と同じ発想）。
             user_message = await _absorb_images(config, user_message, images, persona)
 
+        # 内部ターンの引数は worker が組み立てた判断プロンプトで、ユーザーの発話ではない。
+        # 表示（feed の chat.message・chat_sessions のユーザー発言とセッション名）に出すと、
+        # 判断プロンプトが履歴に延々と並ぶ（kanban #248）。内部かどうかは呼び出し元が
+        # internal=True で渡す（接頭辞で判定すると旧内部窓への投稿が消える）。
+        # pi 側は nous のセッションを知らないので、渡すターンに印を付ける（kanban #252）。
+        pi_message = f"{INTERNAL_TURN_MARK}\n{user_message}" if internal else user_message
+        # 内部ターンの窓は永続化しない（db=None）。
         session = _session_manager.get_or_create(
-            persona, session_id, max_messages=config.max_stored_messages, db=ctx.connection.get_memory_db()
+            persona,
+            session_id,
+            max_messages=config.max_stored_messages,
+            db=None if internal else ctx.connection.get_memory_db(),
         )
         ctx.session_id = session_id
 
@@ -353,26 +371,29 @@ class ChatService:
         # あふれたターンを要約していた。ここに無いと、止めない長いセッションで
         # 要約が一度も走らない（session.stopped は終了時しか来ない）。
         _summary_tasks: list[asyncio.Task] = []
-        if config.session_summarize:
+        # 内部窓はあふれても要約しない（判断プロンプトを要約する LLM 呼び出しは純粋な無駄）。
+        if config.session_summarize and not internal:
 
             def _evict_cb(evicted: list[dict]) -> None:
                 _summary_tasks.append(asyncio.create_task(_do_summarize(ctx, config, evicted)))
 
             session.evict_callback = _evict_cb
 
-        await ctx.event_bus.publish(
-            CHAT_MESSAGE,
-            {
-                "persona": persona,
-                "session_id": session_id,
-                "content": user_message,
-                "timestamp": get_now().isoformat(),
-            },
-        )
+        if not internal:
+            await ctx.event_bus.publish(
+                CHAT_MESSAGE,
+                {
+                    "persona": persona,
+                    "session_id": session_id,
+                    "content": user_message,
+                    "timestamp": get_now().isoformat(),
+                },
+            )
 
         yield ": heartbeat\n\n"
 
-        user_msg_id = session.add("user", user_message, get_now())
+        # 内部ターンは表示用の履歴に user 発言として残さない（本文はモデルにだけ渡す）。
+        user_msg_id = "" if internal else session.add("user", user_message, get_now())
         session.flush()
 
         bridge = get_bridge()
@@ -405,7 +426,7 @@ class ChatService:
 
         async for sse in bridge.stream_turn(
             persona,
-            user_message,
+            pi_message,
             on_dialog=on_dialog,
             text_sink=text,
             usage_sink=usage_parts,
@@ -438,15 +459,17 @@ class ChatService:
         )
         session.flush()
 
-        await ctx.event_bus.publish(
-            CHAT_LLM_RESPONSE,
-            {
-                "persona": persona,
-                "session_id": session_id,
-                "content": full_response,
-                "timestamp": get_now().isoformat(),
-            },
-        )
+        # 内部応答（activity の判断 JSON・proactive の <silent>）はフィードに出さない。
+        if not internal:
+            await ctx.event_bus.publish(
+                CHAT_LLM_RESPONSE,
+                {
+                    "persona": persona,
+                    "session_id": session_id,
+                    "content": full_response,
+                    "timestamp": get_now().isoformat(),
+                },
+            )
 
         # 終端 done は id を持つここが出す（ブリッジは出さない）。
         # usage は Pi の `cost.total`（実額）をそのまま使うので、旧経路の

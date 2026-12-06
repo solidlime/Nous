@@ -137,3 +137,18 @@ def test_get_messages_returns_usage_and_segments():
 
     assert msgs[-1]["usage"] == {"prompt_tokens": 10, "completion_tokens": 2, "cost_usd": 0.001}
     assert [s["type"] for s in msgs[-1]["segments"]] == ["tool_call", "tool_result"]
+
+
+def test_list_sessions_hides_internal_windows():
+    """旧内部窓（activity:/proactive:/self:）は一覧に出さない（行は消さない）。"""
+    db = _db()
+    for i, sid in enumerate(["activity:2026-12-06", "proactive:2026-12-06", "self:2026-12-06"]):
+        db.execute(
+            "INSERT INTO chat_sessions VALUES (?,?,?,?,?)",
+            ("herta", sid, '[{"role":"user","content":"分ひとりでいる"}]', "[]", f"2026-12-03T0{i}:00:00"),
+        )
+    out = SessionManager.list_sessions(db, "herta")
+    assert [s["session_id"] for s in out] == ["b", "main"]
+    # 隠すだけで消さない（後から中身を読みたい場面がある）
+    assert db.execute("SELECT count(*) FROM chat_sessions").fetchone()[0] == 5
+

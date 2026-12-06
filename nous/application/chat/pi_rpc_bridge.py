@@ -41,6 +41,11 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# 内部ターン（worker の判断プロンプト）を pi へ渡すときの印（kanban #252）。
+# 拡張 nous-events.ts がこの行を見て turn.completed に internal: true を載せ、
+# プロンプト本文からは取り除く（モデルには見せない）。サーバと拡張で同じ文字列を持つ。
+INTERNAL_TURN_MARK = "[nous:internal-turn]"
+
 # 応答必須のダイアログ method。これ以外は投げっぱなしとして扱う。
 DIALOG_METHODS = frozenset({"select", "confirm", "input", "editor"})
 # 応答不要と実測で確認した method(それ以外も「応答不要」として扱うが、

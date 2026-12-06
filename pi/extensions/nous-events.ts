@@ -382,6 +382,19 @@ export function isSubagentSession(ctx: any): boolean {
   }
 }
 
+// nous の内部ターン（worker が回す判断プロンプト・inbox 起床）を pi へ渡すときの印。
+// サーバ側の正本は nous/application/chat/pi_rpc_bridge.py の INTERNAL_TURN_MARK（同じ文字列）。
+// 印はこの拡張が剥がす（モデルには見せない）。付け忘れると判断プロンプトがユーザーの
+// 発言として記憶・最終発言時刻に載る（kanban #252）。
+export const INTERNAL_TURN_MARK = "[nous:internal-turn]";
+
+/** 先頭の内部ターン印を剥がす。印が無ければ internal=false で本文はそのまま。 */
+export function splitInternalMark(text: string): { internal: boolean; text: string } {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith(INTERNAL_TURN_MARK)) return { internal: false, text };
+  return { internal: true, text: trimmed.slice(INTERNAL_TURN_MARK.length).replace(/^\s+/, "") };
+}
+
 // kanban #158: ループが注入したカード（"[kanban nous#157] ..."）はユーザーの発言ではない。
 // これを turn.completed として数えると idle がリセットされ、自立発火が遅れる。
 export function isInjectedTurn(head: string): boolean {
@@ -421,6 +434,8 @@ export default function nousEvents(pi: ExtensionAPI): void {
   // （履歴には残さない＝コンテキストに積み上がらない）。
   let pendingInjection = "";
   let isChild = false; // 人形（サブエージェント）のセッションか。turn.completed の数え方を分ける
+  // このターンが nous の内部ターンか（input フックで印から決める）。
+  let turnInternal = false;
   let lastCwd = "";
   let tools: ToolLog[] = [];
   const pendingTools = new Map<string, { tool: string; args_summary: string; arg_keys: string[] }>();
@@ -531,15 +546,29 @@ export default function nousEvents(pi: ExtensionAPI): void {
     const head = user.replace(/\s+/g, " ").trim();
     if (isChild) return; // 人形のターンは「ユーザーが喋った」ではない
     if (isInjectedTurn(head)) return; // ループが注入したカードも同じ（kanban #158）
-    post([
-      makeEvent("turn.completed", `turn: ${ellipsize(head, 40) || "(assistant only)"}`, {
-        user_text: ellipsize(user),
-        assistant_text: ellipsize(assistant),
-        tool_calls_log: toolLog,
-        project: projectSlug || null,
-      }),
-    ]);
+    const event = makeEvent("turn.completed", `turn: ${ellipsize(head, 40) || "(assistant only)"}`, {
+      user_text: ellipsize(user),
+      assistant_text: ellipsize(assistant),
+      tool_calls_log: toolLog,
+      project: projectSlug || null,
+    });
+    // 内部ターンは nous 側で保存しない（ユーザーの発話ではない）。印をそのまま載せる。
+    if (turnInternal) event.internal = true;
+    post([event]);
   }
+
+  // 入力の生テキストで内部ターンの印を剥がす（拡張は pi のセッションしか知らないので、
+  // 内部かどうかは nous がターンに付けた印だけが根拠。内容では判定しない）。
+  pi.on("input", (event: any) => {
+    try {
+      const split = splitInternalMark(String(event?.text ?? ""));
+      turnInternal = split.internal;
+      if (!split.internal) return { action: "continue" };
+      return { action: "transform", text: split.text };
+    } catch (err) {
+      logFailure(`input: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 
   pi.on(
     "before_agent_start",
@@ -619,6 +648,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
       const id = typeof manager?.getSessionId === "function" ? manager.getSessionId() : "";
       sessionId = typeof id === "string" && id ? id : randomUUID();
       userText = "";
+      turnInternal = false;
       turnSeq = 0;
       lastFlushedTurn = -1;
       assistantTexts = [];

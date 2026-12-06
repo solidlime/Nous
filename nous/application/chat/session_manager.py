@@ -9,6 +9,7 @@ from collections import OrderedDict
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from nous.domain.memory.session_ids import is_internal_session
 from nous.infrastructure.logging.structured import get_logger
 
 from .tree_session import TreeSessionWindow
@@ -100,6 +101,13 @@ class SessionManager:
         if key in self._sessions:
             self._sessions.move_to_end(key)
             window = self._sessions[key]
+            # 内部ターンが db=None で作った窓を、あとからユーザーが使う場合（旧内部窓への
+            # 投稿）。窓は (persona, session_id) でしか引かないので、ここで繋ぎ直さないと
+            # 以後の発言が黙って捨てられる（202 を返すのに保存されない。kanban #252）。
+            if db is not None and getattr(window, "_db", None) is None:
+                # この窓は db 無しで作られている＝chat_sessions の用意を通っていない。
+                SessionManager._ensure_title_column(db)
+                window.attach_db(db, persona, session_id)
             # max_messages 変更を同期
             if window._max_messages != max_messages:
                 window._max_messages = max_messages
@@ -267,6 +275,10 @@ class SessionManager:
         ).fetchall()
         out: list[dict] = []
         for session_id, messages_raw, updated_at, title in rows:
+            # 内部ターンの窓（activity:/proactive:/self:）は一覧に出さない（kanban #252）。
+            # 行は消さない——旧データはそのまま残し、見せないだけ。
+            if is_internal_session(session_id):
+                continue
             try:
                 msgs = json.loads(messages_raw)
             except Exception:

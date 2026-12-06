@@ -254,6 +254,9 @@ async def run_self_turn(ctx: AppContext, prompt: str) -> str | None:
         session_id = f"{SELF_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
         # `turn_events` を通す: `chat` を直に呼ぶと `NOUS_CHAT_BACKEND=pi` でも
         # 旧パイプラインが走る（`service.py:369` が唯一の選択点）。
-        return await collect_text_from_sse(ChatService().turn_events(ctx, config, session_id, prompt))
+        # internal=True: 自走ターンのプロンプトはユーザーの発話ではない（kanban #252）。
+        return await collect_text_from_sse(
+            ChatService().turn_events(ctx, config, session_id, prompt, internal=True)
+        )
     finally:
         hub.end_background_turn(ctx.persona)

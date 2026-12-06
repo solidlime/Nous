@@ -233,7 +233,12 @@ def register_events_routes(mcp) -> None:
         #     insert より前に行う: circadian drift は session_events の last_activity_at を
         #     基準にするため、insert 後だと elapsed が 0 になり必ず発火しない。
         #     relationship 減衰はノート生成のみで永続化しないため呼ばない（pi 側に消費先が無い）。
-        has_turn_completed = any(isinstance(ev, dict) and ev.get("type") == "turn.completed" for ev in raw_events)
+        # 内部ターン（自発ターンの判断プロンプト）は「ユーザーが喋った」ではない（kanban #252）。
+        # pi 拡張が internal: true を載せてくるので、それは対話として数えない。
+        has_turn_completed = any(
+            isinstance(ev, dict) and ev.get("type") == "turn.completed" and ev.get("internal") is not True
+            for ev in raw_events
+        )
         if has_turn_completed:
             try:
                 state_result = ctx.persona_service.get_context(persona)
@@ -263,6 +268,13 @@ def register_events_routes(mcp) -> None:
                 continue
 
             event_type = ev.get("type", "").strip()
+            # 内部ターンは保存しない（kanban #252）。ここの1行で最終発言時刻・記憶抽出・
+            # recall の文脈（injection は session_events を読む）からも同時に外れる。
+            # 拡張は内部ターンを知らない（pi 側のセッション ID は独自）ので、nous が
+            # ターンに付けた印を拡張がそのまま載せてくる。
+            if event_type == "turn.completed" and ev.get("internal") is True:
+                skipped += 1
+                continue
             summary = ev.get("summary", "").strip()
             if not event_type or not summary:
                 skipped += 1

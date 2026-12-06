@@ -262,7 +262,10 @@ async def _run_inbox_turn(ctx: Any, row: dict[str, Any]) -> tuple[str, dict[str,
         parts: list[str] = []
         # 内部ターンの接頭辞は既存の語彙を使う（idle タイマーを自分でリセットしない）。
         session_id = f"{ACTIVITY_SESSION_PREFIX}{get_now().strftime('%Y-%m-%d')}"
-        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, prompt):
+        # internal=True: 起床のプロンプトはユーザーの発話ではない（kanban #252）。
+        # 応答の記憶化は下で run_hook_extraction を直接呼ぶ（この経路は turn.completed を
+        # pi 拡張へ流さない）ので、internal でも記憶に残る。
+        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, prompt, internal=True):
             if not sse.startswith("data: "):
                 continue
             try:
