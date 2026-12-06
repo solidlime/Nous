@@ -591,6 +591,333 @@ class TestChatConfig:
         assert reloaded2.mcp_servers[0]["name"] == "myhub"
         assert reloaded2.mcp_servers[0]["headers"]["Authorization"] == "Bearer secret-hub-token-999"
 
+    @pytest.fixture
+    def mcp_repo(self, tmp_path, monkeypatch):
+        """実トークン入りの mcp_servers を持つ persona を作り、保存先を tmp に向ける。"""
+        from types import SimpleNamespace
+
+        from nous.api.http.routers.chat import chat_management
+        from nous.domain.config.chat_config import ChatConfigFileRepository
+
+        monkeypatch.setattr(chat_management, "get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))
+        repo = ChatConfigFileRepository(str(tmp_path))
+        repo.save(
+            ChatConfig(
+                persona="test",
+                mcp_servers=[
+                    {
+                        "name": "hub",
+                        "url": "http://hub/mcp",
+                        "headers": {"Authorization": "Bearer secret-hub-token-999", "X-Custom": "public-value"},
+                    }
+                ],
+            )
+        )
+        return repo, chat_management
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_masked_header_without_source(self, mcp_repo):
+        """復元元（同名・同 url）が無いサーバーにマスク値を書いたら保存させない。"""
+        repo, chat_management = mcp_repo
+        with pytest.raises(chat_management.MaskedHeaderError):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {
+                    "mcp_servers": [
+                        {"name": "other", "url": "http://other/mcp", "headers": {"Authorization": "Bear****"}}
+                    ]
+                },
+            )
+        # 失敗時は既存設定がそのまま（マスク文字列で潰れていない）
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "Bearer secret-hub-token-999"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_treats_removed_secret_keys_as_keep(self, mcp_repo):
+        """秘匿ヘッダーを落とした payload は削除ではなく保持（鍵は失われない）。"""
+        from nous.domain.config.chat_config import ChatConfig
+
+        repo, chat_management = mcp_repo
+        repo.save(
+            ChatConfig(
+                persona="test",
+                mcp_servers=[
+                    {
+                        "name": "hub",
+                        "url": "http://hub/mcp",
+                        "headers": {"Authorization": "Bearer secret-hub-token-999", "X-Api-Key": "hub-api-key-777"},
+                    }
+                ],
+            )
+        )
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"X-Custom": "public"}}]},
+        )
+        saved = repo.get("test").mcp_servers[0]["headers"]
+        assert saved["Authorization"] == "Bearer secret-hub-token-999"
+        assert saved["X-Api-Key"] == "hub-api-key-777"
+        assert saved["X-Custom"] == "public"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_takes_non_mask_shaped_star_value_as_real(self, mcp_repo):
+        """マスク形でない Bear*** は実値として扱う（星の数が足りない実鍵を弾かない）。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": "Bear***"}}]},
+        )
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "Bear***"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_allows_server_removal_and_public_header_edits(self, mcp_repo):
+        """過剰拒否しない: サーバー丸ごとの削除と、秘匿でないヘッダーの編集は通る。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {
+                "mcp_servers": [
+                    {
+                        "name": "hub",
+                        "url": "http://hub/mcp",
+                        "headers": {"authorization": "Bear****", "X-Custom": "changed"},
+                    }
+                ]
+            },
+        )
+        saved = repo.get("test").mcp_servers[0]["headers"]
+        assert saved["authorization"] == "Bearer secret-hub-token-999"
+        assert saved["X-Custom"] == "changed"
+
+        await chat_management._do_save_chat_config("test", None, {"mcp_servers": []})
+        assert repo.get("test").mcp_servers == []
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_keeps_headers_when_omitted(self, mcp_repo):
+        """headers を丸ごと省略した保存は全ヘッダーを保持する。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test", None, {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp"}]}
+        )
+        # 秘匿ヘッダーだけが保持される（非秘匿は payload に無いので消える）
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "Bearer secret-hub-token-999"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_empty_secret_header_value(self, mcp_repo):
+        """空文字での秘匿ヘッダー上書きは鍵が消えるので拒否する。"""
+        _, chat_management = mcp_repo
+        with pytest.raises(chat_management.MaskedHeaderError, match="(?i)authorization"):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": ""}}]},
+            )
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_keeps_non_secret_masked_looking_value(self, mcp_repo):
+        """非秘匿ヘッダーの * 付きの値は据え置き扱いにせず、秘匿は完全一致でのみ復元する。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {
+                "mcp_servers": [
+                    {
+                        "name": "hub",
+                        "url": "http://hub/mcp",
+                        "headers": {"Authorization": "Bear****", "X-Custom": "public****"},
+                    }
+                ]
+            },
+        )
+        saved = repo.get("test").mcp_servers[0]["headers"]
+        assert saved["Authorization"] == "Bearer secret-hub-token-999"
+        assert saved["X-Custom"] == "public****"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_ambiguous_url_match(self, mcp_repo):
+        """同一 url に 2 台あるとき、改名した側の鍵を他方の鍵へ化けさせない。"""
+        from nous.domain.config.chat_config import ChatConfig
+
+        repo, chat_management = mcp_repo
+        repo.save(
+            ChatConfig(
+                persona="test",
+                mcp_servers=[
+                    {
+                        "name": "hub",
+                        "url": "http://hub/mcp",
+                        "headers": {"Authorization": "Bearer secret-hub-token-999"},
+                    },
+                    {
+                        "name": "hub2",
+                        "url": "http://hub/mcp",
+                        "headers": {"Authorization": "Bearer secret-hub2-token-888"},
+                    },
+                ],
+            )
+        )
+        safe = await chat_management._do_get_chat_config("test", None)
+        masked = safe["mcp_servers"][1]["headers"]["Authorization"]
+        with pytest.raises(chat_management.MaskedHeaderError):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {
+                    "mcp_servers": [
+                        {
+                            "name": "hub",
+                            "url": "http://hub/mcp",
+                            "headers": {"Authorization": "Bearer secret-hub-token-999"},
+                        },
+                        {"name": "hub3", "url": "http://hub/mcp", "headers": {"Authorization": masked}},
+                    ]
+                },
+            )
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_url_change_with_masked_secret(self, mcp_repo):
+        """同名のまま url を変えた保存で旧鍵を引き継がない。"""
+        _, chat_management = mcp_repo
+        safe = await chat_management._do_get_chat_config("test", None)
+        masked = safe["mcp_servers"][0]["headers"]["Authorization"]
+        with pytest.raises(chat_management.MaskedHeaderError):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {"mcp_servers": [{"name": "hub", "url": "http://hub2/mcp", "headers": {"Authorization": masked}}]},
+            )
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_keeps_secret_when_header_key_omitted(self, mcp_repo):
+        """秘匿ヘッダーのキーを省略した保存は保持（既存の実値がそのまま残る）。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"X-Custom": "changed"}}]},
+        )
+        saved = repo.get("test").mcp_servers[0]["headers"]
+        assert saved["Authorization"] == "Bearer secret-hub-token-999"
+        assert saved["X-Custom"] == "changed"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_treats_null_secret_value_as_keep(self, mcp_repo):
+        """値が null なら保持。UI が未編集のヘッダーを null で送っても鍵は消えない。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": None}}]},
+        )
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "Bearer secret-hub-token-999"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_stale_mask_and_hints_at_set(self, mcp_repo):
+        """交換後に古い GET のマスクを送ると古い鍵で上書きされうる。 $set を促して拒否する。"""
+        _, chat_management = mcp_repo
+        with pytest.raises(chat_management.MaskedHeaderError, match=r"\$set"):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": "Xeno****"}}]},
+            )
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_accepts_explicit_set_of_mask_shaped_value(self, mcp_repo):
+        """$set はマスク形でも実値として採用する（実鍵が **** で終わる場合の逃げ道）。"""
+        repo, chat_management = mcp_repo
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {
+                "mcp_servers": [
+                    {"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": {"$set": "abc****"}}}
+                ]
+            },
+        )
+        assert repo.get("test").mcp_servers[0]["headers"]["Authorization"] == "abc****"
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_rejects_case_duplicate_secret_headers(self, mcp_repo):
+        """大文字小文字だけ違う秘匿ヘッダーが併存すると片方が消えるので拒否する。"""
+        _, chat_management = mcp_repo
+        with pytest.raises(chat_management.MaskedHeaderError, match="重複"):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {
+                    "mcp_servers": [
+                        {
+                            "name": "hub",
+                            "url": "http://hub/mcp",
+                            "headers": {"Authorization": "Bearer new-token", "authorization": "Bearer other-token"},
+                        }
+                    ]
+                },
+            )
+
+    @pytest.mark.asyncio
+    async def test_mcp_servers_duplicate_servers_require_explicit_values(self, mcp_repo):
+        """同名・同 url の既存 2 件では保持の相手が決められないので拒否し、全実値の保存は通す。"""
+        from nous.domain.config.chat_config import ChatConfig
+
+        repo, chat_management = mcp_repo
+        repo.save(
+            ChatConfig(
+                persona="test",
+                mcp_servers=[
+                    {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": "Bearer dup1-token"}},
+                    {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": "Bearer dup2-token"}},
+                ],
+            )
+        )
+        with pytest.raises(chat_management.MaskedHeaderError, match="複数"):
+            await chat_management._do_save_chat_config(
+                "test",
+                None,
+                {
+                    "mcp_servers": [
+                        {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": "Bearer dup1-token"}},
+                        {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": None}},
+                    ]
+                },
+            )
+        # 全実値（交換）なら復元元が要らないので通る（過剰拒否しない）
+        await chat_management._do_save_chat_config(
+            "test",
+            None,
+            {
+                "mcp_servers": [
+                    {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": "Bearer dup1-token"}},
+                    {"name": "dup", "url": "http://dup/mcp", "headers": {"Authorization": "Bearer new-token"}},
+                ]
+            },
+        )
+        saved = repo.get("test").mcp_servers
+        assert saved[0]["headers"]["Authorization"] == "Bearer dup1-token"
+        assert saved[1]["headers"]["Authorization"] == "Bearer new-token"
+
+    @pytest.mark.asyncio
+    async def test_save_chat_config_returns_400_for_lost_secret_header(self, mcp_repo):
+        """HTTP 層が理由付きの 400 を返す（「Invalid config」に潰れない）。"""
+        import json
+        from unittest.mock import AsyncMock, MagicMock, patch
+
+        _, chat_management = mcp_repo
+        request = MagicMock()
+        request.json = AsyncMock(
+            return_value={"mcp_servers": [{"name": "hub", "url": "http://hub/mcp", "headers": {"Authorization": ""}}]}
+        )
+        with patch.object(chat_management, "_resolve_request", return_value=("test", MagicMock())):
+            resp = await chat_management.save_chat_config(request)
+        assert resp.status_code == 400
+        message = json.loads(resp.body)["error"]["message"]
+        assert "authorization" in message.lower()
+
 
 # ─────────────────────────────────────────────────────────────
 # _sse helper tests
