@@ -1123,7 +1123,11 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
 .frow>label{color:var(--text-muted);font-size:12.5px}
 /* ラベルは「日本語名 + 設定キー」を持つ。inline のままだとキーが行末で 180px 列をはみ出す。 */
 .frow>label small{display:block;margin-top:.15em}
-.frow .ctl{min-width:0}
+.frow .ctl{min-width:0;flex-wrap:wrap}
+/* 制御列は input + 説明 + バッジ + 保存ボタンの横並び。input に flex-basis を
+   与えないと、説明文が場所を取った分だけ input が萎む（900px で textarea が
+   140px まで潰れた）。basis を持たせて、入りきらない時は説明側を次行へ落とす。 */
+.frow .ctl> :is(input,select,textarea){flex:1 1 240px;min-width:0}
 .avatar-big{width:120px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)}
 @media(max-width:1100px){.settings-layout{grid-template-columns:minmax(0,1fr)}.setnav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--glass-border)}.frow{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1000px){.grid.two,.grid.twoeq,.kanban,.wiki-layout,.sess-layout{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(4,minmax(0,1fr))}.residence-bg{grid-template-columns:minmax(0,1fr)}.housing-layout{grid-template-columns:minmax(0,1fr)}}
@@ -1200,3 +1204,5 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
   outline: none;
 }
 .frow .ctl > :is(input, select, textarea):focus { border-color: var(--accent-blue); }
+/* 「保存」が2行に折れて縦長になっていた（説明文に押されて幅が足りない行）。 */
+.btn { white-space: nowrap; }
