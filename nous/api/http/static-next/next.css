@@ -520,8 +520,8 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .setbody { display: flex; flex-direction: column; gap: 10px; }
 
-.frow { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 10px; align-items: center; }
-.frow label { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.frow { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; align-items: center; margin-bottom: 10px; }
+.frow label { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; }
 .ctl { display: flex; gap: 6px; align-items: center; }
 
 .ctl input[type="text"], .ctl input[type="number"], .ctl textarea, .ctl select {

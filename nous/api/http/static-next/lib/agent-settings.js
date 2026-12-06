@@ -5,6 +5,7 @@
  * モックの選択肢はデモ用の固定値だったので、実データから作る。リスト2つは
  * モックに合わせて select で代表値を選び、カスタムのときだけ textarea を出す。
  */
+import { displayName } from "./chatmsg.js";
 import { el, get, put } from "./core.js";
 
 const MODAL_CSS = { fontSize: "11.5px", marginBottom: "10px" };
@@ -67,7 +68,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
     el(
       "div",
       { class: "modal-head" },
-      el("span", { id: "modal-title" }, `設定 — ${cur.name || persona}`),
+      el("span", { id: "modal-title" }, `設定 — ${cur.name || displayName(persona)}`),
       el("button", { class: "btn ghost", type: "button", onclick: close }, "閉じる"),
     ),
     el(

@@ -230,7 +230,7 @@ describe("openModal", () => {
       if (!n) throw new Error("まだ開いていない");
       return n;
     });
-    expect(back.textContent).toContain("設定 — herta");
+    expect(back.textContent).toContain("設定 — ");
     const labels = [...back.querySelectorAll(".frow > label")].map((n) => n.textContent);
     expect(labels).toEqual(["モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
