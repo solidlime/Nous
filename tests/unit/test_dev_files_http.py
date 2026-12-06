@@ -135,3 +135,15 @@ def _call(mcp: _FakeMcp, path: str, query: dict[str, str]):
     import asyncio
 
     return asyncio.run(mcp.route(path)(_Request(query)))
+
+
+def test_missing_root_is_empty_not_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """manager がまだ /workspace を作っていないだけの状態を「壊れている」と読ませない。"""
+    root = tmp_path / "shared" / "workspace"  # 作らない
+    monkeypatch.setattr(dev_files, "_root", lambda: root)
+    mcp = _FakeMcp()
+    register_dev_files_routes(mcp)
+
+    payload = _body(_call(mcp, "/api/dev/files", {}))
+
+    assert payload == {"path": "", "entries": [], "missing": True}

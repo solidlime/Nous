@@ -89,6 +89,10 @@ def register_dev_files_routes(mcp) -> None:
         except ValueError as exc:
             return api_error(400, str(exc))
         if not target.is_dir():
+            # 根は manager が最初の利用時に作る（まだ dev_workspace を一度も使っていないだけ）。
+            # これを 404 にすると画面は「壊れている」と読む。空＋理由で返す。
+            if target == _root().resolve() and not target.exists():
+                return JSONResponse({"path": "", "entries": [], "missing": True})
             return api_error(404, f"ディレクトリが無い: {raw!r}")
         try:
             entries = _entries(target)
