@@ -75,17 +75,18 @@
 作っても空振りする。VRM を活かす判断（静止画7枚で足りるか、VRM に寄せるか）は
 制作コストの話なので、実装ではなく決定として残す。
 
-## 5. 雑談とカンバン内包（12.5.7 / 12.5.5）— **雑談は動く、カンバン内包は設計だけ**
+## 5. 雑談とカンバン内包（12.5.7 / 12.5.5）— **雑談もカンバンも動く**
 
 - **雑談**: `tabs/dev.js` の `dock-chat` が実 API（`/api/chat/{persona}`）で動く。送信・
   ストリーム・steer・中止まで実装済み。**動く**。
-- **カンバン内包**: `dock-kanban` は「カンバンは S6 で繋ぐ。」のプレースホルダ。
+- **カンバン内包**: nous 独自ボードとして実装済み（#251）。nous の REST
+  （`nous/api/http/routers/kanban.py`、ストアは `nous/services/kanban.py` の
+  `{DATA_ROOT}/kanban.sqlite`）と MCP ツール 5 本、開発タブ `kanbanPanel()`
+  （`tabs/dev.js`）の 3 列ボードで動く。詳細は `docs/http_api_reference.md` の
+  Kanban 節。
 
-**設計だけにした理由**: kanban は nous のルーターではなく別プロセス（pi-web と同一プロセスの
-HTTP サーバー、`~/.pi/kanban/token`、GUI は `http://127.0.0.1:8789/`）。nous の
-`/next` とは**別オリジン**なので、`iframe` で埋めるには cross-origin の許可とトークンの
-受け渡しを設計する必要がある。同一オリジンの API に寄せるなら kanban の読み取り
-エンドポイントを nous 側に立てることになる。どちらも「どこが正本か」の決定が先。
+**pi-web の既存ボードとは繋がない**（正本は nous 側）。別オリジン・別トークンの
+まま同一オリジン API に寄せる価値が薄いので、ブリッジはしない。
 
 ## 6. 旧 `/dashboard` の可観測性タブの移植（8章 削除ゲート 5群）— **設計だけ**
 
@@ -121,7 +122,7 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 | `uiEvent`（notify/setStatus/setWidget） | **動く**（ブラウザ確認済） | モック `:1886-1914` 相当を `nous/api/http/static-next/lib/shell.js:76` に、SSE の `ui_event` を `tabs/dev.js` のハンドラで受ける（バックエンドは `nous/application/chat/events.py` の `UIEventSSE`） |
 | Wiki 検索 | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/wiki.js:25` の `.wiki-search`。一覧だけ畳み本文は壊さない（モック `:944-957` と同じ規則） |
 | エージェントの4モーダル | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/agents.js:86` `openModal(kind)`（mem/state/diary/settings）。読み取りのみ。settings の編集 UI は作らない（正本は `agent.yaml`） |
-| ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | 設計だけ | モックの `dock-term` / `dock-ftree` / `dock-kanban` は API 側が無い（`tabs/dev.js` の「S6 で繋ぐ」）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
+| ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | カンバンは**動く**、他は設計だけ | モックの `dock-kanban` は `kanbanPanel()` が nous の Kanban REST を叩いて動く。`dock-term` / `dock-ftree` は API 側が無い（`tabs/dev.js` の「S6 で繋ぐ」）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
 
 **モックに寄せないと決めたもの**: `#proj-sel`（承認スコープ）は project 概念がサーバー側に無い。
 `dock-widget` は `setWidget` の受け皿だけ置き、常設はしない（モックも受信時に出すだけ）。
@@ -136,12 +137,13 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 | 2 | 凭依の実体 | 設計だけ（ターン所有権の状態機械が前提） |
 | 3 | 関係値の可視化と注入 | **動く**（ブラウザ確認済・12本） |
 | 4 | アバターと表情差分 | 設計だけ（表情アセットが存在しない） |
-| 5 | 雑談 / カンバン内包 | 雑談は**動く** / カンバンは設計だけ（別オリジン） |
+| 5 | 雑談 / カンバン内包 | どちらも**動く**（カンバンは nous 独自ボード・#251） |
 | 6 | 可観測性の移植 | 設計だけ（5群が揃うまで削除に進めない） |
 | 7 | モックとの差分（#212） | トークン / `uiEvent` / Wiki 検索 / 4モーダルは**動く**、`dock-term` 等は設計だけ |
 
-未着手のまま残る決定: VRM か静止画か（4）、kanban の正本をどちらに置くか（5）、
+未着手のまま残る決定: VRM か静止画か（4）、
 metrics/プロジェクト文脈を常設タブにするかドックにするか（6、常設タブは増やさない方針だけ決めた）。
+kanban の正本は nous 側に決着済み（5、#251）。
 
 ---
 

@@ -649,3 +649,43 @@ Memories have a `privacy_level` field that controls dashboard visibility:
 | all-term exact 保護 | 全語 exact マッチ候補は bm25 バーを必ず通過（boost 1.0） |
 
 mixed クエリ（Sudachi 辞書なし等）では gate は fail-open（無効）。
+
+
+---
+
+## Kanban（nous 独自ボード・#251）
+
+プロジェクト単位の3列ボード。ストアは `{DATA_ROOT}/kanban.sqlite`（`nous/services/kanban.py`）。
+カラムの語彙は `todo | doing | done` の3種のみ。project slug は `^[a-z0-9][a-z0-9-]{0,39}$`。
+添付・担当者・期限・WIP 制限・監査ログは未実装（カードは本文 `body`・優先度 `priority`・
+ラベル `labels` とタイムスタンプだけ）。
+
+### `GET /api/kanban/{project}`
+
+ボード全体を列ごとに返す。
+
+```json
+200 { "project": "nous", "columns": { "todo": [...], "doing": [...], "done": [...] } }
+```
+
+### `POST /api/kanban/{project}/cards`
+
+カードを新規作成。body は `{ body: str, col?: col, priority?: int, labels?: [str] }`
+（省略時は `col="todo"`）。200 `{ "card": {...} }`。
+
+### `PUT /api/kanban/{project}/cards/{card_id}`
+
+部分更新（col 変更＝移動）。body は `POST` と同じキーの任意部分集合。
+200 `{ "card": {...} }`。
+
+### `DELETE /api/kanban/{project}/cards/{card_id}`
+
+削除。200 `{ "removed": true }`。
+
+エラーは既存の `{ "error": { "code", "message" } }` 単一形:
+`ValueError` → 400 `VALIDATION_ERROR`、`KeyError` → 404 `NOT_FOUND`。
+
+UI（`static-next/tabs/dev.js` の `kanbanPanel()`）はこの REST を叩いて3列ボードを描く。
+MCP 側は `kanban_list / kanban_add / kanban_update / kanban_move / kanban_remove` の
+5 ツール（envelope 形）。
+
