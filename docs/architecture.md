@@ -180,6 +180,11 @@ PostProcessStep（記憶抽出・状態更新）
 | **相互通信** | `inbox` | ペルソナ間の consult / reply / task / note。`send` / `poll` / `ack` / `thread` |
 | **画像** | `image_generate` | ComfyUI で画像を生成する。**base64 は返さない**（768x768 で約 2.3MB、4 枚で約 9MB になり文脈に入らない）。`images[].filename` を `read` で開く |
 | **予定** | `schedule_task` | 自分の予定を `agent:task` 記憶として置く（`when` / `prompt` / `recur`）。期限に自走ターンで話しかける |
+| **カンバン** | `kanban_list` | nous 独自の共有ボード（`{DATA_ROOT}/kanban.sqlite`）を列ごとに返す |
+| | `kanban_add` | カード作成（(project, id) の組で一意） |
+| | `kanban_update` | 本文・優先度・ラベル等の部分更新 |
+| | `kanban_move` | 列変更（`todo` / `doing` / `done`） |
+| | `kanban_remove` | 削除 |
 
 MCP として公開しないチャット組み込みツール（`invoke_skill` / `list_skills` / `move` / `search_tools`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。ただし Pi 経路では次の**別機構**が担う（`tests/meta/test_pi_tool_surface_parity.py` が固定）:
 
