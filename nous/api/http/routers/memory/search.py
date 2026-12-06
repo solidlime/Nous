@@ -18,8 +18,6 @@ from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from starlette.requests import Request
 
 logger = get_logger(__name__)
@@ -243,6 +241,7 @@ async def _build_injection(
     from nous.application.chat.pipeline.context_loader import _build_context_section
     from nous.application.chat.pipeline.injection import (
         build_injection_block,
+        format_memory_lines,
         format_wiki_lines,
         them_block,
     )
@@ -250,17 +249,13 @@ async def _build_injection(
     from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
 
     min_score = getattr(config, "memory_min_score", None)
-    kept_rows = [r for r in rows if _passes_min_score(r, min_score)]
-    # 採否の床は inject（= プロンプトへ挿入する拡張の recall）でだけ効かせる。
-    # 手動検索は挿入しないので従来どおり全行（重複除去だけは build_injection_block がやる）。
-    # 設定値 0 は「床なし」— 偽値で潰さずそのまま渡す（#256）。
-    min_relevance = getattr(config, "memory_min_relevance", 0.75) if inject else None
+    memories, inserted = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
 
     state = None
     state_result = ctx.persona_service.get_context(persona)
     if isinstance(state_result, Success):
         state = state_result.value
-    context_section: tuple[str, str, set[str]] = ("", "", set())
+    context_section: tuple[str, str] = ("", "")
     if state is not None:
         # 減衰は適用しない（GET で書き込み副作用を起こさない — chat との明示的な差）。
         context_section = await _build_context_section(
@@ -275,24 +270,22 @@ async def _build_injection(
             config=config,
         )
 
-    block, admission = build_injection_block(
+    block = build_injection_block(
         ctx,
         time_context=_build_time_context(state) if state is not None else "",
         state_raw=state_to_raw(state) if state is not None else {},
         context_section=context_section,
-        recalled_rows=kept_rows,
+        memories=memories,
         them=them_block(ctx, persona),
         wiki=format_wiki_lines(wiki_hits, k=2),
-        min_relevance=min_relevance,
         config=config,
     )
     if inject and block:
-        # 件数は判定数ではなく実際に描画した行（admission.keys）で数える。
-        _emit_prompt_inject(persona, turn_id, admission.keys)
+        _emit_prompt_inject(persona, turn_id, inserted)
     return block
 
 
-def _emit_prompt_inject(persona: str, turn_id: str, inserted: Iterable[str]) -> None:
+def _emit_prompt_inject(persona: str, turn_id: str, inserted: list) -> None:
     """今ターンのプロンプトに実際に挿入された記憶 1 件につき、 ``prompt_inject`` を流す。
 
     確定できるのは ``<recalled_memory>`` への**挿入**まで。LLM が実際にその記憶を
@@ -310,7 +303,8 @@ def _emit_prompt_inject(persona: str, turn_id: str, inserted: Iterable[str]) -> 
         from nous.domain.memory import wiring_events
 
         injection_id = uuid4().hex
-        for key in inserted:
+        for m in inserted:
+            key = getattr(m, "key", "")
             if isinstance(key, str) and key:
                 # ``origin`` は載せない。ここに来る memories は note と episode の
                 # 合成結果で、どちら由来かは行単位でしか分からない。推測を書くと

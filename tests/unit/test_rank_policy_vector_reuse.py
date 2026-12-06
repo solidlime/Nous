@@ -139,8 +139,8 @@ async def test_mixed_reuses_semantic_and_retrieves_keyword_only():
 
 
 @pytest.mark.asyncio
-async def test_keys_missing_in_qdrant_get_no_cosine_no_reencode():
-    """Qdrant に無い key（SQLite のみ）→ cosine は未計測（None）。encode フォールバックしない。"""
+async def test_keys_missing_in_qdrant_get_zero_relevance_no_reencode():
+    """Qdrant に無い key（SQLite のみ）→ cosine=0.0。encode フォールバックしない。"""
     fixed = get_now()
     m1 = _mem("m1", "内容1", created_at=fixed)
     encoder = _CountingEncoder(np.array([1.0, 0.0]))
@@ -149,12 +149,12 @@ async def test_keys_missing_in_qdrant_get_no_cosine_no_reencode():
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
     assert result.is_ok
     assert encoder.reencode_calls == []
-    assert result.value[0].cosine is None
+    assert result.value[0].cosine == 0.0
 
 
 @pytest.mark.asyncio
-async def test_retriever_failure_fails_open_without_cosine():
-    """retrieve 失敗 → fail-open（relevance 未計測のまま rec/imp 順に継続）。"""
+async def test_retriever_failure_fails_open_with_zero_relevance():
+    """retrieve 失敗 → fail-open（relevance=0.0 で rec/imp 順に継続）。"""
     fixed = get_now()
     m_hi = _mem("m1", "高重要", importance=0.9, created_at=fixed)
     m_lo = _mem("m2", "低重要", importance=0.2, created_at=fixed)
@@ -164,7 +164,7 @@ async def test_retriever_failure_fails_open_without_cosine():
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
     assert result.is_ok
     assert [r.memory.key for r in result.value] == ["m1", "m2"]
-    assert all(r.cosine is None for r in result.value)
+    assert all(r.cosine == 0.0 for r in result.value)
 
 
 @pytest.mark.asyncio
@@ -177,7 +177,7 @@ async def test_no_retriever_no_encoder_ranks_without_relevance():
     result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
     assert result.is_ok
     assert [r.memory.key for r in result.value] == ["m1", "m2"]
-    assert all(r.cosine is None for r in result.value)
+    assert all(r.cosine == 0.0 for r in result.value)
 
 
 @pytest.mark.asyncio

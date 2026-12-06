@@ -30,16 +30,15 @@ def _config(texts: dict | None = None) -> MagicMock:
     return cfg
 
 
-def _run(state_raw: dict, texts: dict | None = None, context_section: tuple[str, str, set[str]] = ("", "", set())) -> str:
-    block, _admission = build_injection_block(
+def _run(state_raw: dict, texts: dict | None = None, context_section: tuple[str, str] = ("", "")) -> str:
+    return build_injection_block(
         _ctx(),
         time_context="",
         state_raw=state_raw,
         context_section=context_section,
-        recalled_rows=[],
+        memories="",
         config=_config(texts),
     )
-    return block
 
 
 def test_emotion_line_injected_once():
@@ -50,7 +49,7 @@ def test_emotion_line_injected_once():
 
 def test_emotion_line_sits_inside_current_state():
     """向き は <current_state> の末尾 1 行（記憶ブロックには混ぜない）。"""
-    prompt = _run({"emotion": "joy", "emotion_intensity": 0.9}, context_section=("感情: joy（強い）", "", set()))
+    prompt = _run({"emotion": "joy", "emotion_intensity": 0.9}, context_section=("感情: joy（強い）", ""))
 
     assert HEADER in prompt.split("<current_state>", 1)[1].split("</current_state>", 1)[0]
     assert prompt.count(HEADER) == 1

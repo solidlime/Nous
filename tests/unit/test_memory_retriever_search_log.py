@@ -25,8 +25,7 @@ def _mem(key: str) -> Memory:
 def _ctx(mems_per_query: int = 2) -> MagicMock:
     ctx = MagicMock()
     results = [
-        SearchResult(memory=_mem(f"m{i}"), score=1.0 - i * 0.01, source="semantic", admission_cosine=0.9)
-        for i in range(mems_per_query)
+        SearchResult(memory=_mem(f"m{i}"), score=1.0 - i * 0.01, source="semantic") for i in range(mems_per_query)
     ]
     ctx.search_engine.search = AsyncMock(return_value=Success(results))
     ctx.memory_service.log_search = MagicMock(return_value=Success(None))

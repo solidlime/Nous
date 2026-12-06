@@ -280,14 +280,14 @@ class TestPoolExpansion:
 
 
 # ---------------------------------------------------------------------------
-# ④ fail-open: provider=None → rec/imp のみ、cosine 未計測（None）
+# ④ fail-open: provider=None → rec/imp のみ、cosine=0.0
 # ---------------------------------------------------------------------------
 
 
 class TestFailOpenNoProvider:
     @pytest.mark.asyncio
     async def test_no_provider_ranks_by_recency_importance(self):
-        """provider なし → 全件 cosine 未計測（None）、rec+imp のみで順位付け。"""
+        """provider なし → 全件 cosine=0.0、rec+imp のみで順位付け。"""
         fixed = get_now()
         decay = compute_recency_decay(fixed)
         m_hi = _mem("m1", "高重要", importance=0.9, created_at=fixed)
@@ -297,7 +297,7 @@ class TestFailOpenNoProvider:
         assert result.is_ok
         assert [r.memory.key for r in result.value] == ["m1", "m2"]
         for r in result.value:
-            assert r.cosine is None
+            assert r.cosine == 0.0
         assert result.value[0].score == pytest.approx(0.3 * decay + 0.3 * 0.9, abs=1e-6)
 
 
@@ -400,8 +400,8 @@ class TestPolicyCache:
 
 class TestEncoderExceptionFailOpen:
     @pytest.mark.asyncio
-    async def test_encoder_raise_keeps_results_without_cosine(self):
-        """エンコード失敗でも検索は成功し、relevance 未計測のまま rec/imp 順に継続。"""
+    async def test_encoder_raise_keeps_results_with_zero_cosine(self):
+        """エンコード失敗でも検索は成功し、relevance=0.0 で rec/imp 順に継続。"""
         fixed = get_now()
         m_hi = _mem("m1", "高重要", importance=0.9, created_at=fixed)
         m_lo = _mem("m2", "低重要", importance=0.2, created_at=fixed)
@@ -409,7 +409,7 @@ class TestEncoderExceptionFailOpen:
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
         assert result.is_ok
         assert [r.memory.key for r in result.value] == ["m1", "m2"]
-        assert all(r.cosine is None for r in result.value)
+        assert all(r.cosine == 0.0 for r in result.value)
 
 
 # ---------------------------------------------------------------------------
@@ -438,8 +438,8 @@ class TestCosineRelevanceEngine:
         assert _cos(result.value[0]) == pytest.approx(0.9, abs=1e-3)
 
     @pytest.mark.asyncio
-    async def test_no_embedding_no_cosine_fail_open(self):
-        """provider なし → relevance 未計測（None）で継続（fail-open、rec+imp のみでランク）。"""
+    async def test_no_embedding_relevance_zero_fail_open(self):
+        """provider なし → relevance 0.0 で継続（fail-open、rec+imp のみでランク）。"""
         fixed = get_now()
         m1 = _mem("m1", "記憶その1", importance=0.9, created_at=fixed)
         m2 = _mem("m2", "記憶その2", importance=0.2, created_at=fixed)
@@ -447,7 +447,7 @@ class TestCosineRelevanceEngine:
         result = await engine.search(SearchQuery(text="q", top_k=5, rank_policy=RankPolicy()))
         assert result.is_ok
         assert result.value[0].memory.key == "m1"
-        assert result.value[0].cosine is None
+        assert result.value[0].cosine == 0.0
 
 
 # ---------------------------------------------------------------------------

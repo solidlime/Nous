@@ -158,10 +158,10 @@ def _make_state():
 
 
 async def _section(*args, **kwargs) -> str:
-    """_build_context_section の (state_body, core_body, core_keys) を平坦化して検査する。"""
+    """_build_context_section の (state_body, core_body) を平坦化して検査する。"""
     from nous.application.chat.pipeline.context_loader import _build_context_section
 
-    state_body, core_body, _core_keys = await _build_context_section(*args, **kwargs)
+    state_body, core_body = await _build_context_section(*args, **kwargs)
     return "\n".join(filter(None, (state_body, core_body)))
 
 

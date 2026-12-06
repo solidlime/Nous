@@ -135,13 +135,11 @@ async def _build_context_section(
     decay_note: str = "",
     emotion_bands: tuple[float, float] | None = None,
     config: ChatConfig | None = None,
-) -> tuple[str, str, set[str]]:
+) -> tuple[str, str]:
     """get_context() 同等の充実したコンテキストサマリーを構築する。
 
-    戻り値は (state_body, core_body, core_keys)。どちらもタグを含まない本体で、並び順と
-    タグ付けは injection.build_injection_block が唯一の定義として持つ（今 → 直近 → 常時 → 検索 → 知識）。
-    core_keys は core_body に実際に載せた記憶の key（recalled_memory の重複除去に使う。
-    同じ記憶を常時ブロックと検索結果で 2 度読ませない）。
+    戻り値は (state_body, core_body)。どちらもタグを含まない本体で、並び順とタグ付けは
+    injection.build_injection_block が唯一の定義として持つ（今 → 直近 → 常時 → 検索 → 知識）。
 
     compress_mode が "light"/"normal"/"aggressive" の場合は、
     重いセクション（reflection insight, mental model, session summary, emotion history）をスキップする。
@@ -184,7 +182,6 @@ async def _build_context_section(
 
     state_lines: list[str] = []  # <current_state> の本体（タグは付けない）
     core_lines: list[str] = []  # <core_memory> の本体（タグは付けない）
-    core_keys: set[str] = set()  # core_body に載せた記憶の key（recalled_memory の重複除去用）
     _is_light = compress_mode == "light"
     if _is_light:
         logger.info("context section light skip drift=light_skip (drift/reflection sections skipped)")
@@ -309,7 +306,6 @@ async def _build_context_section(
                     clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
                     if clean:
                         core_lines.append(f"重要: {clean}{_key_with_age(m)}")
-                        core_keys.add(str(m.key))
     except Exception as e:
         logger.debug("Failed to fetch top memories: %s", e)
 
@@ -327,7 +323,6 @@ async def _build_context_section(
                     clean = _sanitize_text(text)
                     if clean:
                         core_lines.append(f"洞察: {clean}{_key_with_age(by_content[text])}")
-                        core_keys.add(str(by_content[text].key))
         except Exception as e:
             logger.debug("Failed to fetch reflections: %s", e)
 
@@ -340,7 +335,6 @@ async def _build_context_section(
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"癖: {clean}{_key_with_age(m)}")
-                        core_keys.add(str(m.key))
         except Exception as e:
             logger.debug("Failed to fetch mental models: %s", e)
 
@@ -353,7 +347,6 @@ async def _build_context_section(
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"未了: {clean}{_key_with_age(m)}")
-                        core_keys.add(str(m.key))
         except Exception as e:
             logger.debug("Failed to fetch task states: %s", e)
 
@@ -374,7 +367,7 @@ async def _build_context_section(
     except Exception as e:
         logger.debug("Failed to fetch equipment: %s", e)
 
-    return "\n".join(state_lines), "\n".join(core_lines), core_keys
+    return "\n".join(state_lines), "\n".join(core_lines)
 
 
 def _reflection_config(ctx, config: ChatConfig | None):

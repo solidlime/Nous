@@ -13,15 +13,6 @@ class ResultRanker(Protocol):
     def rank(self, results: list[SearchResult], query: SearchQuery) -> list[SearchResult]: ...
 
 
-def _max_opt(a: float | None, b: float | None) -> float | None:
-    """None を無視した max（根拠が片側にしか無い場合に None を伝播させない）。"""
-    if a is None:
-        return b
-    if b is None:
-        return a
-    return max(a, b)
-
-
 class RRFRanker:
     """Reciprocal Rank Fusion ranker.
 
@@ -48,13 +39,6 @@ class RRFRanker:
         # Group by memory key, accumulating RRF scores
         scores: dict[str, float] = {}
         result_map: dict[str, SearchResult] = {}
-        # #256: 根拠（hop 1 の実測値）は勝者以外のソースに載っていることがある。
-        # 併合は key ごとの max を取り、勝者に載せ替える。
-        admission: dict[str, tuple[float | None, float | None]] = {}
-        # 計測値（cosine / lexical）も同じく group 内 max で勝者に載せる。engine は
-        # RRF の後に rank_policy で admission を書くので、admission の max だけでは
-        # 勝者の cosine / lexical が None のまま落ちる（実測: 2 hop 結合テスト）。
-        measured: dict[str, tuple[float | None, float | None]] = {}
 
         # Sort each source group by original score to get ranks
         by_source: dict[str, list[SearchResult]] = {}
@@ -70,13 +54,6 @@ class RRFRanker:
                 scores[key] = scores.get(key, 0.0) + rrf_score
                 if key not in result_map or r.score > result_map[key].score:
                     result_map[key] = r
-                prev_cosine, prev_lexical = admission.get(key, (None, None))
-                admission[key] = (
-                    _max_opt(prev_cosine, r.admission_cosine),
-                    _max_opt(prev_lexical, r.admission_lexical),
-                )
-                prev_cos, prev_lex = measured.get(key, (None, None))
-                measured[key] = (_max_opt(prev_cos, r.cosine), _max_opt(prev_lex, r.lexical_score))
 
         # Apply importance and recency as a RELATIVE (multiplicative) tiebreak.
         # RRF relevance dominates; the multiplier starts at 1.0 and only *scales*
@@ -114,10 +91,8 @@ class RRFRanker:
                     score=adjusted_score,
                     source="hybrid",
                     similarity_flag=original.similarity_flag,
-                    cosine=measured[key][0],
-                    lexical_score=measured[key][1],
-                    admission_cosine=admission.get(key, (None, None))[0],
-                    admission_lexical=admission.get(key, (None, None))[1],
+                    cosine=original.cosine,
+                    lexical_score=original.lexical_score,
                 )
             )
 
@@ -168,10 +143,6 @@ class TopicAffinityRanker:
                     similarity_flag=r.similarity_flag,
                     cosine=r.cosine,
                     lexical_score=r.lexical_score,
-                    # 採否の根拠（#256）。作り直しで落とすと admission が None に戻り、
-                    # 注入側がこの行を棄却する。
-                    admission_cosine=r.admission_cosine,
-                    admission_lexical=r.admission_lexical,
                 )
             )
         adjusted.sort(key=lambda x: x.score, reverse=True)
@@ -224,10 +195,6 @@ class EmotionRecallBiasRanker:
                     similarity_flag=r.similarity_flag,
                     cosine=r.cosine,
                     lexical_score=r.lexical_score,
-                    # 採否の根拠（#256）。作り直しで落とすと admission が None に戻り、
-                    # 注入側がこの行を棄却する。
-                    admission_cosine=r.admission_cosine,
-                    admission_lexical=r.admission_lexical,
                 )
             )
         adjusted.sort(key=lambda x: x.score, reverse=True)

@@ -329,33 +329,18 @@ async def test_injection_carries_recent_turns(client):
 
 
 async def test_prompt_inject_only_when_inject_flag(client):
-    """#230 / #256: 拡張の recall（inject=1）だけが prompt_inject を流す。
+    """#230: 拡張の recall（`inject=1`）だけが `prompt_inject` を流す。
 
-    手動検索も同じ _build_injection を通るので、印を見ないと「プロンプトに挿入した」
-    という嘘のイベントが出る。重複除去（digest / core_memory）はここでは検査しない —
-    digest を埋め草で埋めて、対象が recalled_memory 側に残る配置にしてある。
+    手動検索も同じ `_build_injection` を通るので、印を見ないと「プロンプトに挿入した」
+    という嘘のイベントが出る。旧 `PromptBuildStep._emit_prompt_inject` の受け皿。
     """
     from nous.domain.memory import wiring_events
-    from nous.domain.shared.result import Success as _Success
 
     await client.get("/api/search/search_api_test?q=x")  # ctx と記憶を作る
     ctx = AppContextRegistry.get("search_api_test")
-    target_keys: list[str] = []
     for i in range(2):
-        created = await ctx.memory_service.create_memory(
-            content=f"注入対象の記憶 {i}",
-            persona="search_api_test",
-            kind="semantic",
-            importance=0.1,
-        )
-        assert isinstance(created, _Success), created
-        target_keys.append(created.value.key)
-
-    # digest（直近 5 件）と core_memory（importance 上位 5 件）を埋め草で埋める。
-    # 先に作った対象はどちらにも選ばれないので、recalled_memory に残る。
-    for i in range(6):
         await ctx.memory_service.create_memory(
-            content=f"埋め草の記憶 {i}",
+            content=f"注入対象の記憶 {i}",
             persona="search_api_test",
             kind="semantic",
             importance=0.9,
@@ -367,40 +352,9 @@ async def test_prompt_inject_only_when_inject_flag(client):
 
     recalled = (await client.get("/api/search/search_api_test?q=注入対象&limit=5&inject=1&turn_id=t-9")).json()
     events = [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"]
-    # 注入件数は描画した行と厳密に一致する（期待 key を明示）。
-    assert sorted(e["source"] for e in events) == sorted(target_keys), recalled["injection"]
+    assert len(events) >= 2, recalled["injection"]
     # 同じ 1 回の注入で入った記憶は同じ injection_id を持つ。
     assert len({e["meta"]["injection_id"] for e in events}) == 1
     assert events[0]["meta"]["turn_id"] == "t-9"
     assert events[0]["meta"]["persona"] == "search_api_test"
     assert "request_id" not in events[0]["meta"]
-
-
-async def test_recalled_memory_does_not_repeat_digest_or_core_keys(client):
-    """#256: digest / core_memory に描画済みの記憶は recalled_memory に重複させない。
-
-    HTTP 経路での確認（採否の単位は injection の文字列）。同じ key が本文に 2 度出たら、
-    同じ記憶を 2 度読ませている。
-    """
-    from nous.domain.memory import wiring_events
-
-    await client.get("/api/search/search_api_test?q=x")
-    ctx = AppContextRegistry.get("search_api_test")
-    # 新しい記憶ほど digest に入る。直前に作った 1 件が digest 側に載る配置。
-    created = await ctx.memory_service.create_memory(
-        content="重複除去の対象になる記憶",
-        persona="search_api_test",
-        kind="semantic",
-        importance=0.9,
-    )
-    from nous.domain.shared.result import Success as _Success
-
-    assert isinstance(created, _Success), created
-    key = created.value.key
-    wiring_events.clear()
-
-    body = (await client.get("/api/search/search_api_test?q=重複除去&limit=5&inject=1")).json()
-    injection = body["injection"]
-    assert f"（{key}）" in injection  # digest 側には載っている
-    assert injection.count(f"（{key}）") == 1
-    assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject" and e["source"] == key] == []

@@ -122,16 +122,15 @@ def _build_prompt_with_skills(monkeypatch, enabled_skills, session_id, bodies):
             f"{active_blocks}"
         )
 
-    block, _admission = build_injection_block(
+    return build_injection_block(
         MagicMock(persona="herta"),
         time_context="",
         state_raw={},
-        context_section=("", "", set()),
-        recalled_rows=[],
+        context_section=("", ""),
+        memories="",
         active_skills=active_skills,
         config=MagicMock(enabled_skills=enabled_skills),
     )
-    return block
 
 
 def test_prompt_injects_active_skill_body(monkeypatch):

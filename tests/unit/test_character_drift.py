@@ -60,7 +60,7 @@ class TestEquipmentContext:
 
         equipment: dict[str, str | None] = dict.fromkeys(VALID_SLOTS)
         equipment["top"] = "パーカー"
-        section = _flat(await _build_context_section(self._ctx_with_equipment(equipment), _make_state()))
+        section = "\n".join(await _build_context_section(self._ctx_with_equipment(equipment), _make_state()))
         assert "top=パーカー" in section
         assert "未装着" not in section
         assert "bottom=" not in section
@@ -69,7 +69,7 @@ class TestEquipmentContext:
     async def test_empty_equipment_omits_block(self):
         from nous.domain.equipment.entities import VALID_SLOTS
 
-        section = _flat(
+        section = "\n".join(
             await _build_context_section(self._ctx_with_equipment({s: None for s in VALID_SLOTS}), _make_state())
         )
         assert "装備:" not in section
@@ -80,15 +80,10 @@ class TestEquipmentContext:
         from nous.domain.equipment.entities import VALID_SLOTS
 
         equipment: dict[str, str | None] = {s: ("テスト服" if s == "shoes" else None) for s in VALID_SLOTS}
-        section = _flat(await _build_context_section(self._ctx_with_equipment(equipment), _make_state()))
+        section = "\n".join(await _build_context_section(self._ctx_with_equipment(equipment), _make_state()))
         assert "shoes=テスト服" in section
         assert section.count("shoes=") == 1
         # 未装着スロットは列挙しない
         for slot in VALID_SLOTS:
             if slot != "shoes":
                 assert f"{slot}=" not in section
-
-
-def _flat(section) -> str:
-    """(state_body, core_body, core_keys) の本文だけを連結する（key 集合は検査対象外）。"""
-    return "\n".join(section[:2])

@@ -25,7 +25,6 @@ BLOCK_INTRO / _emotion_hint / _build_digest を再輸出する。
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
@@ -205,64 +204,23 @@ def _relative_ja(ts: datetime | None, now: datetime | None = None) -> str:
     return f"{seconds // 31536000}年前"
 
 
-@dataclass(frozen=True)
-class Admission:
-    """recalled_memory に載せた行と、その採否の記録（#256）。
+def format_memory_lines(results, *, injected_keys: set[str] | None = None) -> tuple[str, list[Memory]]:
+    """検索結果をアノテーション付きの注入行に畳む。
 
-    rows は採用した行（元の順序のまま。memories_list はここから作る）、lines は整形済みの
-    行、keys は実際に描画した記憶の key、rejected は落とした行数。件数の根拠は keys —
-    「判定した数」ではなく「描画した数」を数える。
-    """
+    injected_keys: 同一セッションで既に注入した key の集合。注入が決まった key を追記する
+    （should_mention で弾いた後に add — 弾いた記憶を「注入済み」にしない）。
 
-    rows: list
-    lines: list[str]
-    keys: set[str]
-    rejected: int
+    各行の末尾の括弧は記憶 ID（memory_read(memory_key=…) に渡せる）。
 
-
-def admit_memories(
-    rows: list,
-    *,
-    min_relevance: float | None = None,
-    exclude_keys: frozenset[str] = frozenset(),
-) -> Admission:
-    """recalled_memory の採否を決める唯一の場所（#256）。
-
-    根拠は admission_cosine / admission_lexical だけ（元の問いに対して測った値。
-    cosine / lexical_score は hop ごとに問いが変わるので根拠にしない）。
-    composite の score も根拠にしない — importance や構造の加点で無関係な記憶が通る。
-
-    min_relevance: cosine の床。None / 0 は「余弦では棄却しない」（根拠が片方でもあれば残す）。
-    0.75 は実測由来 — 現行エンコーダ (ruri-v3-70m) では全記憶の cosine が 0.73〜0.85 の
-    狭い帯に集まり、0.75 なら関連候補の取りこぼし 0 件で無関係 7/24 件を切れる。
-    エンコーダを変えたら測り直すこと。
-    exclude_keys: 整形前に落とす key（digest / core_memory との重複除去）。
-
-    根拠が両方 None の行は棄却する（欠測を一致に読み替えない。multi-hop で問いが
-    書き換わった後の初出候補がこれ）。
+    Returns:
+        (formatted_str, memories_list)
     """
     annotator = RecallAnnotator()
     now = datetime.now(tz=UTC)
-    admitted_rows: list = []
     lines: list[str] = []
-    keys: set[str] = set()
-    rejected = 0
-    for r in rows:
+    memories_list: list[Memory] = []
+    for r in results:
         m = r.memory
-        if str(m.key) in exclude_keys:
-            rejected += 1
-            continue
-        cosine = getattr(r, "admission_cosine", None)
-        lexical = getattr(r, "admission_lexical", None)
-        lexical_hit = lexical is not None and float(lexical) > 0
-        if min_relevance is None:
-            # 床なし: 余弦では棄却しない（根拠が片方でもあれば通す）。
-            passed = cosine is not None or lexical_hit
-        else:
-            passed = lexical_hit or (cosine is not None and float(cosine) >= min_relevance)
-        if not passed:
-            rejected += 1
-            continue
         created_at = getattr(m, "created_at", None)
         if created_at is not None:
             if created_at.tzinfo is None:
@@ -277,35 +235,15 @@ def admit_memories(
             kind=str(getattr(m, "kind", "semantic")),
         )
         if not ann.should_mention:
-            rejected += 1
             continue
+        memories_list.append(m)
+        if injected_keys is not None:
+            injected_keys.add(m.key)
         hint = _format_memory_hint(ann)
         content = getattr(m, "content", str(m))
         body = f"{hint} {content}" if hint else content
-        admitted_rows.append(r)
         lines.append(f"- {body}（{m.key}）")
-        keys.add(str(m.key))
-    return Admission(rows=admitted_rows, lines=lines, keys=keys, rejected=rejected)
-
-
-def format_memory_lines(
-    results,
-    *,
-    injected_keys: set[str] | None = None,
-    min_relevance: float | None = None,
-    exclude_keys: frozenset[str] = frozenset(),
-) -> tuple[str, list[Memory]]:
-    """admit_memories の薄いラッパ（既存の (text, memories_list) 契約を保つ）。
-
-    injected_keys: 同一セッションで既に注入した key の集合。注入が決まった key を追記する
-    （should_mention で弾いた後に add — 弾いた記憶を「注入済み」にしない）。
-
-    各行の末尾の括弧は記憶 ID（memory_read(memory_key=…) に渡せる）。
-    """
-    admission = admit_memories(results, min_relevance=min_relevance, exclude_keys=exclude_keys)
-    if injected_keys is not None:
-        injected_keys.update(admission.keys)
-    return "\n".join(admission.lines), [r.memory for r in admission.rows]
+    return "\n".join(lines), memories_list
 
 
 def format_wiki_lines(hits: Iterable[dict], k: int = 2) -> str:
@@ -338,39 +276,28 @@ def _emotion_hint(config: ChatConfig | None, state_raw: dict) -> str:
     return emotion_hint(state_raw, bands=bands, texts=getattr(config, "emotion_hint_texts", None))
 
 
-def _digest_lines(ctx, config: ChatConfig | None) -> tuple[str, set[str]]:
-    """§1 Recency digest: 直近記憶を updated_at 降順で N 件（クエリ一致不要・consumed 済みも含む）。
-
-    Returns:
-        (整形文字列, 載せた記憶の key 集合)。key は recalled_memory の重複除去に使う。
-    """
+def _build_digest(ctx, config: ChatConfig | None) -> str:
+    """§1 Recency digest: 直近記憶を updated_at 降順で N 件（クエリ一致不要・consumed 済みも含む）。"""
     n = int(getattr(config, "memory_digest_count", 5) or 0)
     if n <= 0:
-        return "", set()
+        return ""
     try:
         result = ctx.memory_service.get_recent(limit=n)
         memories = result.value if isinstance(result, Success) else []
         if not memories:
-            return "", set()
+            return ""
         now = datetime.now(tz=UTC)
         lines: list[str] = []
-        keys: set[str] = set()
         for m in memories:
             content = (getattr(m, "content", "") or "").strip()[:200]
             if not content:
                 continue
             rel = _relative_ja(getattr(m, "updated_at", None), now)
             lines.append(f"- [{rel}] {content}（{m.key}）")
-            keys.add(m.key)
-        return "\n".join(lines), keys
+        return "\n".join(lines)
     except Exception:
         logger.warning("injection: digest build failed", exc_info=True)
-        return "", set()
-
-
-def _build_digest(ctx, config: ChatConfig | None) -> str:
-    """digest の文字列だけ（prepare.py の再輸出と既存呼び出しが str を期待する）。"""
-    return _digest_lines(ctx, config)[0]
+        return ""
 
 
 def _tag(name: str, body: str) -> str:
@@ -442,43 +369,31 @@ def build_injection_block(
     *,
     time_context: str,
     state_raw: dict,
-    context_section: tuple[str, str, set[str]],
-    recalled_rows: list,
+    context_section: tuple[str, str],
+    memories: str,
     them: str = "",
     active_skills: str = "",
     wiki: str = "",
-    min_relevance: float | None = None,
     config: ChatConfig | None = None,
-) -> tuple[str, Admission]:
-    """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。
-
-    recalled_rows の採否は admit_memories が決める。exclude_keys は digest（recent_memory）と
-    core_memory が実際に描画した key — 同じ記憶を 2 度読ませない。戻り値の Admission が
-    「実際に描画した行」の唯一の根拠（prompt_inject の件数は keys を数える）。
-    """
-    state_body, core_body, core_keys = context_section
+) -> str:
+    """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。"""
+    state_body, core_body = context_section
     state_parts = [s for s in (time_context, (state_body or "").strip()) if s.strip()]
     hint = _emotion_hint(config, state_raw)
     if hint:
         state_parts.append(f"向き: {hint}")
 
-    digest, digest_keys = _digest_lines(ctx, config)
-    admission = admit_memories(
-        recalled_rows,
-        min_relevance=min_relevance,
-        exclude_keys=frozenset(digest_keys) | frozenset(str(k) for k in core_keys),
-    )
     sections = [
         _tag("current_state", "\n".join(state_parts)),
-        _tag("recent_memory", digest),
+        _tag("recent_memory", _build_digest(ctx, config)),
         _tag("recent_turns", them),
         _tag("active_skills", active_skills),
         _tag("core_memory", core_body),
         _tag("relationships", relationship_lines(state_raw, ctx)),
-        _tag("recalled_memory", "\n".join(admission.lines)),
+        _tag("recalled_memory", memories),
         _tag("wiki", wiki),
     ]
     body = [s for s in sections if s]
     if not body:
-        return "", admission
-    return "[NOUS CONTEXT]\n" + BLOCK_INTRO + "\n\n" + "\n\n".join(body), admission
+        return ""
+    return "[NOUS CONTEXT]\n" + BLOCK_INTRO + "\n\n" + "\n\n".join(body)

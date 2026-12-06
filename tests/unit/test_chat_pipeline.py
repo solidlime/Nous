@@ -70,7 +70,7 @@ class TestSSEEvents:
 class TestChatTurnContext:
     def test_defaults(self):
         ctx = ChatTurnContext(session_id="s1", user_message="hello")
-        assert ctx.context_section == ("", "", set())
+        assert ctx.context_section == ("", "")
         assert ctx.related_memories == ""
         assert ctx.system_prompt == ""
         assert ctx.full_response == ""
@@ -369,7 +369,7 @@ class TestBuildContextSectionLightMode:
         state.pain = None
         state.arousal = None
 
-        result = _flat(await _build_context_section(ctx, state, compress_mode="light"))
+        result = "\n".join(await _build_context_section(ctx, state, compress_mode="light"))
         # 見出し・タグは廃止（レイアウトは injection.build_injection_block の責務）
         assert "【現在の状態】" not in result
         assert "<current_state>" not in result
@@ -416,7 +416,7 @@ class TestBuildContextSectionNormalMode:
         state.pain = None
         state.arousal = None
 
-        result = _flat(await _build_context_section(ctx, state, compress_mode="auto"))
+        result = "\n".join(await _build_context_section(ctx, state, compress_mode="auto"))
         assert "身体: " in result
 
 
@@ -455,7 +455,7 @@ class TestBuildContextSectionTierContent:
         state.pain = None
         state.arousal = None
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
         assert "喜び" in result
         assert "強い" in result  # intensity 0.8 > 0.6 → "強い"
 
@@ -492,7 +492,7 @@ class TestBuildContextSectionTierContent:
         state.persona_info = {}
         state.equipped_items = None
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
         assert "身体:" in result
         assert "疲労" in result
         assert "自室" in result
@@ -533,7 +533,7 @@ class TestBuildContextSectionTierContent:
             "handover:nous": "前回の栞",
         }
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
         assert "相手: Taro" in result
         assert "ペルソナ情報:" not in result  # 見出し廃止 → メモ: 1 行へ
         assert "メモ: assistant" in result
@@ -593,7 +593,7 @@ class TestEmotionTrendNarrative:
         ctx = self._make_ctx(records)
         state = self._make_state("喜び")  # prev(好奇心) != 喜び → 移行ナラティブ
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
 
         assert "感情の流れ:" in result
         line = [ln for ln in result.splitlines() if "感情の流れ:" in ln][0]
@@ -618,7 +618,7 @@ class TestEmotionTrendNarrative:
         ctx = self._make_ctx(records)
         state = self._make_state("喜び")
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
         assert "感情の流れ:" not in result
 
 
@@ -634,7 +634,7 @@ class TestDecayNoteInContextSection:
 
         note = "2時間の間に、joyの感情は減衰した（現在の強度: 0.4）\n3時間の経過で fatigue 40%→55% に上昇"
         state = PersonaState(persona="t", fatigue=0.55)
-        result = _flat(await _build_context_section(MagicMock(), state, compress_mode="light", decay_note=note))
+        result = "\n".join(await _build_context_section(MagicMock(), state, compress_mode="light", decay_note=note))
         assert "状態変化" in result and "fatigue 40%→55% に上昇" in result
         assert result.index("状態変化") < result.index("身体: ")  # 状態変化は身体計測の直前
 
@@ -645,7 +645,7 @@ class TestDecayNoteInContextSection:
         from nous.application.chat.pipeline.prepare import _build_context_section
         from nous.domain.persona.entities import PersonaState
 
-        result = _flat(await _build_context_section(MagicMock(), PersonaState(persona="t"), compress_mode="light"))
+        result = "\n".join(await _build_context_section(MagicMock(), PersonaState(persona="t"), compress_mode="light"))
         assert "状態変化" not in result
 
 
@@ -695,13 +695,13 @@ class TestPrepareStepBodyDecayNote:
 
     @pytest.mark.asyncio
     async def test_body_decay_delta_line_appended(self):
-        section = _flat(await self._run(0.55))
+        section = "\n".join(await self._run(0.55))
         assert "3時間" in section and "fatigue 40%→55% に上昇" in section
         assert "joyの感情は減衰した" in section  # 感情ノートと連結済み
 
     @pytest.mark.asyncio
     async def test_no_delta_no_body_line(self):
-        section = _flat(await self._run(0.405))  # 差分 < 0.01 → ノートなし
+        section = "\n".join(await self._run(0.405))  # 差分 < 0.01 → ノートなし
         assert "上昇" not in section and "40%→" not in section
 
 
@@ -1057,7 +1057,7 @@ class TestTaskStateInjection:
         state.pain = None
         state.arousal = None
 
-        result = _flat(await _build_context_section(ctx, state))
+        result = "\n".join(await _build_context_section(ctx, state))
         assert "未了: Lane A 実装中" in result
         assert "Lane A 実装中" in result
 
@@ -1065,8 +1065,3 @@ class TestTaskStateInjection:
 # ──────────────────────────────────────────────
 # BugFix: inference.py — 重複排除順序 / 継続メッセージ / max_tool_calls=0 / タイムスタンプ共有 / debug dir
 # ──────────────────────────────────────────────
-
-
-def _flat(section) -> str:
-    """(state_body, core_body, core_keys) の本文だけを連結する（key 集合は検査対象外）。"""
-    return "\n".join(section[:2])

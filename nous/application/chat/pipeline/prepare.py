@@ -215,9 +215,9 @@ class PrepareStep:
             context_section = results[0]
             memory_result = results[1]
 
-            if not (isinstance(context_section, tuple) and len(context_section) == 3):
+            if not (isinstance(context_section, tuple) and len(context_section) == 2):
                 logger.warning("PrepareStep: context_section build failed: %s", context_section)
-                context_section = ("", "", set())
+                context_section = ("", "")
             if not isinstance(memory_result, tuple):
                 logger.warning("PrepareStep: memory search failed: %s", memory_result)
                 turn_ctx.related_memories = ""
@@ -235,8 +235,7 @@ class PrepareStep:
 
             # HiMem 2-tier: Episode Memory fallback when Note Memory insufficient
             if config.episode_search_enabled:
-                # 採用行で数える（memories_raw は admission 前の全 top で件数が過大）。
-                retrieved_count = len(turn_ctx.memories_objects)
+                retrieved_count = len(turn_ctx.memories_raw)
                 if preload_count == 0 or retrieved_count < preload_count:
                     try:
                         ep_results = await _search_episodes(ctx, turn_ctx.user_message, top_k=3)
