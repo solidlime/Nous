@@ -1,24 +1,26 @@
-/* 設定タブ。6セクション（一般/外観/モデル/スキル/プラグイン/システム）+ チャット。
+/* 設定タブ。7セクション（一般/モデル/Wiki/チャット/スキル/プラグイン/システム）。
  * 正本は /api/settings（読み取り）と PUT /api/settings（書き込み）。
  * ペルソナ別のチャット設定だけは別系統（/api/chat/{persona}/config）。
  *
  * 形: { <section>: { <key>: {value, default_value, source, hot_reload, description} } }
- * セクション名を6タブへ寄せる。未知のセクションは「システム」に入れる（取りこぼさない）。
+ * セクション名をタブへ寄せる。未知のセクションは「システム」に入れる（取りこぼさない）。
+ * 表示名・説明は lib/settings-ja.js が持つ（API は英語の description しか返さない）。
  *
  * S8 で書き込みを足した（#219）。以前は表示だけで、値を変える口が新画面に無かった。
  * 保存は 1 フィールド単位。フォーム全体を送ると、触っていない項目まで
  * 巻き戻す事故が起きるため。
  */
-import { el, ensurePersona, get, post, put, render, state } from "../lib/core.js";
+import { el, get, post, put, render, state } from "../lib/core.js";
+import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
 
 const SECTIONS = [
   { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security"] },
-  { id: "appearance", label: "外観", groups: ["appearance", "ui", "webui"] },
   { id: "model", label: "モデル", groups: ["embedding", "reranker", "qdrant", "api_keys", "memory_enrichment", "search", "memory"] },
-  { id: "skills", label: "スキル", groups: [] },
+  { id: "wiki", label: "Wiki", groups: ["wiki"] },
   { id: "chat", label: "チャット", groups: [] },
+  { id: "skills", label: "スキル", groups: [] },
   { id: "plugins", label: "プラグイン", groups: ["plugin", "mcp_client"] },
-  { id: "system", label: "システム", groups: ["wiki", "irodori", "workers"] },
+  { id: "system", label: "システム", groups: ["irodori", "workers"] },
 ];
 
 function groupOf(section) {
@@ -33,21 +35,80 @@ export function coerce(ctl, value) {
     const n = Number(value);
     return Number.isFinite(n) ? n : value;
   }
-  if (ctl.dataset.json === "1") {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value; // 壊れた JSON はそのまま送り、サーバーの検証に任せる
-    }
-  }
+  // 壊れた JSON は例外にする。サーバーはリスト設定に文字列が来るとカンマ区切り
+  // として受理するので、原文を送ると壊れた値が通ってしまう。
+  if (ctl.dataset.json === "1") return JSON.parse(value);
   return value;
 }
 
-function fieldRow(section, key, meta, onSave) {
-  const value = meta?.value;
+/** マスクが残っているか。object/array は再帰で見る。
+ * 実 API のマスクは2形だけ: ルート設定の "***"（runtime_config.py）と、
+ * チャット/ヘッダーの 頭4文字 + "****"（chat_config.py の _mask_secret_str）。
+ * "***" 以外の形を足すと cors.allowed_origins の ["*"] のような正当値を巻き込む。 */
+export function isMaskValue(v) {
+  if (typeof v === "string") return v === "***" || /\*{4}$/.test(v);
+  if (Array.isArray(v)) return v.some(isMaskValue);
+  if (v && typeof v === "object") return Object.values(v).some(isMaskValue);
+  return false;
+}
+
+/** 元の JSON のマスク葉が保存後も同じ位置・同じ値で残っているか。
+ * 消えた/星を削った値を送ると、サーバーは **** 終わりしか復元しないので鍵が壊れる。 */
+function masksLost(orig, next) {
+  if (typeof orig === "string") return isMaskValue(orig) && next !== orig;
+  if (Array.isArray(orig)) return !Array.isArray(next) || orig.some((v, i) => masksLost(v, next[i]));
+  if (orig && typeof orig === "object")
+    return !next || typeof next !== "object" || Object.entries(orig).some(([k, v]) => masksLost(v, next[k]));
+  return false;
+}
+
+/** サーバーの is_secret_field と同じ規則（chat_config.py）。 */
+function isSecretKey(k) {
+  return k === "api_key" || k.endsWith("_api_key");
+}
+
+/** 元の値と保存しようとした値の形が揃っているか。list 注釈のフィールドに文字列を
+ * 送るとサーバーがカンマ区切りで受理し、["[]"] のような壊れた値が残る。 */
+function sameShape(orig, next) {
+  if (Array.isArray(orig)) return Array.isArray(next);
+  return typeof next === "object" && next !== null && !Array.isArray(next);
+}
+
+const SAME = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/* 進行中の保存の台帳（uid -> { promise, result }）。保存の応答が返る前に画面を往復すると、
+ * サーバーは保存前の値を返すので、鍵の無い古い配列から行が作り直され、次の保存で
+ * 鍵が消える。読む側は保存が片付くのを待ち、行を作り直す側は同じ uid の保存が終わるまで
+ * 保存ボタンを無効にする。result は応答後にその行の入力欄を権威値へ同期するために運ぶ。 */
+const inflight = new Map();
+
+/** 進行中の保存が片付くまで待つ。 */
+function settleSaves() {
+  return Promise.allSettled([...inflight.values()].map((e) => e.promise));
+}
+
+/* ルート設定の保存世代。入り直す前に投げた GET が後から届くと保存済みの値を旧値で
+ * 上書きし、次の保存で直前の変更が消える。GET の前後で世代が変わっていたら描かない。 */
+let settingsStamp = 0;
+
+const MASKED_MSG = "マスク済みの値を含む項目はこの画面から保存できない（実値を入力して置き換えるか、据え置く）";
+
+function fieldRow(section, key, meta, read, write, onSave, scope = "") {
+  // 進行中の保存の識別子。宛先（ペルソナ）を跨いで同じ項目を同一視しない。
+  const uid = `${scope}|${section}|${key}`;
+  // 初期値も比較元も呼び出し側の正本（Map）から読む。描画時のコピーを閉包に持つと、
+  // 保存でサーバーの権威値（マスク済み）が返っても古い値に戻り、鍵が消える。
+  const value = read();
   const isBool = typeof value === "boolean";
   const isObj = Array.isArray(value) || (typeof value === "object" && value !== null);
-  const isSecret = meta?.source === "masked" || /^\*+$/.test(String(value ?? ""));
+  // 秘匿判定はメタデータが正。実 API は SETTINGS_META の masked: true を entry に載せる。
+  // チャット行は masked メタデータを返さないので、呼び出し側が isSecretKey で渡す。
+  const isSecret = meta?.masked === true || meta?.source === "masked" || value === "***";
+  // 表示名は表（lib/settings-ja.js）が正。空ならキーを出す（対応漏れを隠さない）。
+  // チャット設定はキーがフラットで category を持たないので、呼び出し側が meta.label で渡す。
+  const label = meta?.label || settingLabel(section, key);
+  const desc = meta?.desc ?? settingDesc(section, key);
+  const source = meta?.source || "default";
   let ctl;
 
   if (isBool) {
@@ -55,6 +116,16 @@ function fieldRow(section, key, meta, onSave) {
     ctl.checked = value;
   } else if (isObj) {
     ctl = el("textarea", { rows: "2", "data-key": `${section}.${key}`, "data-json": "1" }, JSON.stringify(value));
+  } else if (isSecret) {
+    // 表示用マスクを入力値に入れない。入れると1文字消しただけで "****" 終わりでなくなり、
+    // サーバーがマスク文字列を鍵として保存する（chat_management.py の据え置き判定）。
+    ctl = el("input", {
+      type: "password",
+      value: "",
+      autocomplete: "off",
+      placeholder: "変更する場合のみ入力（空のままなら据え置き）",
+      "data-key": `${section}.${key}`,
+    });
   } else {
     ctl = el("input", {
       type: typeof value === "number" ? "number" : "text",
@@ -65,25 +136,143 @@ function fieldRow(section, key, meta, onSave) {
 
   const status = el("span", { class: "muted" }, "");
   const save = el("button", { class: "btn ghost small", type: "button" }, "保存");
+  // 入力欄を権威値へ寄せる。実鍵は残さない（秘匿行は空欄のまま）。
+  const syncCtl = (authority) => {
+    if (isBool) {
+      // checkbox は checked が値。同期しないと作り直された行が保存前の
+      // true のまま残り、未編集の保存で外したチェックが戻る。
+      if (authority !== undefined) ctl.checked = Boolean(authority);
+      return;
+    }
+    if (isSecret) ctl.value = "";
+    else if (authority !== undefined)
+      ctl.value = typeof authority === "string" ? authority : JSON.stringify(authority);
+  };
+  // 保存中に行が作り直されても、正本に入っていない旧値を押し直させない。
+  // 応答が返ったら権威値へ同期してから解除する（旧配列のまま押されると追加分が消える）。
+  const running = inflight.get(uid);
+  if (running) {
+    save.disabled = true;
+    running.promise.then(
+      () => {
+        if (running.result?.ok) syncCtl(running.result.authority);
+        save.disabled = false;
+      },
+      () => {
+        save.disabled = false;
+      },
+    );
+  }
   save.addEventListener("click", async () => {
     save.disabled = true;
     status.className = "muted";
+    let newVal;
+    if (!isObj && isSecret) {
+      newVal = ctl.value;
+      if (!newVal) {
+        save.disabled = false;
+        status.textContent = "変更なし（秘匿値は据え置き）";
+        return;
+      }
+      // マスクを貼られた場合も送らない（据え置き判定が崩れて鍵を潰す）。
+      if (isMaskValue(newVal)) {
+        save.disabled = false;
+        status.className = "err";
+        status.textContent = "マスクは送れない（変更なし・据え置き）";
+        return;
+      }
+    } else {
+      try {
+        newVal = coerce(ctl, ctl.value);
+      } catch {
+        // 読めない JSON を送ると、サーバーが文字列として受理して壊れた値が残る。
+        save.disabled = false;
+        status.className = "err";
+        status.textContent = "JSON として読めない";
+        return;
+      }
+      if (isObj) {
+        // ガードはすべて正本の現在値に対して行う。描画時のコピーだと、鍵を足して保存した
+        // 直後に同じ行で鍵を消す編集を素通りさせ、鍵の無い配列を送ってしまう。
+        const orig = read();
+        if (isMaskValue(newVal)) {
+          save.disabled = false;
+          status.textContent = MASKED_MSG;
+          return;
+        }
+        if (!sameShape(orig, newVal)) {
+          save.disabled = false;
+          status.className = "err";
+          status.textContent = "配列/オブジェクトの形が違う";
+          return;
+        }
+        // マスクが消える/変質する編集は isMaskValue を素通りする（鍵を潰す）。
+        // 元にマスクが1つも無ければ失うものが無い（要素を消すだけの編集を拒否しない）。
+        if (isMaskValue(orig) && masksLost(orig, newVal)) {
+          save.disabled = false;
+          status.className = "err";
+          status.textContent = "マスク済みの値は削除・変更できない（API で更新）";
+          return;
+        }
+        // 触っていないオブジェクトを送ると、サーバー側のマスク復元に頼ることになる。
+        if (SAME(newVal, orig)) {
+          save.disabled = false;
+          status.textContent = "変更なし";
+          return;
+        }
+      }
+    }
     status.textContent = "保存中…";
-    const ok = await onSave(section, key, coerce(ctl, ctl.value));
+    // onSave は boolean か { ok, value }。value はサーバーが返した権威値（マスク済み）。
+    // 台帳に載せておく（この間に画面を往復されても、読む側が保存前の値を掴まない）。
+    // 応答を待つ行（作り直された側）が権威値を拾えるよう、結果も台帳に載せる。
+    const entry = { promise: null, result: null };
+    const pending = Promise.resolve(onSave(section, key, newVal));
+    entry.promise = pending;
+    inflight.set(uid, entry);
+    let res;
+    try {
+      res = await pending;
+    } finally {
+      entry.result = { ok: typeof res === "boolean" ? res : res?.ok === true, authority: res?.value };
+      inflight.delete(uid);
+    }
+    const ok = entry.result.ok;
+    const authority = entry.result.authority;
     save.disabled = false;
     status.className = ok ? "muted" : "err";
     status.textContent = ok ? "保存した" : "失敗した";
+    if (!ok) return;
+    // 権威値が返らない経路で、送った値にマスクが混ざっていたら正本にしない
+    // （マスクを正本にすると、そのまま鍵として送り直す）。判断は利用者に返す。
+    if (authority === undefined && isMaskValue(newVal)) {
+      status.className = "err";
+      status.textContent = "保存したが権威値が返らない（再読込してください）";
+      return;
+    }
+    // 送った値ではなく権威値を正本へ戻す（送った値で比べると、マスクの落ちた配列を
+    // 再保存して鍵が消える）。値を返さない古い経路は送った値で代替する。
+    write(authority ?? newVal);
+    // 送った値は入力欄に残さない（残すと次のクリックで同じ鍵を送り直す）。
+    // 権威値が返ったなら入力欄もそれで置き換える（実鍵を平文で残さない）。
+    syncCtl(authority);
   });
 
   return el(
     "div",
     { class: "frow" },
-    el("label", { title: meta?.description || key }, `${section}.${key}`),
+    el(
+      "label",
+      { title: desc || meta?.description || `${section}.${key}` },
+      label,
+      el("small", { class: "muted" }, `${section}.${key}`),
+    ),
     el(
       "div",
       { class: "ctl" },
       ctl,
-      el("span", { class: `src ${meta?.source || "default"}` }, meta?.source || "default"),
+      desc ? el("span", { class: "muted" }, desc) : null,
+      el("span", { class: `src ${source}` }, SOURCE_LABELS[source] || source),
       meta?.hot_reload ? el("span", { class: "badge g" }, "即時反映") : null,
       isSecret ? el("span", { class: "badge" }, "秘匿") : null,
       save,
@@ -94,49 +283,134 @@ function fieldRow(section, key, meta, onSave) {
 
 /** ルート設定の1項目を書く。成功で true。 */
 async function saveSetting(section, key, value) {
+  // 保存を始めた時点で世代を進める（これより前に投げた GET の応答は古い）。
+  // 成功時まで待つと、応答が返る前に届いた GET が新しい世代を取ってしまい、
+  // settleSaves 明けに保存前の値で画面を描き直す。
+  settingsStamp += 1;
   const res = await put("/api/settings", { category: section, key, value });
-  return res.ok;
+  if (!res.ok) return { ok: false };
+  // 応答に権威値が載っていれば次の比較元に使う（載らない実装なら送った値のまま）。
+  return { ok: true, value: res.data?.value };
 }
 
-// ---- ペルソナ別チャット設定。平らな dict なので1項目ずつ保存する。 ----
-async function chatSection(body) {
-  const persona = await ensurePersona();
-  if (!persona) {
-    body.append(el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
-    return;
-  }
-  body.append(el("div", { class: "sk" }));
-  const res = await get(`/api/chat/${encodeURIComponent(persona)}/config`);
-  body.replaceChildren();
-  if (!res.ok) {
-    body.append(el("p", { class: "err" }, `チャット設定の取得に失敗した: ${res.error}`));
-    return;
-  }
-  const data = res.data || {};
-  const q = el("input", { type: "search", placeholder: "項目名で絞る（例: temperature）" });
-  const rows = el("div", {});
-  const all = Object.entries(data).filter(([, v]) => typeof v !== "object" || v === null);
+/* ペルソナ別チャット設定。149 項目あるので接頭辞で束ねる。並びは固定
+ * （キー順で見出しが揺れると目当ての項目を探せない）。 */
+const CHAT_GROUPS = [
+  ["記憶グラフ", ["brain_"]],
+  ["アイテム", ["item_llm_", "item_"]],
+  ["音声", ["voice_", "irodori_"]],
+  ["画像生成", ["image_"]],
+  ["サンドボックス", ["sandbox_"]],
+  ["シェル", ["shell_"]],
+  ["想起と記憶", ["retrieval_", "memory_", "episode_", "mental_", "reflection_"]],
+  ["自律行動", ["autonomy_", "proactive_", "activity_", "fill_silence_hours"]],
+  ["文脈と圧縮", ["context_", "compress", "summarize_", "max_stored_messages"]],
+  ["ツール", ["mcp_servers", "enabled_skills", "disabled_tools", "enable_", "dynamic_", "schedule_"]],
+  ["モデル接続", ["price_", "reasoning_", "provider", "model", "api_key", "base_url"]],
+];
+const CHAT_OTHER = "基本";
+// サーバーが返す派生値。保存しても意味が無いので行にしない。
+const CHAT_DERIVED = new Set(["is_configured", "effective_model", "effective_base_url", "persona", "updated_at"]);
 
-  const paint = () => {
-    const needle = q.value.trim().toLowerCase();
-    rows.replaceChildren(
-      ...all
-        .filter(([k]) => !needle || k.toLowerCase().includes(needle))
-        .map(([k, v]) =>
-          fieldRow("chat", k, { value: v, source: "file" }, async (_section, key, val) => {
-            const r = await post(`/api/chat/${encodeURIComponent(persona)}/config`, { [key]: val });
-            return r.ok;
-          }),
-        ),
+function chatGroup(key) {
+  const hit = CHAT_GROUPS.find(([, prefixes]) => prefixes.some((p) => key.startsWith(p)));
+  return hit ? hit[0] : CHAT_OTHER;
+}
+
+async function chatSection(host, isCurrent = () => true) {
+  // 一覧は読むだけ。ensurePersona() は共有 state.persona を書き換えるので使わない。
+  let personas = state.personas.length ? [...state.personas] : [];
+  if (!personas.length) {
+    const list = await get("/api/personas");
+    if (!isCurrent()) return;
+    if (list.ok) personas = list.data?.personas || [];
+  }
+  if (!isCurrent()) return;
+  if (!personas.length) {
+    host.append(el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
+    return;
+  }
+  // 初期選択は state.persona が一覧に居ればそれ、居なければ先頭。書き換えはしない
+  // （他タブの選択が動く）。選択はこのペインのローカルに持つ。
+  let picked = personas.includes(state.persona) ? state.persona : personas[0];
+  // ペルソナ切替の連番。遅れて届いた応答は自分が最新でなければ描かない。
+  let seq = 0;
+  const pane = el("div", {});
+  const sel = el("select", { class: "txt", "aria-label": "ペルソナ" }, personas.map((p) => el("option", { value: p }, p)));
+  sel.value = picked;
+
+  const draw = async () => {
+    // 可変の picked を閉包に残さない。宛先は取得のたびに固定する。
+    const target = picked;
+    const mine = ++seq;
+    render(pane, el("div", { class: "sk" }));
+    // 保存中なら片付くまで読まない。保存前の設定で行を作ると鍵が落ちる。
+    await settleSaves();
+    if (mine !== seq || !isCurrent()) return;
+    const res = await get(`/api/chat/${encodeURIComponent(target)}/config`);
+    // alpha の応答が beta の後に届くと、beta の画面に alpha の値が並ぶ。捨てる。
+    if (mine !== seq || !isCurrent()) return;
+    if (!res.ok) return render(pane, el("p", { class: "err" }, `チャット設定の取得に失敗した: ${res.error}`));
+
+    // キー -> 生きた値。オブジェクト/配列も落とさない（fieldRow が JSON textarea にする）。
+    // paint のたびにここから初期値を取るので、保存後の権威値で古くならない。
+    const store = new Map(Object.entries(res.data || {}).filter(([k]) => !CHAT_DERIVED.has(k)));
+    const q = el("input", { type: "text", placeholder: "項目名で絞る（例: temperature）", "aria-label": "項目名で絞る" });
+    const rows = el("div", {});
+
+    const paint = () => {
+      const needle = q.value.trim().toLowerCase();
+      const hits = [...store.keys()].filter(
+        (k) => !needle || k.toLowerCase().includes(needle) || chatLabel(k).toLowerCase().includes(needle),
+      );
+      const out = [];
+      for (const title of [...CHAT_GROUPS.map(([t]) => t), CHAT_OTHER]) {
+        const group = hits.filter((k) => chatGroup(k) === title);
+        if (!group.length) continue;
+        out.push(el("h3", {}, title));
+        for (const k of group) {
+          out.push(
+            fieldRow(
+              "chat",
+              k,
+              { source: "file", masked: isSecretKey(k), label: chatLabel(k), desc: chatDesc(k) },
+              () => store.get(k),
+              (v) => store.set(k, v),
+              async (_s, key, val) => {
+                const r = await post(`/api/chat/${encodeURIComponent(target)}/config`, { [key]: val });
+                if (!r.ok) return { ok: false };
+                // サーバーはマスク済みの安全な dict を返す。正本もこれで採り直さないと、
+                // 再 paint で鍵の無い古い配列が出て、次の保存で鍵が消える。
+                return { ok: true, value: r.data?.[key] };
+              },
+              target,
+            ),
+          );
+        }
+      }
+      rows.replaceChildren(...out);
+    };
+    q.addEventListener("input", paint);
+
+    render(
+      pane,
+      el("div", { class: "frow" }, el("label", {}, "絞り込み"), el("div", { class: "ctl" }, q)),
+      rows,
     );
+    paint();
   };
-  q.addEventListener("input", paint);
-  body.append(
-    el("p", { class: "muted" }, `${persona} のチャット設定。秘匿項目はマスク済みの値が返る（変更しなければ据え置き）。`),
-    q,
-    rows,
+
+  sel.addEventListener("change", () => {
+    picked = sel.value;
+    seq += 1; // 前の描画を捨てる（draw がさらに進める）
+    draw();
+  });
+  host.append(
+    el("div", { class: "frow" }, el("label", {}, "ペルソナ"), el("div", { class: "ctl" }, sel)),
+    el("p", { class: "muted" }, "ペルソナ別の設定。秘匿項目は空欄で出る（空のままなら据え置き、入力した時だけ送る）。"),
+    pane,
   );
-  paint();
+  await draw();
 }
 
 // ---- システム: 診断と再読込状態 ----
@@ -147,93 +421,128 @@ async function systemExtras() {
     get("/api/settings/status"),
   ]);
 
-  const warn = diag.ok ? diag.data || {} : null;
-  box.append(
-    el(
-      "h3",
-      {},
-      "診断",
-    ),
-    !diag.ok
-      ? el("p", { class: "err" }, `診断に失敗した: ${diag.error}`)
-      : warn?.ok
-        ? el("p", { class: "muted" }, "警告なし。")
-        : el(
-            "div",
-            { class: "cards tight" },
-            (warn?.warnings || []).map((w) =>
-              el("div", { class: "card" }, el("strong", {}, w.code || "警告"), el("p", { class: "muted" }, w.message || "")),
-            ),
-          ),
-  );
-
-  const reloads = status.ok ? Object.entries(status.data?.reload_status || {}) : [];
-  box.append(
-    el("h3", {}, "再読込の状態"),
-    !status.ok
-      ? el("p", { class: "err" }, `状態の取得に失敗した: ${status.error}`)
-      : reloads.length
-        ? el(
-            "div",
-            { class: "cards tight" },
-            reloads.map(([k, v]) =>
-              el("div", { class: "card" }, el("strong", {}, k), el("p", { class: "muted" }, JSON.stringify(v))),
-            ),
-          )
-        : el("p", { class: "muted" }, "再読込待ちは無い。"),
-  );
+  box.append(el("h3", {}, "診断"), diagBlock(diag));
+  box.append(el("h3", {}, "再読込の状態"), reloadBlock(status));
   return box;
+}
+
+function diagBlock(diag) {
+  if (!diag.ok) return el("p", { class: "err" }, `診断に失敗した: ${diag.error}`);
+  const warn = diag.data || {};
+  const warnings = warn.warnings || [];
+  if (!warnings.length) return el("p", { class: "muted" }, "警告なし。");
+  return el(
+    "div",
+    { class: "cards tight" },
+    warnings.map((w) =>
+      el(
+        "div",
+        { class: "card" },
+        el("strong", {}, w.code || "警告"),
+        el("p", { class: "muted" }, w.message || ""),
+      ),
+    ),
+  );
+}
+
+function reloadBlock(status) {
+  if (!status.ok) return el("p", { class: "err" }, `状態の取得に失敗した: ${status.error}`);
+  const reloads = Object.entries(status.data?.reload_status || {});
+  if (!reloads.length) return el("p", { class: "muted" }, "再読込待ちは無い。");
+  return el(
+    "div",
+    { class: "cards tight" },
+    reloads.map(([k, v]) =>
+      el("div", { class: "card" }, el("strong", {}, k), el("p", { class: "muted" }, JSON.stringify(v))),
+    ),
+  );
 }
 
 export async function loadConfig(root) {
   render(root, el("div", { class: "sk" }));
+  // 保存中にタブへ入り直すと、PUT の反映前の GET を正本にして次の保存で巻き戻す。
+  await settleSaves();
+  // 待機より前に投げた GET が後から届くと、保存済みの値を旧値で上書きする。世代で捨てる。
+  const stamp = settingsStamp;
   const setRes = await get("/api/settings");
+  if (stamp !== settingsStamp) return;
   if (!setRes.ok) return render(root, el("p", { class: "err" }, `設定の取得に失敗した: ${setRes.error}`));
 
   // セクション -> タブ。未知のセクションもシステムへ寄せて全部出す。
   const buckets = {};
+  // セクション -> (key -> 生きた値)。行の初期値と比較元はここだけ。buckets は
+  // 表示順とメタデータの供給元で、値は持たせない（保存後に古くなるため）。
+  const rootStore = new Map();
   for (const [section, keys] of Object.entries(setRes.data.settings || {})) {
     const id = groupOf(section);
     (buckets[id] ||= []).push([section, keys]);
+    rootStore.set(section, new Map(Object.entries(keys).map(([k, meta]) => [k, meta?.value])));
   }
 
-  const body = el("div", { class: "setbody" });
+  // モックは .setbody > .setpane。切り替えで消えるのは pane の中だけ。
+  const body = el("div", { class: "setpane active" });
   const nav = el("div", { class: "setnav", role: "tablist" });
 
+  // サブタブ切替の連番。古い show の非同期の続きが新しい pane に書かないようにする。
+  let showSeq = 0;
+
   const show = async (id) => {
+    const myShow = ++showSeq;
     for (const b of nav.querySelectorAll("button")) b.classList.toggle("active", b.dataset.set === id);
-    body.replaceChildren();
+    // 描画先は毎回作り直す。古い show は切り離済みの自分の pane にしか書けない。
+    const pane = el("div", { class: "setpane active" });
+    body.replaceChildren(pane);
+    // 保存中にタブを往復されても、保存前の正本で行を作り直さない。
+    await settleSaves();
+    if (myShow !== showSeq) return;
 
     if (id === "chat") {
-      await chatSection(body);
+      await chatSection(pane, () => myShow === showSeq);
       return;
     }
     if (id === "skills") {
       const skillRes = await get("/api/skills");
+      if (myShow !== showSeq) return;
       const skills = skillRes.ok ? skillRes.data || [] : [];
-      body.append(
+      pane.append(
         el("p", { class: "muted" }, `${skills.length} 件（読み取り専用）`),
-        el(
-          "div",
-          { class: "cards tight" },
-          skills.map((s) => el("div", { class: "card" }, el("strong", {}, s.name || "—"), el("p", { class: "muted" }, (s.description || "").slice(0, 140)))),
+        // モックの .skillrow。読み取り専用なのでトグルは置かず、名前と説明だけ。
+        ...skills.map((s) =>
+          el(
+            "div",
+            { class: "skillrow" },
+            el("b", {}, s.name || "—"),
+            el("span", { class: "muted" }, (s.description || "").slice(0, 140)),
+          ),
         ),
       );
       return;
     }
-    if (id === "appearance") {
-      body.append(el("p", { class: "muted" }, "外観の設定はまだサーバーに無い。住居の背景は住居タブ側で持つ。"));
-    }
-
     const groups = buckets[id] || [];
-    if (!groups.length && id !== "appearance") {
-      body.append(el("p", { class: "muted" }, "このセクションに項目は無い。"));
+    if (!groups.length) {
+      pane.append(el("p", { class: "muted" }, "このセクションに項目は無い。"));
     }
     for (const [section, keys] of groups) {
-      body.append(el("h3", {}, section));
-      for (const [key, meta] of Object.entries(keys)) body.append(fieldRow(section, key, meta, saveSetting));
+      pane.append(el("h3", {}, sectionLabel(section)));
+      const live = rootStore.get(section);
+      for (const [key, meta] of Object.entries(keys)) {
+        pane.append(
+          fieldRow(
+            section,
+            key,
+            meta,
+            () => live.get(key),
+            (v) => live.set(key, v),
+            saveSetting,
+          ),
+        );
+      }
     }
-    if (id === "system") body.append(await systemExtras());
+    if (id === "system") {
+      const extras = await systemExtras();
+      if (myShow !== showSeq) return;
+      pane.append(extras);
+    }
   };
 
   for (const s of SECTIONS) {
@@ -243,9 +552,11 @@ export async function loadConfig(root) {
   render(
     root,
     el("h2", {}, "設定"),
-    el("div", { class: "glass settings" }, el("div", { class: "settings-layout" }, nav, body)),
+    el(
+      "div",
+      { class: "card settings-shell" },
+      el("div", { class: "settings-layout" }, nav, el("div", { class: "setbody" }, body)),
+    ),
   );
   await show(SECTIONS[0].id);
-  // 参照だけの変数を残さない（state は将来のフィルタ用に読む想定が無いので触らない）。
-  void state;
 }
