@@ -574,7 +574,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     # AND 経路は対象外（実測: AND の noise は事実上ゼロ）。all-term exact
                     # 一致（raw content に全語）は 1.0 に boost されてからバーを見るので
                     # 実質常に通過する。
-                    boosted = [(m, 1.0 if all(t in m.content for t in content_terms) else s) for (m, s) in or_result.value]
+                    boosted = [
+                        (m, 1.0 if all(t in m.content for t in content_terms) else s) for (m, s) in or_result.value
+                    ]
                     bar = self._or_fallback_bm25_bar(query.text)
                     if bar is not None:
                         boosted = [(m, s) for (m, s) in boosted if passes_bm25_bar(s, bar)]

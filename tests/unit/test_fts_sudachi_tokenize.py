@@ -209,9 +209,7 @@ class TestFTSNoGhostRows:
         assert self._count(repo) == 1
 
 
-@pytest.mark.skipif(
-    fts_tokenize._get_tokenizer() is None, reason="Sudachi 辞書が無い環境では分割できない"
-)
+@pytest.mark.skipif(fts_tokenize._get_tokenizer() is None, reason="Sudachi 辞書が無い環境では分割できない")
 class TestQueryTermFiltering:
     """クエリ側は助詞・記号を落とす（#260）。索引側の分割は変えない。"""
 
