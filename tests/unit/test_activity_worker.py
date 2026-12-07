@@ -395,6 +395,61 @@ class TestRecording:
         assert not ctx.persona_service.update_context.called
 
 
+def _activity_memory(content: str, minutes_ago: float):
+    from nous.domain.memory.entities import Memory
+
+    now = get_now()
+    stamp = now - timedelta(minutes=minutes_ago)
+    return Memory(key="m-self", content=content, created_at=stamp, updated_at=stamp)
+
+
+class TestRecordShape:
+    """reason（独り言）は記憶に載せない。連投は時間窓で畳む（kanban #266）。"""
+
+    def test_reason_is_not_stored(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        _insert(sqlite_conn, "chat.message", 300)
+        reason = "眠気が強いから長丁場は避けて、これ一点に絞るよ"
+        chat["text"] = json.dumps({"action": "move", "target": "書斎", "reason": reason})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        _run(monkeypatch, ctx)
+
+        content = ctx.memory_service.create_memory.await_args.kwargs["content"]
+        assert reason not in content
+        assert content.startswith("自発活動: move (ok) 書斎")
+
+    def test_same_action_and_subject_within_window_is_written_once(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "research", "question": "xukmi の research"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        ctx.memory_service.get_by_tags.return_value = Success(
+            [_activity_memory("自発活動: research (ok) xukmi の research", 60)]
+        )
+        _run(monkeypatch, ctx)
+
+        ctx.memory_service.create_memory.assert_not_awaited()
+
+    def test_subject_outside_window_is_written_again(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "research", "question": "xukmi の research"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        ctx.memory_service.get_by_tags.return_value = Success(
+            [_activity_memory("自発活動: research (ok) xukmi の research", 240)]
+        )
+        _run(monkeypatch, ctx)
+
+        ctx.memory_service.create_memory.assert_awaited_once()
+
+    def test_dedupe_lookup_failure_keeps_recording(self, sqlite_conn, chat, tools, monkeypatch) -> None:
+        _insert(sqlite_conn, "chat.message", 300)
+        chat["text"] = json.dumps({"action": "move", "target": "書斎"})
+        ctx = _ctx(sqlite_conn, autonomy_enabled=True)
+        ctx.memory_service.get_by_tags.side_effect = RuntimeError("db down")
+        _run(monkeypatch, ctx)
+
+        ctx.memory_service.create_memory.assert_awaited_once()
+        assert activity_worker.ACTED_EVENT in _acted(sqlite_conn)
+
+
 class TestParse:
     def test_tolerates_prose_and_fences(self) -> None:
         text = 'はい。\n```json\n{"action": "nothing", "reason": "x"}\n```\n以上。'

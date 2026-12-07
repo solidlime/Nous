@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from nous.application.chat.service import ChatService, get_turn_hub
@@ -52,6 +53,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ACTED_EVENT = "activity.acted"
+#: 同じ (action, subject) の自発活動を記憶に積む間隔（時間）。実測で 1 時間違いの
+#: 近重複（cosine 0.79）が出たので畳む。
+ACTIVITY_DEDUPE_HOURS = 3
+#: 保存文の頭。復元（`ActivityWorker._action_key`）と必ず同じ形にする。
+_ACTIVITY_PREFIX = "自発活動: "
 #: LLM が選べる行動。増やす時は :meth:`ActivityWorker._act` の分岐も足す。
 CHOICES = ("move", "research", "write_file", "memory_update", "chat", "nothing")
 
@@ -422,24 +428,58 @@ class ActivityWorker:
             return {"status": "failed", "reason": str(exc)}
         return {"status": "ok", "peer": peer}
 
+    @staticmethod
+    def _action_key(content: str) -> tuple[str, str]:
+        """保存文から (action, subject) を戻す。形が違えば空文字（畳まない）。"""
+        if not content.startswith(_ACTIVITY_PREFIX):
+            return "", ""
+        body = content[len(_ACTIVITY_PREFIX) :].split(" → ")[0]
+        action, _, rest = body.partition(" (")
+        return action.strip(), rest.partition(") ")[2].strip()
+
+    def _is_duplicate(self, ctx: AppContext, action: str, subject: str) -> bool:
+        """直近 ``ACTIVITY_DEDUPE_HOURS`` 時間に同じ (action, subject) の記憶があるか。
+
+        取れなければ False（重複を許す方が、書き漏らしより安い）。
+        """
+        try:
+            found = ctx.memory_service.get_by_tags(["self_activity"])
+            if not isinstance(found, Success):
+                return False
+            cutoff = get_now() - timedelta(hours=ACTIVITY_DEDUPE_HOURS)
+            for memory in found.value:
+                created = getattr(memory, "created_at", None)
+                if created is None:
+                    continue
+                if created.tzinfo is None:
+                    created = created.replace(tzinfo=cutoff.tzinfo)
+                if created >= cutoff and self._action_key(str(memory.content)) == (action, subject):
+                    return True
+        except Exception:
+            logger.debug("ActivityWorker: dedupe lookup failed", exc_info=True)
+        return False
+
     async def _record(self, ctx: AppContext, action: str, choice: dict[str, Any], result: dict[str, Any]) -> bool:
         """やったことを記憶とイベントに還す。失敗しても本体は止めない。"""
-        reason = str(choice.get("reason") or "")
         outcome = str(result.get("status") or "")
-        subject = choice.get("target") or choice.get("question") or ""
-        line = f"自発活動: {action} ({outcome}) {reason} {subject}".strip()
+        subject = str(choice.get("target") or choice.get("question") or "")
+        # reason は独り言。注入されても情報密度を下げるだけなので保存しない（kanban #266）。
+        line = f"{_ACTIVITY_PREFIX}{action} ({outcome}) {subject}".strip()
         answer = str(result.get("answer") or "")[:120]
         if answer:
             line = f"{line} → {answer}"
         try:
-            await ctx.memory_service.create_memory(
-                content=line[:400],
-                importance=0.3,
-                tags=["self_activity"],
-                persona=ctx.persona,
-                kind="episodic",
-                source_type="llm_inferred",
-            )
+            if self._is_duplicate(ctx, action, subject):
+                logger.info("activity: skip duplicate %s %s (persona=%s)", action, subject, ctx.persona)
+            else:
+                await ctx.memory_service.create_memory(
+                    content=line[:400],
+                    importance=0.3,
+                    tags=["self_activity"],
+                    persona=ctx.persona,
+                    kind="episodic",
+                    source_type="llm_inferred",
+                )
         except Exception:
             logger.debug("ActivityWorker: memory_create failed", exc_info=True)
         recorded = True
