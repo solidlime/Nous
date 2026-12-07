@@ -20,9 +20,10 @@ from nous.application.workers.scheduler_worker import (
     QuietHoursError,
     SchedulerWorker,
     register_scheduler_jobs,
+    restrict_wakeup_owners,
     run_once,
 )
-from nous.services.orchestrator import DEFAULT_DAILY_TOKENS, OrchestratorLedger
+from nous.services.orchestrator import DEFAULT_DAILY_TOKENS, OrchestratorLedger, today_jst
 
 T0 = datetime(2026, 12, 1, 12, 0, 0)
 #: 再帰テスト用。上限に当たらない程度に大きい値。
@@ -220,6 +221,36 @@ def test_today_jst_treats_naive_as_utc():
     assert today_jst(datetime(2026, 12, 1, 15, 30)) == "2026-12-02"
 
 
+def test_restrict_wakeup_owners_filters_by_allow_list():
+    names = ["herta", "p1", "router_test"]
+    assert restrict_wakeup_owners(names, []) == names
+    assert restrict_wakeup_owners(names, None) == names
+    assert restrict_wakeup_owners(names, ["herta", "p1"]) == ["herta", "p1"]
+
+
+def test_owner_policy_closes_out_of_scope_job_without_budget(awake, ledger):
+    """allow-list 外の owner は、登録前から台帳に積まれていても起こさない。
+
+    対象外ジョブを「claim 後の handler で skipped」にすると、起床記録と
+    再武装だけは残って予算を焼く（REVIEW 指摘）。ここでは claim 前に閉じ、
+    使用量が 1 件も記録されないことを固定する。
+    """
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    ran: list[str] = []
+    worker.on("activity", lambda job: ran.append(str(job["owner_id"])) or {"tokens": 100})
+    worker.recur("activity", timedelta(hours=1))
+    register_scheduler_jobs(ledger, ["herta", "junk"], T0, kind="activity")
+
+    worker.set_owner_policy(lambda owner: owner == "herta")
+    events = worker.run_cycle(T0)
+
+    assert ran == ["herta"]
+    assert any(e.get("reason") == "not_in_wakeup_personas" for e in events)
+    assert ledger.usage("junk")["wakeups"] == 0, "対象外 owner の起床を予算に数えている"
+    junk_job = ledger.job(f"activity:junk:{today_jst(T0)}")
+    assert junk_job is not None and junk_job["status"] == JOB_DONE, "閉じていない（再武装され続ける）"
+
+
 def test_cycle_hook_registers_personas_created_later(awake, ledger):
     """指摘2: registry は遅延生成。起動後に増えた persona を毎巡回で拾うこと。"""
     worker = SchedulerWorker(ledger, daily_wakeups=99)
@@ -367,6 +398,25 @@ def test_reap_marks_failed_after_max_attempts(ledger):
 
 
 # ---- ルアン・メェイ REVIEW (card #189) の BLOCK 指摘を固定する回帰網 ----
+
+
+def test_owner_policy_does_not_touch_inbox_or_dev(awake, ledger):
+    """allow-list 外の宛先でも、相談の配達（inbox）と人間の依頼（dev）は届ける。
+
+    policy を kind 無差別にすると、実在の persona 宛の consult が DONE で握り潰され
+    二度と届かない（``_drain_inbox`` は job_id を INSERT OR IGNORE で積むため復活しない）。
+    """
+    ran: list[str] = []
+    worker = SchedulerWorker(ledger, daily_wakeups=99)
+    for kind in ("inbox", "dev"):
+        worker.on(kind, lambda job: ran.append(str(job["kind"])) or {"action": "ok"})
+    ledger.add_job("inbox:junk:abc", "inbox", "junk", next_run_at=T0)
+    ledger.add_job("dev:junk:x", "dev", "junk", next_run_at=T0)
+    worker.set_owner_policy(lambda owner: False)
+
+    worker.run_cycle(T0)
+
+    assert sorted(ran) == ["dev", "inbox"], "inbox/dev が allow-list で握り潰された"
 
 
 def test_inbox_job_closes_after_one_run_and_never_rearms(awake, ledger):

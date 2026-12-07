@@ -108,8 +108,11 @@ class ProactiveWorker:
     def run_cycle(self) -> None:
         """1 サイクル（手動運転・検証用に public）。"""
         from nous.application.use_cases import AppContextRegistry
+        from nous.application.workers.autonomy import restrict_wakeup_owners
 
-        for persona in AppContextRegistry.all_personas():
+        for persona in restrict_wakeup_owners(
+            AppContextRegistry.all_personas(), get_settings().workers.wakeup_personas
+        ):
             try:
                 ctx = AppContextRegistry.get(persona)
             except Exception:
@@ -152,7 +155,7 @@ class ProactiveWorker:
             logger.info(
                 "proactive: skip — idle %.0f分 < %.0f分 (persona=%s)",
                 raw if raw is not None else -1.0,
-                ctx.config.session_config.proactive_idle_minutes,  # type: ignore[union-attr]
+                config.session_config.proactive_idle_minutes,
                 ctx.persona,
             )
             return None
@@ -170,7 +173,10 @@ class ProactiveWorker:
 
     def _idle_minutes(self, ctx: AppContext, now: datetime) -> float | None:
         """idle 分数。話す条件を満たさなければ None。"""
-        session_config = ctx.config.session_config  # type: ignore[union-attr]
+        config = ctx.config
+        if config is None:
+            return None
+        session_config = config.session_config
         idle = idle_minutes(ctx, now, session_config.proactive_idle_minutes)
         if idle is None:
             return None

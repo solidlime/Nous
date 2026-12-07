@@ -5,7 +5,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import (
     AliasChoices,
@@ -15,7 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
@@ -492,6 +492,17 @@ class WorkersConfig(BaseModel):
     scheduler_interval_seconds: int = Field(default=60, gt=0)
     scheduler_daily_tokens: int = Field(default=2_000_000, ge=0)
     scheduler_daily_wakeups: int = Field(default=24, ge=0)
+    # 起床対象の allow-list（Scheduler の activity 起床にだけ効く）。空なら全 persona。
+    # persona_dir にはテスト用の junk ディレクトリが混ざるので、本番では実在の
+    # persona だけを列挙して、junk を毎時起こして請求を焼かないようにする。
+    # NoDecode: env は JSON 配列に限らずカンマ区切りでも受ける（従来の list 設定は JSON 固定）。
+    wakeup_personas: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("wakeup_personas", mode="before")
+    @classmethod
+    def split_wakeup_personas(cls, v: object) -> object:
+        """Env は JSON 配列でもカンマ区切りでも受ける（既存の list 設定と同じ）。"""
+        return _parse_str_list(v)
 
 
 class Settings(BaseSettings):

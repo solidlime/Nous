@@ -491,6 +491,7 @@ def _start_scheduler(settings, activity_worker) -> None:
     from nous.application.workers.scheduler_worker import (
         SchedulerWorker,
         register_scheduler_jobs,
+        restrict_wakeup_owners,
     )
     from nous.domain.shared.time_utils import get_now
 
@@ -507,10 +508,22 @@ def _start_scheduler(settings, activity_worker) -> None:
     # 既存 worker の担当。Scheduler は予算台帳だけを持ち、実行はしない。
     scheduler.set_external_owner("proactive", "ProactiveWorker")
     scheduler.set_external_owner("prospective", "ProspectiveWorker")
+    # 起床対象の allow-list。空なら全員。claim 前に効くので、登録前から台帳に
+    # 残っている対象外ジョブも予算を焼かず、再武装もしない。
+    wake_allow = set(settings.workers.wakeup_personas)
+    scheduler.set_owner_policy(lambda owner: not wake_allow or owner in wake_allow)
 
     def _run_activity(job: dict) -> dict:
-        """1 体分の自発活動。ActivityWorker の判断と実行をそのまま使う。"""
-        ctx = AppContextRegistry.get(str(job["owner_id"]))
+        """1 体分の自発活動。ActivityWorker の判断と実行をそのまま使う。
+
+        allow-list は登録時だけでなく実行時にも見る。登録より前に積まれた
+        ``activity:<対象外>:<date>`` が台帳に残っていると、絞り込みを後から
+        入れてもそいつは既定通り起こされる（register は INSERT OR IGNORE）。
+        """
+        owner = str(job["owner_id"])
+        if not restrict_wakeup_owners([owner], settings.workers.wakeup_personas):
+            return {"action": "skipped", "reason": "not_in_wakeup_personas", "owner": owner}
+        ctx = AppContextRegistry.get(owner)
         result = run_tick(activity_worker.run_persona(ctx))
         return result or {"action": "idle"}
 
@@ -520,7 +533,12 @@ def _start_scheduler(settings, activity_worker) -> None:
         ``personas()``（生成済みのみ）は使わない。遅延生成なので起動直後は空で、
         誰かが HTTP でその persona に触るまで永久に起きない（kanban #85 と同じ罠）。
         """
-        return register_scheduler_jobs(scheduler.ledger, AppContextRegistry.all_personas(), get_now(), kind="activity")
+        return register_scheduler_jobs(
+            scheduler.ledger,
+            restrict_wakeup_owners(AppContextRegistry.all_personas(), settings.workers.wakeup_personas),
+            get_now(),
+            kind="activity",
+        )
 
     scheduler.on("activity", _run_activity)
     scheduler.recur("activity", timedelta(seconds=lead))
@@ -544,12 +562,21 @@ def _start_scheduler(settings, activity_worker) -> None:
         logger.warning("Scheduler: persona list unavailable at startup")
         added = 0
     logger.info(
-        "Scheduler started (interval=%ss, jobs=%s, daily_tokens=%s, daily_wakeups=%s)",
+        "Scheduler started (interval=%ss, jobs=%s, owners=%s, daily_tokens=%s, daily_wakeups=%s)",
         lead,
         added,
+        sorted(wake_allow),
         settings.workers.scheduler_daily_tokens,
         settings.workers.scheduler_daily_wakeups,
     )
+    if wake_allow:
+        # typo や全件除外で「誰も起きない Scheduler」を黙って回さない。
+        on_disk = set(AppContextRegistry.all_personas())
+        missing = sorted(wake_allow - on_disk)
+        if missing:
+            logger.warning("Scheduler: wakeup_personas has no persona on disk: %s", missing)
+        if not (wake_allow & on_disk):
+            logger.warning("Scheduler: wakeup_personas=%s matches nothing — nothing will wake up", sorted(wake_allow))
     scheduler.start()
     _workers.append(scheduler)
 

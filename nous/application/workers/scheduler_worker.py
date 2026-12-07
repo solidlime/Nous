@@ -33,7 +33,7 @@ from collections.abc import Callable
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from nous.application.workers.autonomy import quiet_reason
+from nous.application.workers.autonomy import quiet_reason, restrict_wakeup_owners
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 from nous.services.orchestrator import (
@@ -58,6 +58,10 @@ logger = get_logger(__name__)
 
 #: Scheduler が回すジョブ種別。``activity`` は ActivityWorker の担当（ハンドラで渡す）。
 OWN_KINDS = frozenset({"wakeup", "activity"})
+
+#: 設定 allow-list を適用する種別（自己起床だけ）。inbox の相談配達と dev の人間の依頼は
+#: 対象外——ここで閉じると依頼が黙って消える。
+POLICY_KINDS = OWN_KINDS
 
 DEFAULT_INTERVAL_SECONDS = 60
 
@@ -106,6 +110,10 @@ class SchedulerWorker:
         self._cycle_hooks: list[Callable[[], Any]] = []
         #: 外部（既存 worker）が実行する kind。ここに居る kind のジョブは起こさない。
         self._external_owners: dict[str, str] = {}
+        #: owner 単位の許可関数。False のジョブは予算も再武装もせずに閉じる。
+        self._owner_policy: Callable[[str], bool] | None = None
+        #: owner policy を適用する kind（自己起床のみ。inbox / dev は対象外）。
+        self._policy_kinds: frozenset[str] = POLICY_KINDS
         #: 起きた記録（テストと観測用。正本は台帳）。
         self.woken: list[dict[str, Any]] = []
 
@@ -125,6 +133,18 @@ class SchedulerWorker:
     def set_external_owner(self, kind: str, owner: str) -> None:
         """``kind`` は外部 worker が回すと宣言する（二重起動の防止）。"""
         self._external_owners[kind] = owner
+
+    def set_owner_policy(self, allowed: Callable[[str], bool], kinds: frozenset[str] = POLICY_KINDS) -> None:
+        """owner 単位の起床許可を差し込む（設定の allow-list）。
+
+        登録時の絞り込みだけでは足りない——登録より前に積まれたジョブは台帳に
+        残っていて、claim も予算消費も再武装もされる（register は INSERT OR IGNORE）。
+
+        ``kinds`` で自己起床の種別だけに限る。inbox（他人からの相談）と dev
+        （人間の依頼）を DONE で閉じると依頼が黙って消える。
+        """
+        self._owner_policy = allowed
+        self._policy_kinds = kinds
 
     @property
     def ledger(self) -> OrchestratorLedger:
@@ -192,6 +212,22 @@ class SchedulerWorker:
                     "scheduler: no handler for kind=%r (job=%s) — skipping without consuming budget",
                     kind,
                     job["job_id"],
+                )
+                continue
+            if (
+                self._owner_policy is not None
+                and kind in self._policy_kinds
+                and not self._owner_policy(str(job["owner_id"]))
+            ):
+                # 対象外 owner。claim も予算消費もせずに閉じる（周期ジョブでも再武装しない）。
+                self.ledger.finish_job(job["job_id"], JOB_DONE, result_ref="skipped:not_in_wakeup_personas")
+                touched.append(
+                    {
+                        "job_id": job["job_id"],
+                        "status": "skipped",
+                        "reason": "not_in_wakeup_personas",
+                        "owner": job["owner_id"],
+                    }
                 )
                 continue
             if not self.ledger.claim_job(job["job_id"]):
@@ -419,14 +455,21 @@ def run_once(
     予算が尽きるまで起こし、尽きたら止まる——これがフェーズ3の完了条件。
     """
     from nous.application.use_cases import AppContextRegistry
+    from nous.config.settings import get_settings
 
     target = ledger or get_ledger()
     moment = now or get_now()
     # 遅延生成の registry ではなくディスクも見る（起動直後は personas() が空）。
-    names = owners or AppContextRegistry.all_personas()
+    # 明示指定 ``owners`` はそのまま使う（CLI・テストの刺し込み用）。
+    names = owners or restrict_wakeup_owners(AppContextRegistry.all_personas(), get_settings().workers.wakeup_personas)
     period = period or timedelta(seconds=DEFAULT_INTERVAL_SECONDS)
     register_scheduler_jobs(target, names, moment, kind=kind)
     worker = SchedulerWorker(target, daily_tokens=daily_tokens, daily_wakeups=daily_wakeups)
+    # 自動列挙のときだけ allow-list を効かせる（登録前に積まれた対象外ジョブも止まる）。
+    # 明示 ``owners`` は手動起床なので通す。inbox / dev は POLICY_KINDS 外で無関係。
+    if owners is None:
+        allow = set(get_settings().workers.wakeup_personas)
+        worker.set_owner_policy(lambda owner: not allow or owner in allow)
     # ハンドラが無い kind は起こせないので、既定は「記録だけして終わる」起床。
     worker.on(kind, handler or (lambda job: {"action": "wakeup"}))
     # 1 tick 進めるたびに同じジョブが再武装されるので、上限に当たるまで回せる。
@@ -444,4 +487,4 @@ def run_once(
     }
 
 
-__all__ = ["QuietHoursError", "SchedulerWorker", "register_scheduler_jobs", "run_once"]
+__all__ = ["QuietHoursError", "SchedulerWorker", "register_scheduler_jobs", "restrict_wakeup_owners", "run_once"]

@@ -161,8 +161,11 @@ class ProspectiveWorker:
         ループと共に畳まれる）。
         """
         from nous.application.use_cases import AppContextRegistry
+        from nous.application.workers.autonomy import restrict_wakeup_owners
 
-        for persona in AppContextRegistry.all_personas():
+        for persona in restrict_wakeup_owners(
+            AppContextRegistry.all_personas(), get_settings().workers.wakeup_personas
+        ):
             try:
                 ctx = AppContextRegistry.get(persona)
                 result = ctx.memory_service.get_by_tags([AGENT_TASK_TAG])

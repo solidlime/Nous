@@ -56,6 +56,18 @@ def quiet_reason(ctx: AppContext, now: datetime) -> str | None:
     return None
 
 
+def restrict_wakeup_owners(owners: list[str], allow: list[str] | None) -> list[str]:
+    """自律起床・自発の対象を設定 allow-list に絞る。空・未指定なら素通し（後方互換）。
+
+    ``persona_dir`` にはテスト用の junk ディレクトリが残る。絞らないと、実体のない
+    persona を毎時起こして owner 別の起床予算を焼く（kanban #268）。
+    """
+    if not allow:
+        return owners
+    keep = set(allow)
+    return [name for name in owners if name in keep]
+
+
 def _in_range(now: datetime, start: time, end: time) -> bool:
     """``now`` の時刻が [start, end) に入るか。start > end は日跨ぎ。"""
     t = now.timetz().replace(tzinfo=None)

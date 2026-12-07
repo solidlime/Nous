@@ -26,7 +26,7 @@ uvicorn>=0.51.0,<1
 
 # Data Validation & Settings
 pydantic>=2.0.0,<3.0.0
-pydantic-settings>=2.0.0,<3
+pydantic-settings>=2.6.0,<3
 # agent.yaml（エージェント定義の正本）の読み書き
 pyyaml>=6.0,<7
 
