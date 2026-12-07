@@ -241,7 +241,9 @@ def _inbox_prompt(row: dict[str, Any]) -> str:
     )
 
 
-async def _run_inbox_turn(ctx: Any, row: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+async def _run_inbox_turn(
+    ctx: Any, row: dict[str, Any], config: Any = None
+) -> tuple[str, dict[str, Any]] | None:
     """起床1件ぶんのターンを回し、(本文, usage) を返す。``None`` はユーザーターン中。
 
     返信を送るかどうかは呼び元の責務。consult / chat は返信し、継続行は記憶に流す
@@ -265,7 +267,7 @@ async def _run_inbox_turn(ctx: Any, row: dict[str, Any]) -> tuple[str, dict[str,
         # internal=True: 起床のプロンプトはユーザーの発話ではない（kanban #252）。
         # 応答の記憶化は下で run_hook_extraction を直接呼ぶ（この経路は turn.completed を
         # pi 拡張へ流さない）ので、internal でも記憶に残る。
-        async for sse in ChatService().turn_events(ctx, ctx.config, session_id, prompt, internal=True):
+        async for sse in ChatService().turn_events(ctx, config or ctx.config, session_id, prompt, internal=True):
             if not sse.startswith("data: "):
                 continue
             try:
@@ -308,12 +310,12 @@ async def _run_inbox_turn(ctx: Any, row: dict[str, Any]) -> tuple[str, dict[str,
     return answer, usage
 
 
-async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
+async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any], config: Any = None) -> dict[str, Any]:
     """起床1件（consult / chat）を1ターンに注入し、その本文を返信として送る。
 
     名前は consult だけだった頃のまま。chat も文面が違うだけで経路は同じ。
     """
-    turn = await _run_inbox_turn(ctx, row)
+    turn = await _run_inbox_turn(ctx, row, config)
     if turn is None:
         return {"action": "busy"}
     answer, usage = turn
@@ -340,13 +342,13 @@ async def _answer_consult(service: Any, ctx: Any, row: dict[str, Any]) -> dict[s
     return {"action": "replied", "usage": usage}
 
 
-async def _absorb_continuation(service: Any, ctx: Any, row: dict[str, Any]) -> dict[str, Any]:
+async def _absorb_continuation(service: Any, ctx: Any, row: dict[str, Any], config: Any = None) -> dict[str, Any]:
     """継続行（返答が揃った合図）を1ターンに注入し、**返信せず**記憶に流す。
 
     返信を送ると、依頼元が起きてまた返信し、返答者がまた起きる（自動返信ループ）。
     ここで起きる理由は統合だけなので、本文は記憶化にしか使わない。
     """
-    turn = await _run_inbox_turn(ctx, row)
+    turn = await _run_inbox_turn(ctx, row, config)
     if turn is None:
         return {"action": "busy"}
     if not turn[0]:
@@ -387,10 +389,17 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     except Exception as exc:  # 削除中の persona など
         raise QuietHoursError(f"unavailable: {exc}") from exc
     if ctx.config is None:
-        raise QuietHoursError("no config")
+        # 取り込んだ人形（カード #199 / #268）は config.json を持たない——あれは WebUI の
+        # チャットタブで保存したときにしか作られない。ここで諦めると、設定済みの persona
+        # にしか相談が届かず、取り込んだ人形は永久に眠ったままになる。既定値で回す。
+        from nous.domain.config.chat_config import ChatConfigFileRepository
+
+        config = ChatConfigFileRepository(get_settings().data_root).get(str(job["owner_id"]))
+    else:
+        config = ctx.config
     # 継続行の turn は返信を送らない（送ると依頼元と返答者が互いを起こし続ける）。
     handler = _absorb_continuation if row["kind"] == FOLLOWUP_KIND else _answer_consult
-    result = run_tick(handler(service, ctx, row))
+    result = run_tick(handler(service, ctx, row, config))
     if result.get("action") in ("busy", "reply_failed"):
         # 一過性。ack していないので次の巡回で起き直せる。ここで DONE に閉じると
         # job_id に日付が無いので `INSERT OR IGNORE` が既存行に当たり、その相談は

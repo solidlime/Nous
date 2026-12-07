@@ -164,7 +164,7 @@ def test_reply_failure_is_deferred_not_done(tmp_path, monkeypatch):
 
     monkeypatch.setattr("nous.main.AppContextRegistry.get", lambda _id: _Ctx())
 
-    async def fake_answer(service, ctx, row):
+    async def fake_answer(service, ctx, row, config):
         return {"action": "reply_failed"}
 
     monkeypatch.setattr("nous.main._answer_consult", fake_answer)
@@ -273,3 +273,32 @@ async def test_chat_gets_the_small_talk_prompt_and_still_replies(inbox, ctx, _pa
     assert "相談" not in _PROMPTS[0]
     replies = [r for r in inbox.thread(row["correlation_id"]) if r["kind"] == "reply"]
     assert replies and json.loads(replies[0]["body_json"])["text"] == "元気だ"
+
+
+def test_no_config_persona_still_gets_consulted(tmp_path, monkeypatch):
+    """config.json を持たない取り込んだ人形にも相談を届ける（カード #268）。
+
+    本番の実測: import した人形は config.json が無く（WebUI の保存でしか作られない）、
+    ``no config`` で毎巡回 defer していた。相談が届く相手が「設定済みの persona」だけに
+    なるので、既定値で回す。
+    """
+    ledger = OrchestratorLedger(tmp_path / "orchestrator.sqlite")
+    inbox = InboxService(ledger)
+    message_id = inbox.send("a", ["b"], "consult", {"text": "助言くれ"}, now=T0)[0]
+    job = {"job_id": f"inbox:b:{message_id}", "kind": "inbox", "owner_id": "b"}
+
+    class _Ctx:
+        persona = "b"
+        config = None
+
+    monkeypatch.setattr("nous.main.AppContextRegistry.get", lambda _id: _Ctx())
+    seen: dict[str, object] = {}
+
+    async def fake_answer(service, ctx, row, config):
+        seen["config"] = config
+        return {"action": "replied", "usage": {}}
+
+    monkeypatch.setattr("nous.main._answer_consult", fake_answer)
+
+    assert _run_inbox_job(job, ledger)["action"] == "replied"
+    assert seen["config"] is not None
