@@ -250,3 +250,43 @@ class TestJournalCarrySection:
         result = await _build(self._ctx(carry), _make_state())
         assert "期限切れの伝言" not in result
         assert "新しい伝言" in result
+
+def _todo_memory(content: str, key: str = "t0", tags: list[str] | None = None):
+    m = _make_memory(content, tags=tags or ["journal:todo"])
+    m.key = key
+    return m
+
+
+class TestJournalTodoSection:
+    """#267: 「未了」は journal:todo から引く（task_state は読まない）。"""
+
+    def _ctx(self, todo, task_state=()):
+        ctx = _make_ctx()
+        ctx.memory_service.get_by_tags.side_effect = lambda tags, *a, **k: (
+            Success(todo) if "journal:todo" in tags else Success(list(task_state)) if "task_state" in tags else Success([])
+        )
+        return ctx
+
+    @pytest.mark.asyncio
+    async def test_todo_line_comes_from_journal_todo(self):
+        result = await _build(self._ctx([_todo_memory("論文の下書きを読み返す")]), _make_state())
+        assert "未了: 論文の下書きを読み返す" in result
+
+    @pytest.mark.asyncio
+    async def test_task_state_only_memory_is_not_pending(self):
+        """task_state は検索ブースト用に残るが、未了の読み先ではない。"""
+        ts = _todo_memory("Lane A 実装中", key="ts1", tags=["task_state"])
+        result = await _build(self._ctx([], task_state=[ts]), _make_state())
+        assert "未了:" not in result
+        assert "Lane A 実装中" not in result
+
+    @pytest.mark.asyncio
+    async def test_todo_lines_capped_at_two(self):
+        todo = [_todo_memory(f"未了 {i}", key=f"t{i}") for i in range(3)]
+        result = await _build(self._ctx(todo), _make_state())
+        assert result.count("未了: ") == 2
+
+    @pytest.mark.asyncio
+    async def test_todo_section_skipped_in_light_mode(self):
+        result = await _build(self._ctx([_todo_memory("論文の下書きを読み返す")]), _make_state(), compress_mode="light")
+        assert "未了:" not in result

@@ -138,6 +138,24 @@ class TestDueAndTags:
             "agent:task:fail:2",
         ]
 
+    def test_done_tags_clear_journal_todo_for_one_shot(self) -> None:
+        """#267: 完了（agent:task が外れる）と同時に未了の印も外れる。"""
+        task = _memory([schedule.AGENT_TASK_TAG, "cue:time:2026-11-18T09:00", "journal:todo"])
+        assert schedule.done_tags(task, None, NOW) == ["journal:done"]
+
+    def test_done_tags_keep_journal_todo_for_recur(self) -> None:
+        """#267: recur は agent:task が残るので未了の印も残す。"""
+        task = _memory([schedule.AGENT_TASK_TAG, "cue:time:2026-11-18T09:00", "cue:recur:daily", "journal:todo"])
+        assert "journal:todo" in schedule.done_tags(task, "daily", NOW)
+
+    def test_retry_tags_keep_journal_todo(self) -> None:
+        """#267: 失敗して再挑戦する間は agent:task が残るので未了の印も残す。"""
+        task = _memory([schedule.AGENT_TASK_TAG, "cue:time:2026-11-18T09:00", "journal:todo", "work"])
+        tags = schedule.retry_tags(task, 1)
+        assert schedule.AGENT_TASK_TAG in tags
+        assert "journal:todo" in tags
+        assert "work" in tags
+
     def test_next_due_skips_missed_cycles(self) -> None:
         # 1週間止まっていた weekly は1回で追いつく（過去の分を何周も回さない）
         assert schedule.next_due(datetime(2026, 11, 1, 9, 0), "weekly", NOW) == datetime(2026, 11, 22, 9, 0)

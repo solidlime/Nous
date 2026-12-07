@@ -1024,11 +1024,11 @@ class TestBuildDigest:
         assert _build_digest(ctx, MagicMock(memory_digest_count=5)) == ""
 
 
-class TestTaskStateInjection:
-    """Tier3 への task_state 注入。"""
+class TestJournalTodoInjection:
+    """Tier3 への journal:todo 注入（#267: task_state から切り替え）。"""
 
     @pytest.mark.asyncio
-    async def test_task_state_injected_into_tier3(self):
+    async def test_journal_todo_injected_into_tier3(self):
         from types import SimpleNamespace
         from unittest.mock import MagicMock
 
@@ -1039,9 +1039,9 @@ class TestTaskStateInjection:
         ctx.memory_service = MagicMock()
 
         def fake_get_by_tags(tags):
-            if tags == ["task_state"]:
+            if tags == ["journal:todo"]:
                 mem = SimpleNamespace(
-                    key="ts1", content="Lane A 実装中", tags=["task_state"], created_at=datetime.now(UTC)
+                    key="ts1", content="Lane A 実装中", tags=["journal:todo"], created_at=datetime.now(UTC)
                 )
                 return Success([mem])
             return Success([])

@@ -51,6 +51,7 @@ from nous.application.wiki.journal_prompts import (
     _DECISION_EVENTS,
     _DECISION_MEMORY_LINES,
     _DECISION_REASON_CHARS,
+    _DONE_TAG,
     _EXISTING_LIST_LIMIT,
     _JOURNAL_DECISION_PROMPT,
     _JOURNAL_DECISIONS,
@@ -90,6 +91,7 @@ __all__ = [
     "_DECISION_EVENTS",
     "_DECISION_MEMORY_LINES",
     "_DECISION_REASON_CHARS",
+    "_DONE_TAG",
     "_EXISTING_LIST_LIMIT",
     "_JOURNAL_DECISION_PROMPT",
     "_JOURNAL_DECISIONS",
@@ -444,22 +446,30 @@ class JournalMixin:
                 )
                 return
             existing = {_normalize_task(m.content) for m in result.value}
-            # 実行済みは _finish が agent:task を外すので agent:task の照合では拾えない。
-            # journal:todo は残るので、直近 2 日（30 分後のリトライでも窓が閉じる幅）の
-            # ものも重複として扱う。
+            # 実行済みは _finish が agent:task と一緒に journal:todo も外す（#267）ので、
+            # agent:task の照合では拾えない。未了の印（journal:todo）と完了の印
+            # （journal:done）の直近 2 日（30 分後のリトライでも窓が閉じる幅）を重複として扱う。
             todo = service.get_by_tags([_TODO_TAG])
-            if not isinstance(todo, Success):
-                self._record_event(
-                    ctx, persona, f"warning: tomorrow tasks skipped (todo lookup failed): {todo.error}", None
-                )
-                return
+            done = service.get_by_tags([_DONE_TAG])
+            for name, found in (("todo", todo), ("done", done)):
+                if not isinstance(found, Success):
+                    self._record_event(
+                        ctx,
+                        persona,
+                        f"warning: tomorrow tasks skipped ({name} lookup failed): {found.error}",
+                        None,
+                    )
+                    return
             recent = now - timedelta(days=2)
-            existing |= {_normalize_task(m.content) for m in todo.value if _aware(m.created_at, now.tzinfo) >= recent}
-            # 窓の外の todo は以後使わないのでタグを外す。古いのが溜まっても発言は変わらないが、
+            stamped = [*todo.value, *done.value]
+            existing |= {_normalize_task(m.content) for m in stamped if _aware(m.created_at, now.tzinfo) >= recent}
+            # 窓の外の印は以後使わないのでタグを外す。古いのが溜まっても発言は変わらないが、
             # 毎晩の照会が線形に伸びる（kanban #88）。
-            for stale in todo.value:
+            for stale in stamped:
                 if _aware(stale.created_at, now.tzinfo) < recent:
-                    service.update_memory(stale.key, tags=[t for t in stale.tags if t != _TODO_TAG])
+                    service.update_memory(
+                        stale.key, tags=[t for t in stale.tags if t not in (_TODO_TAG, _DONE_TAG)]
+                    )
             listing = "\n".join(f"- {c}" for c in sorted(existing)[:_EXISTING_LIST_LIMIT]) or "(なし)"
             raw = (
                 self._ask_text(

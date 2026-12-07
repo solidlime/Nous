@@ -6,8 +6,10 @@ _JOURNAL_SLUG_PREFIX = "journal-"
 _CONTENT_PREVIEW_CHARS = 300
 #: 暮らしの 1 行の上限（プロンプトで「40 文字以内」と言っている値と揃える）。
 _LIFE_LINE_CHARS = 40
-#: 明日やること（日記由来）の印。実行後も ``agent:task`` は外れるがこのタグは残る。
+#: 明日やること（日記由来）の「未了」の印。完了（``agent:task`` が外れる）と同時に外れる（#267）。
 _TODO_TAG = "journal:todo"
+#: 完了の印。``_TODO_TAG`` と置き換える（同じ夜に再登録しないための照合にだけ使う・#267）。
+_DONE_TAG = "journal:done"
 #: 既存予定としてプロンプトに列挙する上限（重複判定は全件で行う）。
 _EXISTING_LIST_LIMIT = 20
 #: 保存する予定本文の上限（指示は 60 文字以内だが、長文をそのまま自走させない）。

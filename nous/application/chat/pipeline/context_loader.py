@@ -22,6 +22,8 @@ logger = get_logger(__name__)
 
 #: 日記の「伝えたいこと」を運ぶ記憶のタグ（#147）。
 _CARRY_TAG = "journal:carry"
+#: 日記由来の「明日やること」＝未了の印（#267）。完了すると外れる。
+_TODO_TAG = "journal:todo"
 
 
 def _key_with_age(m) -> str:
@@ -338,17 +340,19 @@ async def _build_context_section(
         except Exception as e:
             logger.debug("Failed to fetch mental models: %s", e)
 
-    # Task state — skip in light mode
+    # 未了（日記由来の予定）— skip in light mode。#267: 読み先は journal:todo だけ。
+    # task_state は検索ブースト（memory_retriever / prepare）が使うので残っているが、
+    # 「着手時にしか書かない」ので未了の源にはならない。
     if not _is_light:
         try:
-            ts_result = ctx.memory_service.get_by_tags(["task_state"])
-            if isinstance(ts_result, Success) and ts_result.value:
-                for m in ts_result.value[:2]:
+            todo_result = ctx.memory_service.get_by_tags([_TODO_TAG])
+            if isinstance(todo_result, Success) and todo_result.value:
+                for m in todo_result.value[:2]:
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"未了: {clean}{_key_with_age(m)}")
         except Exception as e:
-            logger.debug("Failed to fetch task states: %s", e)
+            logger.debug("Failed to fetch journal todo: %s", e)
 
     # Character drift の注入は廃止した（毎ターンのキャラ判定器を廃止し、
     # drift 記憶を作る経路が無くなったため）。既存の drift 記憶は validate_until

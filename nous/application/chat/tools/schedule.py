@@ -19,6 +19,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from nous.application.wiki.journal_prompts import _DONE_TAG as JOURNAL_DONE_TAG
+from nous.application.wiki.journal_prompts import _TODO_TAG as JOURNAL_TODO_TAG
 from nous.domain.config.tool_config import ToolConfig
 from nous.domain.memory.cue import (
     CUE_TIME_PREFIX,
@@ -141,20 +143,25 @@ def task_tags(tags: Sequence[str]) -> list[str]:
 
 
 def retry_tags(memory: Memory, fails: int) -> list[str]:
-    """失敗して再挑戦する時のタグ（cue は残す＝次の巡回でまた拾える）。"""
-    cues = [
-        tag
-        for tag in (getattr(memory, "tags", None) or [])
-        if tag.startswith(CUE_TIME_PREFIX) or tag.startswith(RECUR_TAG_PREFIX)
-    ]
-    return [AGENT_TASK_TAG, *cues, f"{FAIL_TAG_PREFIX}{fails}"]
+    """失敗して再挑戦する時のタグ（cue は残す＝次の巡回でまた拾える）。
+
+    ``agent:task`` が残る限り未了の印（``journal:todo``）も残す（#267）。
+    """
+    tags = getattr(memory, "tags", None) or []
+    cues = [tag for tag in tags if tag.startswith(CUE_TIME_PREFIX) or tag.startswith(RECUR_TAG_PREFIX)]
+    return [AGENT_TASK_TAG, *task_tags(tags), *cues, f"{FAIL_TAG_PREFIX}{fails}"]
 
 
 def done_tags(memory: Memory, recur: str | None, now: datetime | None = None) -> list[str]:
-    """走らせ終わった後のタグ（recur なら次回の cue:time を入れ直す）。"""
+    """走らせ終わった後のタグ（recur なら次回の cue:time を入れ直す）。
+
+    完了シグナルはこの 1 箇所（#267）: ``agent:task`` が外れる瞬間に未了の印
+    ``journal:todo`` も外し、完了の印 ``journal:done`` に置き換える。recur で
+    まだ ``agent:task`` が残る時は触らない。
+    """
     base = task_tags(getattr(memory, "tags", None) or [])
     if not recur:
-        return base
+        return [JOURNAL_DONE_TAG if tag == JOURNAL_TODO_TAG else tag for tag in base]
     now = now or get_now()
     # max() も生の datetime では naive/aware 混在で TypeError になる
     last = max(parse_time_cues(memory), key=lambda dt: comparable(dt, now), default=now)
