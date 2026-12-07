@@ -60,6 +60,34 @@ compose を更新するときだけ使う（マスクされた compose は保存
 3. `git log -S<旧値>` で履歴に入っていないか確認。入っていたら履歴ごと書き換えるのではなく、
    **その値を失効させる**（履歴の書き換えは共同作業者全員の clone を壊す）
 
+## 現在の状態（2026-12-07 時点で意図的に空のまま）
+
+本番スタック 37 の `NOUS_API_KEY` は**空**で、`/api/*`（検索・記憶・チャット）は
+無認証で叩ける。`GET /health` は自分でその状態を申告する:
+
+```json
+{"status":"ok","build":"0cc64784…","security":{"status":"warn",
+ "warnings":["public_bind_without_api_key"]}}
+```
+
+**これは設定漏れではなく、ユーザーの判断**（2026-12-07、カード #261）。LAN 内利用を前提に、
+閉じるより先に「鍵を配る先」を確定させる方を選んだ。勝手に閉じないこと。
+
+### 閉じるときに何が 401 になるか
+
+| 経路 | 今の挙動 | 閉じた後 |
+|---|---|---|
+| Pi 拡張 `pi/extensions/nous-events.ts` → `/api/search?inject=1` | `~/.pi/agent/nous.json` の `apiKey` を Bearer で送る | **その鍵を本番と同じ値にしないと 401** |
+| 計測スクリプト（`/tmp/measure*.py`、`scripts/eval_search_quality.py`） | ヘッダ無し | 401。`Authorization: Bearer $KEY` を足す |
+| カンバン GUI のダッシュボード経路 | 無認証 | `?token=$KEY` を付ける |
+| `nous/services/dev_worker.py` の子プロセス | 意図的に空鍵 | **空のままでよい**（strict 化後はワーカーから見えないのが正しい） |
+
+`~/.pi/agent/nous.json` には既に鍵（`a0cca1f6…`）が入っている。**これを Stack env に
+同じ値で入れるなら、クライアント側の変更は不要**。新しい乱数を入れるなら、nous.json と
+上表のスクリプトを同時に更新する（片方だけ直すと無言で 401 になる）。
+
+手順は上の「空鍵のままの既存デプロイを必須化へ移行する」節と同じ。
+
 ## 空鍵のままの既存デプロイを必須化へ移行する（2026-12-02、#214）
 
 本番 compose の `NOUS_API_KEY` を `${NOUS_API_KEY:?...}` に変えた。
