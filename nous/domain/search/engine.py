@@ -553,8 +553,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
             # 2b. OR fallback — AND プールが痩せた場合のみ 1 回追加（設計 §2d）。
             # 全語一致（raw content に全語含む）文書は正規化の上限 1.0 に boost。
-            raw_terms = [t for t in query.text.split() if t]
-            if len(raw_terms) > 1 and len(fts_pairs) < FTS_OR_FALLBACK_MIN:
+            # 助詞を落とした後の語数でゲートする（#260）。1 語なら OR は AND と
+            # 同じ集合になり、fallback を走らせても候補は増えない。
+            content_terms = (
+                self._memory_repo.content_terms(query.text)
+                if hasattr(self._memory_repo, "content_terms")
+                else [t for t in query.text.split() if t]
+            )
+            if len(content_terms) > 1 and len(fts_pairs) < FTS_OR_FALLBACK_MIN:
                 or_result = self._memory_repo.search_fts(
                     query.text,
                     top_k=fetch_k,
@@ -568,7 +574,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     # AND 経路は対象外（実測: AND の noise は事実上ゼロ）。all-term exact
                     # 一致（raw content に全語）は 1.0 に boost されてからバーを見るので
                     # 実質常に通過する。
-                    boosted = [(m, 1.0 if all(t in m.content for t in raw_terms) else s) for (m, s) in or_result.value]
+                    boosted = [(m, 1.0 if all(t in m.content for t in content_terms) else s) for (m, s) in or_result.value]
                     bar = self._or_fallback_bm25_bar(query.text)
                     if bar is not None:
                         boosted = [(m, s) for (m, s) in boosted if passes_bm25_bar(s, bar)]

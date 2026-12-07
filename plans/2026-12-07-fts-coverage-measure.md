@@ -52,6 +52,6 @@ AND/OR の二択に助詞が混ざっていること**が語彙経路の弱点�
 
 ## 再現
 
-1. `GET /api/memories/herta?limit=...` で全件（keyset ページング、`created_at` 降順）。
+1. `GET /api/memories/herta?limit=...` で全件（`after` は無視されるので `offset` でページング。limit は 1000 上限）。
 2. クエリを `tokenize_for_fts()` で分割。
 3. 各行の `content`（＋tags / summary_ref 解決先）を同じく分割し、クエリの全トークンが含まれるかで AND 判定。

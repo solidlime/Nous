@@ -66,3 +66,24 @@ def tokenize_for_fts(text: str) -> str:
     except Exception:  # noqa: BLE001 — per-call safety net
         return text
     return " ".join(tokens) if tokens else text
+
+
+# 助詞・記号だけのトークンは AND を 0 件にし、OR fallback では砂を掬う（kanban #260）。
+# 索引側（tokenize_for_fts）は全トークンを残す。落とすのはクエリ側だけ。
+_NON_CONTENT_POS = frozenset({"助詞", "補助記号", "記号", "接続詞", "感動詞"})
+
+
+def query_terms_for_fts(text: str) -> list[str]:
+    """Segment *text* and drop particles/symbols so AND stays meaningful.
+
+    Returns an empty list when every token is non-content; callers decide the
+    fallback (``_sanitize_fts_query`` falls back to the raw whitespace terms).
+    """
+    tok = _get_tokenizer()
+    if tok is None:
+        return [t for t in text.split() if t]
+    try:
+        morphemes = [m for m in tok.tokenize(text) if m.surface().strip()]
+    except Exception:  # noqa: BLE001
+        return [t for t in text.split() if t]
+    return [m.surface() for m in morphemes if m.part_of_speech()[0] not in _NON_CONTENT_POS]

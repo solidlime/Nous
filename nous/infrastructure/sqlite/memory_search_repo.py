@@ -15,6 +15,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
+def _quote_fts_term(term: str) -> str:
+    """Quote one FTS5 term; doubling embedded quotes keeps operators inert."""
+    return f'"{term.replace(chr(34), chr(34) * 2)}"'
+
+
 class MemorySearchMixin:
     """Mixin providing FTS and keyword search for SQLiteMemoryRepository."""
 
@@ -109,6 +114,15 @@ class MemorySearchMixin:
         return Success(scored)
 
     @staticmethod
+    def content_terms(query: str) -> list[str]:
+        """Content-bearing query terms (particles/symbols dropped, #260).
+
+        Mirrors ``_sanitize_fts_query`` so the engine's OR-fallback gate counts
+        the same terms the MATCH will actually use.
+        """
+        return fts_tokenize.query_terms_for_fts(query) or [t for t in query.split() if t]
+
+    @staticmethod
     def _sanitize_fts_query(query: str, match_mode: str = "and") -> str:
         """Convert a plain-text query to safe FTS5 MATCH syntax (AND/OR join).
 
@@ -124,14 +138,12 @@ class MemorySearchMixin:
         if not terms:
             return ""
         escaped = []
+        # 助詞・記号を落としてから AND/OR を組む（#260）。全部落ちたら生の語で組む。
         for term in terms:
-            tokens = [t for t in fts_tokenize.tokenize_for_fts(term).split() if t]
-            if not tokens:
-                tokens = [term]
-            for t in tokens:
-                # Escape embedded double-quotes by doubling them (FTS5 convention)
-                t = t.replace('"', '""')
-                escaped.append(f'"{t}"')
+            for t in fts_tokenize.query_terms_for_fts(term):
+                escaped.append(_quote_fts_term(t))
+        if not escaped:
+            escaped = [_quote_fts_term(term) for term in terms]
         return (" OR " if match_mode == "or" else " AND ").join(escaped)
 
     def search_keyword(
@@ -186,9 +198,11 @@ class MemorySearchMixin:
                 conditions.append("tags LIKE ?")
                 params.append(f'%"{t}"%')
 
+        # 条件は固定文字列のみで組み立て、値は全て ? で束縛する。
         where_clause = " AND ".join(conditions)
+        # pi-lens-ignore: python-sql-injection -- 動くのは WHERE 句の定数断片だけで、値は tuple(params) で束縛済み
         rows = self._db.execute(
-            f"SELECT * FROM memories WHERE {where_clause} ORDER BY updated_at DESC",  # noqa: S608  # nosec B608 — variables are placeholder-protected, safe against SQL injection
+            f"SELECT * FROM memories WHERE {where_clause} ORDER BY updated_at DESC",  # noqa: S608  # nosec B608
             tuple(params),
         ).fetchall()
         scored: list[tuple[Memory, float]] = []

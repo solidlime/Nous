@@ -48,6 +48,8 @@ def _fake_tokenize(text: str) -> str:
 def fake_sudachi(monkeypatch):
     monkeypatch.setattr(fts_tokenize, "_get_tokenizer", lambda: object())
     monkeypatch.setattr(fts_tokenize, "tokenize_for_fts", _fake_tokenize)
+    # クエリ側（#260）も同じ分割に揃える。揃えないと索引とクエリの語がずれる。
+    monkeypatch.setattr(fts_tokenize, "query_terms_for_fts", lambda text: _fake_tokenize(text).split())
 
 
 @pytest.fixture()
@@ -205,3 +207,29 @@ class TestFTSNoGhostRows:
 
         _migrate_fts_prune_ghosts_v14(repo._db, PERSONA)
         assert self._count(repo) == 1
+
+
+@pytest.mark.skipif(
+    fts_tokenize._get_tokenizer() is None, reason="Sudachi 辞書が無い環境では分割できない"
+)
+class TestQueryTermFiltering:
+    """クエリ側は助詞・記号を落とす（#260）。索引側の分割は変えない。"""
+
+    def test_particles_are_dropped(self):
+        assert fts_tokenize.query_terms_for_fts("nous の検索精度") == ["nous", "検索", "精度"]
+
+    def test_negative_auxiliary_is_kept(self):
+        # 助動詞「ない」を落とすと「死んでないか」の否定が消えて意味が壊れる。
+        terms = fts_tokenize.query_terms_for_fts("拡張が死んでないか")
+        assert "ない" in terms or any("な" in t for t in terms)
+        assert "が" not in terms
+
+    def test_sanitize_expands_to_and_of_content_terms(self):
+        q = SQLiteMemoryRepository._sanitize_fts_query("nous の検索精度")
+        assert q == '"nous" AND "検索" AND "精度"'
+
+    def test_sanitize_falls_back_to_raw_terms_when_all_particles(self):
+        assert SQLiteMemoryRepository._sanitize_fts_query("の") == '"の"'
+
+    def test_content_terms_mirrors_sanitize(self):
+        assert SQLiteMemoryRepository.content_terms("nous の検索精度") == ["nous", "検索", "精度"]
