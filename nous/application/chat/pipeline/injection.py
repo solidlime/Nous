@@ -54,6 +54,7 @@ THEM_EVENT_TYPES = ("chat.message", "chat.llm_response")
 # 整形済みブロックの行末に出る記憶 key（`- …（memory_20261207010212_387846_6ce8eaf1）`）。
 _MEMORY_KEY_RE = re.compile(r"memory_\d{14}_\d+_[0-9a-z]+")
 
+
 def _examined_detail(event: object) -> dict:
     """session_event の detail（JSON 文字列）を dict 化。読めなければ空 dict。"""
     detail = getattr(event, "detail", None)
@@ -405,9 +406,7 @@ def build_injection_block(
     rel_lines = relationship_lines(state_raw, ctx)
     # 既に別ブロックに出している記憶は recalled から落とす（#256）。
     if memories:
-        others = "\n".join(
-            s for s in (time_context, digest_body, them, core_body or "", rel_lines) if s
-        )
+        others = "\n".join(s for s in (time_context, digest_body, them, core_body or "", rel_lines) if s)
         skip = rendered_memory_keys(others)
         if skip:
             kept = [ln for ln in memories.splitlines() if not (rendered_memory_keys(ln) & skip)]

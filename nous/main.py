@@ -241,9 +241,7 @@ def _inbox_prompt(row: dict[str, Any]) -> str:
     )
 
 
-async def _run_inbox_turn(
-    ctx: Any, row: dict[str, Any], config: Any = None
-) -> tuple[str, dict[str, Any]] | None:
+async def _run_inbox_turn(ctx: Any, row: dict[str, Any], config: Any = None) -> tuple[str, dict[str, Any]] | None:
     """起床1件ぶんのターンを回し、(本文, usage) を返す。``None`` はユーザーターン中。
 
     返信を送るかどうかは呼び元の責務。consult / chat は返信し、継続行は記憶に流す

@@ -251,6 +251,7 @@ class TestJournalCarrySection:
         assert "期限切れの伝言" not in result
         assert "新しい伝言" in result
 
+
 def _todo_memory(content: str, key: str = "t0", tags: list[str] | None = None):
     m = _make_memory(content, tags=tags or ["journal:todo"])
     m.key = key
@@ -263,7 +264,11 @@ class TestJournalTodoSection:
     def _ctx(self, todo, task_state=()):
         ctx = _make_ctx()
         ctx.memory_service.get_by_tags.side_effect = lambda tags, *a, **k: (
-            Success(todo) if "journal:todo" in tags else Success(list(task_state)) if "task_state" in tags else Success([])
+            Success(todo)
+            if "journal:todo" in tags
+            else Success(list(task_state))
+            if "task_state" in tags
+            else Success([])
         )
         return ctx
 
