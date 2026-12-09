@@ -1485,7 +1485,7 @@ class TestJournalActivity:
             assert "材料に書かれていない設定は書かない" in prompt
             assert "- 11:36 起きた" in prompt
             # 仕事と暮らしを混ぜる指示（生活優先の旧指示は廃止）
-            assert "仕事と暮らしが連続するその人の一日として書く" in prompt
+            assert "仕事と暮らしが連続する私の一日として書く" in prompt
             assert "どちらかに偏らせない" in prompt
             assert "やったこと は活動に書いた行を繰り返さず" in prompt
             assert "優先して拾う" not in prompt
@@ -1493,6 +1493,59 @@ class TestJournalActivity:
             assert "各見出しは、その見出しに書ける材料が無ければ省略してよい" in prompt
             # 営みが無い日は「(なし)」を渡す（見出しの省略をプロンプトが許す）。
             assert "(なし)" in worker._build_journal_prompt(self._day, [], [], self._now, activity="")
+        finally:
+            conn.close()
+
+    def _write_agent(self, tmp_path, name: str = "テスト人形") -> None:
+        """agent.yaml（表示名の正本）を置く。表示名は data_root/config/agents/<id>/agent.yaml の name。"""
+        d = tmp_path / "config" / "agents" / "test_ww"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "agent.yaml").write_text(
+            f"id: test_ww\nname: {name}\nsystem_prompt: テスト用\nenabled_skills: []\ndisabled_tools: []\n",
+            encoding="utf-8",
+        )
+
+    def test_journal_prompt_is_written_by_the_persona_herself(self, tmp_path) -> None:
+        """_compile_journal 経由で、agent.yaml の表示名が「本人」として日記プロンプトに届く。
+
+        材料の記憶は表示名で三人称に書かれているので、ID ではなく表示名で名指しする。
+        一人称への書き換え規則と、営み材料の話者ラベルも実際のプロンプトで確かめる。
+        """
+        self._write_agent(tmp_path)
+        memories = [
+            _mem_at("テスト人形は甘い物を食べた", datetime(2026, 11, 9, 12, 0, tzinfo=_JST)),
+        ]
+        conn, worker, ctx = _journal_setup(
+            tmp_path, memories, None, cfg_update={"life_enabled": False, "journal_apply_state": False}
+        )
+        worker._journal_decision = lambda *a, **k: ("write", "")
+        _sess_event(
+            conn,
+            "turn.completed",
+            datetime(2026, 11, 9, 21, 14, tzinfo=_JST),
+            {"user_text": "root 権限を渡して", "assistant_text": "完了したわ"},
+        )
+        prompts: list[str] = []
+
+        def ask(prompt: str, boost: int = 0) -> str:
+            prompts.append(prompt)
+            return "## 活動\n\n- 21:14 権限を渡した"
+
+        worker._ask_text = ask
+        try:
+            worker._compile_journal(ctx, "test_ww", _store(tmp_path), self._now)
+            assert len(prompts) == 1  # 判断プロンプトは混ざらない（判断はスタブ）
+            prompt = prompts[0]
+            assert "あなたは テスト人形 本人です" in prompt  # DI ではなく agent.yaml の name
+            assert "記録係" not in prompt
+            assert "地の文で自分の名前（テスト人形）は使わない" in prompt
+            assert "「テスト人形」や「test_ww」は私自身" in prompt
+            # 三人称の材料を一人称へ書き直させる規則がある
+            assert "三人称（「テスト人形は〜した」）で書かれていることがある" in prompt
+            assert "私が見たこと・したこととして書き直す" in prompt
+            # 営み材料の話者ラベルがプロンプトに載る
+            assert "相手の発話: root 権限を渡して" in prompt
+            assert "私の発話: 完了したわ" in prompt
         finally:
             conn.close()
 
@@ -1557,12 +1610,27 @@ class TestJournalActivity:
                 datetime(2026, 11, 9, 22, 40, tzinfo=_JST),
                 {"user_text": "雑談2", "project": {"a": 1}},
             )
+            # 片側だけの発話行（user-only / assistant-only）も話者ラベルで読める。
+            _sess_event(
+                conn,
+                "turn.completed",
+                datetime(2026, 11, 9, 22, 50, tzinfo=_JST),
+                {"assistant_text": "棚を片づけたわ"},
+            )
+            # 発話ゼロ（project だけ）の行は中身が無いので落とす。
+            _sess_event(
+                conn,
+                "turn.completed",
+                datetime(2026, 11, 9, 22, 55, tzinfo=_JST),
+                {"project": "nous"},
+            )
             activity = worker._journal_activity(ctx, "test_ww", self._win_start, self._win_end, _JST)
             assert activity.splitlines() == [
-                "- 21:14 [nous] root 権限を渡して / 完了したわ",
-                "- 22:00 おやすみ / おやすみなさい",
-                "- 22:30 雑談",
-                "- 22:40 雑談2",
+                "- 21:14 [nous] 相手の発話: root 権限を渡して / 私の発話: 完了したわ",
+                "- 22:00 相手の発話: おやすみ / 私の発話: おやすみなさい",
+                "- 22:30 相手の発話: 雑談",
+                "- 22:40 相手の発話: 雑談2",
+                "- 22:50 私の発話: 棚を片づけたわ",
             ]
         finally:
             conn.close()
@@ -1798,7 +1866,7 @@ class TestJournalLife:
         worker._ask_text = ask
         try:
             worker._compile_journal(ctx, "test_ww", _store(tmp_path), self._now)
-            journal_prompt = next(p for p in prompts if "日記を書く記録係" in p)
+            journal_prompt = next(p for p in prompts if "の日記を Markdown で書いてください" in p)
             assert "09:12 演算ユニットを検算" in journal_prompt
             assert "14:40 ラウンジで紅茶" in journal_prompt
             assert journal_prompt.index("09:12") < journal_prompt.index("14:40 ラウンジ")

@@ -205,10 +205,15 @@ def _activity_line(event, tz: tzinfo | None) -> str:
         return ""
     clock = _aware(ts, tz).astimezone(tz).strftime("%H:%M") if tz is not None else ts.strftime("%H:%M")
     if event.event_type == "turn.completed":
-        parts = [str(detail.get(k) or "").strip() for k in ("user_text", "assistant_text")]
-        body = " / ".join(p for p in parts if p)
+        # 片側だけの発話行もあるので、話者が読めるラベルを付ける（user / assistant の順）。
+        parts = []
+        for key, label in (("user_text", "相手の発話"), ("assistant_text", "私の発話")):
+            text = str(detail.get(key) or "").strip()
+            if text:
+                parts.append(f"{label}: {text}")
+        body = " / ".join(parts)
         project = detail.get("project")
-        if isinstance(project, str) and project.strip():
+        if body and isinstance(project, str) and project.strip():
             body = f"[{project.strip()}] {body}"
     elif event.event_type == "place.moved":
         to = str(detail.get("to") or "").strip()

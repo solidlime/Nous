@@ -66,6 +66,7 @@ from nous.application.wiki.journal_prompts import (
     _TOMORROW_PROMPT,
 )
 from nous.application.wiki.questions import find_open_questions
+from nous.domain.config.agent_yaml import load_agent_yaml
 from nous.domain.memory.cue import time_cue_tag
 from nous.domain.shared.result import Failure, Success
 from nous.domain.value_objects import normalize_emotion, normalize_importance
@@ -197,12 +198,16 @@ class JournalMixin:
             # 本文予算は「frontmatter を引いた残り」。write_page は frontmatter 込みで
             # max_page_bytes を見るので、sources が多い日は本文を減らさないと必ず落ちる。
             budget = self._cfg.max_page_bytes - _frontmatter_bytes(slug, title, sources, tag)
+            definition = load_agent_yaml(self._settings.data_root, persona)
+            persona_name = (definition.name if definition is not None else "") or persona
             raw = self._ask_text(
                 self._build_journal_prompt(
                     day,
                     memories,
                     store.list_pages(),
                     now,
+                    persona=persona,
+                    persona_name=persona_name,
                     activity=activity,
                     max_bytes=budget,
                     questions=questions,
@@ -467,9 +472,7 @@ class JournalMixin:
             # 毎晩の照会が線形に伸びる（kanban #88）。
             for stale in stamped:
                 if _aware(stale.created_at, now.tzinfo) < recent:
-                    service.update_memory(
-                        stale.key, tags=[t for t in stale.tags if t not in (_TODO_TAG, _DONE_TAG)]
-                    )
+                    service.update_memory(stale.key, tags=[t for t in stale.tags if t not in (_TODO_TAG, _DONE_TAG)])
             listing = "\n".join(f"- {c}" for c in sorted(existing)[:_EXISTING_LIST_LIMIT]) or "(なし)"
             raw = (
                 self._ask_text(
@@ -667,10 +670,17 @@ class JournalMixin:
         pages: list[WikiPage],
         now: datetime,
         *,
+        persona: str = "",
+        persona_name: str = "",
         activity: str = "",
         max_bytes: int | None = None,
         questions: list[Memory] | None = None,
     ) -> str:
+        """日記本文のプロンプトを組む。
+
+        「本人」は表示名（``agent.yaml`` の ``name``）で名指しする。材料の記憶は
+        表示名で三人称（「ヘルタは〜した」）に書かれているので、ID では結び付かない。
+        """
         page_lines = [
             json.dumps({"slug": p.slug, "title": p.title}, ensure_ascii=False)
             for p in pages
@@ -698,6 +708,8 @@ class JournalMixin:
             line for line in (_clip(m.content, _CONTENT_PREVIEW_CHARS) for m in (questions or [])) if line
         ]
         return _JOURNAL_PROMPT.format(
+            persona=persona,
+            persona_name=persona_name or persona or "この人物",
             day=day.isoformat(),
             now=now.isoformat(),
             length_hint=length_hint,
