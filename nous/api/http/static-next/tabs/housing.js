@@ -3,7 +3,7 @@
  * ここに名前を書き写しているのは、画面側でサーバー定数を引く口がまだ無いため。
  * 増減したら places.py と両方直す。
  */
-import { el, emptyCard, ensurePersona, get, render, state } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, render, state, switchPersona } from "../lib/core.js";
 import { displayName, faceFor } from "../lib/chatmsg.js";
 
 const AREAS_KEY = "nous.housing.areas";
@@ -105,7 +105,7 @@ export async function loadHousing(root) {
   bg.append(actors);
 
   const redraw = () => {
-    bg.querySelectorAll(".area").forEach((n) => n.remove());
+    for (const n of bg.querySelectorAll(".area")) n.remove();
     for (const [i, a] of areas.entries()) {
       const node = el(
         "div",
@@ -257,15 +257,31 @@ export async function loadHousing(root) {
         height: "76",
       }),
     );
+    const go = el(
+      "button",
+      { class: "hgo btn ghost tiny", type: "button", onclick: (ev) => {
+        ev.stopPropagation();
+        switchPersona(id);
+        location.hash = "#dev";
+      } },
+      "会話を開く",
+    );
     const panel = el("span", { class: "hpanel" });
     node.append(plate, face, panel);
-    // モックと同じ: 押すと固定（ホバーが外れてもパネルが残る）、もう一度で解除。
-    node.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      const on = node.classList.contains("pinned");
-      actors.querySelectorAll(".tok.pinned").forEach((x) => x.classList.remove("pinned"));
-      if (!on) node.classList.add("pinned");
+    // クリックは詳細の固定/解除（既存挙動）。会話へはパネル内ボタンから。
+    let downAt = null;
+    node.addEventListener("pointerdown", (ev) => {
+      downAt = { x: ev.clientX, y: ev.clientY };
     });
+    node.addEventListener("click", (ev) => {
+      if (ev.target.closest(".hgo")) return;
+      ev.stopPropagation();
+      const moved = downAt && Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 6;
+      downAt = null;
+      if (moved) return;
+      node.classList.toggle("pinned");
+    });
+    node._hgo = go;
     actors.append(node);
     return { node, face, panel, last: null };
   }
@@ -298,6 +314,7 @@ export async function loadHousing(root) {
     rec.panel.replaceChildren(
       el("b", {}, person.name),
       ...rows.map(([k, v]) => el("span", { class: "hr" }, el("span", {}, k), el("span", {}, v))),
+      rec.node._hgo,
     );
     if (rec.last) {
       if (rec.last.place !== person.place) {
@@ -373,10 +390,10 @@ export async function loadHousing(root) {
       rows.push([id, stats]);
       return person;
     });
-    for (const members of grouped.values()) members.forEach((person, idx) => paint(person, idx, members.length));
+    for (const members of grouped.values()) members.forEach((person, idx) => { paint(person, idx, members.length); });
     // どの部屋にも入らなかった者は下端に寄せる（モックの未割当と同じ扱い）。
     const outside = persons.filter((p) => !p.area);
-    outside.forEach((person, idx) => paint(person, idx, outside.length));
+    outside.forEach((person, idx) => { paint(person, idx, outside.length); });
     for (const [id, stats] of rows) {
       const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
       const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");

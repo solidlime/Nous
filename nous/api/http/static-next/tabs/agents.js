@@ -3,7 +3,7 @@
  * 器はモック prototype/webui-mock/index.html:402-468
  * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
-import { del, el, emptyCard, get, post, refresh, render, skeleton, state } from "../lib/core.js";
+import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
 import { displayName, faceFor } from "../lib/chatmsg.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
 
@@ -44,7 +44,8 @@ function agentCard(id, ov, agent = {}) {
   const intensity = typeof c.emotion_intensity === "number" ? c.emotion_intensity.toFixed(2) : "—";
   return el(
     "article",
-    { class: "card", "data-agent": id },
+    // 選択中のペルソナ（topbar の切替と揃える）は枠で示す（WebUI改善 Wave 1）。
+    { class: "card" + (state.persona === id ? " active" : ""), "data-agent": id },
     el(
       "header",
       { class: "agent-head" },
@@ -69,10 +70,11 @@ function agentCard(id, ov, agent = {}) {
       ["記憶", `${ov?.stats?.total_count ?? 0} 件`],
       ["Wiki", `${ov?.wiki?.pages ?? 0} 枚`],
     ]),
+    // 主操作は1つ（会話を開く）。4つのモーダルは副操作として小さく下に並べる。
+    el("div", { class: "agent-cta" }, el("button", { class: "btn primary-cta", type: "button", onclick: () => openDev(id) }, "会話を開く")),
     el(
       "div",
-      { class: "actions" },
-      el("button", { class: "btn", type: "button", onclick: () => openDev(id) }, "チャット"),
+      { class: "actions sub" },
       el("button", { class: "btn ghost", type: "button", "data-modal": "mem", "data-agent": id, onclick: () => openModal("mem", id) }, "記憶"),
       el("button", { class: "btn ghost", type: "button", "data-modal": "state", "data-agent": id, onclick: () => openModal("state", id) }, "状態"),
       el("button", { class: "btn ghost", type: "button", "data-modal": "diary", "data-agent": id, onclick: () => openModal("diary", id) }, "日記"),
@@ -90,7 +92,7 @@ function agentCard(id, ov, agent = {}) {
 }
 
 function openDev(id) {
-  state.persona = id;
+  switchPersona(id);
   if (location.hash === "#dev") refresh();
   else location.hash = "#dev";
 }
@@ -114,9 +116,20 @@ function eventLine(r) {
   const t = String(r.created_at || "");
   const hhmm = (/T(\d\d:\d\d)/.exec(t) || [])[1] || t.slice(0, 16);
   const body = eventText(r.body_json);
+  // 直近イベントはタイムラインへの導線も兼ねる（文言は変えない）。
+  const openTimeline = () => (location.hash = "#timeline");
   return el(
     "div",
-    { class: "sysmsg" },
+    {
+      class: "sysmsg clickable",
+      role: "button",
+      tabindex: "0",
+      title: "タイムラインを開く",
+      onclick: openTimeline,
+      onkeydown: (e) => {
+        if (e.key === "Enter" || e.key === " ") openTimeline();
+      },
+    },
     `${hhmm} ${r.sender_id || ""} → ${r.recipient_id || ""} ${r.kind || ""}${body ? `「${body}」` : ""}`.trim(),
   );
 }

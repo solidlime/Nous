@@ -9,7 +9,7 @@ import {
   shortHash,
   STATUS_LABEL,
 } from "../lib/approvalqueue.js";
-import { del, el, ensurePersona, get, post, put, refresh, state, upload } from "../lib/core.js";
+import { del, el, ensurePersona, get, post, put, refresh, state, switchPersona, upload } from "../lib/core.js";
 import {
   faceFor,
   displayName,
@@ -63,22 +63,23 @@ const STATUS_LABEL_INBOX = {
   expired: "期限切れ",
   failed: "失敗",
 };
-// ドックの右列。承認キューはカンバンの下に置く（どちらも「人間の番」を並べる棚）。
+// ドックの初期構成。初見の負荷を下げるため、補助の棚（ツリー・群像）は畳んで置く。
+// 右列の先頭は承認キュー（「人間の番」が最初に目に入る）。
 const DOCK = {
   left: [
     { id: "dock-agents", title: "エージェント" },
     { id: "dock-sessions", title: "セッション一覧" },
-    { id: "dock-ftree", title: "ファイルツリー" },
+    { id: "dock-ftree", title: "ファイルツリー", collapsed: true },
   ],
   center: [
     { id: "dock-chat", title: "チャット" },
     // 群像は「誰が誰に」を読ませるのが仕事なので、幅の要る中央列に置く。
     // 右列（340px）だと 3 体でチップと宛先が折り返して初見で追えなかった。
-    { id: "dock-group", title: "群像" },
+    { id: "dock-group", title: "群像", collapsed: true },
   ],
   right: [
-    { id: "dock-kanban", title: "カンバン" },
     { id: "dock-approvals", title: "承認キュー" },
+    { id: "dock-kanban", title: "カンバン" },
     // pi の setWidget（lib/shell.js）が開く板。初期は hidden、届いたら開く。
     { id: "dock-widget", title: "ウィジェット", hidden: true },
   ],
@@ -118,7 +119,8 @@ function agentsPanel(persona) {
           type: "button",
           "data-persona-mini": id,
           onclick: () => {
-            state.persona = id;
+            if (id === state.persona) return;
+            switchPersona(id);
             refresh();
           },
         },
@@ -759,11 +761,25 @@ function approvalsPanel(persona) {
   );
 }
 
+/** 承認キューを開いて見える位置へ。topbar のバッジからは nous:focus-approvals で届く。 */
+export function focusApprovalsPanel(root = document) {
+  const p = root.querySelector("#dock-approvals");
+  if (!p) return;
+  // mountDock は hidden 属性と inline display:none の二重がけで隠す。両方外す。
+  p.hidden = false;
+  p.style.display = "";
+  const body = p.querySelector(".dbody");
+  if (body) body.style.display = "";
+  const cb = p.querySelector("[data-collapse]");
+  if (cb) cb.textContent = "─";
+  p.scrollIntoView?.({ block: "nearest" });
+}
+
 export async function loadDev(root, ctx) {
   const persona = await ensurePersona();
   if (!persona) {
     root.replaceChildren(
-      el("p", { class: "muted" }, "先にエージェントタブで相手を選ぶ。"),
+      el("p", { class: "muted" }, "先に上のペルソナ切替かエージェント一覧で相手を選ぶ。"),
     );
     return;
   }
@@ -1691,6 +1707,15 @@ export async function loadDev(root, ctx) {
   };
   window.addEventListener("nous:absent", onAbsent);
   ctx?.onLeave?.(() => window.removeEventListener("nous:absent", onAbsent));
+
+  // topbar の承認バッジ（app.js）はここを叩く。app.js 側は event を投げるだけ。
+  const onFocusApprovals = () => {
+    window.__nousFocusApprovals = false;
+    focusApprovalsPanel(root);
+  };
+  window.addEventListener("nous:focus-approvals", onFocusApprovals);
+  ctx?.onLeave?.(() => window.removeEventListener("nous:focus-approvals", onFocusApprovals));
+  if (window.__nousFocusApprovals) onFocusApprovals();
 
   // 再入（タブ往復で前回の loadDev が fetch 待ちのまま残る）で購読が漏れるので、
   // leave フックに頼らずここでも前回分を閉じる。

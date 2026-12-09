@@ -1218,3 +1218,46 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
 /* 開発タブのファイルツリー（#252）。行はボタンなので、素の button 装飾を消す。 */
 .ftree button{background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left}
 .ftree-view{max-height:220px;overflow:auto;white-space:pre-wrap;font-size:12px;background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:10px;padding:8px;margin-top:8px}
+
+/* ---- WebUI改善 Wave 1: トップバーのペルソナ切替 / 承認バッジ / カードの主操作 ----
+   追加のみ。既存規則は触らない（.modal-back / .msgs はテストが見ているので特に）。 */
+.persona-switch{position:relative;display:inline-flex;flex:none}
+.persona-btn{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;background:var(--glass-subtle);
+  border:1px solid var(--glass-border);border-radius:999px;color:var(--text-primary);font:inherit;font-size:12.5px;
+  cursor:pointer;max-width:240px}
+.persona-btn:hover{background:var(--glass-hover)}
+.persona-btn .avatar-sm,.persona-menu .avatar-sm{width:26px;height:26px;border-radius:50%;object-fit:cover;
+  background:rgba(255,255,255,.06);flex:none}
+.persona-btn .pinfo{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}
+.pinfo .pname{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.pinfo .prole{font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.persona-btn .caret{color:var(--text-muted);font-size:10px;margin-left:2px}
+/* ドロップダウンは topbar(20) より上に出す（topbar の backdrop-filter が作る重なり文脈の外側）。 */
+.persona-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:220px;max-height:60vh;overflow:auto;
+  padding:6px;background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
+  box-shadow:0 12px 32px rgba(0,0,0,.45);backdrop-filter:blur(20px) saturate(180%)}
+.persona-menu .muted{margin:6px 8px;font-size:12px}
+.persona-item{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;background:none;border:0;
+  border-radius:var(--radius-sm);color:var(--text-primary);font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.persona-item:hover{background:var(--glass-hover)}
+.persona-item.active{background:rgba(0,122,255,.22)}
+.persona-item .pinfo{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+
+.topbar-badge{padding:3px 9px;border-radius:999px;border:1px solid rgba(255,159,10,.5);
+  background:rgba(255,159,10,.14);color:var(--accent-orange);font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
+.topbar-badge:hover{background:rgba(255,159,10,.24)}
+.topbar-badge[hidden]{display:none}
+
+/* カードの主操作（会話を開く）は1つだけ幅を取る。副操作は小さく下に敷く。 */
+.agent-cta{display:flex;margin-top:12px}
+.agent-cta .primary-cta{flex:1;justify-content:center;font-weight:600}
+.actions.sub{gap:4px;margin-top:8px}
+.actions.sub .btn{padding:3px 9px;font-size:12px}
+.card.active{border-color:rgba(0,122,255,.55);
+  box-shadow:0 0 0 1px rgba(0,122,255,.35),0 8px 24px rgba(0,122,255,.12)}
+
+/* 直近イベント（タイムラインへの導線）と住居のトークン（会話への導線）。 */
+.sysmsg.clickable{cursor:pointer}
+.sysmsg.clickable:hover{color:var(--text-primary);border-left-color:var(--accent-blue);background:rgba(0,122,255,.06)}
+.tok:hover .hplate{border-color:rgba(0,122,255,.55)}
+

@@ -7,10 +7,25 @@
 export const state = {
   persona: null,
   personas: [],
+  // /api/personas の roles / models（topbar のペルソナ切替が名前と役割を出すのに使う）
+  personaRoles: {},
+  personaModels: {},
   tab: "agents",
   project: null,
   dialogs: new Map(),
 };
+
+/** ペルソナ切替の単一入口。別人へ跨ぐときは会話セッションを main に戻す。 */
+export function switchPersona(id, { resetSession = true } = {}) {
+  if (!id) return false;
+  const changed = state.persona !== id;
+  state.persona = id;
+  if (changed && resetSession) state.session = "main";
+  const host = document.getElementById("app");
+  if (host) host.dataset.persona = id;
+  window.dispatchEvent(new CustomEvent("nous:persona", { detail: { id, changed } }));
+  return changed;
+}
 
 // ---- 通信。失敗は例外にせず {ok:false} を返し、画面側で出す ----
 // strict モード（general.api_key 設定時）では Authorization が要る。鍵は
@@ -122,7 +137,11 @@ export async function ensurePersona() {
   // persona が data-persona で埋まっていても一覧は取りに行く（左列の agent-mini が空になる）。
   if (!state.personas.length) {
     const list = await get("/api/personas");
-    if (list.ok) state.personas = list.data.personas || [];
+    if (list.ok) {
+      state.personas = list.data.personas || [];
+      state.personaRoles = list.data.roles || {};
+      state.personaModels = list.data.models || {};
+    }
   }
   if (state.persona) return state.persona;
   state.persona = state.personas[0] || null;

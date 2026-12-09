@@ -4,7 +4,8 @@
  * （logo / tab-bar / topstatus / 在席トグル）。データ層は lib/ の本物だけ。
  * 旧 `static/`（28,443行）は S8 まで並走させる。
  */
-import { el, render, state } from "./lib/core.js";
+import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
+import { faceFor } from "./lib/chatmsg.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
 
 const TABS = [
@@ -15,7 +16,7 @@ const TABS = [
   },
   {
     id: "dev",
-    label: "開発",
+    label: "会話",
     load: () => import("./tabs/dev.js").then((m) => m.loadDev),
   },
   {
@@ -59,9 +60,124 @@ const roots = new Map();
 const loaders = new Map();
 const leaveHooks = new Map();
 
+/* ---- ペルソナ切替（topbar） --------------------------------------------
+ * #app の外に置く。タブの再マウントで作り直されないので、開閉状態と選択が飛ばない。
+ * 一覧は起動時に ensurePersona() で1回だけ取る（以降は state を読むだけ）。 */
+const switchHost = el("div", { class: "persona-switch", id: "persona-switch" });
+let menuOpen = false;
+
+const faceSrc = (id) => "/static-next/assets/char-" + faceFor(id || "herta") + ".webp";
+
+function personaItem(id) {
+  const role = state.personaRoles[id] || "";
+  return el(
+    "button",
+    {
+      class: "persona-item" + (id === state.persona ? " active" : ""),
+      type: "button",
+      role: "menuitem",
+      onclick: () => pickPersona(id),
+    },
+    el("img", { class: "avatar-sm", src: faceSrc(id), alt: "" }),
+    el(
+      "span",
+      { class: "pinfo" },
+      el("span", { class: "pname" }, id),
+      role ? el("span", { class: "prole" }, role) : null,
+    ),
+  );
+}
+
+function personaMenu() {
+  const menu = el("div", { class: "persona-menu", role: "menu" });
+  if (!state.personas.length) menu.append(el("p", { class: "muted" }, "ペルソナがまだ居ない。"));
+  for (const id of state.personas) menu.append(personaItem(id));
+  return menu;
+}
+
+function paintPersonaSwitch() {
+  const id = state.persona;
+  const role = (id && state.personaRoles[id]) || "";
+  const btn = el(
+    "button",
+    {
+      class: "persona-btn",
+      type: "button",
+      "aria-haspopup": "menu",
+      "aria-expanded": String(menuOpen),
+      title: "相手を切り替える",
+      onclick: (e) => {
+        e.stopPropagation();
+        menuOpen = !menuOpen;
+        paintPersonaSwitch();
+      },
+    },
+    el("img", { class: "avatar-sm", src: faceSrc(id), alt: "" }),
+    el(
+      "span",
+      { class: "pinfo" },
+      el("span", { class: "pname" }, id || "相手を選ぶ"),
+      role ? el("span", { class: "prole" }, role) : null,
+    ),
+    el("span", { class: "caret" }, "▾"),
+  );
+  switchHost.replaceChildren(...[btn, menuOpen ? personaMenu() : null].filter(Boolean));
+}
+
+function closeMenu() {
+  if (!menuOpen) return;
+  menuOpen = false;
+  paintPersonaSwitch();
+}
+
+function pickPersona(id) {
+  if (!id) return;
+  if (id === state.persona) {
+    closeMenu();
+    return;
+  }
+  if (state.tab === "config" && !window.confirm(`${id} に切り替える。未保存の設定があれば先に保存してちょうだい。切り替える？`)) {
+    closeMenu();
+    return;
+  }
+  switchPersona(id);
+  closeMenu();
+  // hash は変えず、いま開いているタブを開き直して選択中の口を差し替える。
+  void show(state.tab);
+}
+
+/* ---- 承認バッジ。未処理の件数だけ出す。重くしないよう初回 + 30秒 + タブ遷移時。 */
+const approveBadge = el(
+  "button",
+  {
+    class: "topbar-badge",
+    type: "button",
+    hidden: true,
+    title: "承認待ちの差分を開く",
+    onclick: () => {
+      window.__nousFocusApprovals = true;
+      if (location.hash === "#dev") {
+        window.dispatchEvent(new Event("nous:focus-approvals"));
+      } else {
+        location.hash = "#dev";
+      }
+    },
+  },
+  "",
+);
+
+async function updateApprovals() {
+  const res = await get("/api/dev/approvals?project=__all__");
+  if (!res.ok) return; // 権限が無い環境では何も出さない
+  const n = (res.data && res.data.approvals ? res.data.approvals : []).length;
+  approveBadge.hidden = n === 0;
+  approveBadge.textContent = "承認待ち " + n;
+}
+
 function topbar() {
   const bar = el("header", { class: "topbar" });
   bar.append(el("div", { class: "logo" }, "Nous", el("small", {}, "v5")));
+  bar.append(switchHost);
 
   const tabBar = el("nav", { class: "tab-bar", role: "tablist" });
   for (const t of TABS) {
@@ -111,7 +227,7 @@ function topbar() {
     toggle,
   );
 
-  bar.append(el("div", { class: "topstatus" }, sse, status, wrap));
+  bar.append(el("div", { class: "topstatus" }, sse, status, approveBadge, wrap));
   return bar;
 }
 
@@ -120,7 +236,10 @@ function tabOf(hash) {
   return TABS.some((t) => t.id === id) ? id : TABS[0].id;
 }
 
+let showGen = 0;
+
 async function show(id) {
+  const gen = ++showGen;
   state.tab = id;
   // タブを離れる／描き直すタイミングで SSE などを必ず閉じる（重複接続の防止）。
   for (const [key, hook] of leaveHooks) {
@@ -143,7 +262,9 @@ async function show(id) {
       loaders.get(id) || (await TABS.find((t) => t.id === id).load());
     loaders.set(id, loader);
     await loader(root, ctx);
+    if (gen !== showGen || state.tab !== id) return; // 古い描画の後勝ちを捨てる
   } catch (err) {
+    if (gen !== showGen || state.tab !== id) return;
     render(
       root,
       el("p", { class: "err" }, `画面の組み立てに失敗した: ${err.message}`),
@@ -170,8 +291,27 @@ function mount(host) {
   if (!document.getElementById("toast-host")) {
     host.append(el("div", { class: "toast-host", id: "toast-host", "aria-live": "polite" }));
   }
-  window.addEventListener("hashchange", () => show(tabOf(location.hash)));
-  window.addEventListener("nous:refresh", () => show(state.tab));
+  // メニューの外側クリック / Esc で閉じる（切替ボタン側は stopPropagation で残す）。
+  document.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeMenu();
+  });
+  paintPersonaSwitch();
+  void ensurePersona().then(() => paintPersonaSwitch());
+  void updateApprovals();
+  const badgeTimer = setInterval(() => {
+    if (!approveBadge.isConnected) return clearInterval(badgeTimer);
+    void updateApprovals();
+  }, 30000);
+  window.addEventListener("hashchange", () => {
+    paintPersonaSwitch();
+    void updateApprovals();
+    show(tabOf(location.hash));
+  });
+  window.addEventListener("nous:refresh", () => {
+    paintPersonaSwitch();
+    show(state.tab);
+  });
   show(tabOf(location.hash));
 }
 

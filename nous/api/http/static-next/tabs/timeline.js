@@ -142,7 +142,43 @@ export async function loadTimeline(root) {
     render(root, head, sub, emptyCard("まだ誰も相談していない。"));
     return;
   }
+
+  // フィルタ（クライアント側）。相関単位で適用し、木の親子関係は壊さない。
+  const who = new Set();
+  const kinds = new Set();
+  for (const rows of threads) for (const r of rows) {
+    if (r.sender_id) who.add(r.sender_id);
+    if (r.recipient_id) who.add(r.recipient_id);
+    if (r.kind) kinds.add(r.kind);
+  }
+  const whoSel = el("select", { "aria-label": "相手" }, el("option", { value: "" }, "相手: 全員"));
+  for (const id of [...who].sort()) whoSel.append(el("option", { value: id }, id));
+  const kindSel = el("select", { "aria-label": "種別" }, el("option", { value: "" }, "種別: すべて"));
+  for (const k of [...kinds].sort()) kindSel.append(el("option", { value: k }, KIND_LABEL[k] || k));
+  const onlyPending = el("input", { type: "checkbox", id: "tl-pending-only" });
+  const onlyPendingLbl = el("label", { class: "tl-filter-check", for: "tl-pending-only" }, onlyPending, "未処理だけ");
+  const count = el("span", { class: "muted", style: "font-size:12px;margin-left:auto" }, "");
+  const bar = el("div", { class: "tl-filters" }, whoSel, kindSel, onlyPendingLbl, count);
+
   const list = el("div", { class: "tl-list" });
-  for (const rows of threads) list.append(threadCard(rows));
-  render(root, head, sub, list);
+  const draw = () => {
+    const w = whoSel.value;
+    const k = kindSel.value;
+    const pending = onlyPending.checked;
+    const shown = threads.filter((rows) => {
+      if (w && !rows.some((r) => r.sender_id === w || r.recipient_id === w)) return false;
+      if (k && !rows.some((r) => r.kind === k)) return false;
+      if (pending && !rows.some((r) => r.status === "pending")) return false;
+      return true;
+    });
+    list.replaceChildren();
+    if (!shown.length) list.append(emptyCard("この条件に合う相関はない。"));
+    for (const rows of shown) list.append(threadCard(rows));
+    count.textContent = `${shown.length} / ${threads.length}`;
+  };
+  whoSel.onchange = draw;
+  kindSel.onchange = draw;
+  onlyPending.onchange = draw;
+  draw();
+  render(root, head, sub, bar, list);
 }

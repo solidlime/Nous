@@ -111,11 +111,10 @@ function loadDock() {
     const p = panels.get(id);
     if (!p) continue;
     if (st.flex) p.style.flex = st.flex;
-    if (st.hidden) {
-      p.querySelector(".dbody").style.display = "none";
-      const cb = p.querySelector("[data-collapse]");
-      if (cb) cb.textContent = st.glyph || "＋";
-    }
+    // 保存された開閉を既定より優先する（開いていたなら開き直す）。
+    p.querySelector(".dbody").style.display = st.hidden ? "none" : "";
+    const cb = p.querySelector("[data-collapse]");
+    if (cb) cb.textContent = st.hidden ? st.glyph || "＋" : "─";
   }
 }
 
@@ -186,6 +185,10 @@ export function mountDock(root, bodies = {}, custom = null) {
       if (p.hidden) {
         n.hidden = true;
         n.style.display = "none";
+      } else if (p.collapsed) {
+        // spec 既定の折りたたみ。保存（loadDock）があればそちらが優先される。
+        n.querySelector(".dbody").style.display = "none";
+        n.querySelector("[data-collapse]").textContent = "＋";
       }
       cols[where].append(n);
     }
