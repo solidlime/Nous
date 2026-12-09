@@ -105,3 +105,6 @@ tmp/
 .vitest/
 .venv-ci/
 .ci_log.txt
+# テストの MagicMock 起点のパス書き込みが残す屑
+MagicMock/
+mock.*.data_root/

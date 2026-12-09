@@ -34,7 +34,7 @@ def _clear_global_state():
 
 
 @pytest.fixture
-def mock_app_context():
+def mock_app_context(tmp_path):
     """Comprehensive mock app context with all common services."""
     ctx = MagicMock()
     ctx.memory_service = MagicMock()
@@ -48,6 +48,8 @@ def mock_app_context():
     ctx.event_bus = AsyncMock()
     ctx.vector_store = None
     ctx.settings = MagicMock()
+    # MagicMock のままだと Path("MagicMock")/... がリポジトリ直下に書かれる。
+    ctx.settings.data_root = str(tmp_path)
     ctx.settings.contradiction_threshold = 0.85
     return ctx
 
