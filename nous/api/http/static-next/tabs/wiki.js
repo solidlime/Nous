@@ -4,6 +4,21 @@
 import { el, emptyCard, ensurePersona, get, render } from "../lib/core.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
+// サーバー側 nous/application/wiki/categories.py の CATEGORY_LABELS と同じ語・同じ順。
+const CATEGORY_ORDER = ["journal", "project", "persona", "other"];
+const CATEGORY_LABELS = {
+  journal: "日記",
+  project: "プロジェクト",
+  persona: "人柄",
+  other: "その他",
+};
+
+/** category を持たない page（旧データ/テストの stub）は "other" 扱い。未知値も "other" に畳む。 */
+function categoryOf(p) {
+  const c = p.category || "other";
+  return CATEGORY_ORDER.includes(c) ? c : "other";
+}
+
 async function page(persona, slug) {
   return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
 }
@@ -24,6 +39,7 @@ export async function loadWiki(root) {
   const body = el("div", { class: "wiki-body" });
   const title = el("h3", {}, "ページを選ぶ");
   // 検索。モックの #wiki-search と同じく一覧だけ畳む。本文は触らないので選択は壊れない。
+  // カテゴリ見出しに一致したらそのグループ全体を出す。
   const search = el("input", {
     class: "wiki-search",
     type: "text",
@@ -32,9 +48,16 @@ export async function loadWiki(root) {
   });
   search.addEventListener("input", () => {
     const q = search.value.trim().toLowerCase();
-    for (const b of list.querySelectorAll(".wiki-item")) {
-      const t = String(b.dataset.title || b.dataset.slug || "").toLowerCase();
-      b.style.display = !q || t.includes(q) ? "" : "none";
+    for (const g of list.querySelectorAll(".wiki-group")) {
+      const labelHit = !q || String(g.dataset.label || "").toLowerCase().includes(q);
+      let any = false;
+      for (const b of g.querySelectorAll(".wiki-item")) {
+        const t = String(b.dataset.title || b.dataset.slug || "").toLowerCase();
+        const show = !q || labelHit || t.includes(q);
+        b.style.display = show ? "" : "none";
+        any = any || show;
+      }
+      g.style.display = any ? "" : "none";
     }
   });
 
@@ -51,14 +74,27 @@ export async function loadWiki(root) {
     for (const b of list.querySelectorAll(".wiki-item")) b.classList.toggle("sel", b.dataset.slug === slug);
   };
 
-  for (const p of pages) {
-    list.append(
-      el(
-        "button",
-        { class: "wiki-item", type: "button", "data-slug": p.slug, "data-title": p.title || p.slug, onclick: () => open(p.slug) },
-        p.title || p.slug,
-      ),
+  // サーバーの並び（更新降順）を壊さないよう、カテゴリ内は受け取った順を維持する。
+  const buckets = new Map(CATEGORY_ORDER.map((c) => [c, []]));
+  for (const p of pages) buckets.get(categoryOf(p)).push(p);
+  for (const c of CATEGORY_ORDER) {
+    const group = buckets.get(c);
+    if (!group.length) continue;
+    const box = el(
+      "div",
+      { class: "wiki-group", "data-category": c, "data-label": CATEGORY_LABELS[c] },
+      el("h4", { class: "wiki-group-title" }, CATEGORY_LABELS[c]),
     );
+    for (const p of group) {
+      box.append(
+        el(
+          "button",
+          { class: "wiki-item", type: "button", "data-slug": p.slug, "data-title": p.title || p.slug, onclick: () => open(p.slug) },
+          p.title || p.slug,
+        ),
+      );
+    }
+    list.append(box);
   }
 
   // モックと同じ 3 段: 検索カード → 2 カラム（左に一覧、右に本文）。

@@ -43,6 +43,36 @@ function stubOnePage(content) {
   });
 }
 
+/** カテゴリ付きの一覧を返す stub。順序はわざと journal 先頭にしていない。 */
+function stubGrouped() {
+  return vi.fn(async (url) => {
+    const u = String(url);
+    if (u.includes("/api/personas")) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ personas: ["herta"] }) };
+    }
+    if (u.includes("/api/wiki/herta/")) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ content: "本文" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          pages: [
+            { slug: "p1", title: "計画A", category: "project" },
+            { slug: "j1", title: "日記1", category: "journal" },
+            { slug: "j2", title: "日記2", category: "journal" },
+            { slug: "m1", title: "雑多" },
+          ],
+        }),
+    };
+  });
+}
+
+function groupTitles(root) {
+  return [...root.querySelectorAll(".wiki-group")].map((g) => g.querySelector(".wiki-group-title").textContent);
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -97,5 +127,38 @@ describe("loadWiki の表示", () => {
     expect(left.querySelector("#wiki-list .wiki-item")).not.toBeNull();
     expect(right.querySelector("h3")).not.toBeNull();
     expect(right.querySelector(".wiki-body")).not.toBeNull();
+  });
+});
+
+describe("loadWiki のカテゴリグルーピング", () => {
+  it("見出し順は 日記 / プロジェクト / その他。空の人柄は出さない", async () => {
+    vi.stubGlobal("fetch", stubGrouped());
+    const root = document.createElement("div");
+    await loadWiki(root);
+    expect(groupTitles(root)).toEqual(["日記", "プロジェクト", "その他"]);
+  });
+
+  it("カテゴリ内はサーバーの並びを維持し、category なしはその他に入る", async () => {
+    vi.stubGlobal("fetch", stubGrouped());
+    const root = document.createElement("div");
+    await loadWiki(root);
+    const journal = root.querySelector('.wiki-group[data-category="journal"]');
+    expect([...journal.querySelectorAll(".wiki-item")].map((b) => b.dataset.slug)).toEqual(["j1", "j2"]);
+    const other = root.querySelector('.wiki-group[data-category="other"]');
+    expect([...other.querySelectorAll(".wiki-item")].map((b) => b.dataset.slug)).toEqual(["m1"]);
+  });
+
+  it("見出しに一致したらそのグループ全体を出す", async () => {
+    vi.stubGlobal("fetch", stubGrouped());
+    const root = document.createElement("div");
+    await loadWiki(root);
+    expect(typeSearch(root, "日記").map((b) => b.dataset.slug)).toEqual(["j1", "j2"]);
+  });
+
+  it("category なしの旧データはその他1グループにまとまる", async () => {
+    vi.stubGlobal("fetch", stubFetch());
+    const root = document.createElement("div");
+    await loadWiki(root);
+    expect(groupTitles(root)).toEqual(["その他"]);
   });
 });
