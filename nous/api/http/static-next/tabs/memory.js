@@ -8,10 +8,12 @@
  *   文脈  — /api/project/{persona}/{slug}/context  プロジェクト単位の集約
  *
  * 関係グラフは旧画面（vis-network を unpkg の CDN から読んでいた）の置き換え。
+ * 今の CSP は `script-src 'self'` なので、CDN から読む形には戻せない。
  * 依存を持たない自前の力学モデルで描く（lib/graph.js）。理由は #223:
  * CDN 依存はオフラインで絵が出ない、フィルタとドラッグは使っていなかった。
  */
 import { apiToken, del, el, empty, emptyCard, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
+import { attachTablist } from "../lib/tablist.js";
 import { FLASH_MS, edgeIndex, fitToCanvas, flashKeys, hitTest, nodeColor, nodeRadius, seedPositions, stepLayout } from "../lib/graph.js";
 
 const PER_PAGE = 20;
@@ -566,8 +568,14 @@ export async function loadMemory(root, ctx) {
 
   const body = el("div", {});
   const nav = el("div", { class: "setnav", role: "tablist" });
+  attachTablist(nav);
   const show = async (id) => {
-    for (const b of nav.querySelectorAll("button")) b.classList.toggle("active", b.dataset.view === id);
+    // role="tab" は aria-selected と active を揃える（読み上げが選択済みを出せない）。
+    for (const b of nav.querySelectorAll("button")) {
+      const on = b.dataset.view === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    }
     body.replaceChildren(el("div", { class: "sk" }));
     const view = VIEWS.find((v) => v.id === id);
     await view.load(body, persona, ctx);

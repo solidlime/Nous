@@ -41,6 +41,12 @@ def test_static_next_serves_files():
     assert "text/javascript" in res.headers["content-type"]
 
 
+def test_static_next_sends_no_cache():
+    # サブモジュールは ?v= で版付けできない。更新がキャッシュで隠れないようにする。
+    res = _client().get("/static-next/app.js")
+    assert res.headers["cache-control"] == "no-cache"
+
+
 def test_static_next_rejects_traversal():
     res = _client().get("/static-next/../../main.py")
     assert res.status_code == 404

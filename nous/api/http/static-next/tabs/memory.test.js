@@ -145,6 +145,20 @@ describe("loadMemory の器", () => {
     expect(root.querySelector("article.card h3").textContent).toBe("模擬宇宙の設計");
   });
 
+  // role="tab" なのに aria-selected が無いと、読み上げが「選択済み」を出せない。
+  it("サブタブは aria-selected を active と同期する", async () => {
+    const root = await mount();
+    const btns = [...root.querySelectorAll('.setnav button[role="tab"]')];
+    const selected = () => btns.filter((b) => b.getAttribute("aria-selected") === "true");
+    expect(selected()).toHaveLength(1);
+    expect(selected()[0]).toBe(btns[0]);
+
+    btns[1].click();
+    await tick();
+    expect(btns[1].getAttribute("aria-selected")).toBe("true");
+    expect(btns[0].getAttribute("aria-selected")).toBe("false");
+  });
+
   it("追加の入力は .frow の .ctl に入れる", async () => {
     const root = await mount();
     expect(root.querySelector(".frow .ctl textarea")).not.toBeNull();

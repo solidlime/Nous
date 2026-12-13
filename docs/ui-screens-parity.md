@@ -122,7 +122,7 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 | `uiEvent`（notify/setStatus/setWidget） | **動く**（ブラウザ確認済） | モック `:1886-1914` 相当を `nous/api/http/static-next/lib/shell.js:76` に、SSE の `ui_event` を `tabs/dev.js` のハンドラで受ける（バックエンドは `nous/application/chat/events.py` の `UIEventSSE`） |
 | Wiki 検索 | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/wiki.js:25` の `.wiki-search`。一覧だけ畳み本文は壊さない（モック `:944-957` と同じ規則） |
 | エージェントの4モーダル | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/agents.js:86` `openModal(kind)`（mem/state/diary/settings）。読み取りのみ。settings の編集 UI は作らない（正本は `agent.yaml`） |
-| ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | カンバンは**動く**、他は設計だけ | モックの `dock-kanban` は `kanbanPanel()` が nous の Kanban REST を叩いて動く。`dock-term` / `dock-ftree` は API 側が無い（`tabs/dev.js` の「S6 で繋ぐ」）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
+| ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | カンバンは**動く**、他は設計だけ | モックの `dock-kanban` は `kanbanPanel()` が nous の Kanban REST を叩いて動く。`dock-term` / `dock-ftree` は API 側が無い（`tabs/dev/files.js` の `filesPanel()`）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
 
 **モックに寄せないと決めたもの**: `#proj-sel`（承認スコープ）は project 概念がサーバー側に無い。
 `dock-widget` は `setWidget` の受け皿だけ置き、常設はしない（モックも受信時に出すだけ）。
@@ -171,6 +171,14 @@ kanban の正本は nous 側に決着済み（5、#251）。
 | 狭い器 | 2カラム前提 | `.dbody` / `.approval` 内は1カラム | ドック右列 340px に `.frow`（180px+1fr）を置くと値が1文字幅に潰れる |
 | 住居 | 談話ログと予算 `dl` | 出さない | ログの口がサーバーに無い。でっち上げない |
 | メディア | 表情モーダル | 出さない | 表情アセットが存在しない（項目4） |
+
+### 空状態の基準
+
+正本は `nous/api/http/static-next/lib/core.js:175-177` の JSDoc。
+
+- 画面の地（見出し・サブの下）に置く空状態は `emptyCard()`。枠の無い裸の文字は出さない（#255）。
+- リストの中の空状態は `empty()` のまま（`.card` の中に `.card` を作らない）。
+- この2つ以外の独自の器は増やさない。増やすなら基準を先にここへ書く。
 
 **検証**: `npx vitest run nous/api/http/static-next` = 22 files / 543 tests pass。
 実ブラウザ（`/next` + `scripts/ui_stub_server.py` のフィクスチャ）で9タブを撮って、空状態・

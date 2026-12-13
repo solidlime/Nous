@@ -7,6 +7,7 @@
  */
 import { displayName } from "./chatmsg.js";
 import { el, get, put } from "./core.js";
+import { trapFocus } from "./focus-trap.js";
 
 const MODAL_CSS = { fontSize: "11.5px", marginBottom: "10px" };
 
@@ -104,11 +105,11 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   modal.addEventListener("click", (e) => {
     if (e.target === modal) close();
   });
-  const onKey = (e) => e.key === "Escape" && close();
-  document.addEventListener("keydown", onKey);
-
+  // Escape・Tab の閉じ込め・開き元への復帰は trapFocus が持つ（二重登録しない）。
+  // close が先に呼ばれても TDZ で落ちないよう、trap は宣言だけ先に置く。
+  let trap = null;
   function close() {
-    document.removeEventListener("keydown", onKey);
+    trap?.release();
     modal.remove();
   }
 
@@ -138,7 +139,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   }
 
   document.body.append(modal);
-  box.querySelector('[name="model"]')?.focus();
+  trap = trapFocus(box, { onEscape: close, initial: box.querySelector('[name="model"]') });
   return true;
 }
 

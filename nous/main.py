@@ -166,7 +166,8 @@ class MemoryFastMCP(MCPServer):
 def _mount_static_files(mcp: MemoryFastMCP) -> None:
     """Mount /static/ と /static-next/ を配信する（改訂21）。
 
-    /static-next/ は作り直し中の新画面。旧 /static/ は S8 まで並走させる。
+    /static-next/ が本番の画面（S8 で `/` に切替済み）。旧 /static/ の実体は削除済みで、
+    このマウントは URL を 404 のまま残すためだけに置いてある（撤去は別カード）。
     """
     import mimetypes
 
@@ -191,7 +192,12 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
                 return Response("Not Found", status_code=404)
 
             mime_type, _ = mimetypes.guess_type(str(full_path))
-            return FileResponse(str(full_path), media_type=mime_type or "application/octet-stream")
+            # サブモジュールは ?v= で版付けできない。更新がキャッシュで隠れないよう毎回確かめさせる。
+            return FileResponse(
+                str(full_path),
+                media_type=mime_type or "application/octet-stream",
+                headers={"Cache-Control": "no-cache"},
+            )
 
         return serve_static
 

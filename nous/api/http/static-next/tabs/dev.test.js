@@ -51,6 +51,29 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
+describe("sessionsPanel のエラー通知", () => {
+  it("注入された sysmsg に保存失敗を渡す（モジュールスコープの sysmsg は無い）", async () => {
+    const { sessionsPanel } = await import("./dev/sessions.js");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.endsWith("/sessions")) return json({ sessions: [{ session_id: "s1", title: "会話", count: 1 }] });
+        return { ok: false, status: 500, statusText: "Server Error", text: async () => JSON.stringify({ detail: "boom" }) };
+      }),
+    );
+    const seen = [];
+    const box = sessionsPanel("herta", (t) => seen.push(t));
+    document.body.append(box);
+    await vi.waitFor(() => {
+      if (!box.querySelector("[data-session]")) throw new Error("まだ描いていない");
+    });
+    box.querySelector('button[title="JSON で保存する"]').click();
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toContain("保存に失敗: boom");
+  });
+});
+
 describe("mountDock 実マウント後の setWidget", () => {
   it("隠しウィジェットを開き、題と本文を書く", async () => {
     const root = document.createElement("div");

@@ -1,0 +1,200 @@
+/* lib/dock.js の操作（器・折りたたみ・リサイズ・保存/復元）。
+ * jsdom は幅高さを 0 で返すので、測る要素だけ getBoundingClientRect を差し替える。
+ */
+import { mountDock } from "./dock.js";
+
+const DOCK_KEY = "nous.dock";
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+// パネルの id は固定。document に残すと前のドックと id が重なり、jsdom は
+// "#id .class" の子孫セレクタを引けなくなる。毎回捨てる。
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const rect = (w, h) => () => ({ width: w, height: h, top: 0, left: 0, right: w, bottom: h });
+
+function mount(bodies = {}, custom = null) {
+  const root = document.createElement("div");
+  mountDock(root, bodies, custom);
+  document.body.append(root);
+  return { root, dock: root.querySelector(".dock") };
+}
+
+const drag = (target, from, to) => {
+  target.dispatchEvent(new MouseEvent("mousedown", { clientX: from.x, clientY: from.y, bubbles: true, cancelable: true }));
+  document.dispatchEvent(new MouseEvent("mousemove", { clientX: to.x, clientY: to.y, bubbles: true }));
+  document.dispatchEvent(new MouseEvent("mouseup", { clientX: to.x, clientY: to.y, bubbles: true }));
+};
+
+describe("mountDock の器", () => {
+  it("3列を col-resizer で挟んで組む", () => {
+    const { root, dock } = mount();
+    expect(dock.id).toBe("dev-dock");
+    expect(dock.querySelectorAll(".dcol")).toHaveLength(3);
+    expect(dock.querySelectorAll(".col-resizer")).toHaveLength(2);
+    expect([...dock.children].map((n) => n.className)).toEqual([
+      "dcol",
+      "col-resizer",
+      "dcol",
+      "col-resizer",
+      "dcol",
+    ]);
+    expect(root.querySelector(".dock")).toBe(dock);
+  });
+
+  it("既定は左3・中1・右1のパネルで、中身は差し込んだもの", () => {
+    const body = document.createElement("p");
+    body.textContent = "中身";
+    const { dock } = mount({ "dock-agents": body });
+    const col = (i) => [...dock.querySelectorAll(".dcol")][i];
+    expect([...col(0).querySelectorAll(".dpanel")].map((p) => p.id)).toEqual([
+      "dock-agents",
+      "dock-sessions",
+      "dock-ftree",
+    ]);
+    expect(col(1).querySelector("#dock-chat")).not.toBeNull();
+    expect(col(2).querySelector("#dock-kanban")).not.toBeNull();
+    expect(col(0).querySelector("#dock-agents .dbody").firstChild).toBe(body);
+    // 中身未指定は黙って空にせず「…」を出す。
+    expect(col(2).querySelector(".dbody").textContent).toBe("…");
+  });
+
+  it("custom を渡すとその構成になる（hidden / collapsed も反映）", () => {
+    const { dock } = mount({}, {
+      left: [{ id: "a", title: "A" }, { id: "b", title: "B", collapsed: true }],
+      right: [{ id: "c", title: "C", hidden: true }],
+    });
+    const a = dock.querySelector("#a");
+    const b = dock.querySelector("#b");
+    const c = dock.querySelector("#c");
+    expect(a.querySelector(".dhead .t").textContent).toBe("A");
+    expect(b.querySelector(".dbody").style.display).toBe("none");
+    expect(b.querySelector("[data-collapse]").textContent).toBe("＋");
+    expect(c.hidden).toBe(true);
+    expect(c.style.display).toBe("none");
+    expect(dock.querySelector(".dcol[data-col='center']").children).toHaveLength(0);
+  });
+
+  it("2回目の mount は前回のパネル参照を引き継がない", () => {
+    mount({}, { left: [{ id: "old", title: "旧" }] });
+    const { dock } = mount({}, { left: [{ id: "new", title: "新" }] });
+    // 折りたたみは saveDock を呼ぶ。前回のパネルが残っていれば保存にも残る。
+    dock.querySelector("#new [data-collapse]").click();
+    expect(Object.keys(JSON.parse(localStorage.getItem(DOCK_KEY)).panels)).toEqual(["new"]);
+  });
+});
+
+describe("折りたたみ", () => {
+  it("本文だけ隠し、記号を差し替え、保存する", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    const btn = p.querySelector("[data-collapse]");
+    const bodyEl = p.querySelector(".dbody");
+
+    btn.click();
+    expect(bodyEl.style.display).toBe("none");
+    expect(btn.textContent).toBe("＋");
+    expect(JSON.parse(localStorage.getItem(DOCK_KEY)).panels["dock-agents"].hidden).toBe(true);
+
+    btn.click();
+    expect(bodyEl.style.display).toBe("");
+    expect(btn.textContent).toBe("─");
+    expect(JSON.parse(localStorage.getItem(DOCK_KEY)).panels["dock-agents"].hidden).toBe(false);
+  });
+
+  it("保存された折りたたみは既定より優先して復元する", () => {
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({ cols: [], panels: { "dock-sessions": { hidden: true, glyph: "＋" } } }),
+    );
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-sessions");
+    expect(p.querySelector(".dbody").style.display).toBe("none");
+    expect(p.querySelector("[data-collapse]").textContent).toBe("＋");
+    // 触っていないパネルは開いたまま。
+    expect(dock.querySelector("#dock-agents .dbody").style.display).toBe("");
+  });
+});
+
+describe("保存と復元", () => {
+  it("折りたたみの記号も一緒に戻す", () => {
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({ cols: [], panels: { "dock-ftree": { hidden: true, glyph: "×" } } }),
+    );
+    const { dock } = mount();
+    expect(dock.querySelector("#dock-ftree [data-collapse]").textContent).toBe("×");
+  });
+
+  it("列とパネルの flex を戻す", () => {
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({
+        cols: [{ col: "left", flex: "0 0 260px", panels: [] }],
+        panels: { "dock-chat": { flex: "0 0 500px" } },
+      }),
+    );
+    const { dock } = mount();
+    expect(dock.querySelector(".dcol[data-col='left']").style.flex).toBe("0 0 260px");
+    expect(dock.querySelector("#dock-chat").style.flex).toBe("0 0 500px");
+  });
+
+  it("パネルの並び順を戻す", () => {
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({ cols: [{ col: "left", panels: ["dock-ftree", "dock-agents"] }], panels: {} }),
+    );
+    const { dock } = mount();
+    // append で並べ直すので、保存に無いパネルは先頭に残る。
+    expect([...dock.querySelectorAll(".dcol[data-col='left'] .dpanel")].map((p) => p.id)).toEqual([
+      "dock-sessions",
+      "dock-ftree",
+      "dock-agents",
+    ]);
+  });
+
+  it("壊れた保存値は無視して既定で組む", () => {
+    localStorage.setItem(DOCK_KEY, "{oops");
+    const { dock } = mount();
+    expect(dock.querySelectorAll(".dpanel")).toHaveLength(5);
+  });
+});
+
+describe("リサイズ", () => {
+  it("行リサイザは高さの差を flex に足す（最小80px）", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    p.getBoundingClientRect = rect(200, 200);
+    const r = p.querySelector(".row-resizer");
+
+    drag(r, { x: 0, y: 100 }, { x: 0, y: 160 });
+    expect(p.style.flex).toBe("0 0 260px");
+
+    drag(r, { x: 0, y: 100 }, { x: 0, y: -1000 });
+    expect(p.style.flex).toBe("0 0 80px");
+    expect(JSON.parse(localStorage.getItem(DOCK_KEY)).panels["dock-agents"].flex).toBe("0 0 80px");
+  });
+
+  it("列リサイザは左右の合計を保ったまま動かし、片側180pxで止める", () => {
+    const { dock } = mount();
+    // 1本目のリサイザは左列と中央列の間。
+    const [left, mid] = [...dock.querySelectorAll(".dcol")];
+    left.getBoundingClientRect = rect(300, 0);
+    mid.getBoundingClientRect = rect(300, 0);
+    const r = dock.querySelector(".col-resizer");
+
+    drag(r, { x: 0, y: 0 }, { x: 1000, y: 0 });
+    expect(left.style.flex).toBe("0 0 420px");
+    expect(mid.style.flex).toBe("0 0 180px");
+
+    left.getBoundingClientRect = rect(420, 0);
+    mid.getBoundingClientRect = rect(180, 0);
+    drag(r, { x: 0, y: 0 }, { x: -1000, y: 0 });
+    expect(left.style.flex).toBe("0 0 180px");
+    expect(mid.style.flex).toBe("0 0 420px");
+  });
+});

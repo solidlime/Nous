@@ -1,8 +1,9 @@
 /* Markdown → DOM。**innerHTML を一切使わない。**
  *
  * なぜ自前か:
- * - CSP が `script-src 'self'` なので CDN の marked/highlight.js は読めない。
- * - static-next はビルド無しで配信する（main.py の StaticFiles 直マウント）ので、
+ * - CSP は `script-src 'self'`（CDN ホストは middleware から外した）なので、CDN の
+ *   marked/highlight.js は読めない。
+ * - static-next はビルド無しで配信する（main.py の FileResponse 直配信）ので、
  *   node_modules から束ねる段が無い。
  * - よって「ノードを組む」以外の選択肢が無い。**有利でもある**: 文字列連結をしないので
  *   `<img onerror>` のような混入は構造的に起こらない。危険なのは属性だけ。

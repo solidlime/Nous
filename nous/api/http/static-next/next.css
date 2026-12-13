@@ -1,5 +1,5 @@
 :root {
-  --bg: #0b0d12;
+  --bg-page: #0b0d12;
   --fg: #e7eaf2;
   --muted: #8b93a7;
   --line: #232838;
@@ -33,16 +33,7 @@
   --radius-sm: 8px;
 }
 
-* { box-sizing: border-box; }
-
 html, body { height: 100%; }
-
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 14px/1.6 system-ui, "Yu Gothic UI", "Hiragino Kaku Gothic ProN", sans-serif;
-}
 
 [hidden] { display: none !important; }
 
@@ -54,7 +45,7 @@ nav[role="tablist"] {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: var(--bg);
+  background: var(--bg-page);
 }
 
 nav [role="tab"] {
@@ -332,7 +323,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   position: absolute; right: -3px; bottom: -3px;
   min-width: 12px; height: 12px; padding: 0 2px;
   display: grid; place-items: center;
-  border-radius: 6px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg-page); border: 1px solid var(--line);
   font-size: 8px; line-height: 1; font-weight: 700; color: var(--fg);
 }
 .grp-mono-me {
@@ -589,7 +580,6 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .absent-toggle[aria-checked="true"]{background:var(--accent-green); border-color:var(--accent-green);}
 .absent-toggle[aria-checked="false"]{background:rgba(235, 235, 245, 0.16); border-color:rgba(235, 235, 245, 0.22);}
 .absent-toggle[aria-checked="true"]::after{transform:translateX(17px);}
-.absent-toggle:focus-visible{outline:2px solid var(--accent-blue); outline-offset:2px;}
 .possess-banner{display:flex; gap:8px; align-items:center; margin-bottom:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; background:rgba(255, 69, 58, 0.14); border:1px solid rgba(255, 69, 58, 0.4);}
 .possess-banner[hidden]{display:none;}
 .possess-banner[data-state="active"]{background:rgba(120, 200, 255, 0.14); border-color:rgba(120, 200, 255, 0.45);}
@@ -810,16 +800,6 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
  * この節を書き換えるときは先にモックを直すこと。
  * 例外: assets/residence.jpg → アプリの .webp 資産に差し替え。
  * ============================================================ */
-:root{
-  --bg-primary:#1c1c1e; --bg-secondary:#2c2c2e; --bg-tertiary:#3a3a3c;
-  --glass-bg:rgba(28,28,30,.72); --glass-border:rgba(255,255,255,.09);
-  --glass-hover:rgba(56,56,58,.6); --glass-subtle:rgba(44,44,46,.5);
-  --text-primary:#fff; --text-secondary:rgba(235,235,245,.72); --text-muted:rgba(235,235,245,.55);
-  --accent-blue:#007aff; --accent-green:#30d158; --accent-yellow:#ffd60a;
-  --accent-orange:#ff9f0a; --accent-red:#ff453a; --accent-teal:#64d2ff;
-  --accent-purple:#bf5af2; --accent-pink:#ff375f;
-  --radius-md:14px; --radius-sm:8px;
-}
 *{box-sizing:border-box;margin:0;padding:0}
 html{color-scheme:dark}
 html,body{max-width:100%;overflow-x:hidden}

@@ -2,11 +2,12 @@
  *
  * 改訂22: 器は `prototype/webui-mock/index.html` の topbar 構成に寄せた
  * （logo / tab-bar / topstatus / 在席トグル）。データ層は lib/ の本物だけ。
- * 旧 `static/`（28,443行）は S8 まで並走させる。
+ * 旧 `static/`（28,443行）は S8 で削除済み。画面の入口はここ（`/` が本番）。
  */
 import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
 import { faceFor } from "./lib/chatmsg.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
+import { attachTablist } from "./lib/tablist.js";
 
 const TABS = [
   {
@@ -196,6 +197,7 @@ function topbar() {
       ),
     );
   }
+  attachTablist(tabBar);
   bar.append(tabBar);
 
   const sse = el(

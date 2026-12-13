@@ -5,6 +5,7 @@
  */
 import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
 import { displayName, faceFor } from "../lib/chatmsg.js";
+import { trapFocus } from "../lib/focus-trap.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
 
 const EMOTION_LABEL = {
@@ -157,13 +158,15 @@ const MODAL_TITLES = { mem: "記憶", state: "状態", diary: "日記", settings
 const overviewById = new Map();
 const metaById = new Map();
 
-export function closeModal() {
-  document.removeEventListener("keydown", onModalEsc);
-  for (const n of document.querySelectorAll(".modal-back")) n.remove();
-}
+// 開いているモーダルのフォーカストラップ（Escape もここが受ける）。
+let modalTrap = null;
 
-function onModalEsc(e) {
-  if (e.key === "Escape") closeModal();
+export function closeModal() {
+  if (modalTrap) {
+    modalTrap.release();
+    modalTrap = null;
+  }
+  for (const n of document.querySelectorAll(".modal-back")) n.remove();
 }
 
 // モックと同じく backdrop 押下と Esc で閉じる。開き直したら器は1つだけ残す。
@@ -183,8 +186,8 @@ export async function openModal(kind, agentKey) {
   back.addEventListener("click", (e) => {
     if (e.target === back) closeModal();
   });
-  document.addEventListener("keydown", onModalEsc);
   document.body.append(back);
+  modalTrap = trapFocus(box, { onEscape: closeModal });
   const body = box.querySelector(".modal-body");
   if (kind === "mem") body.append(memBody(ov));
   else if (kind === "state") body.append(stateBody(ov));

@@ -12,6 +12,7 @@
  */
 import { openAgentSettings } from "../lib/agent-settings.js";
 import { el, get, post, put, render, state } from "../lib/core.js";
+import { attachTablist } from "../lib/tablist.js";
 import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
 
 const SECTIONS = [
@@ -484,13 +485,19 @@ export async function loadConfig(root) {
   // モックは .setbody > .setpane。切り替えで消えるのは pane の中だけ。
   const body = el("div", { class: "setpane active" });
   const nav = el("div", { class: "setnav", role: "tablist" });
+  attachTablist(nav);
 
   // サブタブ切替の連番。古い show の非同期の続きが新しい pane に書かないようにする。
   let showSeq = 0;
 
   const show = async (id) => {
     const myShow = ++showSeq;
-    for (const b of nav.querySelectorAll("button")) b.classList.toggle("active", b.dataset.set === id);
+    // role="tab" は aria-selected と active を揃える（読み上げが選択済みを出せない）。
+    for (const b of nav.querySelectorAll("button")) {
+      const on = b.dataset.set === id;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", String(on));
+    }
     // 描画先は毎回作り直す。古い show は切り離済みの自分の pane にしか書けない。
     const pane = el("div", { class: "setpane active" });
     body.replaceChildren(pane);

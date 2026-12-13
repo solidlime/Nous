@@ -36,4 +36,9 @@ describe("next.css の器", () => {
     const missing = [...usedVars(css)].filter((n) => !tokens.has(n));
     expect(missing).toEqual([]);
   });
+
+  it(":root の器は1ブロックだけ", () => {
+    const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect([...css.matchAll(/:root\s*\{/g)]).toHaveLength(1);
+  });
 });

@@ -47,7 +47,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | 項目 | 判定 | 実体 |
 |---|---|---|
 | 一覧（新しい順・件数・自動命名） | 実装済み | `GET /api/chat/{p}/sessions` → `SessionManager.list_sessions()` |
-| 検索 | 実装済み（クライアント側） | `dev.js` `sessionsPanel()` の `.sess-find` でタイトルを絞る。**中身の全文検索はサーバーに口が無い**ので対象外（下の「未了」参照） |
+| 検索 | 実装済み（クライアント側） | `tabs/dev/sessions.js` の `sessionsPanel()` の `.sess-find` でタイトルを絞る。**中身の全文検索はサーバーに口が無い**ので対象外（下の「未了」参照） |
 | 改名 | 実装済み | `PUT /api/chat/{p}/sessions/{id}/title` |
 | export | 実装済み（クライアント側） | 一覧の「保存」→ JSON を Blob で落とす（サーバーに口を増やさない） |
 | 削除 | 実装済み | `DELETE /api/chat/{p}/sessions/{id}` |
@@ -98,7 +98,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 |---|---|
 | ファイル閲覧 / Git diff プレビュー | 未了（開発タブ側で S6-4 の承認 diff として一部あり） |
 | subagents の進行ビュー | 未了 |
-| 通知（承認待ち・相談の到着） | 実装済み（ブラウザ通知） | `dev.js` `notify()` が `dialog_request` / `approval_requested` で出す。`document.hidden` のときだけ（見ているときはバッジで足りる）。許可はその場で一度だけ取る |
+| 通知（承認待ち・相談の到着） | 実装済み（ブラウザ通知） | `tabs/dev/approvals.js` の `notify()` が `dialog_request` / `approval_requested` で出す。`document.hidden` のときだけ（見ているときはバッジで足りる）。許可はその場で一度だけ取る |
 | 読み上げ（自動再生・音量） | 実装済み | `lib/voice.js`。設定（`voice_enabled` / `voice_auto_play` / `voice_volume` / `voice_streaming`）を `GET /api/chat/{persona}/config` から直接読む。旧画面は DOM 要素（`#chat-voice-auto-play` 等）経由だったので、新画面にはその経路が無く、`voice_*` の半分が旧 static の削除で死ぬところだった（#222）。逐次再生は `/api/tts/{persona}/stream` の `tts_chunk` を届いた順に鳴らす |
 
 ---

@@ -91,6 +91,24 @@ describe("loadConfig の構造", () => {
       expect(b.classList.contains("btn") || b.closest(".setnav")).toBeTruthy();
     }
   });
+
+  // role="tab" なのに aria-selected が無いと、読み上げが「選択済み」を出せない。
+  it("サブタブは aria-selected を active と同期する", async () => {
+    state.personas = [];
+    vi.stubGlobal("fetch", stubFetch());
+    const root = document.createElement("div");
+    await loadConfig(root);
+
+    const btns = [...root.querySelectorAll('.setnav button[role="tab"]')];
+    const selected = () => btns.filter((b) => b.getAttribute("aria-selected") === "true");
+    expect(selected()).toHaveLength(1);
+    expect(selected()[0]).toBe(btns[0]);
+
+    btns[1].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(btns[1].getAttribute("aria-selected")).toBe("true");
+    expect(btns[0].getAttribute("aria-selected")).toBe("false");
+  });
 });
 
 // #234: ナビ再編・日本語ラベル・チャットのペルソナ切替・オブジェクト値の表示。

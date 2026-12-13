@@ -167,6 +167,9 @@ function bindRowResizer(r) {
 /** ドックを組む。`custom` を渡すと LAYOUT の代わりにそれを使う（id は自由）。 */
 export function mountDock(root, bodies = {}, custom = null) {
   layout = custom;
+  // 再マウントで前回の DOM を掴み続けないよう、器の参照は毎回捨てる。
+  for (const k of Object.keys(cols)) delete cols[k];
+  panels.clear();
   const name = (label) => {
     const col = el("div", { class: "dcol", "data-col": label });
     cols[label] = col;

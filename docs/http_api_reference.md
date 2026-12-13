@@ -716,7 +716,7 @@ mixed クエリ（Sudachi 辞書なし等）では gate は fail-open（無効�
 エラーは既存の `{ "error": { "code", "message" } }` 単一形:
 `ValueError` → 400 `VALIDATION_ERROR`、`KeyError` → 404 `NOT_FOUND`。
 
-UI（`static-next/tabs/dev.js` の `kanbanPanel()`）はこの REST を叩いて3列ボードを描く。
+UI（`static-next/tabs/dev/kanban.js` の `kanbanPanel()`）はこの REST を叩いて3列ボードを描く。
 MCP 面には公開しない（ダッシュボード経由でしか連携が取れないため）。HTTP だけが正の口。
 
 
