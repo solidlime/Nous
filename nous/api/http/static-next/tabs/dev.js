@@ -9,8 +9,10 @@ import { createApprovalGate, sendApproval } from "../lib/approval.js";
 import { el, ensurePersona, get, post, put, refresh, state } from "../lib/core.js";
 import {
   displayName,
+  mainName,
   messageNode,
   node,
+  roleSuffix,
   streamingTextSegment,
   stripAnsi,
   systemNode,
@@ -19,6 +21,7 @@ import {
 } from "../lib/chatmsg.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
+import { trapFocus } from "../lib/focus-trap.js";
 import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
 import { approvalsPanel, focusApprovalsPanel, notify } from "./dev/approvals.js";
 import { bubble, bubbleSpeaker, loadHistory, sessionId } from "./dev/chat-msg.js";
@@ -47,23 +50,19 @@ const METHOD_LABEL = {
 };
 const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
 
-// ドックの初期構成。初見の負荷を下げるため、補助の棚（ツリー・群像）は畳んで置く。
-// 右列の先頭は承認キュー（「人間の番」が最初に目に入る）。
+// 会話タブ（#294）。チャットを主役にするので中央に全高で置き、左は会話の一覧だけ。
+// 補助の棚（ツリー・群像・カンバン・ウィジェット）は右に畳んで逃がし、
+// 承認キューはドックから出して drawer（#approval-drawer / 「人の番」バッジ）に移した。
 const DOCK = {
   left: [
-    { id: "dock-agents", title: "エージェント" },
-    { id: "dock-sessions", title: "セッション一覧" },
-    { id: "dock-ftree", title: "ファイルツリー", collapsed: true },
+    { id: "dock-sessions", title: "会話" },
+    { id: "dock-agents", title: "エージェント", collapsed: true },
   ],
-  center: [
-    { id: "dock-chat", title: "チャット" },
-    // 群像は「誰が誰に」を読ませるのが仕事なので、幅の要る中央列に置く。
-    // 右列（340px）だと 3 体でチップと宛先が折り返して初見で追えなかった。
-    { id: "dock-group", title: "群像", collapsed: true },
-  ],
+  center: [{ id: "dock-chat", title: "チャット" }],
   right: [
-    { id: "dock-approvals", title: "承認キュー" },
-    { id: "dock-kanban", title: "カンバン" },
+    { id: "dock-ftree", title: "ファイル", collapsed: true },
+    { id: "dock-group", title: "群像", collapsed: true },
+    { id: "dock-kanban", title: "カンバン", collapsed: true },
     // pi の setWidget（lib/shell.js）が開く板。初期は hidden、届いたら開く。
     { id: "dock-widget", title: "ウィジェット", hidden: true },
   ],
@@ -267,7 +266,7 @@ export async function loadDev(root, ctx) {
 
   const openTurn = () => {
     const card = node({ ...bubbleSpeaker(persona), state: "streaming" });
-    log.append(card.root);
+    log.append(decorateRow(card.root, nowLabel()));
     turn = card;
     textSeg = null;
     thinkSeg = null;
@@ -360,7 +359,12 @@ export async function loadDev(root, ctx) {
       case "turn_started":
         closeTurn("done");
         if (evt.user_message)
-          log.append(messageNode({ role: "user", content: evt.user_message }, { persona }));
+          log.append(
+            decorateRow(
+              messageNode({ role: "user", content: evt.user_message }, { persona }),
+              nowLabel(),
+            ),
+          );
         openTurn();
         status.textContent = "応答中…";
         setHeaderStatus("応答中…");
@@ -383,6 +387,7 @@ export async function loadDev(root, ctx) {
         textSeg?.finalize();
         textSeg = null;
         const card = toolSegment({ name: evt.name, input: evt.input, id: evt.id });
+        card.fold = foldTool(card.root);
         tools.set(String(evt.id || ""), card);
         turn.body.append(card.root);
         break;
@@ -392,10 +397,12 @@ export async function loadDev(root, ctx) {
         const ok = !(evt.result && typeof evt.result === "object" && evt.result.error);
         if (card) {
           card.settle(ok, evt.result);
+          card.fold?.(); // settle は結果を開いてしまうので、畳んだ状態に戻す
         } else if (turn) {
           // 呼び出しを受け取っていない（別セッション・再接続）。結果だけ出す。
           const solo = toolSegment({ name: evt.name, input: null, id: evt.id });
           solo.settle(ok, evt.result);
+          foldTool(solo.root);
           turn.body.append(solo.root);
         }
         break;
@@ -406,6 +413,7 @@ export async function loadDev(root, ctx) {
         break;
       case "approval_requested":
         if (turn) turn.setAwaiting("承認待ち");
+        void refreshBadge();
         notify("承認待ち", evt.summary || evt.command || "承認キューを見る");
         showApproval(evt);
         break;
@@ -430,7 +438,12 @@ export async function loadDev(root, ctx) {
         break;
       case "possess_said":
         // 注入した発話は、サーバーが履歴に書いたものが返ってくる（楽観描画しない）。
-        log.append(messageNode({ role: "assistant", content: evt.content }, { persona }));
+        log.append(
+          decorateRow(
+            messageNode({ role: "assistant", content: evt.content }, { persona }),
+            nowLabel(),
+          ),
+        );
         break;
       case "ui_event":
         // モックの uiEvent と同じ受け口（notify / setStatus / setWidget）。
@@ -637,12 +650,12 @@ export async function loadDev(root, ctx) {
     );
   }
 
-  // 入力履歴（#210 B）。シェルと違って、行頭/行末の上下で過去の送信문を呼び戻す。
+  // 入力履歴（#210 B）。シェルと違って、行頭/行末の上下で過去の送信を呼び戻す。
   const sentLog = [];
   let cursor = -1;
   const remember = (text) => {
     if (!text) return;
-    if (sentLog[sentLog.length - 1] !== text) sentLog.push(text);
+    if (sentLog.at(-1) !== text) sentLog.push(text);
     cursor = -1;
   };
   input.addEventListener("keydown", (e) => {
@@ -844,28 +857,144 @@ export async function loadDev(root, ctx) {
     if (pinned) log.scrollTop = log.scrollHeight;
   };
 
+  // 話者は名前を主・ロールを従に割り、時刻を足す（#294）。chatmsg.js は名前を1本の文字列で
+  // 入れるので割るのはここ（DOM）だけ。名前が mainName で始まる行だけ触る（「あなた」は対象外）。
+  const decorateRow = (row, time) => {
+    const nameEl = row.querySelector(".chip-name");
+    const sp = bubbleSpeaker(persona);
+    // /api/personas の personas は文字列配列で、role は personaRoles 側に居る。
+    const own = sp.role_ || state.personaRoles?.[persona] || "";
+    const role = roleSuffix(sp.persona, own);
+    const main = mainName(sp.persona);
+    if (nameEl && role && nameEl.textContent.trim().startsWith(main)) {
+      nameEl.textContent = main;
+      nameEl.after(el("span", { class: "chip-role" }, role));
+    }
+    if (time) row.querySelector(".who")?.append(el("time", { class: "msg-time" }, time));
+    return row;
+  };
+  const nowLabel = () => new Date().toTimeString().slice(0, 5);
+
+  // ツール行は「名前・状態・所要」の1行に畳み、ヘッダを押した時だけ結果を開く（#294）。
+  // settle() が .tool-out の hidden を外すので、開閉の正は data-open に持たせる。
+  const foldTool = (seg) => {
+    const out = seg?.querySelector(".tool-out");
+    const head = seg?.querySelector(".tool-head");
+    if (!out || !head) return null;
+    const apply = () => {
+      out.hidden = out.dataset.open !== "1";
+    };
+    const toggle = () => {
+      if (!out.textContent) return; // 結果がまだ無いうちは開く意味が無い
+      out.dataset.open = out.dataset.open === "1" ? "" : "1";
+      apply();
+    };
+    head.tabIndex = 0;
+    head.setAttribute("role", "button");
+    head.addEventListener("click", toggle);
+    head.addEventListener("keydown", (e) => {
+      if (e.target !== head) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      }
+    });
+    apply();
+    return apply;
+  };
+
+  // 左レールは 900px 未満で drawer に畳む（細部は #293。ここは開閉の口だけ）。
+  const railToggle = el(
+    "button",
+    {
+      class: "btn ghost tiny rail-toggle",
+      type: "button",
+      "aria-label": "会話の一覧を開閉する",
+      onclick: () => root.querySelector(".dock")?.classList.toggle("rail-open"),
+    },
+    "☰",
+  );
+  const badge = el(
+    "button",
+    {
+      class: "btn ghost tiny approvals-badge",
+      type: "button",
+      hidden: true,
+      title: "承認待ちを開く",
+      onclick: () => openDrawer(),
+    },
+    "",
+  );
+  // 「人の番」の件数は承認キューと同じ口（承認待ちだけが返る）から取る。
+  const refreshBadge = async () => {
+    const res = await get("/api/dev/approvals");
+    const n = res.ok ? (res.data?.approvals || []).length : 0;
+    badge.hidden = n === 0;
+    badge.textContent = n ? "人の番 " + n : "";
+  };
+
+  // 承認キューは drawer（#294）。id は focusApprovalsPanel が探すので据え置く。
+  const drawerBody = el("div", { id: "dock-approvals", class: "drawer-body" });
+  const drawer = el(
+    "aside",
+    { id: "approval-drawer", class: "drawer", hidden: true, "aria-label": "承認キュー" },
+    el(
+      "div",
+      { class: "drawer-head" },
+      el("strong", {}, "承認キュー"),
+      el(
+        "button",
+        { class: "btn ghost tiny", type: "button", "aria-label": "閉じる", onclick: () => closeDrawer() },
+        "×",
+      ),
+    ),
+    drawerBody,
+  );
+  let trap = null;
+  function closeDrawer() {
+    if (drawer.hidden) return;
+    drawer.hidden = true;
+    trap?.release();
+    trap = null;
+    void refreshBadge();
+  }
+  function openDrawer() {
+    drawer.hidden = false;
+    trap = trapFocus(drawer, { onEscape: closeDrawer });
+    focusApprovalsPanel(root);
+  }
+
+  // 入力を広く取るため、主の列は「宛先・添付・入力・送信・停止」だけにする。
+  // steer / follow-up / 凭依 は副の列へ逃がす（機能は据え置き）。
+  const composer = el(
+    "div",
+    { class: "composer-bar" },
+    pendingBox,
+    el("div", { class: "chat-input" }, toBadge, attachBtn, filePick, input, sendBtn, stopBtn),
+    el("div", { class: "composer-tools" }, followBtn, steerBtn, possessBtn),
+  );
+  // 入力欄は中身に合わせて伸ばす（上限は CSS の max-height:160px）。
+  input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight || 0, 160) + "px";
+  });
+
   const chatPanel = el(
     "div",
     { class: "chat-pane" },
-    el("header", { class: "chat-head" }, el("strong", {}, persona), status),
+    el(
+      "header",
+      { class: "chat-head" },
+      railToggle,
+      el("strong", { class: "grow" }, persona),
+      badge,
+      status,
+    ),
     banner,
     log,
     jumpBtn,
     dlgHost,
-    pendingBox,
-    el(
-      "div",
-      { class: "chat-input" },
-      toBadge,
-      attachBtn,
-      filePick,
-      input,
-      sendBtn,
-      stopBtn,
-      followBtn,
-      steerBtn,
-      possessBtn,
-    ),
+    composer,
   );
 
   // ドラッグ&ドロップとペースト（#213 B）。添付ボタンと同じ経路に流す。
@@ -911,12 +1040,22 @@ export async function loadDev(root, ctx) {
       "dock-ftree": filesPanel(),
       "dock-chat": chatPanel,
       "dock-kanban": kanbanPanel(),
-      "dock-approvals": approvalsPanel(persona),
       "dock-group": groupPanel(),
       "dock-widget": el("div", { id: "widget-body" }),
     },
     DOCK,
   );
+  drawerBody.append(approvalsPanel(persona));
+  root.append(drawer);
+  root.querySelector(".dock")?.classList.add("chat-dock");
+  // 構成を作り直したので、旧 DOCK の保存（別の列へ引き戻す）は id が食い違う時だけ捨てる。
+  try {
+    const ids = new Set([...DOCK.left, ...DOCK.center, ...DOCK.right].map((p) => p.id));
+    const saved = JSON.parse(localStorage.getItem("nous.dock") || "null");
+    if ((saved?.cols || []).some((c) => (c.panels || []).some((id) => !ids.has(id))))
+      localStorage.removeItem("nous.dock");
+  } catch {}
+  void refreshBadge();
 
   // 分岐（#210 C）。pi-web の "Edit from here" は木の active_leaf を戻すだけで済む
   // （ロールバックは非破壊で、ノードを消さない）。各行の右に小さく置く。
@@ -997,7 +1136,11 @@ export async function loadDev(root, ctx) {
     return node;
   };
 
-  for (const m of await loadHistory(persona)) log.append(withBranch(bubble(m, persona), m));
+  for (const m of await loadHistory(persona)) {
+    const row = decorateRow(bubble(m, persona), m.time || "");
+    for (const seg of row.querySelectorAll(".seg-tool")) foldTool(seg);
+    log.append(withBranch(row, m));
+  }
   log.scrollTop = log.scrollHeight;
   status.textContent = "待機";
 
@@ -1011,9 +1154,10 @@ export async function loadDev(root, ctx) {
   ctx?.onLeave?.(() => window.removeEventListener("nous:absent", onAbsent));
 
   // topbar の承認バッジ（app.js）はここを叩く。app.js 側は event を投げるだけ。
+  // topbar の承認バッジからは drawer を開く（中身の先頭へ focus は focusApprovalsPanel）。
   const onFocusApprovals = () => {
     window.__nousFocusApprovals = false;
-    focusApprovalsPanel(root);
+    openDrawer();
   };
   window.addEventListener("nous:focus-approvals", onFocusApprovals);
   ctx?.onLeave?.(() => window.removeEventListener("nous:focus-approvals", onFocusApprovals));

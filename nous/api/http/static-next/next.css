@@ -1243,3 +1243,72 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
 .sysmsg.clickable:hover{color:var(--text-primary);border-left-color:var(--accent-blue);background:rgba(0,122,255,.06)}
 .tok:hover .hplate{border-color:rgba(0,122,255,.55)}
 
+
+/* ---- 会話タブ作り直し（#294）----
+ * チャットを中央に全高で置き、左は会話の一覧、補助の棚は右へ。承認キューは drawer。
+ * スコープは .chat-dock（dev.js が付ける）/ .chat-pane / #approval-drawer に閉じる。 */
+.chat-dock .dcol[data-col="left"] { flex: 0 0 272px; }
+.chat-dock .dcol[data-col="right"] { flex: 0 0 240px; }
+.chat-pane .chat-head { display: flex; align-items: center; gap: 8px; padding: 0 0 6px; font-size: 12.5px; }
+.chat-pane .chat-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pane .chat-head .status { flex: none; }
+.rail-toggle { display: none; }
+.approvals-badge { border-color: #c9a227; color: #e6c34a; white-space: nowrap; }
+.approvals-badge[hidden] { display: none; }
+.chip-role { font-size: 10px; color: var(--text-muted); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0 5px; }
+.msg-time { font-size: 10px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* コンポーザ。上から 添付 strip / 入力の主列 / 副の操作列。 */
+.composer-bar { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.composer-bar .chat-input { margin-top: 0; align-items: flex-end; }
+.composer-bar .composer-input { resize: none; max-height: 160px; overflow: auto; line-height: 1.45; }
+.composer-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.attach-strip {
+  display: flex; gap: 6px; flex-wrap: wrap; padding: 6px;
+  border: 1px dashed var(--glass-border); border-radius: 8px;
+}
+.attach-strip[hidden] { display: none; }
+.attach-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px;
+  border-radius: 6px; background: rgba(235, 235, 245, 0.06); font-size: 11.5px;
+}
+.attach-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 4px; }
+.attach-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop-veil {
+  position: absolute; inset: 0; z-index: 3; display: grid; place-items: center;
+  border: 2px dashed var(--accent-blue); border-radius: var(--radius-md);
+  background: rgba(0, 122, 255, 0.12); font-size: 13px; pointer-events: none;
+}
+.drop-veil[hidden] { display: none; }
+
+/* 承認キューの drawer。中身（.card.approval）はドック時代のものをそのまま流用する。 */
+#approval-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 94vw); z-index: 60;
+  display: flex; flex-direction: column;
+  background: rgba(16, 16, 18, 0.97); backdrop-filter: blur(20px) saturate(180%);
+  border-left: 1px solid var(--glass-border); box-shadow: -12px 0 32px rgba(0, 0, 0, 0.5);
+}
+#approval-drawer[hidden] { display: none; }
+.drawer-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 14px; border-bottom: 1px solid var(--glass-border);
+}
+.drawer-body { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
+/* 440px の器では .frow / .grid.three の2列目が1文字幅まで潰れる（.dbody と同じ規則）。 */
+#approval-drawer .frow,
+#approval-drawer .grid.two,
+#approval-drawer .grid.three { grid-template-columns: minmax(0, 1fr); }
+
+/* 900px 未満は左レールを drawer に畳む（細部は #293）。中央のチャットを全幅に残す。 */
+@media (max-width: 900px) {
+  .chat-dock .dcol[data-col="left"] {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 55; width: min(300px, 86vw);
+    padding: 8px; overflow: auto; background: rgba(16, 16, 18, 0.97);
+    border-right: 1px solid var(--glass-border);
+    transform: translateX(-102%); transition: transform 0.18s ease;
+  }
+  .chat-dock.rail-open .dcol[data-col="left"] { transform: none; }
+  .chat-dock .dcol[data-col="right"] { flex: 1 1 auto; }
+  .rail-toggle { display: inline-flex; }
+}
+

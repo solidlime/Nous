@@ -27,6 +27,7 @@ function stubFetch() {
 beforeEach(() => {
   state.persona = null;
   state.personas = [];
+  state.personaRoles = {};
   state.session = "main";
   vi.stubGlobal("fetch", stubFetch());
   // dev.js は購読と追従に実物を使う。jsdom には無いので最低限だけ差す。
@@ -486,5 +487,128 @@ describe("ファイルツリー（#252）", () => {
       expect(root.querySelector("#dock-ftree .muted").textContent).toContain("Server Error"),
     );
     expect(root.querySelector("#dock-ftree .ftree-file")).toBeNull();
+  });
+});
+
+
+describe("会話タブの作り直し（#294）", () => {
+  const mount = async (approvals = []) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        if (String(url) === "/api/dev/approvals") return json({ approvals });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return root;
+  };
+  const ids = (root, col) =>
+    [...root.querySelectorAll('.dcol[data-col="' + col + '"] > .dpanel')].map((p) => p.id);
+
+  it("チャットは中央、会話一覧は左、補助の棚は右。承認キューはドックの外（drawer）", async () => {
+    const root = await mount();
+    expect([...root.querySelectorAll(".dcol")].map((c) => c.dataset.col)).toEqual([
+      "left",
+      "center",
+      "right",
+    ]);
+    expect(ids(root, "center")).toEqual(["dock-chat"]);
+    expect(ids(root, "left")).toEqual(["dock-sessions", "dock-agents"]);
+    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-group", "dock-kanban", "dock-widget"]);
+    // 承認キューはドックの列には残らず、drawer の中に居る。
+    expect(root.querySelector(".dcol #dock-approvals")).toBeNull();
+    expect(root.querySelector("#approval-drawer #dock-approvals")).not.toBeNull();
+  });
+
+  it("承認待ちがあれば「人の番」を出し、押すと drawer が開き、閉じるで閉じる", async () => {
+    const root = await mount([{ approval_id: "a1", status: "pending", diff_hash: "h" }]);
+    const badge = root.querySelector(".approvals-badge");
+    await vi.waitFor(() => expect(badge.hidden).toBe(false));
+    expect(badge.textContent).toBe("人の番 1");
+
+    const drawer = root.querySelector("#approval-drawer");
+    expect(drawer.hidden).toBe(true);
+    badge.click();
+    expect(drawer.hidden).toBe(false);
+    drawer.querySelector(".drawer-head button").click();
+    expect(drawer.hidden).toBe(true);
+  });
+
+  it("メッセージ行は名前が主・ロールが従・時刻は末尾（履歴の time をそのまま使う）", async () => {
+    state.persona = "herta";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/sessions/"))
+          return json({ messages: [{ role: "assistant", content: "やあ", time: "12:34" }] });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const row = root.querySelector(".msgs .msg");
+    expect(row.querySelector(".chip-name").textContent).not.toContain(" - ");
+    expect(row.querySelector(".chip-role").textContent).toBe("owner");
+    expect(row.querySelector(".msg-time").textContent).toBe("12:34");
+  });
+
+  it("ツール行は1行に畳み、ヘッダを押した時だけ結果を開く", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/sessions/"))
+          return json({
+            messages: [
+              {
+                role: "assistant",
+                time: "01:02",
+                segments: [
+                  { type: "tool_call", id: "t1", name: "bash", input: { cmd: "ls" } },
+                  { type: "tool_result", id: "t1", name: "bash", result: "a.txt\nb.txt" },
+                ],
+              },
+            ],
+          });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const out = root.querySelector(".msgs .seg-tool .tool-out");
+    expect(out).not.toBeNull();
+    expect(out.hidden).toBe(true);
+    root.querySelector(".msgs .seg-tool .tool-head").click();
+    expect(out.hidden).toBe(false);
+  });
+
+  it("personas が文字列配列の時も role は personaRoles から拾う（本番の /api/personas の形）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    state.personaRoles = { herta: "impl" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/sessions/"))
+          return json({ messages: [{ role: "assistant", content: "やあ", time: "12:34" }] });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const row = root.querySelector(".msgs .msg");
+    expect(row.querySelector(".chip-name").textContent).toBe("ヘルタ");
+    expect(row.querySelector(".chip-role").textContent).toBe("impl");
   });
 });
