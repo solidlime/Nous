@@ -1,6 +1,8 @@
 /* チャット1件の組み立ての固定（カード #210）。
  * 「誰の発言か分かる」ことが主目的なので、名前・チップ・状態を先に固定する。
  */
+import { describe, expect, it } from "vitest";
+
 import {
   FACES,
   displayName,
@@ -9,6 +11,7 @@ import {
   messageNode,
   node,
   resultText,
+  roleSuffix,
   summarizeInput,
   systemNode,
   textSegment,
@@ -115,6 +118,10 @@ describe("displayName", () => {
       expect(displayName("doll-011")).toBe("doll-011");
       // 決め打ち表にも保存名にも無いものは id
       expect(displayName("doll-042", "実装")).toBe("doll-042 - 実装");
+      // ロールが名前接頭辞込みで来ても重複しない（稼働データの形）
+      state.personaNames["doll-011"] = "ヘルタ人形#011";
+      expect(displayName("doll-011", "ヘルタ人形#011 - 実装・修正")).toBe("ヘルタ人形#011 - 実装・修正");
+      expect(roleSuffix("doll-011", "ヘルタ人形#011 - 実装・修正")).toBe("実装・修正");
     } finally {
       state.personaNames = {};
     }

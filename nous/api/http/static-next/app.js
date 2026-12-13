@@ -5,7 +5,7 @@
  * 旧 `static/`（28,443行）は S8 で削除済み。画面の入口はここ（`/` が本番）。
  */
 import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
-import { faceFor } from "./lib/chatmsg.js";
+import { faceFor, displayName, roleSuffix } from "./lib/chatmsg.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
 import { attachTablist } from "./lib/tablist.js";
 
@@ -67,14 +67,14 @@ const leaveHooks = new Map();
 const switchHost = el("div", { class: "persona-switch", id: "persona-switch" });
 let menuOpen = false;
 
-const faceSrc = (id) => "/static-next/assets/char-" + faceFor(id || "herta") + ".webp";
+const faceSrc = (id) => `/static-next/assets/char-${faceFor(id || "herta")}.webp`;
 
 function personaItem(id) {
   const role = state.personaRoles[id] || "";
   return el(
     "button",
     {
-      class: "persona-item" + (id === state.persona ? " active" : ""),
+      class: `persona-item${id === state.persona ? " active" : ""}`,
       type: "button",
       role: "menuitem",
       onclick: () => pickPersona(id),
@@ -83,8 +83,8 @@ function personaItem(id) {
     el(
       "span",
       { class: "pinfo" },
-      el("span", { class: "pname" }, id),
-      role ? el("span", { class: "prole" }, role) : null,
+      el("span", { class: "pname" }, displayName(id)),
+      roleSuffix(id, role) ? el("span", { class: "prole" }, roleSuffix(id, role)) : null,
     ),
   );
 }
@@ -117,8 +117,8 @@ function paintPersonaSwitch() {
     el(
       "span",
       { class: "pinfo" },
-      el("span", { class: "pname" }, id || "相手を選ぶ"),
-      role ? el("span", { class: "prole" }, role) : null,
+      el("span", { class: "pname" }, id ? displayName(id) : "相手を選ぶ"),
+      roleSuffix(id, role) ? el("span", { class: "prole" }, roleSuffix(id, role)) : null,
     ),
     el("span", { class: "caret" }, "▾"),
   );

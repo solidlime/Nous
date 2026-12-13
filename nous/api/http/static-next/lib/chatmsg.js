@@ -52,11 +52,23 @@ export function faceFor(id) {
 // 表示名。agent.yaml が持つ保存名（/api/personas の names）が正で、
 // 無い既存ペルソナだけ決め打ち表に落とす（見た目を変えないため）。役割は roles を添える。
 const NAME = { herta: "ヘルタ", "ruan-mei": "ルアン・メェイ" };
-export function displayName(id, role) {
+export function mainName(id) {
   const key = String(id ?? "");
-  const name = state.personaNames[key] || NAME[key];
-  if (role) return name ? `${name} - ${role}` : `${key} - ${role}`;
-  return name || key || "エージェント";
+  return state.personaNames[key] || NAME[key] || key || "エージェント";
+}
+
+// ロール文字列から名前の接頭辞を取り除く（稼働データの roles は
+// 「ヘルタ人形#011 - 実装・修正」のように名前込みで来るため）。
+export function roleSuffix(id, role) {
+  const main = mainName(id);
+  const r = String(role ?? "");
+  return r.startsWith(`${main} - `) ? r.slice(main.length + 3) : r;
+}
+
+export function displayName(id, role) {
+  const main = mainName(id);
+  const suffix = role ? roleSuffix(id, role) : "";
+  return suffix ? `${main} - ${suffix}` : main;
 }
 
 const STATE_LABEL = {
