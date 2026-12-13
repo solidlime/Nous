@@ -29,6 +29,8 @@ class AgentDefinition(BaseModel):
     id: str
     name: str = ""
     role: str = ""
+    # キャラチップ（顔）。assets/char-<face>.webp のステム。空＝画面側の自動割り当て。
+    face: str = ""
     system_prompt: str = ""
     # 計画書8章の `GET /api/agents` 契約(id/name/role/status/model/tools/skills)が要求する列。
     # 値は Pi のモデル ID(`provider/id` 形式。例 `litellm/Fixer`)。Pi に渡すので

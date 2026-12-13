@@ -52,6 +52,38 @@ describe("faceFor", () => {
     }
   });
 
+  it("agent.yaml の保存顔は最優先（oracle の別名や並び順より強い）", () => {
+    const before = state.personaFaces;
+    state.personaFaces = { oracle: "doll-042", herta: "ruan-mei" };
+    try {
+      expect(faceFor("oracle")).toBe("doll-042");
+      expect(faceFor("herta")).toBe("ruan-mei");
+    } finally {
+      state.personaFaces = before;
+    }
+  });
+
+  it("FACES に無い保存値（手書き yaml 等）は無視して従来の規則に落ちる", () => {
+    const before = state.personaFaces;
+    state.personaFaces = { herta: "no-such-face", oracle: "../../etc/passwd" };
+    try {
+      expect(faceFor("herta")).toBe("herta");
+      expect(faceFor("oracle")).toBe("ruan-mei");
+    } finally {
+      state.personaFaces = before;
+    }
+  });
+
+  it("保存顔が空なら自動割り当て（従来どおり）", () => {
+    const before = state.personaFaces;
+    state.personaFaces = { oracle: "" };
+    try {
+      expect(faceFor("oracle")).toBe("ruan-mei");
+    } finally {
+      state.personaFaces = before;
+    }
+  });
+
   it("一覧の外の未知 id は id のハッシュで安定割り当て", () => {
     const before = state.personas;
     state.personas = [];

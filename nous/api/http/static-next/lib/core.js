@@ -11,6 +11,7 @@ export const state = {
   personaRoles: {},
   personaModels: {},
   personaNames: {},
+  personaFaces: {},
   tab: "agents",
   project: null,
   dialogs: new Map(),
@@ -143,6 +144,7 @@ export async function ensurePersona() {
       state.personaRoles = list.data.roles || {};
       state.personaModels = list.data.models || {};
       state.personaNames = list.data.names || {};
+      state.personaFaces = list.data.faces || {};
     }
   }
   if (state.persona) return state.persona;

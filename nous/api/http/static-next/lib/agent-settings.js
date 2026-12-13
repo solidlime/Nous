@@ -5,7 +5,7 @@
  * モックの選択肢はデモ用の固定値だったので、実データから作る。リスト2つは
  * モックに合わせて select で代表値を選び、カスタムのときだけ textarea を出す。
  */
-import { displayName } from "./chatmsg.js";
+import { FACES, displayName } from "./chatmsg.js";
 import { el, get, put } from "./core.js";
 import { trapFocus } from "./focus-trap.js";
 
@@ -22,12 +22,14 @@ const NO_SKILLS = "なし";
 const asList = (v) => (Array.isArray(v) ? v : String(v || "").split(/[\s,]+/)).map((s) => String(s).trim()).filter(Boolean);
 
 /** select: 現在値が候補に無ければ先頭に足す（保存で値を落とさない）。 */
-function select(name, options, current) {
+function select(name, options, current, blankLabel = "（未設定）") {
   const sel = el("select", { class: "txt", name });
   // 空の値は選択肢に無いので、未設定であることが見えるよう先頭に置く（空文字のまま保存される）。
   const blank = current === "" || current == null;
-  sel.append(el("option", { value: "", ...(blank ? { selected: "selected" } : {}) }, "（未設定）"));
-  const opts = [...new Set([current, ...options].filter((o) => o !== "" && o != null))];
+  sel.append(el("option", { value: "", ...(blank ? { selected: "selected" } : {}) }, blankLabel));
+  // 候補に無い現在値だけ先頭に足す（候補にある値は候補の並びを保つ——顔は FACES の順で出す）。
+  const known = options.includes(current) ? options : [current, ...options];
+  const opts = [...new Set(known.filter((o) => o !== "" && o != null))];
   for (const o of opts) sel.append(el("option", { value: o, ...(o === current ? { selected: "selected" } : {}) }, o));
   return sel;
 }
@@ -71,6 +73,8 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   roleInput.value = cur.role || "";
   const modelInput = el("input", { class: "txt", name: "model", list: "agent-model-list" });
   modelInput.value = cur.model || "";
+  // 顔は assets/char-*.webp の名前そのもの。空は自動割り当て（chatmsg の faceFor）。
+  const faceSel = select("face", FACES, cur.face || "", "（自動）");
   const roleList = el("datalist", { id: "agent-role-list" }, roles.map((r) => el("option", { value: r })));
   const modelList = el("datalist", { id: "agent-model-list" }, models.map((m) => el("option", { value: m })));
 
@@ -97,6 +101,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       row("名前", el("div", { class: "ctl" }, nameInput)),
       row("モデル", el("div", { class: "ctl" }, modelInput, modelList)),
       row("ロール", el("div", { class: "ctl" }, roleInput, roleList)),
+      row("キャラチップ", el("div", { class: "ctl" }, faceSel)),
       row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
       row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
       row(
@@ -135,6 +140,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       name: q("name").value.trim(),
       model: q("model").value,
       role: q("role").value,
+      face: q("face").value,
       disabled_tools: disabled,
       enabled_skills: skillsSel.value === ALL_SKILLS ? [] : skillsSel.value === NO_SKILLS ? [] : asList(skillsCustom.value),
       system_prompt: q("prompt").value,

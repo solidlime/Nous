@@ -70,6 +70,7 @@ def test_get_without_yaml_returns_defaults(monkeypatch, tmp_path):
         "model": "",
         "enabled_skills": [],
         "disabled_tools": [],
+        "face": "",
     }
 
 
@@ -158,3 +159,30 @@ def test_put_unknown_persona_is_404(monkeypatch, tmp_path):
     status, payload = _put("ghost", {"role": "x"}, monkeypatch, tmp_path)
     assert status == 404
     assert payload["ok"] is False
+
+
+def test_put_face_is_saved_and_returned(monkeypatch, tmp_path):
+    """キャラチップ（顔）は agent.yaml の列として保存され、GET で返る。"""
+    data_root = _setup(tmp_path, monkeypatch)
+    status, payload = _put("herta", {"face": "doll-011"}, monkeypatch, tmp_path)
+    assert status == 200
+    assert payload["settings"]["face"] == "doll-011"
+    saved = yaml.safe_load(agent_yaml_path(data_root, "herta").read_text(encoding="utf-8"))
+    assert saved["face"] == "doll-011"
+
+
+def test_put_unknown_face_is_400_and_leaves_file_untouched(monkeypatch, tmp_path):
+    """assets/char-*.webp に無い顔は 400（404 の画像を踏ませない）。"""
+    data_root = _setup(tmp_path, monkeypatch)
+    path = agent_yaml_path(data_root, "herta")
+    status, payload = _put("herta", {"face": "no-such-face"}, monkeypatch, tmp_path)
+    assert status == 400
+    assert payload["ok"] is False
+    assert not path.exists()
+
+
+def test_put_empty_face_means_auto(monkeypatch, tmp_path):
+    """空は「自動割り当て」。検証に落とさず、そのまま保存できる。"""
+    status, payload = _put("herta", {"face": ""}, monkeypatch, tmp_path)
+    assert status == 200
+    assert payload["settings"]["face"] == ""

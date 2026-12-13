@@ -32,7 +32,20 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # PUT body で上書きを許すキー（id はパスから決める。未知キーは body にあっても無視する）
-_EDITABLE_KEYS = ("name", "role", "system_prompt", "model", "enabled_skills", "disabled_tools")
+_EDITABLE_KEYS = ("name", "role", "face", "system_prompt", "model", "enabled_skills", "disabled_tools")
+
+
+# 顔の許容値は画面が実際に読む画像 = assets/char-*.webp のステム（一覧を二重管理しない）。
+_ASSETS_DIR = Path(__file__).resolve().parents[2] / "static-next" / "assets"
+
+
+def _allowed_faces() -> set[str]:
+    """assets の char-*.webp のステム。画像を読めない配布形態では空＝検証しない（後方互換）。"""
+    try:
+        return {p.stem.removeprefix("char-") for p in _ASSETS_DIR.glob("char-*.webp")}
+    except OSError:
+        logger.warning("face validation skipped: cannot list %s", _ASSETS_DIR)
+        return set()
 
 
 class _PreservingDefinition(AgentDefinition):
@@ -84,6 +97,12 @@ async def put_agent_settings(request: Request) -> JSONResponse:
         return api_error(400, "Body must be a JSON object")
     if not _persona_exists(persona):
         return api_error(404, f"Persona '{persona}' not found")
+
+    face = body.get("face")
+    if isinstance(face, str) and face:
+        allowed = _allowed_faces()
+        if allowed and face not in allowed:
+            return api_error(400, f"Unknown face '{face}'")
 
     path = agent_yaml_path(get_settings().data_root, persona)
     raw = _load_raw(path)

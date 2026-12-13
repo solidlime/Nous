@@ -115,7 +115,7 @@ Health check with Qdrant connectivity status.
 
 List all available personas (scans data directory).
 
-**Response:** `{ "personas": ["herta", "default", "alice"], "names": {"herta": "ヘルタ"}, "roles": {"herta": "..."}, "models": {"herta": "..."} }` — `names`/`roles`/`models` は `config/agents/<id>/agent.yaml` 由来のペルソナ→値のマップ（yaml が無い人は載らない）
+**Response:** `{ "personas": ["herta", "default", "alice"], "names": {"herta": "ヘルタ"}, "roles": {"herta": "..."}, "models": {"herta": "..."}, "faces": {"herta": "doll-011"} }` — `names`/`roles`/`models`/`faces` は `config/agents/<id>/agent.yaml` 由来のペルソナ→値のマップ（yaml が無い人は載らない）。`faces` はキャラチップ（`static-next/assets/char-<face>.webp` のステム）で、空文字は自動割り当て
 
 ### `POST /api/personas`
 
@@ -155,6 +155,7 @@ agent's own settings). Missing file → default values; unknown persona → 404.
   "role": "orchestrator",
   "system_prompt": "…",
   "model": "claude-opus-4-6",
+  "face": "doll-011",
   "enabled_skills": ["project-workflow"],
   "disabled_tools": []
 }
@@ -164,7 +165,7 @@ agent's own settings). Missing file → default values; unknown persona → 404.
 
 Update any subset of the fields above (`id` comes from the path). Keys that the schema
 does not know are preserved, and the previous file is kept as `agent.yaml.bak`.
-Validation errors → 400, unknown persona → 404.
+Validation errors → 400, unknown persona → 404. `face` は既知の画像（`nous/api/http/static-next/assets/char-*.webp` のステム）だけを受け付け、それ以外は 400。空文字は自動割り当て。
 
 **Request body:**
 

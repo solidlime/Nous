@@ -3,6 +3,7 @@
  * と、select のプリセットを PUT の本文へ戻す写像を固定する。 */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { FACES } from "./chatmsg.js";
 import { openAgentSettings } from "./agent-settings.js";
 
 const agent = {
@@ -13,6 +14,7 @@ const agent = {
   system_prompt: "核人格",
   enabled_skills: ["project-workflow"],
   disabled_tools: [],
+  face: "doll-011",
 };
 
 let sent;
@@ -45,7 +47,15 @@ describe("openAgentSettings", () => {
     expect(back.classList.contains("open")).toBe(true);
     expect(document.getElementById("modal-title").textContent).toBe("設定 — ヘルタ");
     const labels = [...back.querySelectorAll(".frow > label")].map((n) => n.textContent);
-    expect(labels).toEqual(["名前", "モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
+    expect(labels).toEqual([
+      "名前",
+      "モデル",
+      "ロール",
+      "キャラチップ",
+      "使用可能ツール",
+      "スキル",
+      "プロンプト（核人格・本人と人間のみ）",
+    ]);
     expect(back.querySelector(".modal-body > .muted").textContent).toContain("config/agents/herta/agent.yaml");
   });
 
@@ -96,6 +106,31 @@ describe("openAgentSettings", () => {
     back.querySelector(".actions button").click();
     await vi.waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0].role).toBe("新しいロール");
+  });
+
+  it("キャラチップは保存顔で初期化し、先頭に自動（空値）が居る", async () => {
+    const back = await open();
+    const sel = back.querySelector('[name="face"]');
+    expect(sel.value).toBe("doll-011");
+    const opts = [...sel.querySelectorAll("option")];
+    expect(opts[0].value).toBe("");
+    expect(opts[0].textContent).toBe("（自動）");
+    // 選択肢は assets/char-*.webp の顔名そのもの（表示も値も同じ）
+    expect(opts.slice(1).map((o) => o.value)).toEqual(FACES);
+    expect(opts.slice(1).map((o) => o.textContent)).toEqual(FACES);
+  });
+
+  it("顔を選ぶと PUT 本文の face が変わる。自動に戻すと空", async () => {
+    const back = await open();
+    const sel = back.querySelector('[name="face"]');
+    sel.value = "herta";
+    back.querySelector(".actions button").click();
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0].face).toBe("herta");
+    sel.value = "";
+    back.querySelector(".actions button").click();
+    await vi.waitFor(() => expect(sent.length).toBe(2));
+    expect(sent[1].face).toBe("");
   });
 
   it("「read のみ」を選ぶと無効ツール3つに落ちる", async () => {

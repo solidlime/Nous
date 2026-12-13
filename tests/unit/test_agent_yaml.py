@@ -203,7 +203,10 @@ def test_list_personas_exposes_name_role_and_model(tmp_path, monkeypatch):
     for name in ("herta", "doll"):
         (data_root / "persona" / name / "db").mkdir(parents=True)
         (data_root / "persona" / name / "db" / "memory.sqlite").write_bytes(b"")
-    save_agent_yaml(data_root, AgentDefinition(id="herta", name="ヘルタ", role="観測者", model="litellm/Fixer"))
+    save_agent_yaml(
+        data_root,
+        AgentDefinition(id="herta", name="ヘルタ", role="観測者", model="litellm/Fixer", face="doll-011"),
+    )
     monkeypatch.setattr(
         persona_health,
         "get_settings",
@@ -215,3 +218,5 @@ def test_list_personas_exposes_name_role_and_model(tmp_path, monkeypatch):
     assert payload["models"] == {"herta": "litellm/Fixer"}
     # 表示名も role/model と同じ形（persona -> name）で返す。yaml が無い人は載せない。
     assert payload["names"] == {"herta": "ヘルタ"}
+    # キャラチップ（顔）も同じ形で返す。空（自動）も含める——画面は自動と明示選択を区別する。
+    assert payload["faces"] == {"herta": "doll-011"}

@@ -410,6 +410,8 @@ export async function loadAgents(root) {
   const models = res.data.models || {};
   // 表示名の正本は agent.yaml の name。chatmsg の displayName がここを見る。
   state.personaNames = res.data.names || {};
+  // キャラチップの保存値（顔画像の名前）。空なら chatmsg の自動割り当てに落ちる。
+  state.personaFaces = res.data.faces || {};
   if (!state.persona && ids.length) state.persona = ids[0];
   // 0 人のときも作成フォームを出す。ここで早期 return すると、最初の
   // ペルソナを作る口がこの画面から消える（旧 / の setup ページが唯一の

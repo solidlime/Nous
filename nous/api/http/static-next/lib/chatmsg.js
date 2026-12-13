@@ -34,6 +34,10 @@ const ALIAS = { oracle: "ruan-mei" };
  *  同じ id は常に同じ顔: ペルソナ一覧に居れば並び順、居なければ id の文字コード和。 */
 export function faceFor(id) {
   const raw = String(id ?? "");
+  // agent.yaml の保存顔が最優先。FACES に無い値（手書き yaml・画像が消えた等）は
+  // 無視して下の従来規則に落とす（404 の画像を踏ませない）。
+  const saved = (state.personaFaces || {})[raw];
+  if (FACES.includes(saved)) return saved;
   const key = ALIAS[raw] || raw;
   if (FACES.includes(key)) return key;
   const idx = (state.personas || []).findIndex(
