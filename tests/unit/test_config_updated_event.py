@@ -46,5 +46,25 @@ async def test_save_config_publishes_config_updated(_ctx):
     assert args.args[1] == {"persona": "herta"}
 
 
+@pytest.mark.asyncio
+async def test_save_config_swaps_cached_ctx_config(_ctx):
+    """保存でキャッシュ済み ctx.config も差し替わる（ワーカーは ctx.config を読む）。"""
+    from nous.api.http.routers.chat.chat_management import save_chat_config
+
+    _ctx.persona = "herta"
+    with (
+        patch("nous.api.http.routers.chat.chat_management._resolve_request", return_value=("herta", _ctx)),
+        patch("nous.api.http.routers.chat.chat_management.ChatConfigFileRepository") as repo_cls,
+        patch.object(_ctx, "reload_brain_llm", MagicMock()),
+    ):
+        repo_cls.return_value.get.return_value = ChatConfig(persona="herta")
+        repo_cls.return_value.save = MagicMock()
+
+        resp = await save_chat_config(_make_request({"autonomy_enabled": True}))
+
+    assert resp.status_code == 200
+    assert _ctx.config.session_config.autonomy_enabled is True
+
+
 def test_all_event_types_contains_config_updated():
     assert "config.updated" in _ALL_EVENT_TYPES

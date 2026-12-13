@@ -137,6 +137,10 @@ class AppContext(VectorStackMixin, EventHandlersMixin, LifecycleMixin):
         """Per-request chat config (None if AppContext created without one)."""
         return self._config
 
+    @config.setter
+    def config(self, value: ChatConfig | None) -> None:
+        self._config = value
+
     # ------------------------------------------------------------------
     # Private factory methods (called in order from __init__)
     # ------------------------------------------------------------------

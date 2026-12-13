@@ -467,6 +467,10 @@ async def _do_save_chat_config(persona: str, ctx, body: dict) -> dict:
 
     new_config = ChatConfig(**update_data)
     repo.save(new_config)
+    # キャッシュ済み ctx の設定も差し替える（ワーカーは ctx.config を読むため、
+    # 保存だけでは自律ON等のトグルが再起動まで効かない）
+    if ctx is not None and getattr(ctx, "persona", None) == persona:
+        ctx.config = new_config
     return new_config.to_safe_dict()
 
 
