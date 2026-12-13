@@ -486,6 +486,20 @@ class InboxService:
                 )
         return True
 
+    def fail_now(self, message_id: str) -> bool:
+        """再試行しても届かない行を即 failed で閉じる（宛先の削除など、待っても直らない失敗）。
+
+        ``fail`` は配送失敗を1つ数えて pending に戻すので、宛先が消えた行をそれで
+        閉じると ``_drain_inbox`` が毎巡回でジョブを積み直し続ける。attempts は上限で埋める。
+        """
+        with self.ledger._tx() as conn:
+            cursor = conn.execute(
+                "UPDATE inbox_messages SET status = ?, attempts = ?, lease_until = NULL "
+                "WHERE message_id = ? AND status = ?",
+                (STATUS_FAILED, MAX_ATTEMPTS, message_id, STATUS_PENDING),
+            )
+            return cursor.rowcount > 0
+
     def thread(self, correlation_id: str, *, viewer: str | None = None) -> list[dict[str, Any]]:
         """相関単位の木を古い順で。``parent_message_id`` を含むので UI がツリーを組める。
 

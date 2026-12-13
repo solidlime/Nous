@@ -20,6 +20,30 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: ペルソナ削除で閉じたジョブに残す理由（台帳を読んだ人が経緯を追えるように）。
+PERSONA_DELETED_REF = "cancelled:persona-deleted"
+
+
+def _purge_persona_backlog(persona: str) -> None:
+    """削除したペルソナ宛ての台帳ジョブと未処理の inbox 行を閉じる（best-effort）。
+
+    残すと ``_drain_inbox`` が毎巡回で inbox ジョブを積み直し、宛先の無いジョブが
+    failed に落ちるまで台帳と inbox を汚し続ける（kanban #292 の残骸）。
+    """
+    from nous.services.inbox import InboxService
+    from nous.services.orchestrator import JOB_DONE, JOB_PENDING, JOB_RUNNING, get_ledger
+
+    ledger = get_ledger()
+    for job in ledger.jobs(owner_id=persona):
+        if job["status"] in (JOB_PENDING, JOB_RUNNING):
+            ledger.finish_job(job["job_id"], JOB_DONE, result_ref=PERSONA_DELETED_REF)
+    service = InboxService(ledger)
+    # pending_wakeups は宛先で絞れない。当該宛先の行が尽きるまで（500 件ずつ）拾い直す。
+    while True:
+        rows = [r for r in service.pending_wakeups(limit=500) if r["recipient_id"] == persona]
+        if not sum(service.fail_now(str(row["message_id"])) for row in rows):
+            break
+
 
 async def _do_create_persona(persona_name: str) -> dict:
     """Create a new persona. Returns status dict or error dict (with ``status_code``)."""
@@ -98,6 +122,11 @@ async def _do_delete_persona(persona: str) -> dict:
         # 削除区間: rmtree が終わるまで get() に再構築させない（区間への進入自体が原子的）
         with AppContextRegistry.deleting(persona):
             shutil.rmtree(persona_dir)
+        # 後片付けの失敗で「削除できた」を覆さない（ディレクトリはもう無い）。
+        try:
+            _purge_persona_backlog(persona)
+        except Exception:
+            logger.warning("delete_persona: backlog cleanup failed for %s", persona, exc_info=True)
         return {"status": "ok", "deleted": persona, "status_code": 200}
     except PersonaBusyError as err:
         return {"error": str(err), "status_code": 409}

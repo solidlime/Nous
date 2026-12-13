@@ -392,6 +392,12 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
         ctx = AppContextRegistry.get(str(job["owner_id"]))
     except PersonaNotFoundError as exc:
         # owner が消えている。QuietHoursError に潰すと毎巡回 defer されて滞留する。
+        # 行を pending のまま残すと _drain_inbox が毎巡回でジョブを積み直すので閉じる。
+        # 掃除に失敗しても元の例外を優先する（原因を潰さない）。
+        try:
+            service.fail_now(message_id)
+        except Exception:
+            get_logger("scheduler").warning("inbox: fail %s failed", message_id, exc_info=True)
         raise OwnerUnavailableError(f"unavailable: {exc}") from exc
     except Exception as exc:  # 削除中の persona など（一時的な失敗かもしれない）
         raise QuietHoursError(f"unavailable: {exc}") from exc

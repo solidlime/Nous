@@ -14,7 +14,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from nous.application.workers.scheduler_worker import JOB_PENDING, QuietHoursError, SchedulerWorker
+from nous.application.workers.scheduler_worker import (
+    JOB_PENDING,
+    OwnerUnavailableError,
+    QuietHoursError,
+    SchedulerWorker,
+)
 from nous.main import _answer_consult, _run_inbox_job
 from nous.services.inbox import InboxService
 from nous.services.orchestrator import OrchestratorLedger
@@ -190,6 +195,30 @@ def test_unavailable_context_is_deferred(tmp_path, monkeypatch):
 
     # 行は pending のまま。次の巡回でまた積まれる。
     assert [r["message_id"] for r in inbox.pending_wakeups(limit=50)] == [message_id]
+
+
+def test_persona_not_found_fails_the_message(tmp_path, monkeypatch):
+    """宛先が消えている相談は failed で閉じ、ジョブは OwnerUnavailable で落とす。
+
+    閉じないと pending のまま残り、``_drain_inbox`` が毎巡回で積み直す（無限 defer の残骸）。
+    """
+    from nous.domain.shared.errors import PersonaNotFoundError
+
+    ledger = OrchestratorLedger(tmp_path / "orchestrator.sqlite")
+    inbox = InboxService(ledger)
+    message_id = inbox.send("a", ["b"], "consult", {"text": "助言くれ"}, correlation_id="c1", now=T0)[0]
+    job = {"job_id": f"inbox:b:{message_id}", "kind": "inbox", "owner_id": "b"}
+
+    def gone(_id):
+        raise PersonaNotFoundError("Persona 'b' not found")
+
+    monkeypatch.setattr("nous.main.AppContextRegistry.get", gone)
+
+    with pytest.raises(OwnerUnavailableError, match="unavailable"):
+        _run_inbox_job(job, ledger)
+
+    assert [r["status"] for r in inbox.thread("c1")] == ["failed"]
+    assert inbox.pending_wakeups(limit=50) == []
 
 
 def test_quiet_label_records_the_cause(tmp_path, monkeypatch):
