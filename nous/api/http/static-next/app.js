@@ -233,6 +233,29 @@ function topbar() {
   return bar;
 }
 
+/* 横スクロールするタブ列（モバイル）で、選んだタブが見える位置へ寄せる。
+ * デスクトップは折り返して全部見えているので、はみ出している時だけ動く。 */
+function revealTab(btn) {
+  const bar = btn.parentElement;
+  if (!bar || bar.scrollWidth <= bar.clientWidth) return;
+  const t = btn.getBoundingClientRect();
+  const b = bar.getBoundingClientRect();
+  if (t.left >= b.left && t.right <= b.right) return;
+  bar.scrollLeft += t.left - b.left - (b.width - t.width) / 2;
+}
+
+/* 仮想キーボードで縮むのは visualViewport 側（CSS の dvh は追従しない）。
+ * 会話のコンポーザを画面下に残すため、実測の高さを --vvh に流す（next.css の 640px 節）。 */
+function trackViewportHeight() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const apply = () =>
+    document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px");
+  vv.addEventListener("resize", apply);
+  vv.addEventListener("scroll", apply);
+  apply();
+}
+
 function tabOf(hash) {
   const id = String(hash || "").replace(/^#/, "");
   return TABS.some((t) => t.id === id) ? id : TABS[0].id;
@@ -249,8 +272,10 @@ async function show(id) {
     leaveHooks.delete(key);
   }
   for (const btn of document.querySelectorAll("[data-tab]")) {
-    btn.setAttribute("aria-selected", String(btn.dataset.tab === id));
-    btn.classList.toggle("active", btn.dataset.tab === id);
+    const on = btn.dataset.tab === id;
+    btn.setAttribute("aria-selected", String(on));
+    btn.classList.toggle("active", on);
+    if (on) revealTab(btn);
   }
   for (const view of document.querySelectorAll("[data-panel]")) {
     view.hidden = view.dataset.panel !== id;
@@ -322,5 +347,6 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!host) return;
   state.persona = host.dataset.persona || null;
   restoreAbsent();
+  trackViewportHeight();
   mount(host);
 });

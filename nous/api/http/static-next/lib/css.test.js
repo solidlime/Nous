@@ -42,3 +42,63 @@ describe("next.css の器", () => {
     expect([...css.matchAll(/:root\s*\{/g)]).toHaveLength(1);
   });
 });
+
+/* モバイル（#293）。幅390pxで全タブが使えることを守る回帰網。
+ * 見た目は playwright で測るが、節ごと消える事故はここで止める。 */
+function mediaBlocks(css, header) {
+  const out = [];
+  let i = css.indexOf(header);
+  while (i >= 0) {
+    const start = css.indexOf("{", i);
+    if (start < 0) break;
+    let depth = 0;
+    let end = -1;
+    for (let j = start; j < css.length; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}" && --depth === 0) { end = j; break; }
+    }
+    if (end < 0) break;
+    out.push(css.slice(start + 1, end));
+    i = css.indexOf(header, end);
+  }
+  return out;
+}
+
+function declsOf(body) {
+  const out = new Map();
+  for (const m of body.matchAll(/([^{}]+)\{([^{}]*)\}/g)) out.set(m[1].trim(), m[2]);
+  return out;
+}
+
+describe("next.css のモバイル節（#293）", () => {
+  const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const mobile = mediaBlocks(css, "@media (max-width: 640px)").join("\n");
+  const decls = declsOf(mobile);
+  const at = (sel) => decls.get(sel) || "";
+
+  it("640px 以下の節がある", () => {
+    expect(mobile).not.toBe("");
+  });
+
+  it("タブ列は折り返さず横スクロール（折り返すと topbar が画面を食う）", () => {
+    const bar = at(".topbar .tab-bar") || at(".tab-bar");
+    expect(bar).toMatch(/flex-wrap:\s*nowrap/);
+    expect(bar).toMatch(/overflow-x:\s*auto/);
+    expect(bar).toMatch(/flex:\s*1 0 100%/);
+  });
+
+  it("タブと主要ボタンは 44px 級のタップ高さ", () => {
+    expect(at(".tab-btn")).toMatch(/min-height:\s*(4[4-9]|[5-9]\d)px/);
+    expect(at(".btn")).toMatch(/min-height:\s*(3[6-9]|4\d)px/);
+  });
+
+  it("シェルの高さは動的ビューポート（キーボードで潰れない）", () => {
+    expect(mobile).toMatch(/height:\s*var\(--vvh,\s*100dvh\)/);
+  });
+
+  it("会話の中央列が残りの高さを取り、右の棚は縮む", () => {
+    expect(at('.chat-dock .dcol[data-col="center"]')).toMatch(/flex:\s*1 1 0/);
+    expect(at('.chat-dock .dcol[data-col="right"]')).toMatch(/flex:\s*0 1 auto/);
+    expect(at('.chat-dock .dcol[data-col="right"]')).toMatch(/max-height:/);
+  });
+});

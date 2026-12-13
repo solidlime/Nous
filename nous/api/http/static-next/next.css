@@ -1312,3 +1312,77 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
   .rail-toggle { display: inline-flex; }
 }
 
+
+/* ---- モバイル（#293）。幅390pxで全9タブが普通に使えるようにする。
+ * 方針: 新規の器は作らず、既存の器を1列化・タップ高さ・横溢れ封じだけする。
+ * 高さの連鎖（#app → main → .dock → #dock-chat → .chat-pane）は #210 のものを
+ * そのまま使う。ここで切るとコンポーザが画面外へ出る。 ---- */
+@media (max-width: 640px) {
+  /* アドレスバーや仮想キーボードで変わるのは visualViewport 側（dvh は動かない）。
+   * app.js が実測値を --vvh に入れる。取れない環境は 100dvh に落とす。 */
+  #app.nous-shell { height: 100vh; height: var(--vvh, 100dvh); }
+
+  /* topbar は2段。タブ列は1行の横スクロール（折り返すと topbar が画面を食う）。 */
+  .topbar { padding: 8px 10px; gap: 8px; }
+  .logo small, .absent-wrap .lbl { display: none; }
+  .persona-btn { max-width: 48vw; }
+  .pinfo .pname, .pinfo .prole { max-width: 30vw; }
+  .topstatus { gap: 4px; font-size: 11px; margin-left: auto; }
+  .topbar-badge { padding: 2px 6px; font-size: 10.5px; }
+  /* nav[role="tablist"]（0,1,1）の 10px 上下パディングと罫線を落とす。
+   * セレクタを .topbar .tab-bar にしないと負ける。 */
+  .topbar .tab-bar {
+    padding: 0;
+    border-bottom: 0;
+    /* flex の折返しは順序どおりなので、100% 幅のタブ列を最後に回さないと
+     * topstatus が3行目に落ちる（topbar が 163px になっていた）。 */
+    order: 1;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  /* 横スクロールのバーは高さを食う（44px のタップ高に +21px 乗っていた）。 */
+  .tab-bar::-webkit-scrollbar { display: none; height: 0; }
+  .tab-btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 14px; }
+
+  /* 指で押すものの下限。 */
+  .btn { min-height: 40px; padding: 8px 12px; }
+  .btn.small, .btn.tiny { min-height: 32px; }
+  .absent-toggle { width: 44px; height: 26px; }
+  .absent-toggle::after { width: 20px; height: 20px; }
+  .absent-toggle[aria-checked="true"]::after { transform: translateX(20px); }
+  .setnav button, .wiki-item, .sess, .tab-btn { touch-action: manipulation; }
+
+  main { padding: 10px 12px 24px; }
+  .panel h2 { font-size: 16px; margin: 4px 0 10px; }
+  .card { padding: 12px; }
+
+  /* パネルは1列に積む（.cards は auto-fill のままだと 390px で2列に割れる）。 */
+  .cards, .cards.tight, .grid.agents,
+  .grid.two, .grid.twoeq, .grid.three { grid-template-columns: minmax(0, 1fr); }
+
+  /* 会話: 残りの高さは全部中央列へ。右の棚は中身の高さで下に置く。
+   * .dpanel の min-height:120px を外さないと、畳んだ棚だけで画面が埋まる。 */
+  .chat-dock .dcol[data-col="center"] { flex: 1 1 0; min-height: 0; }
+  /* 右の棚は伸ばさない。画面が低いときはさらに抑えて、中央のチャットと
+   * コンポーザの場所を残す（畳んだ棚だけで画面が埋まるのを防ぐ）。 */
+  .chat-dock .dcol[data-col="right"] { flex: 0 1 auto; min-height: 0; max-height: min(34vh, 25%); overflow: auto; }
+  .chat-dock .dcol[data-col="right"] .dpanel { min-height: 0; }
+  .chat-pane, .chat-pane .msgs { min-width: 0; }
+  .chat-pane .msgs { padding-right: 0; }
+  .chat-pane .rail-toggle { min-width: 44px; min-height: 44px; }
+
+  /* コンポーザ: 入力は1行使い切る。横並びのままだと 390px で必ずはみ出す。 */
+  .composer-bar, .composer-bar .chat-input { gap: 6px; }
+  .composer-bar .chat-input { flex-wrap: wrap; }
+  /* 初期の2行ぶん（59px）はキーボード表示時に重い。1行で始め、入力で伸ばす
+   * （dev.js の input ハンドラが inline height を書くので、そのまま追随する）。 */
+  .composer-bar .composer-input { flex: 1 1 60%; min-width: 0; height: 44px; overflow: auto; }
+  .composer-bar .chat-input > .btn { flex: none; }
+  .composer-tools .btn { min-height: 32px; padding: 4px 10px; }
+  .jump-latest { right: 10px; bottom: 84px; }
+}
