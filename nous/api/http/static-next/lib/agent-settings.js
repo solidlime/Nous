@@ -6,7 +6,7 @@
  * モックに合わせて select で代表値を選び、カスタムのときだけ textarea を出す。
  */
 import { FACES, displayName } from "./chatmsg.js";
-import { el, get, put } from "./core.js";
+import { el, get, put, upload } from "./core.js";
 import { trapFocus } from "./focus-trap.js";
 
 const MODAL_CSS = { fontSize: "11.5px", marginBottom: "10px" };
@@ -75,6 +75,33 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   modelInput.value = cur.model || "";
   // 顔は assets/char-*.webp の名前そのもの。空は自動割り当て（chatmsg の faceFor）。
   const faceSel = select("face", FACES, cur.face || "", "（自動）");
+  // 画像は選んだ時点で投稿する（保存を待たない）。API 側で WebP・最長辺512px に変換され、
+  // 新しい face 名（up-<persona>-<hash>）が返る。select に足して選んだ状態にする。
+  const faceFile = el("input", {
+    class: "txt",
+    type: "file",
+    name: "face-file",
+    accept: "image/png,image/jpeg,image/webp",
+    "aria-label": "キャラチップ画像をアップロード",
+  });
+  const faceHint = el("span", { class: "muted", style: "font-size:11px" }, "PNG / JPEG / WebP を 512px の WebP に変換して置く");
+  const faceStatus = el("span", { class: "muted", "data-role": "face-upload-status" });
+  faceFile.addEventListener("change", async () => {
+    const file = faceFile.files && faceFile.files[0];
+    if (!file) return;
+    faceStatus.className = "muted";
+    faceStatus.textContent = "アップロード中…";
+    const r = await upload(`/api/agents/${encodeURIComponent(persona)}/face-upload`, file);
+    if (!r.ok) {
+      faceStatus.className = "err";
+      faceStatus.textContent = r.error || `アップロードできなかった（HTTP ${r.status}）`;
+      return;
+    }
+    const face = r.data && r.data.face;
+    if (![...faceSel.options].some((o) => o.value === face)) faceSel.append(el("option", { value: face }, face));
+    faceSel.value = face;
+    faceStatus.textContent = "アップロードした（保存でこの人に効く）";
+  });
   const roleList = el("datalist", { id: "agent-role-list" }, roles.map((r) => el("option", { value: r })));
   const modelList = el("datalist", { id: "agent-model-list" }, models.map((m) => el("option", { value: m })));
 
@@ -101,7 +128,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       row("名前", el("div", { class: "ctl" }, nameInput)),
       row("モデル", el("div", { class: "ctl" }, modelInput, modelList)),
       row("ロール", el("div", { class: "ctl" }, roleInput, roleList)),
-      row("キャラチップ", el("div", { class: "ctl" }, faceSel)),
+      row("キャラチップ", el("div", { class: "ctl" }, faceSel, faceFile, faceHint, faceStatus)),
       row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
       row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
       row(

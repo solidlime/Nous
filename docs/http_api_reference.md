@@ -173,6 +173,12 @@ Validation errors → 400, unknown persona → 404. `face` は既知の画像（
 { "role": "advisor", "disabled_tools": ["bash"] }
 ```
 
+### `POST /api/agents/{persona}/face-upload`
+
+multipart（field 名 `file`）でキャラチップ画像を送ると、サーバが WebP（最長辺 512px・透過維持）に変換して
+`static-next/assets/char-up-<persona>-<hash8>.webp` として置き、その persona の `face` に設定する。応答は `{ "face": "up-herta-1a2b3c4d", "settings": {…} }`。
+unknown persona → 404、空ファイル → 400、5MB 超 → 413、画像として開けない → 415、書き込み不可 → 500。
+
 ## Dashboard
 
 ### `GET /`
@@ -692,6 +698,11 @@ mixed クエリ（Sudachi 辞書なし等）では gate は fail-open（無効�
 添付・担当者・期限・WIP 制限・監査ログは未実装（カードは本文 `body`・優先度 `priority`・
 ラベル `labels` とタイムスタンプだけ）。
 
+### `GET /api/kanban`
+
+ボード（project slug）の一覧。カードが1枚以上あるものだけを昇順で返す。200 `{ "projects": ["alpha", "nous"] }`。
+開発タブの project select が読む（取れなくても自由入力は使える）。
+
 ### `GET /api/kanban/{project}`
 
 ボード全体を列ごとに返す。
@@ -724,6 +735,8 @@ MCP 面には公開しない（ダッシュボード経由でしか連携が取�
 ### `GET /api/dev/files`
 
 共有ワークスペース（`{DATA_ROOT}/shared/workspace`）の**1階層だけ**を返す遅延ツリー用。
+`?q=` を付けると根の下を再帰で掘り、**ファイル名の部分一致（大小無視）**だけを返す（`path` は `""`）。
+500件で打ち切り `truncated: true`。symlink は辿らない・出さない。
 
 ```json
 200 { "path": "src", "entries": [ { "name": "a.py", "path": "src/a.py", "type": "file", "size": 6 } ] }

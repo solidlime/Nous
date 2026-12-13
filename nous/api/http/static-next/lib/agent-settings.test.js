@@ -18,17 +18,22 @@ const agent = {
 };
 
 let sent;
+let uploaded;
 
 beforeEach(() => {
   document.body.innerHTML = "";
   sent = [];
+  uploaded = [];
   globalThis.fetch = vi.fn(async (url, init) => {
     const u = String(url);
     let body = {};
     if (u.includes("/api/personas"))
       body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "claude-opus-4-6" }, names: { herta: "ヘルタ" } };
     else if (u.includes("/api/skills")) body = [{ name: "project-workflow" }, { name: "test-driven-development" }];
-    else if (init?.method === "PUT") {
+    else if (u.includes("/face-upload")) {
+      uploaded.push(init.body);
+      body = { face: "up-herta-deadbeef", settings: agent };
+    } else if (init?.method === "PUT") {
       sent.push(JSON.parse(init.body));
       body = { saved: true, settings: agent };
     } else body = agent;
@@ -131,6 +136,49 @@ describe("openAgentSettings", () => {
     back.querySelector(".actions button").click();
     await vi.waitFor(() => expect(sent.length).toBe(2));
     expect(sent[1].face).toBe("");
+  });
+
+  it("キャラチップの行に画像アップロードの file input が居る", async () => {
+    const back = await open();
+    const input = back.querySelector('[name="face-file"]');
+    expect(input.tagName).toBe("INPUT");
+    expect(input.type).toBe("file");
+    expect(input.getAttribute("accept")).toBe("image/png,image/jpeg,image/webp");
+    expect(input.getAttribute("aria-label")).toBeTruthy();
+    expect(input.closest(".ctl").textContent).toContain("512");
+  });
+
+  it("ファイルを選ぶと multipart で投稿し、新しい顔を選んだ状態にする", async () => {
+    const back = await open();
+    const input = back.querySelector('[name="face-file"]');
+    const file = new File([new Uint8Array([1, 2, 3])], "chip.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+    await vi.waitFor(() => expect(uploaded.length).toBe(1));
+    expect(uploaded[0].get("file")).toBe(file);
+    const sel = back.querySelector('[name="face"]');
+    await vi.waitFor(() => expect(sel.value).toBe("up-herta-deadbeef"));
+    expect(sel.selectedOptions[0].textContent).toBe("up-herta-deadbeef");
+    expect(back.querySelector('[data-role="face-upload-status"]').textContent).toContain("アップロードした");
+    // 選択肢は増えるだけで、既存の顔は消えない
+    expect([...sel.querySelectorAll("option")].map((o) => o.value)).toContain("doll-011");
+  });
+
+  it("アップロードが失敗したら理由を出す", async () => {
+    const back = await open();
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 415,
+      text: async () => JSON.stringify({ error: { message: "Unsupported image" } }),
+    }));
+    const input = back.querySelector('[name="face-file"]');
+    const file = new File([new Uint8Array([0])], "bad.png", { type: "image/png" });
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change"));
+    const status = back.querySelector('[data-role="face-upload-status"]');
+    await vi.waitFor(() => expect(status.textContent).toBe("Unsupported image"));
+    expect(status.className).toBe("err");
+    expect(back.querySelector('[name="face"]').value).toBe("doll-011");
   });
 
   it("「read のみ」を選ぶと無効ツール3つに落ちる", async () => {

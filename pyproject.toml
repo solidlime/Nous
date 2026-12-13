@@ -47,6 +47,8 @@ dependencies = [
 
     # Language detection (nous/domain/language.py)
     "langdetect>=1.0.9",
+    # Face upload transcode (agent-settings face-upload → webp)
+    "pillow>=11,<14",
 ]
 
 [project.optional-dependencies]
