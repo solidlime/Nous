@@ -235,6 +235,7 @@ class TestPersonaCRUD:
         await client.post("/api/personas", json={"name": "gone_inbox"})
         inbox = InboxService(get_ledger())
         inbox.send("keeper", ["gone_inbox"], "consult", {"text": "x"}, correlation_id="c-gone")
+        (Path(get_settings().persona_dir) / "other").mkdir(parents=True, exist_ok=True)
         inbox.send("keeper", ["other"], "consult", {"text": "y"}, correlation_id="c-other")
 
         assert (await client.delete("/api/personas/gone_inbox")).status_code == 200

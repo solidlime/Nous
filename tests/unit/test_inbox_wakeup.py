@@ -88,6 +88,11 @@ def _patch(monkeypatch):
     return hub
 
 
+@pytest.fixture(autouse=True)
+def _personas(personas):
+    personas("a", "b")
+
+
 def _row(inbox, sender="a", recipient="b"):
     message_id = inbox.send(sender, [recipient], "consult", {"text": "助言くれ"}, now=T0)[0]
     return next(r for r in inbox.pending_wakeups(limit=50) if r["message_id"] == message_id)

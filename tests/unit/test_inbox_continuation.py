@@ -77,6 +77,12 @@ def _patch(monkeypatch):
     _PROMPTS.clear()
 
 
+@pytest.fixture(autouse=True)
+def _personas(personas):
+    # 継続行の宛先は依頼元。nonexistent-owner-xyz は「名簿に在るが AppContext が無い」役。
+    personas("aya", "b", "betty", "c", "d", "herta", "nonexistent-owner-xyz")
+
+
 def _drain(ledger) -> list[dict]:
     """1巡回ぶん回して、積まれた inbox ジョブを返す。"""
     _drain_inbox(ledger)

@@ -562,7 +562,8 @@ def test_activity_period_does_not_pull_inbox_job(awake, ledger):
     assert "inbox" not in worker._periods, "inbox に周期が生えると永久に起き続ける"
 
 
-def test_inbox_handler_skips_when_the_row_is_not_pending(awake, ledger):
+def test_inbox_handler_skips_when_the_row_is_not_pending(awake, ledger, personas):
+    personas("herta", "ruan")
     r"""指摘1: 2周目・ack 済みでは起床しない（\`\`skipped\`\` を返して即閉じる）。
 
     ack は注入時に付くので、同じジョブがもう一度走っても行は pending ではない。
@@ -596,7 +597,8 @@ def test_inbox_handler_skips_when_the_row_is_not_pending(awake, ledger):
     assert ledger.job(job_id)["result_ref"] == "skipped"
 
 
-def test_inbox_handler_wakes_for_a_pending_row(awake, ledger):
+def test_inbox_handler_wakes_for_a_pending_row(awake, ledger, personas):
+    personas("herta", "ruan")
     """対照: pending なら1回だけ起きる（ack は注入側が付ける）。"""
     from nous.services.inbox import InboxService
 

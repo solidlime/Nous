@@ -31,6 +31,15 @@ def inbox(ledger) -> InboxService:
     return InboxService(ledger)
 
 
+#: send() の宛先実在判定に通す persona。弾かれる側（ghost 等）はここに入れない。
+_PERSONAS = ("a", "b", "c", "d", "e", "herta", "ruan", "x", "y", "z", "doll011")
+
+
+@pytest.fixture(autouse=True)
+def _personas(personas):
+    personas(*_PERSONAS)
+
+
 def _status(inbox: InboxService, correlation_id: str) -> list[str]:
     return [row["status"] for row in inbox.thread(correlation_id)]
 
@@ -57,6 +66,48 @@ def test_task_requires_authority(inbox):
     ids = inbox.send("herta", ["ruan"], "task", {"text": "実装して"}, sender_is_authority=True, now=T0)
 
     assert len(ids) == 1
+
+
+def test_rejects_unknown_recipient(inbox):
+    """宛先は実在の persona だけ。一過性のセッションIDを積むと配達で必ず失敗する。"""
+    with pytest.raises(InboxRejected) as exc:
+        inbox.send("herta", ["ghost"], "consult", {"text": "誰？"}, now=T0)
+
+    assert "ghost" in str(exc.value), "どの宛先が実在しないか分からない"
+
+
+def test_rejects_unknown_recipient_for_task(inbox):
+    """task も同じ。権限があっても宛先の実在は要る。"""
+    with pytest.raises(InboxRejected) as exc:
+        inbox.send("herta", ["ghost"], "task", {"text": "実装して"}, sender_is_authority=True, now=T0)
+
+    assert "ghost" in str(exc.value)
+
+
+def test_accepts_existing_recipient(inbox):
+    """実在する宛先は今までどおり通る（入口検証を足しても送信経路を殺さない）。"""
+    ids = inbox.send("herta", ["ruan"], "consult", {"text": "助言くれ"}, now=T0)
+
+    assert len(ids) == 1
+
+
+def test_reply_to_non_persona_sender_is_allowed(inbox):
+    """reply の宛先は元の送信者（人間・セッション）。persona でなくても通す。"""
+    ids = inbox.send("ruan", ["human"], "reply", {"text": "答え"}, now=T0)
+
+    assert len(ids) == 1
+
+
+def test_rejects_path_separator_recipient(inbox, tmp_path):
+    """区切り・親参照は実在判定の前に弾く（persona_dir の外を指す入口にしない）。
+
+    / は Path の結合で persona_dir を捨てるので、判定に渡すと必ず「実在」になる。
+    """
+    (tmp_path / "outside_persona").mkdir()
+
+    for recipient in ("../outside_persona", "a/b", "..", "/", "\\"):
+        with pytest.raises(InboxRejected):
+            inbox.send("herta", [recipient], "consult", {"text": "x"}, now=T0)
 
 
 def test_rejects_depth_three_consult(inbox):

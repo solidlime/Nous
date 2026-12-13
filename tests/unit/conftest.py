@@ -63,3 +63,27 @@ async def mcp_tool_context(mock_ctx, persona="test_persona"):
     ):
         mock_reg.get.return_value = mock_ctx
         yield mock_reg
+
+
+@pytest.fixture
+def persona_root(tmp_path, monkeypatch):
+    r"""\`\`inbox.send()\`\` の宛先実在判定を tmp の \`\`persona_dir\`\` に向ける（実データを触らない）。"""
+    import nous.config.settings as settings_mod
+
+    monkeypatch.setenv("NOUS_DATA_ROOT", str(tmp_path))
+    settings_mod.get_settings.cache_clear()
+    root = tmp_path / "persona"
+    root.mkdir()
+    yield root
+    settings_mod.get_settings.cache_clear()
+
+
+@pytest.fixture
+def personas(persona_root):
+    r"""\`\`personas("a", "b")\`\` — inbox の宛先として実在させる persona を並べる。"""
+
+    def make(*names: str) -> None:
+        for name in names:
+            (persona_root / name).mkdir(exist_ok=True)
+
+    return make

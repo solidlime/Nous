@@ -1,7 +1,7 @@
 """Inbox — 相互通信。``runtime/orchestrator.sqlite`` の ``inbox_messages``（S6-3 / kanban #189）。
 
 持つのは計画書 第6章「相互相談と招集」と 16.3・16.5 の規則だけ。本文の正本は ``body_json``
-（私的記憶を自動転記しない）。送信の検査は「自分宛 → 宛先上限 → 同格 task → 祖先 → 深さ →
+（私的記憶を自動転記しない）。送信の検査は「自分宛 → 宛先上限 → 同格 task → 宛先実在 → 祖先 → 深さ →
 畳み込み → consults_sent」の順で行い、拒否は :class:`InboxRejected`。
 
 送出し（task の起動）はここではやらない。行を書くだけで、``jobs`` を積むのは Orchestrator。
@@ -14,6 +14,7 @@ import uuid
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
@@ -96,6 +97,22 @@ def _digest(body: dict[str, Any]) -> str:
     return sha256(json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _recipient_exists(name: str) -> bool:
+    """宛先が実在の persona か（``persona_dir`` 直下のディレクトリ）。
+
+    区切り・親参照は**判定の前**に弾く。``Path(persona_dir) / "/"`` は persona_dir を
+    捨てて必ず実在になるので、ディレクトリ走査の入口にしない。
+
+    ``AppContextRegistry.all_personas()`` は application 層で、こちらは services 層。
+    参照を逆流させないためディスクを直に見る（``get_settings`` の遅延 import は既存流儀）。
+    """
+    if not name or "/" in name or "\\" in name or name in (".", ".."):
+        return False
+    from nous.config.settings import get_settings
+
+    return (Path(get_settings().persona_dir) / name).is_dir()
+
+
 class InboxRejected(RuntimeError):  # noqa: N818 — 名前は計画書 第6章の語（Rejected で確定）
     """送信の前提を満たさない。理由は日本語で持ち、呼び元は本文を直して送り直す。"""
 
@@ -154,6 +171,14 @@ class InboxService:
             # 分岐させない——HTTP の口は常に authority なので、分岐を残すと
             # BUDGET_KINDS を通らない起床行を投稿だけで作れる（REVIEW 指摘）。
             raise InboxRejected("follow-up は system（queue_continuations）だけが積める")
+
+        # 宛先は実在の persona だけ。一過性のセッションIDを積むと、配達で必ず
+        # PersonaNotFound になって台帳に滞留する（入口で断る）。reply は宛先が
+        # 元の送信者（人間やセッション）に戻る経路なので、実在判定の対象外。
+        if kind != "reply":
+            for recipient in recipients:
+                if not _recipient_exists(recipient):
+                    raise InboxRejected(f"宛先の persona が実在しない: {recipient}")
 
         seed = idempotency_key or uuid.uuid4().hex
         body_json = json.dumps(body, sort_keys=True, ensure_ascii=False)
