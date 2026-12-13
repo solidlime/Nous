@@ -1,0 +1,27 @@
+# mcp-hub 分離用スタック（Portainer UI で新規スタック「mcp-hub」を作ってこの内容を貼る）
+# nous スタックとは nous-net（bridge, name: nous-net）を external 共有する。
+# 手順: 1) このスタックを Deploy → 2) nous スタック compose から mcp-hub サービスを削除して Redeploy（Prune 有効）
+services:
+  mcp-hub:
+    image: ghcr.io/solidlime/mcp-hub:latest
+    restart: unless-stopped
+    ports:
+      - "26263:26263"
+    networks:
+      - nous-net
+    environment:
+      - MCP_HUB_DATA_DIR=/home/mcp-hub/data
+    volumes:
+      - /volume1/docker/mcp-hub:/home/mcp-hub
+      - /var/run/docker.sock:/var/run/docker.sock
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:26263/admin/api/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+
+networks:
+  nous-net:
+    external: true
+    name: nous-net
