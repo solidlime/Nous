@@ -1,7 +1,7 @@
 /* Wiki タブ。共有 Wiki の閲覧のみ（編集は Wiki.js 側）。API は既存の /api/wiki/{persona}。
  * ペルソナの私的Wikiはサーバー側で混ざらない前提なので、ここでは共有分だけ出す。
  */
-import { el, emptyCard, ensurePersona, get, render } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, put, render } from "../lib/core.js";
 import { renderMarkdown } from "../lib/markdown.js";
 
 // サーバー側 nous/application/wiki/categories.py の CATEGORY_LABELS と同じ語・同じ順。
@@ -21,6 +21,33 @@ function categoryOf(p) {
 
 async function page(persona, slug) {
   return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
+}
+
+/** 日記の自動生成スイッチ。実体は settings の wiki.journal_enabled（hot_reload）。 */
+function journalToggleRow() {
+  const note = el("span", { class: "muted" }, "");
+  const toggle = el("input", {
+    class: "journal-toggle",
+    type: "checkbox",
+    "aria-label": "日記の自動生成",
+  });
+  toggle.addEventListener("change", async () => {
+    const next = toggle.checked;
+    toggle.disabled = true;
+    const res = await put("/api/settings", { category: "wiki", key: "journal_enabled", value: next });
+    toggle.disabled = false;
+    if (!res.ok) {
+      toggle.checked = !next;
+      note.textContent = `日記設定の保存に失敗: ${res.error}`;
+      return;
+    }
+    note.textContent = next ? "日記を自動生成する。" : "日記の自動生成を止めた。";
+  });
+  get("/api/settings").then((res) => {
+    const value = res.data?.settings?.wiki?.journal_enabled?.value;
+    if (typeof value === "boolean") toggle.checked = value;
+  });
+  return el("div", { class: "card" }, el("label", {}, toggle, " 日記の自動生成"), " ", note);
 }
 
 export async function loadWiki(root) {
@@ -101,6 +128,7 @@ export async function loadWiki(root) {
   render(
     root,
     el("h2", {}, "Wiki"),
+    journalToggleRow(),
     pages.length ? el("div", { class: "card wiki-searchbox" }, search) : false,
     pages.length
       ? el(

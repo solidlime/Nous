@@ -162,3 +162,39 @@ describe("loadWiki のカテゴリグルーピング", () => {
     expect(groupTitles(root)).toEqual(["その他"]);
   });
 });
+
+describe("loadWiki の日記スイッチ", () => {
+  function stubSettings(calls) {
+    return vi.fn(async (url, init) => {
+      const u = String(url);
+      calls.push({ url: u, init });
+      const body = u.includes("/api/personas")
+        ? { personas: ["herta"] }
+        : u.includes("/api/settings")
+          ? { settings: { wiki: { journal_enabled: { value: true } } } }
+          : { pages: [{ slug: "j1", title: "日記1", category: "journal" }] };
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    });
+  }
+
+  it("現在の設定を表示し、切替で PUT する", async () => {
+    const calls = [];
+    vi.stubGlobal("fetch", stubSettings(calls));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    await new Promise((r) => setTimeout(r, 0));
+    const toggle = root.querySelector(".journal-toggle");
+    expect(toggle).not.toBeNull();
+    expect(toggle.checked).toBe(true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    const putCall = calls.find((c) => c.init?.method === "PUT");
+    expect(putCall).not.toBeNull();
+    expect(JSON.parse(putCall.init.body)).toEqual({
+      category: "wiki",
+      key: "journal_enabled",
+      value: false,
+    });
+  });
+});
