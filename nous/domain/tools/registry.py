@@ -95,15 +95,8 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     "image_generate": ToolSpec(
         name="image_generate",
         summary="ComfyUI で画像を生成する",
-        surfaces=frozenset({MCP, BUILTIN, HTTP}),
+        surfaces=frozenset({BUILTIN, HTTP}),
         params={
-            MCP: (
-                ToolParam("prompt", "string", required=True),
-                ToolParam("preset", "string|null", required=False),
-                ToolParam("n", "integer|null", required=False),
-                ToolParam("self_portrait", "boolean", required=False),
-                ToolParam("mode", "string|null", required=False),
-            ),
             BUILTIN: (
                 ToolParam("prompt", "string", required=True),
                 ToolParam("preset", "string", required=False),

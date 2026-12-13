@@ -65,9 +65,6 @@ from nous.api.mcp._tools_item import (  # noqa: E402, F401
     _tool_item_search,
     _tool_item_unequip,
 )
-from nous.api.mcp._tools_media import (  # noqa: E402, F401
-    _tool_image_generate,
-)
 from nous.api.mcp._tools_memory import (  # noqa: E402, F401
     MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
     _tool_memory_create,
@@ -116,7 +113,6 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_delete": _tool_wiki_delete,
     "dev_workspace": _tool_dev_workspace,
     "approval": _tool_approval,
-    "image_generate": _tool_image_generate,
     "schedule_task": _tool_schedule_task,
 }
 
@@ -562,31 +558,6 @@ def register_tools(mcp: MCPServer) -> None:
         """wiki ページを削除する（``index`` は拒否、検索索引からも落とす）。取り消せない。"""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_wiki_delete(AppContextRegistry.get(p), p, slug=slug))
-
-    # image_generate（#225: 旧ターン経路の削除に備えて MCP 面へ移す）
-    @_tool("image_generate")
-    async def image_generate(
-        prompt: str,
-        preset: str | None = None,
-        n: int | None = None,
-        self_portrait: bool = False,
-        mode: str | None = None,
-    ) -> str:
-        """ComfyUI で画像を生成する。戻り値の images[].filename を read で開けば見られる。
-        preset は config の image_gen_presets のキー。n は 1〜4。
-        self_portrait=true で自分の姿を描く（mode で full_body / upper_body / face などを選ぶ）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_image_generate(
-                AppContextRegistry.get(p),
-                p,
-                prompt,
-                preset=preset,
-                n=n,
-                self_portrait=self_portrait,
-                mode=mode,
-            )
-        )
 
     # schedule_task（#225: 旧ターン経路の削除に備えて MCP 面へ移す）
     @_tool("schedule_task")

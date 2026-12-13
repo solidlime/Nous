@@ -177,10 +177,9 @@ PostProcessStep（記憶抽出・状態更新）
 | | `wiki_delete` | ページ削除（`index` は拒否、検索索引からも削除） |
 | **承認** | `approval` | 差分の承認要求 `request` / 判断 `decide` / マージ `merge`。`merge` は `approval_id` と `diff_hash` の一致を要求する（差分が変われば失効） |
 | **開発** | `dev_workspace` | 開発ワーカーの依頼（`start`）と状態確認。worktree を切って Pi を1ターンだけ actor uid で走らせる |
-| **画像** | `image_generate` | ComfyUI で画像を生成する。**base64 は返さない**（768x768 で約 2.3MB、4 枚で約 9MB になり文脈に入らない）。`images[].filename` を `read` で開く |
 | **予定** | `schedule_task` | 自分の予定を `agent:task` 記憶として置く（`when` / `prompt` / `recur`）。期限に自走ターンで話しかける |
 
-`inbox` と `kanban_*` は MCP 面に出さない（外部クライアントから使うと連携が取れないため。ダッシュボード/HTTP 経由でのみ使う）。
+`inbox` / `kanban_*` / `image_generate` は MCP 面に出さない（`inbox` と `kanban_*` は外部クライアントから使うと連携が取れないため、`image_generate` はダッシュボードのチャット経路だけで使うため。いずれもダッシュボード/HTTP 経由でのみ使う）。
 
 MCP として公開しないチャット組み込みツール（`invoke_skill` / `list_skills` / `move` / `search_tools`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。ただし Pi 経路では次の**別機構**が担う（`tests/meta/test_pi_tool_surface_parity.py` が固定）:
 

@@ -1,8 +1,9 @@
-"""#225: 旧ターン経路を消しても残る道具（image_generate / schedule_task）。
+"""#225: 旧ターン経路を消しても残る道具（schedule_task）と、MCP 面に出さない image_generate。
 
 旧経路（``pipeline/inference.py``）はモデルに builtin 面の道具を渡していた。
-Pi 経路は MCP 面しか見ないので、この2本を MCP へ移した。ここでは
-「モデルに見える形で登録されているか」と「戻り値の形」を固定する。
+Pi 経路は MCP 面しか見ないので schedule_task を MCP へ移した。image_generate は
+ダッシュボードのチャット（BUILTIN）専用に戻した（#277）。ここでは
+「モデルに見える形で登録されているか」と「MCP 面に出ていないこと」を固定する。
 """
 
 from __future__ import annotations
@@ -31,106 +32,24 @@ def test_new_tools_are_in_the_dispatch_table() -> None:
     from nous.api.mcp.tools import TOOL_DISPATCH
     from nous.application.chat.tools.builtin import _BUILTIN_DISPATCH  # noqa: F401
 
-    assert "image_generate" in TOOL_DISPATCH
+    assert "image_generate" not in TOOL_DISPATCH, "image_generate は MCP 面から外した（BUILTIN 専用）"
     assert "schedule_task" in TOOL_DISPATCH
 
 
-def test_registry_declares_mcp_surface_for_both() -> None:
+def test_registry_surfaces() -> None:
     """registry が MCP 面を宣言しているか（parity はここを正とする）。"""
-    for name in ("image_generate", "schedule_task"):
-        assert MCP in TOOL_SPECS[name].surfaces, f"{name} に MCP 面が無い"
+    assert MCP in TOOL_SPECS["schedule_task"].surfaces, "schedule_task に MCP 面が無い"
+    assert MCP not in TOOL_SPECS["image_generate"].surfaces, "image_generate に MCP 面が残っている"
 
 
-def test_nous_events_exposes_both_to_pi() -> None:
+def test_nous_events_exposes_schedule_task_to_pi() -> None:
     """Pi 拡張の MCP_TOOLS に載っているか（載っていないとモデルに見えない）。"""
     from pathlib import Path
 
     src = (Path(__file__).resolve().parents[2] / "pi" / "extensions" / "nous-events.ts").read_text()
     start = src.index("export const MCP_TOOLS = [")
     block = src[start : src.index("] as const;", start)]
-    for name in ("image_generate", "schedule_task"):
-        assert f'"{name}"' in block, f"{name} が MCP_TOOLS に無い"
-
-
-@pytest.mark.asyncio
-async def test_image_generate_drops_base64() -> None:
-    """base64 を返さない（モデルの文脈に数MBを流さない）。
-
-    画像は 768x768 の PNG で base64 が約 2.3MB、4枚で約 9MB になる。
-    パスと URL だけ返し、見るのは Pi の read に任せる。
-    """
-    from nous.api.mcp import _tools_media as m
-
-    ctx = MagicMock()
-    ctx.config = MagicMock()
-    fake = {
-        "status": "success",
-        "message": "1枚できた",
-        "provider": "comfyui",
-        "images": [{"filename": "/data/images/a.png", "url": "/api/images/a.png", "base64": "AAA" * 1000}],
-    }
-    with patch(
-        "nous.application.chat.tools.builtin._handle_image_generate",
-        new=AsyncMock(return_value=fake),
-    ):
-        out = _json(await m._tool_image_generate(ctx, "herta", "猫"))
-
-    assert out["ok"] is True
-    img = out["data"]["images"][0]
-    assert "base64" not in img, "base64 が残っている"
-    assert img["filename"] == "/data/images/a.png"
-    assert img["url"] == "/api/images/a.png"
-
-
-@pytest.mark.asyncio
-async def test_image_generate_loads_config_when_ctx_has_none(tmp_path) -> None:
-    """作ったばかりのペルソナ（config.json が無い）でも最初の1枚が失敗しない。
-
-    ``AppContext.config`` は config.json が既にあるときしか埋まらない。
-    以前は None をそのままエラーにしていたので、新規ペルソナの画像生成が
-    必ず失敗していた（実サーバで踏んだ）。
-    """
-    from nous.api.mcp import _tools_media as m
-
-    ctx = MagicMock()
-    ctx.config = None
-    ctx.settings.data_root = str(tmp_path)
-
-    loaded = MagicMock()
-    loaded.image_gen_enabled = True
-    repo = MagicMock()
-    repo.get.return_value = loaded
-
-    fake = {"status": "success", "message": "1枚", "images": [], "provider": "comfyui"}
-    with (
-        patch("nous.domain.config.chat_config.ChatConfigFileRepository", return_value=repo),
-        patch(
-            "nous.application.chat.tools.builtin._handle_image_generate",
-            new=AsyncMock(return_value=fake),
-        ) as handler,
-    ):
-        out = _json(await m._tool_image_generate(ctx, "herta", "猫"))
-
-    repo.get.assert_called_once_with("herta")
-    sent = handler.await_args
-    assert sent is not None and sent.args[1] is loaded, "読んだ config が実装に渡っていない"
-    assert out["ok"] is True
-
-
-@pytest.mark.asyncio
-async def test_image_generate_error_when_provider_fails() -> None:
-    from nous.api.mcp import _tools_media as m
-
-    ctx = MagicMock()
-    ctx.config = MagicMock()
-    with patch(
-        "nous.application.chat.tools.builtin._handle_image_generate",
-        new=AsyncMock(return_value={"status": "error", "message": "comfyui が落ちている"}),
-    ):
-        out = _json(await m._tool_image_generate(ctx, "herta", "猫"))
-
-    assert out["ok"] is False
-    assert "comfyui" in json.dumps(out, ensure_ascii=False)
+    assert '"schedule_task"' in block, "schedule_task が MCP_TOOLS に無い"
 
 
 @pytest.mark.asyncio
