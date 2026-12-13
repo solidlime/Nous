@@ -380,6 +380,25 @@ def test_quiet_hours_defers_to_next_cycle_not_midnight(monkeypatch, ledger):
     assert row["result_ref"] == "quiet:night", "原因が台帳から読めない"
 
 
+def test_missing_owner_fails_instead_of_deferring_forever(ledger):
+    """存在しない owner のジョブは failed で閉じる。
+
+    ``_assert_awake`` が PersonaNotFoundError を QuietHoursError に潰していたため、
+    消えた persona のジョブが毎巡回 defer され続けていた（owner=8085 等の無限滞留）。
+    """
+    worker = SchedulerWorker(ledger)
+    worker.on("wakeup", lambda job: {"tokens": 0})
+    ledger.add_job("wakeup:ghost:1", "wakeup", "nonexistent-owner-xyz", next_run_at=T0)
+
+    first = worker.run_cycle(T0)
+
+    assert [e["status"] for e in first] == ["failed"]
+    row = ledger.job("wakeup:ghost:1")
+    assert row["status"] == JOB_FAILED
+    assert row["result_ref"].startswith("owner-unavailable:")
+    assert worker.run_cycle(T0 + timedelta(hours=1)) == [], "閉じたジョブを次の巡回で触っている"
+
+
 def test_reap_marks_failed_after_max_attempts(ledger):
     """計画書 14.4: 期限切れは再 queue、attempts 上限で failed。"""
     from nous.application.workers.scheduler_worker import MAX_ATTEMPTS

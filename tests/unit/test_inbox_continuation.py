@@ -262,3 +262,26 @@ def test_wired_scheduler_drives_the_second_turn(ledger, inbox, monkeypatch):
 
     # 3周目: 2本目は積まない（依頼元は1回だけ）。
     assert cycle() == [], "継続が毎巡回で積まれている"
+
+
+def test_inbox_for_missing_owner_fails_instead_of_deferring(ledger, inbox, monkeypatch):
+    """owner が消えた inbox ジョブは毎巡回 defer されず failed で閉じる。"""
+    from nous.domain.shared.errors import PersonaNotFoundError
+    from nous.services.orchestrator import JOB_FAILED
+
+    def _missing(owner):
+        raise PersonaNotFoundError(f"Persona '{owner}' not found")
+
+    monkeypatch.setattr("nous.main.AppContextRegistry.get", _missing)
+    # 時刻は注入する（配線テストの流儀）。実時刻だと _drain の積み時刻が巡回開始時刻より遅れて同巡回に入らない。
+    clock = [datetime(2026, 1, 1, 12, 0, tzinfo=UTC)]
+    monkeypatch.setattr("nous.domain.shared.time_utils.get_now", lambda tz=None: clock[0])
+    inbox.send("herta", ["nonexistent-owner-xyz"], "consult", {"text": "助言くれ"})
+
+    scheduler = SchedulerWorker(ledger, daily_tokens=1_000_000, daily_wakeups=99)
+    _wire_inbox_jobs(scheduler)
+    clock[0] += timedelta(seconds=60)
+    touched = scheduler.run_cycle(clock[0])
+
+    assert [e["status"] for e in touched] == ["failed"]
+    assert ledger.jobs(owner_id="nonexistent-owner-xyz")[0]["status"] == JOB_FAILED

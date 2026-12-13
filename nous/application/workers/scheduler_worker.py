@@ -34,6 +34,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from nous.application.workers.autonomy import quiet_reason, restrict_wakeup_owners
+from nous.domain.shared.errors import PersonaNotFoundError
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 from nous.services.orchestrator import (
@@ -85,6 +86,14 @@ class QuietHoursError(RuntimeError):
 
     静穏時間だけでなく「ユーザーターン中」「設定未読」「返信失敗」にも使う。名前は
     静穏時間由来だが、意味は「失敗ではなく後回し」。
+    """
+
+
+class OwnerUnavailableError(RuntimeError):
+    """owner の persona が存在しない（または削除中）。後回しではなく失敗で閉じる。
+
+    QuietHoursError に潰すと翌巡回へ送り直され、persona が永遠に見つからなくても
+    無限に defer される（ループガードは handler 実行回数ベースなので trip しない）。
     """
 
 
@@ -279,6 +288,18 @@ class SchedulerWorker:
                 self.ledger.finish_job(job["job_id"], JOB_DONE, result_ref="budget")
                 touched.append({"job_id": job["job_id"], "status": "deferred", "reason": str(exc)})
                 continue
+            except OwnerUnavailableError as exc:
+                # owner が消えている。pending に戻すと毎巡回 defer され続ける（実測で踏んだ）。
+                # 起こす相手が居ないので、失敗で閉じる。persona が戻れば on_cycle が積み直す。
+                logger.warning(
+                    "scheduler: owner unavailable owner=%s (%s) — closing job=%s",
+                    job["owner_id"],
+                    exc,
+                    job["job_id"],
+                )
+                self.ledger.finish_job(job["job_id"], JOB_FAILED, result_ref=f"owner-unavailable:{str(exc)[:150]}")
+                touched.append({"job_id": job["job_id"], "status": "failed", "reason": str(exc)[:200]})
+                continue
             except QuietHoursError as exc:
                 # 静かな時間。失敗でも予算切れでもない。翌日 00:05 へ送ると
                 # 静穏時間帯（例 23:00-08:00）と重なって毎日 livelock する。
@@ -366,7 +387,9 @@ class SchedulerWorker:
 
         try:
             ctx = AppContextRegistry.get(owner)
-        except Exception as exc:  # 削除中の persona など
+        except PersonaNotFoundError as exc:
+            raise OwnerUnavailableError(f"unavailable: {exc}") from exc
+        except Exception as exc:  # 削除中の persona など（一時的な失敗かもしれない）
             raise QuietHoursError(f"unavailable: {exc}") from exc
         if respect_autonomy and ctx.config is not None and not ctx.config.session_config.autonomy_enabled:
             raise QuietHoursError("autonomy disabled")
@@ -487,4 +510,4 @@ def run_once(
     }
 
 
-__all__ = ["QuietHoursError", "SchedulerWorker", "register_scheduler_jobs", "restrict_wakeup_owners", "run_once"]
+__all__ = ["OwnerUnavailableError", "QuietHoursError", "SchedulerWorker", "register_scheduler_jobs", "restrict_wakeup_owners", "run_once"]

@@ -375,7 +375,7 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
     同格で、本人の自発活動の設定とは独立に届く必要がある。
     """
     from nous.application.chat.pi_rpc_bridge import run_tick
-    from nous.application.workers.scheduler_worker import QuietHoursError
+    from nous.application.workers.scheduler_worker import OwnerUnavailableError, QuietHoursError
     from nous.services.inbox import FOLLOWUP_KIND, InboxService
 
     service = InboxService(ledger)
@@ -390,7 +390,10 @@ def _run_inbox_job(job: dict[str, Any], ledger: OrchestratorLedger) -> dict[str,
         return {"action": "skipped", "reason": "not pending"}
     try:
         ctx = AppContextRegistry.get(str(job["owner_id"]))
-    except Exception as exc:  # 削除中の persona など
+    except PersonaNotFoundError as exc:
+        # owner が消えている。QuietHoursError に潰すと毎巡回 defer されて滞留する。
+        raise OwnerUnavailableError(f"unavailable: {exc}") from exc
+    except Exception as exc:  # 削除中の persona など（一時的な失敗かもしれない）
         raise QuietHoursError(f"unavailable: {exc}") from exc
     if ctx.config is None:
         # 取り込んだ人形（カード #199 / #268）は config.json を持たない——あれは WebUI の
