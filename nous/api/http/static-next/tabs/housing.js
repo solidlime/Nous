@@ -93,6 +93,8 @@ function areaFor(place, areas) {
 }
 
 export async function loadHousing(root) {
+  // 漂い（後述）を止める設定は開いた時に1回だけ見る。
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
   // 直接開いても一覧と選択が埋まるようにする（先頭のペルソナを選ばせる）。
   await ensurePersona();
   if (!state.personas.length) return render(root, emptyCard("ペルソナがまだ無い。"));
@@ -294,15 +296,30 @@ export async function loadHousing(root) {
     const p = area
       ? slot(area, idx, total)
       : { x: 8 + ((idx + 0.5) * 84) / Math.max(total, 1), y: 92 };
-    rec.node.style.left = `${p.x}%`;
-    rec.node.style.top = `${p.y}%`;
+    // 部屋割当と感情はサーバーの実状態のまま。動きを出すのは座標だけで、poll のたびに
+    // ±3%/±4% の漂いを足し、CSS の left/top transition に歩かせる。詳細を開いている
+    // （pinned）チップは視線を動かさないので止める。
+    if (!reduceMotion && !rec.node.classList.contains("pinned")) {
+      rec.jx = (Math.random() - 0.5) * 6;
+      rec.jy = (Math.random() - 0.5) * 8;
+    }
+    const jx = rec.jx || 0;
+    const jy = rec.jy || 0;
+    const x = area
+      ? clamp(p.x + jx, area.left + 7, area.left + area.width - 7)
+      : clamp(p.x + jx, 4, 96);
+    const y = area
+      ? clamp(p.y + jy, area.top + 12, area.top + area.height - 8)
+      : clamp(p.y + jy, 88, 96);
+    rec.node.style.left = `${x}%`;
+    rec.node.style.top = `${y}%`;
     // ruan は「どの部屋にも居ない」印（モックの未割当と同じ見た目）。low は画面の
     // 上半分に居るときで、詳細パネルを下に開く。
     rec.node.className =
       "tok" +
       (area ? "" : " ruan") +
       ` emo-${look(person.emotion)}` +
-      (p.y < 45 ? " low" : "") +
+      (y < 45 ? " low" : "") +
       (rec.node.classList.contains("pinned") ? " pinned" : "");
     rec.face.title = jaEmotion(person.emotion);
     const rows = [
@@ -412,8 +429,9 @@ export async function loadHousing(root) {
   };
 
   await draw();
-  // 6秒ごとに実データを取り直す。動くのはサーバーの状態が変わったときだけ
-  // （モックの乱数タイマーは真似しない）。タブを離れて root が外れたら止める。
+  // 6秒ごとに実データを取り直す。部屋割当や感情は実状態のまま動かさない
+  // （モックの乱数タイマーは真似しない）。部屋内の微小な漂いだけを paint で足す。
+  // タブを離れて root が外れたら止める。
   const timer = setInterval(() => {
     if (!root.isConnected) {
       clearInterval(timer);
