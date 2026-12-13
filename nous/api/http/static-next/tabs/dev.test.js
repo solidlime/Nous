@@ -183,6 +183,7 @@ describe("カンバン（実データ）", () => {
     const base = stubFetch();
     return vi.fn(async (url, init) => {
       const u = String(url);
+      if (u === "/api/kanban") return json({ projects: ["nous"] });
       if (!u.startsWith("/api/kanban/")) return base(url, init);
       calls.push({ url: u, method: (init && init.method) || "GET", body: init && init.body });
       if (u === "/api/kanban/nous/cards") return json({ card: { id: 9 } });
@@ -266,6 +267,163 @@ describe("カンバン（実データ）", () => {
       expect(root.querySelector("#dock-kanban .muted").textContent).toContain("Server Error"),
     );
     expect(root.querySelector("#dock-kanban .kcard")).toBeNull();
+  });
+});
+
+/* #287 ファイル名検索。`?q=` は根を再帰探索した結果（path は根からの相対）を返す。 */
+describe("ファイル検索（#287）", () => {
+  const findStub = () =>
+    vi.fn(async (url) => {
+      const u = String(url);
+      if (u.startsWith("/api/dev/files")) {
+        const q = new URL(u, "http://x").searchParams.get("q");
+        if (q) {
+          return json({
+            path: "",
+            query: q,
+            truncated: true,
+            entries: [{ name: "zebra.txt", path: "deep/zebra.txt", type: "file", size: 5, mtime: 0 }],
+          });
+        }
+        return json({ path: "", entries: [{ name: "projects", type: "dir", size: 0, mtime: 0 }] });
+      }
+      if (u.startsWith("/api/dev/file")) return json({ path: "deep/zebra.txt", size: 5, text: "found" });
+      return stubFetch()(url);
+    });
+
+  it("検索欄に入れると ?q= で引き、結果クリックで本文、空にするとツリーへ戻る", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    vi.stubGlobal("fetch", findStub());
+    await loadDev(root, {});
+
+    const panel = () => root.querySelector("#dock-ftree");
+    await vi.waitFor(() => expect(panel().textContent).toContain("projects"));
+
+    const find = panel().querySelector(".ftree-find");
+    expect(find).not.toBeNull();
+    find.value = "zebra";
+    find.dispatchEvent(new Event("input"));
+
+    // 300ms 待ってから引く（打鍵ごとに根を掘らない）。
+    await vi.waitFor(() => expect(panel().querySelector(".ftree-file").textContent).toBe("deep/zebra.txt"));
+    expect(panel().querySelector(".muted").textContent).toContain("1 件");
+
+    panel().querySelector(".ftree-file").click();
+    await vi.waitFor(() => expect(panel().querySelector(".ftree-view").textContent).toBe("found"));
+
+    find.value = "";
+    find.dispatchEvent(new Event("input"));
+    await vi.waitFor(() => expect(panel().textContent).toContain("projects"));
+    expect(panel().querySelector(".ftree-file")).toBeNull();
+  });
+});
+
+/* #288 開発タブのカンバン拡充（project 一覧 / カード編集 / ドラッグ移動）。 */
+describe("カンバン拡充（#288）", () => {
+  const BOARD = {
+    project: "nous",
+    columns: {
+      todo: [{ id: 7, body: "請求書を送る", col: "todo", priority: 2, labels: "経理" }],
+      doing: [],
+      done: [],
+    },
+  };
+
+  function kanban288Stub(calls) {
+    const base = stubFetch();
+    return vi.fn(async (url, init) => {
+      const u = String(url);
+      if (u === "/api/kanban") return json({ projects: ["alpha", "nous"] });
+      if (!u.startsWith("/api/kanban/")) return base(url, init);
+      calls.push({ url: u, method: (init && init.method) || "GET", body: init && init.body });
+      if (u.includes("/cards/")) return json({ card: { id: 7 } });
+      return json(BOARD);
+    });
+  }
+
+  const mount = async (calls) => {
+    localStorage.clear();
+    vi.stubGlobal("fetch", kanban288Stub(calls));
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    await vi.waitFor(() => expect(root.querySelector("#dock-kanban .kcard")).not.toBeNull());
+    return root;
+  };
+
+  it("project select に一覧を入れ、選ぶとそのボードを読む（自由入力も残る）", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    const panel = root.querySelector("#dock-kanban");
+    const select = panel.querySelector("select");
+    await vi.waitFor(() => expect([...select.options].map((o) => o.value)).toEqual(["nous", "alpha"]));
+    expect(select.value).toBe("nous");
+
+    select.value = "alpha";
+    select.dispatchEvent(new Event("change"));
+
+    await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/kanban/alpha")).toBe(true));
+    expect(panel.querySelector('input[placeholder="project"]').value).toBe("alpha");
+  });
+
+  it("✎ は編集行へ切り替え、保存で body/priority/labels を PUT する", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    const card = root.querySelector("#dock-kanban .kcard");
+    card.querySelector('[data-act="edit"]').click();
+    const [body, priority, labels] = card.querySelectorAll("input");
+    body.value = "請求書を送る（改）";
+    priority.value = "5";
+    labels.value = "経理,急ぎ";
+    card.querySelector('[data-act="save"]').click();
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
+    const sent = calls.find((c) => c.method === "PUT");
+    expect(sent.url).toBe("/api/kanban/nous/cards/7");
+    expect(JSON.parse(sent.body)).toEqual({ body: "請求書を送る（改）", priority: 5, labels: "経理,急ぎ" });
+  });
+
+  it("取消は編集行を閉じてカード表示へ戻す（PUT は送らない）", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    const card = root.querySelector("#dock-kanban .kcard");
+    card.querySelector('[data-act="edit"]').click();
+    card.querySelector('[data-act="cancel"]').click();
+
+    expect(card.querySelector(".title").textContent).toBe("請求書を送る");
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  });
+
+  it("他列へドロップすると PUT {col} を送る（←→ は残る）", async () => {
+    const calls = [];
+    const root = await mount(calls);
+    const card = root.querySelector("#dock-kanban .kcard");
+    expect(card.querySelector('[data-move="next"]')).not.toBeNull();
+    expect(card.getAttribute("draggable")).toBe("true");
+
+    card.dispatchEvent(new Event("dragstart"));
+    root.querySelectorAll("#dock-kanban .kcol")[1].dispatchEvent(new Event("drop", { cancelable: true }));
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
+    expect(JSON.parse(calls.find((c) => c.method === "PUT").body)).toEqual({ col: "doing" });
+  });
+
+  it("一覧が取れないときは select だけ無効化し、自由入力は使える", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u === "/api/kanban") return { ok: false, status: 500, statusText: "Server Error", text: async () => "" };
+        if (u.startsWith("/api/kanban/")) return json(BOARD);
+        return stubFetch()(url);
+      }),
+    );
+    await loadDev(root, {});
+    await vi.waitFor(() => expect(root.querySelector("#dock-kanban select").disabled).toBe(true));
+    expect(root.querySelector('#dock-kanban input[placeholder="project"]').disabled).toBe(false);
   });
 });
 

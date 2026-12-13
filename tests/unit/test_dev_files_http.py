@@ -147,3 +147,44 @@ def test_missing_root_is_empty_not_error(tmp_path: Path, monkeypatch: pytest.Mon
     payload = _body(_call(mcp, "/api/dev/files", {}))
 
     assert payload == {"path": "", "entries": [], "missing": True}
+
+
+def test_query_returns_matching_files_recursively(app: tuple[_FakeMcp, Path]) -> None:
+    """``?q=`` は名前の部分一致（大小無視）で、1階層に限らず掘る。"""
+    mcp, root = app
+    (root / "deep" / "nested").mkdir(parents=True)
+    (root / "deep" / "nested" / "Notes.txt").write_text("x")
+    (root / "other.md").write_text("y")
+
+    payload = _body(_call(mcp, "/api/dev/files", {"q": "notes"}))
+
+    assert payload["query"] == "notes"
+    assert payload["path"] == ""
+    assert payload["truncated"] is False
+    assert [(e["path"], e["type"]) for e in payload["entries"]] == [("deep/nested/Notes.txt", "file")]
+
+
+def test_query_truncates_at_limit(app: tuple[_FakeMcp, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    mcp, root = app
+    monkeypatch.setattr(dev_files, "_MAX_SEARCH", 2)
+    for name in ("hit1.txt", "hit2.txt", "hit3.txt"):
+        (root / name).write_text("x")
+
+    payload = _body(_call(mcp, "/api/dev/files", {"q": "hit"}))
+
+    assert len(payload["entries"]) == 2
+    assert payload["truncated"] is True
+
+
+def test_query_does_not_follow_symlinks(app: tuple[_FakeMcp, Path], tmp_path: Path) -> None:
+    """根の外を指す symlink は名前が一致しても出さない（``_safe`` と同じ扱い）。"""
+    mcp, root = app
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("nope")
+    (root / "linked-dir").symlink_to(outside)
+    (root / "linked-file.txt").symlink_to(outside / "secret.txt")
+
+    payload = _body(_call(mcp, "/api/dev/files", {"q": "secret"}))
+
+    assert payload["entries"] == []

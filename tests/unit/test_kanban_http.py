@@ -142,3 +142,14 @@ class TestCardRoutes:
         assert first.status_code == 200
         assert _body(first) == {"removed": True}
         assert (await handler(_Request({"project": "nous", "card_id": str(card["id"])}))).status_code == 404
+
+    async def test_get_projects_lists_distinct_sorted(self, app: _FakeMcp) -> None:
+        """開発タブの project select 用。作ったボードだけを重複なく返す。"""
+        await _add(app, "zeta")
+        await _add(app, "alpha")
+        await _add(app, "zeta")
+
+        response = await app.route("/api/kanban", "GET")(_Request({}))
+
+        assert response.status_code == 200
+        assert _body(response) == {"projects": ["alpha", "zeta"]}

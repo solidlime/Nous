@@ -39,6 +39,15 @@ def _card_id(request: Request) -> int:
 
 
 def register_kanban_routes(mcp) -> None:
+    @mcp.custom_route("/api/kanban", methods=["GET"])
+    async def kanban_projects(request: Request) -> JSONResponse:
+        """ボードのキー一覧。開発タブの project select が読む（ボード自体は ``{project}`` 側）。"""
+        try:
+            return JSONResponse({"projects": get_board().projects()})
+        except Exception as exc:
+            logger.exception("kanban_projects failed: %s", exc)
+            return api_error(500, "Internal server error")
+
     @mcp.custom_route("/api/kanban/{project}", methods=["GET"])
     async def kanban_board(request: Request) -> JSONResponse:
         """3列ぶんのボード。空の列もキーとして返す。"""

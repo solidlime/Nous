@@ -1,24 +1,37 @@
-/* ファイルツリー（#252）。共有 sandbox の /workspace を読む。読むだけで書かない。 */
+/* ファイルツリー（#252）。共有 sandbox の /workspace を読む。読むだけで書かない。
+ * 1階層ずつ遅延展開する——/workspace には worktrees が溜まるので、丸ごと先読みしない。
+ * 名前検索（#287）だけは根を再帰で掘らせる（打ち切りはサーバ側の上限）。 */
 import { el, get } from "../../lib/core.js";
 
-/* ファイルツリー（#252）。共有 sandbox の /workspace を読む。読むだけで書かない。
- * 1階層ずつ遅延展開する——/workspace には worktrees が溜まるので、丸ごと先読みしない。 */
 function filesPanel() {
   const tree = el("ul", { class: "ftree" });
   const note = el("p", { class: "muted" });
   const view = el("pre", { class: "ftree-view" }, "ファイルを選ぶと中身を出す。");
+  const find = el("input", {
+    class: "txt ftree-find",
+    type: "search",
+    placeholder: "ファイル名を検索",
+    "aria-label": "ファイル名を検索",
+  });
   let loading = false;
+  // 検索は打鍵ごとに飛ぶ。古い応答が後から届いても、最新の入力の結果だけを描く。
+  let seq = 0;
+
+  const openFile = async (path) => {
+    const res = await get(`/api/dev/file?path=${encodeURIComponent(path)}`);
+    view.textContent = res.ok ? res.data.text : `開けない: ${res.error}`;
+  };
+
+  // 検索結果は木にせず平らに並べるので、表示名は根からの相対パス（同じ名前を区別する）。
+  const fileRow = (label, path) => {
+    const row = el("li", {}, el("button", { class: "ghost ftree-file", type: "button" }, label));
+    row.querySelector("button").onclick = () => openFile(path);
+    return row;
+  };
 
   const entryRow = (entry, parent) => {
     const path = parent ? `${parent}/${entry.name}` : entry.name;
-    if (entry.type !== "dir") {
-      const row = el("li", {}, el("button", { class: "ghost ftree-file", type: "button" }, entry.name));
-      row.querySelector("button").onclick = async () => {
-        const res = await get(`/api/dev/file?path=${encodeURIComponent(path)}`);
-        view.textContent = res.ok ? res.data.text : `開けない: ${res.error}`;
-      };
-      return row;
-    }
+    if (entry.type !== "dir") return fileRow(entry.name, path);
     const children = el("ul", {});
     children.hidden = true;
     const btn = el("button", { class: "ghost ftree-dir", type: "button" }, `▸ ${entry.name}`);
@@ -44,6 +57,7 @@ function filesPanel() {
   const load = async () => {
     if (loading) return;
     loading = true;
+    seq++;
     note.textContent = "";
     tree.replaceChildren();
     const res = await get("/api/dev/files");
@@ -67,10 +81,37 @@ function filesPanel() {
     }
   };
 
+  const search = async (query) => {
+    const mine = ++seq;
+    const res = await get(`/api/dev/files?q=${encodeURIComponent(query)}`);
+    if (mine !== seq) return;
+    if (!res.ok) {
+      note.textContent = `検索できない: ${res.error}`;
+      return;
+    }
+    const entries = Array.isArray(res.data?.entries) ? res.data.entries : null;
+    if (!entries) {
+      note.textContent = "検索の応答が想定と違う（entries が無い）。";
+      return;
+    }
+    tree.replaceChildren(...entries.map((e) => fileRow(e.path || e.name, e.path || e.name)));
+    if (!entries.length) note.textContent = `「${query}」に一致するファイルは無い。`;
+    else note.textContent = res.data.truncated ? `一致が多いので ${entries.length} 件だけ出している。` : "";
+  };
+
+  // 1打鍵ごとに根を掘らせない。空にしたらツリーへ戻す。
+  let timer = null;
+  find.addEventListener("input", () => {
+    const query = find.value.trim();
+    clearTimeout(timer);
+    timer = setTimeout(() => (query ? search(query) : load()), 300);
+  });
+
   const bar = el(
     "div",
     { class: "ftree-bar" },
     el("button", { class: "btn ghost", type: "button", onclick: load }, "再読込"),
+    find,
   );
   load();
   return el("div", { class: "ftree-wrap" }, bar, note, tree, view);

@@ -11,6 +11,7 @@ manager は同じ ``/data`` を見ているので、ツリーは manager に往�
 
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +30,9 @@ _MAX_ENTRIES = 500
 
 #: 画面に出す本文の上限。超えたら切らずに断る（切った本文を「全部」と誤解させない）。
 _MAX_READ = 200_000
+
+#: 名前検索（``?q=``）で返す上限。部分一致は外れが多いので、掘り切らずに打ち切る。
+_MAX_SEARCH = 500
 
 
 def _root() -> Path:
@@ -79,11 +83,56 @@ def _entries(target: Path) -> list[dict[str, Any]]:
     return items
 
 
+def _search(root: Path, query: str) -> tuple[list[dict[str, Any]], bool]:
+    """``root`` 配下のファイル名を部分一致（大小無視）で掘る。打ち切ったら True。
+
+    symlink は名前が一致していても辿らない・出さない —— 根の外を指すものを通すと
+    ``_safe`` の前提（読むものは全部根の内側）が崩れる。読めない子は飛ばす（``_entries`` と同じ）。
+    """
+    needle = query.lower()
+    found: list[dict[str, Any]] = []
+    queue = deque([root])
+    while queue:
+        current = queue.popleft()
+        try:
+            children = sorted(current.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        for child in children:
+            if child.is_symlink():
+                continue
+            try:
+                stat = child.stat()
+            except OSError:
+                continue
+            if child.is_dir():
+                queue.append(child)
+                continue
+            if needle not in child.name.lower():
+                continue
+            found.append(
+                {
+                    "name": child.name,
+                    "path": _rel(child),
+                    "type": "file",
+                    "size": stat.st_size,
+                    "mtime": int(stat.st_mtime),
+                }
+            )
+            if len(found) >= _MAX_SEARCH:
+                return found, True
+    return found, False
+
+
 def register_dev_files_routes(mcp) -> None:
     @mcp.custom_route("/api/dev/files", methods=["GET"])
     async def dev_files(request: Request) -> JSONResponse:
-        """``?path=`` （根からの相対）の1階層を返す。空ならワークスペース根。"""
+        """``?path=`` （根からの相対）の1階層。``?q=`` があれば名前で根を再帰検索する。"""
         raw = request.query_params.get("path", "")
+        query = request.query_params.get("q", "").strip()
+        if query:
+            entries, truncated = _search(_root().resolve(), query)
+            return JSONResponse({"path": "", "query": query, "entries": entries, "truncated": truncated})
         try:
             target = _safe(raw)
         except ValueError as exc:

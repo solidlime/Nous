@@ -231,6 +231,12 @@ class KanbanBoard:
             raise KeyError(card_id)
         return _card(row)
 
+    def projects(self) -> list[str]:
+        """カードがあるボードのキー一覧（開発タブの project select 用。空のボードは出ない）。"""
+        with closing(self._connect()) as conn:
+            rows = conn.execute("SELECT DISTINCT project FROM kanban_cards ORDER BY project").fetchall()
+        return [str(row["project"]) for row in rows]
+
     def remove(self, project: str, card_id: int) -> bool:
         """消せたら True。無ければ False（呼び元が 404 を返す）。"""
         key = normalize_project(project)
