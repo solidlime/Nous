@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 from PIL import Image
@@ -155,13 +156,13 @@ def main(argv: list[str]) -> int:
     if args and args[0] == "stats":
         for path in args[1:]:
             s = stats(path, box)
-            pct = s["pct"]
+            pct = cast("dict[int, int]", s["pct"])
             print(
                 f"{Path(path).name}: char_px={s['char_px']} mean={s['mean']:.1f} "
                 f"p10/25/50/75/90={pct[10]}/{pct[25]}/{pct[50]}/{pct[75]}/{pct[90]} "
                 f"black={s['black']:.1f}% white={s['white']:.1f}%"
             )
-            for label, share in s["buckets"].items():
+            for label, share in cast("dict[str, float]", s["buckets"]).items():
                 print(f"    {label:>9}: {share:5.1f}% {'#' * int(share / 2)}")
         return 0
     if len(argv) == 3:
