@@ -9,18 +9,13 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, cast
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from nous.services.inbox import InboxRejected, InboxService
 from nous.services.orchestrator import OrchestratorLedger
-
-if TYPE_CHECKING:
-    from nous.application.use_cases import AppContext
 
 JST = ZoneInfo("Asia/Tokyo")
 T0 = datetime(2026, 12, 1, 12, 0, 0, tzinfo=JST)
@@ -464,24 +459,3 @@ def test_chat_counts_against_the_wakeup_budget(inbox, ledger):
 
     with pytest.raises(InboxRejected):
         inbox.send("a", ["z"], "consult", {"q": "21件目"}, now=T0)
-
-
-async def test_mcp_tool_accepts_chat_from_a_peer_and_still_rejects_task(inbox, monkeypatch):
-    """MCP の口から同格が chat を送れる。task は権限の文言で止まる。"""
-    from nous.api.mcp import _tools_inbox
-
-    monkeypatch.setattr(_tools_inbox, "_service", lambda: inbox)
-    # ctx は口の形を揃えるためだけの引数（actor は persona で渡す）。
-    ctx = cast("AppContext", None)
-
-    sent = json.loads(
-        await _tools_inbox._tool_inbox(ctx, "a", "send", recipient_ids=["b"], kind="chat", body={"text": "元気か"})
-    )
-    assert sent["ok"] is True
-    assert [row["kind"] for row in inbox.pending_wakeups()] == ["chat"]
-
-    denied = json.loads(
-        await _tools_inbox._tool_inbox(ctx, "a", "send", recipient_ids=["b"], kind="task", body={"text": "やれ"})
-    )
-    assert denied["ok"] is False
-    assert "人間・親・Orchestrator" in denied["error"]["message"]

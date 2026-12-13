@@ -717,8 +717,7 @@ mixed クエリ（Sudachi 辞書なし等）では gate は fail-open（無効�
 `ValueError` → 400 `VALIDATION_ERROR`、`KeyError` → 404 `NOT_FOUND`。
 
 UI（`static-next/tabs/dev.js` の `kanbanPanel()`）はこの REST を叩いて3列ボードを描く。
-MCP 側は `kanban_list / kanban_add / kanban_update / kanban_move / kanban_remove` の
-5 ツール（envelope 形）。
+MCP 面には公開しない（ダッシュボード経由でしか連携が取れないため）。HTTP だけが正の口。
 
 
 ### `GET /api/dev/files`
