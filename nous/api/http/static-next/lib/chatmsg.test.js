@@ -2,6 +2,7 @@
  * 「誰の発言か分かる」ことが主目的なので、名前・チップ・状態を先に固定する。
  */
 import {
+  FACES,
   displayName,
   faceFor,
   imagesIn,
@@ -15,14 +16,51 @@ import {
   toolSegment,
   usageText,
 } from "./chatmsg.js";
+import { state } from "./core.js";
 
 describe("faceFor", () => {
-  it("assets に居る絵はそのまま、居ないペルソナは doll-001 に落とす", () => {
+  const dolls = FACES.filter((f) => f.startsWith("doll-"));
+
+  it("assets に居る絵はそのまま、空は doll-001", () => {
     expect(faceFor("herta")).toBe("herta");
     expect(faceFor("doll-042")).toBe("doll-042");
-    expect(faceFor("doll-999")).toBe("doll-001");
     expect(faceFor("")).toBe("doll-001");
     expect(faceFor(null)).toBe("doll-001");
+  });
+
+  it("oracle はルアン・メェイの絵を借りる（稼働名との別名）", () => {
+    expect(faceFor("oracle")).toBe("ruan-mei");
+    expect(faceFor("ruan-mei")).toBe("ruan-mei");
+  });
+
+  it("未知の id も人形の顔のどれかで、同じ id は常に同じ顔", () => {
+    expect(dolls).toContain(faceFor("doll-999"));
+    expect(faceFor("doll-999")).toBe(faceFor("doll-999"));
+    expect(dolls).toContain(faceFor("workshop-7"));
+  });
+
+  it("ペルソナ一覧の先頭5体は互いに異なる顔になる", () => {
+    const before = state.personas;
+    state.personas = ["herta", "doll-a", "doll-b", "doll-c", "doll-d", "doll-e"];
+    try {
+      const faces = state.personas.filter((id) => !FACES.includes(id)).map(faceFor);
+      expect(faces).toHaveLength(dolls.length);
+      expect(new Set(faces).size).toBe(faces.length);
+      for (const f of faces) expect(f.startsWith("doll-")).toBe(true);
+    } finally {
+      state.personas = before;
+    }
+  });
+
+  it("一覧の外の未知 id は id のハッシュで安定割り当て", () => {
+    const before = state.personas;
+    state.personas = [];
+    try {
+      expect(dolls).toContain(faceFor("ghost"));
+      expect(faceFor("ghost")).toBe(faceFor("ghost"));
+    } finally {
+      state.personas = before;
+    }
   });
 });
 
@@ -32,6 +70,22 @@ describe("displayName", () => {
     expect(displayName("herta", "オーケストレーター")).toBe("ヘルタ - オーケストレーター");
     expect(displayName("doll-011")).toBe("doll-011");
     expect(displayName("doll-011", "実装")).toBe("doll-011 - 実装");
+  });
+
+  it("agent.yaml の保存名があればそれを優先し、無ければ決め打ち表に落ちる", () => {
+    state.personaNames = { herta: "マダム・ヘルタ", "doll-011": "#011" };
+    try {
+      expect(displayName("herta")).toBe("マダム・ヘルタ");
+      expect(displayName("herta", "オーケストレーター")).toBe("マダム・ヘルタ - オーケストレーター");
+      expect(displayName("doll-011")).toBe("#011");
+      // 保存名が空の既存ペルソナは見た目を変えない（決め打ち表へ）
+      state.personaNames["doll-011"] = "";
+      expect(displayName("doll-011")).toBe("doll-011");
+      // 決め打ち表にも保存名にも無いものは id
+      expect(displayName("doll-042", "実装")).toBe("doll-042 - 実装");
+    } finally {
+      state.personaNames = {};
+    }
   });
 });
 

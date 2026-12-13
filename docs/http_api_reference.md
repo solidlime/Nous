@@ -115,7 +115,7 @@ Health check with Qdrant connectivity status.
 
 List all available personas (scans data directory).
 
-**Response:** `{ "personas": ["herta", "default", "alice"] }`
+**Response:** `{ "personas": ["herta", "default", "alice"], "names": {"herta": "ヘルタ"}, "roles": {"herta": "..."}, "models": {"herta": "..."} }` — `names`/`roles`/`models` は `config/agents/<id>/agent.yaml` 由来のペルソナ→値のマップ（yaml が無い人は載らない）
 
 ### `POST /api/personas`
 

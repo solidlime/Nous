@@ -408,6 +408,8 @@ export async function loadAgents(root) {
   // ロールとモデルは agent.yaml の列。キーが無い旧応答でも落ちないように空で倒す。
   const roles = res.data.roles || {};
   const models = res.data.models || {};
+  // 表示名の正本は agent.yaml の name。chatmsg の displayName がここを見る。
+  state.personaNames = res.data.names || {};
   if (!state.persona && ids.length) state.persona = ids[0];
   // 0 人のときも作成フォームを出す。ここで早期 return すると、最初の
   // ペルソナを作る口がこの画面から消える（旧 / の setup ページが唯一の

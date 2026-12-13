@@ -192,7 +192,7 @@ def test_save_without_yaml_keeps_legacy_prompt_in_config_json(tmp_path):
     assert remaining["system_prompt"] == "legacy"
 
 
-def test_list_personas_exposes_role_and_model(tmp_path, monkeypatch):
+def test_list_personas_exposes_name_role_and_model(tmp_path, monkeypatch):
     """キー追加のみ（personas は文字列の配列のまま）。既存の消費側を壊さない。"""
     import asyncio
     from types import SimpleNamespace
@@ -203,7 +203,7 @@ def test_list_personas_exposes_role_and_model(tmp_path, monkeypatch):
     for name in ("herta", "doll"):
         (data_root / "persona" / name / "db").mkdir(parents=True)
         (data_root / "persona" / name / "db" / "memory.sqlite").write_bytes(b"")
-    save_agent_yaml(data_root, AgentDefinition(id="herta", role="観測者", model="litellm/Fixer"))
+    save_agent_yaml(data_root, AgentDefinition(id="herta", name="ヘルタ", role="観測者", model="litellm/Fixer"))
     monkeypatch.setattr(
         persona_health,
         "get_settings",
@@ -213,3 +213,5 @@ def test_list_personas_exposes_role_and_model(tmp_path, monkeypatch):
     assert payload["personas"] == ["doll", "herta"]
     assert payload["roles"] == {"herta": "観測者"}
     assert payload["models"] == {"herta": "litellm/Fixer"}
+    # 表示名も role/model と同じ形（persona -> name）で返す。yaml が無い人は載せない。
+    assert payload["names"] == {"herta": "ヘルタ"}

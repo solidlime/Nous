@@ -64,6 +64,16 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   });
   const skillsHint = el("span", { class: "muted", style: "font-size:11px" }, skillNames.slice(0, 6).join(" / "));
 
+  // 名前・ロール・モデルは自由入力。候補は datalist に出すだけ（既存の値も選べる）。
+  const nameInput = el("input", { class: "txt", name: "name", placeholder: displayName(persona) });
+  nameInput.value = cur.name || "";
+  const roleInput = el("input", { class: "txt", name: "role", list: "agent-role-list" });
+  roleInput.value = cur.role || "";
+  const modelInput = el("input", { class: "txt", name: "model", list: "agent-model-list" });
+  modelInput.value = cur.model || "";
+  const roleList = el("datalist", { id: "agent-role-list" }, roles.map((r) => el("option", { value: r })));
+  const modelList = el("datalist", { id: "agent-model-list" }, models.map((m) => el("option", { value: m })));
+
   const status = el("span", { class: "muted" });
   const modal = el("div", { class: "modal-back open" });
   const box = el(
@@ -84,8 +94,9 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
         `正本は config/agents/${persona}/agent.yaml。ここは読み書きの導線で、二重管理しない。書けるのは人間と管理側だけ。`,
       ),
       res.ok ? null : el("p", { class: "err" }, `設定を読めなかった（HTTP ${res.status}）。保存すると新しく作られる。`),
-      row("モデル", el("div", { class: "ctl" }, select("model", models, cur.model || ""))),
-      row("ロール", el("div", { class: "ctl" }, select("role", roles, cur.role || ""))),
+      row("名前", el("div", { class: "ctl" }, nameInput)),
+      row("モデル", el("div", { class: "ctl" }, modelInput, modelList)),
+      row("ロール", el("div", { class: "ctl" }, roleInput, roleList)),
       row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
       row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
       row(
@@ -121,6 +132,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
     else disabled = asList(toolsCustom.value);
 
     const body = {
+      name: q("name").value.trim(),
       model: q("model").value,
       role: q("role").value,
       disabled_tools: disabled,
@@ -139,7 +151,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   }
 
   document.body.append(modal);
-  trap = trapFocus(box, { onEscape: close, initial: box.querySelector('[name="model"]') });
+  trap = trapFocus(box, { onEscape: close, initial: box.querySelector('[name="name"]') });
   return true;
 }
 

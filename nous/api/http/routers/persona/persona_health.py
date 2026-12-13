@@ -69,6 +69,7 @@ async def list_personas(request: Request) -> JSONResponse:
     return JSONResponse(
         {
             "personas": personas,
+            "names": {p: a.name for p, a in agents.items()},
             "roles": {p: a.role for p, a in agents.items()},
             "models": {p: a.model for p, a in agents.items()},
         }

@@ -10,6 +10,7 @@ export const state = {
   // /api/personas の roles / models（topbar のペルソナ切替が名前と役割を出すのに使う）
   personaRoles: {},
   personaModels: {},
+  personaNames: {},
   tab: "agents",
   project: null,
   dialogs: new Map(),
@@ -141,6 +142,7 @@ export async function ensurePersona() {
       state.personas = list.data.personas || [];
       state.personaRoles = list.data.roles || {};
       state.personaModels = list.data.models || {};
+      state.personaNames = list.data.names || {};
     }
   }
   if (state.persona) return state.persona;

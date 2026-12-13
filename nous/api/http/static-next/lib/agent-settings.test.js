@@ -23,7 +23,8 @@ beforeEach(() => {
   globalThis.fetch = vi.fn(async (url, init) => {
     const u = String(url);
     let body = {};
-    if (u.includes("/api/personas")) body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "claude-opus-4-6" } };
+    if (u.includes("/api/personas"))
+      body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "claude-opus-4-6" }, names: { herta: "ヘルタ" } };
     else if (u.includes("/api/skills")) body = [{ name: "project-workflow" }, { name: "test-driven-development" }];
     else if (init?.method === "PUT") {
       sent.push(JSON.parse(init.body));
@@ -44,7 +45,7 @@ describe("openAgentSettings", () => {
     expect(back.classList.contains("open")).toBe(true);
     expect(document.getElementById("modal-title").textContent).toBe("設定 — ヘルタ");
     const labels = [...back.querySelectorAll(".frow > label")].map((n) => n.textContent);
-    expect(labels).toEqual(["モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
+    expect(labels).toEqual(["名前", "モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
     expect(back.querySelector(".modal-body > .muted").textContent).toContain("config/agents/herta/agent.yaml");
   });
 
@@ -59,12 +60,42 @@ describe("openAgentSettings", () => {
     back.querySelector(".actions button").click();
     await vi.waitFor(() => expect(sent.length).toBe(1));
     expect(sent[0]).toMatchObject({
+      name: "ヘルタ",
       model: "claude-opus-4-6",
       role: "orchestrator",
       disabled_tools: [],
       enabled_skills: ["project-workflow"],
       system_prompt: "核人格",
     });
+  });
+
+  it("名前は保存済みの name で初期化し、placeholder に現在の表示名を出す", async () => {
+    const back = await open();
+    const name = back.querySelector('[name="name"]');
+    expect(name.tagName).toBe("INPUT");
+    expect(name.value).toBe("ヘルタ");
+    expect(name.getAttribute("placeholder")).toBe("ヘルタ");
+  });
+
+  it("名前を変えると PUT 本文の name が変わる", async () => {
+    const back = await open();
+    back.querySelector('[name="name"]').value = " ヘルタ2号 ";
+    back.querySelector(".actions button").click();
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0].name).toBe("ヘルタ2号");
+  });
+
+  it("ロールは一覧に無い文字列を打ってもそのまま保存される", async () => {
+    const back = await open();
+    const role = back.querySelector('[name="role"]');
+    expect(role.tagName).toBe("INPUT");
+    expect(role.value).toBe("orchestrator");
+    expect(role.getAttribute("list")).toBe("agent-role-list");
+    expect([...back.querySelectorAll("#agent-role-list option")].map((o) => o.value)).toEqual(["orchestrator"]);
+    role.value = "新しいロール";
+    back.querySelector(".actions button").click();
+    await vi.waitFor(() => expect(sent.length).toBe(1));
+    expect(sent[0].role).toBe("新しいロール");
   });
 
   it("「read のみ」を選ぶと無効ツール3つに落ちる", async () => {

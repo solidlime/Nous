@@ -11,11 +11,11 @@
  * 状態（`pending|streaming|done|error|interrupted|awaiting`）は吹き出しの属性で持つ。
  * DOM を作り直さずに進められることが、そのまま「スクロール位置が飛ばない」になる。
  */
-import { el } from "./core.js";
+import { el, state } from "./core.js";
 import { renderMarkdown } from "./markdown.js";
 
-// 顔の絵は assets/ に居る分だけ。居ないペルソナは doll-001 に落とす
-// （housing.js の faceFor と同じ規則。画像が無いだけで 404 を踏ませない）。
+// 顔の絵は assets/ に居る分だけ。居ないペルソナは人形の顔から選ぶ
+// （画像が無いだけで 404 を踏ませない）。
 export const FACES = [
   "herta",
   "ruan-mei",
@@ -26,17 +26,33 @@ export const FACES = [
   "doll-057",
 ];
 
+const DOLLS = FACES.filter((f) => f.startsWith("doll-"));
+// 稼働環境のルアン・メェイは id が oracle（絵は同じ ruan-mei を借りる）。
+const ALIAS = { oracle: "ruan-mei" };
+
+/** 未知の id にも人形の顔を1枚ずつ割り当てる（全員 doll-001 に潰れると誰が誰か読めない）。
+ *  同じ id は常に同じ顔: ペルソナ一覧に居れば並び順、居なければ id の文字コード和。 */
 export function faceFor(id) {
-  const key = String(id ?? "");
-  return FACES.includes(key) ? key : "doll-001";
+  const raw = String(id ?? "");
+  const key = ALIAS[raw] || raw;
+  if (FACES.includes(key)) return key;
+  const idx = (state.personas || []).findIndex(
+    (p) => (typeof p === "string" ? p : p?.id) === key,
+  );
+  if (idx >= 0) return DOLLS[idx % DOLLS.length];
+  let sum = 0;
+  for (let i = 0; i < key.length; i++) sum += key.charCodeAt(i);
+  return DOLLS[sum % DOLLS.length];
 }
 
-// 表示名。役割はサーバーの /api/personas が返す roles を使う（無ければ id）。
+// 表示名。agent.yaml が持つ保存名（/api/personas の names）が正で、
+// 無い既存ペルソナだけ決め打ち表に落とす（見た目を変えないため）。役割は roles を添える。
 const NAME = { herta: "ヘルタ", "ruan-mei": "ルアン・メェイ" };
 export function displayName(id, role) {
   const key = String(id ?? "");
-  if (role) return NAME[key] ? `${NAME[key]} - ${role}` : `${key} - ${role}`;
-  return NAME[key] || key || "エージェント";
+  const name = state.personaNames[key] || NAME[key];
+  if (role) return name ? `${name} - ${role}` : `${key} - ${role}`;
+  return name || key || "エージェント";
 }
 
 const STATE_LABEL = {

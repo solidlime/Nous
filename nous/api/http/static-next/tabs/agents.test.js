@@ -232,7 +232,7 @@ describe("openModal", () => {
     });
     expect(back.textContent).toContain("設定 — ");
     const labels = [...back.querySelectorAll(".frow > label")].map((n) => n.textContent);
-    expect(labels).toEqual(["モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
+    expect(labels).toEqual(["名前", "モデル", "ロール", "使用可能ツール", "スキル", "プロンプト（核人格・本人と人間のみ）"]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(document.querySelector(".modal-back")).toBeNull();
   });
