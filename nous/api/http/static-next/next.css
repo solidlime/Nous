@@ -832,6 +832,12 @@ img{max-width:100%}
   padding:6px 11px;cursor:pointer;font-size:13px;transition:background .15s,color .15s;white-space:nowrap}
 .tab-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
 .tab-btn.active{background:rgba(0,122,255,.22);color:var(--text-primary)}
+/* #305: 未選択タブの文字が読めない。旧モックの `nav [role="tab"]`（--muted #8b93a7）が
+   詳細度で .tab-btn に勝っていた。1段強いセレクタで未選択だけ持ち上げる
+   （選択中・ホバーは白のままで差は残す）。 */
+.tab-bar .tab-btn{color:var(--text-secondary)}
+.tab-bar .tab-btn:hover, .tab-bar .tab-btn.active,
+.tab-bar .tab-btn[aria-selected="true"]{color:var(--text-primary)}
 .topstatus{display:flex;gap:10px;align-items:center;color:var(--text-muted);font-size:12px;white-space:nowrap;flex-wrap:wrap}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
 .dot.on{background:var(--accent-green)}

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { SLOTS, slotOf, sortItems, stockLabel } from "./equipment.js";
+import { SLOTS, slotLabel, slotOf, sortItems, stockLabel } from "./equipment.js";
 
 describe("slotOf", () => {
   it("装備中の名前からスロットを引く", () => {
@@ -110,7 +110,7 @@ describe("loadEquipment の器", () => {
       "操作",
     ]);
     expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
-    expect(table.querySelector("tbody tr .badge.g").textContent).toBe("head");
+    expect(table.querySelector("tbody tr .badge.g").textContent).toBe("頭");
     expect(root.querySelector(".row, .rows, .grow")).toBeNull();
   });
 
@@ -134,5 +134,49 @@ describe("loadEquipment の器", () => {
     const actions = root.querySelector("tbody tr .actions");
     expect(actions).not.toBeNull();
     for (const b of actions.querySelectorAll("button")) expect(b.className).toContain("btn");
+  });
+});
+
+/* #305: スロット名が英語のままだった。サーバーの VALID_SLOTS に揃えて日本語で出す。 */
+describe("slotLabel", () => {
+  it("既知のスロットは日本語", () => {
+    expect(slotLabel("top")).toBe("トップス");
+    expect(slotLabel("head")).toBe("頭");
+  });
+
+  it("未知のスロットは原文のまま（壊れない）", () => {
+    expect(slotLabel("tail")).toBe("tail");
+    expect(slotLabel(undefined)).toBe("");
+  });
+
+  it("SLOTS はサーバーの VALID_SLOTS と一致する（entities.py:9）", () => {
+    expect(SLOTS).toEqual([
+      "top",
+      "bottom",
+      "shoes",
+      "outer",
+      "head",
+      "accessory_1",
+      "accessory_2",
+      "accessory_3",
+    ]);
+  });
+});
+
+/* #305: SLOTS に無いスロット（旧データ・スタブ）でも「装備中」を落とさない。 */
+describe("loadEquipment の未知スロット", () => {
+  it("SLOTS に無い名前でも行を出し、ラベルは原文/対応表で出す", async () => {
+    globalThis.fetch = async (url) => {
+      const p = String(url);
+      if (p === "/api/personas") return jsonOf({ personas: ["ヘルタ"] });
+      if (p.startsWith("/api/v2/items/")) return jsonOf({ equipment: { body: "コート", tail: "しっぽ" } });
+      if (p.startsWith("/api/items/")) return jsonOf({ items: [] });
+      return { ok: false, status: 404, statusText: "not found", text: async () => "" };
+    };
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    const labels = [...root.querySelectorAll(".frow > label")].map((n) => n.textContent);
+    expect(labels).toContain("胴体");
+    expect(labels).toContain("tail");
   });
 });

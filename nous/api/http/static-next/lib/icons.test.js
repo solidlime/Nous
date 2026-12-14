@@ -30,3 +30,11 @@ describe("icon", () => {
     expect(icon("nope").querySelector("path").getAttribute("d")).toBe("");
   });
 });
+
+/* #305: 利用者アバター用の人型。線画1本・currentColor の流儀に従う。 */
+describe("user アイコン（#305）", () => {
+  it("人型の線画を持つ", () => {
+    expect(ICONS.user).toMatch(/^M/);
+    expect(icon("user", 16).querySelector("path").getAttribute("d")).toBe(ICONS.user);
+  });
+});

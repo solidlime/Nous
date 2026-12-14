@@ -10,8 +10,30 @@
 import { mainName } from "../lib/chatmsg.js";
 import { del, el, emptyCard, ensurePersona, get, post, put, render } from "../lib/core.js";
 
-/** スロットの並び。サーバーの SLOTS と順序を合わせる（表示のためだけ）。 */
-export const SLOTS = ["head", "body", "legs", "feet", "accessory", "hand", "back"];
+/** スロットの並び。サーバーの VALID_SLOTS（nous/domain/equipment/entities.py:9）と揃える。 */
+export const SLOTS = ["top", "bottom", "shoes", "outer", "head", "accessory_1", "accessory_2", "accessory_3"];
+
+/** スロットの表示名（#305）。未知のスロットは原文のまま出す——訳の無い名前で行を壊さない。 */
+export const SLOT_LABEL = {
+  top: "トップス",
+  bottom: "ボトムス",
+  shoes: "靴",
+  outer: "アウター",
+  head: "頭",
+  accessory_1: "アクセサリ1",
+  accessory_2: "アクセサリ2",
+  accessory_3: "アクセサリ3",
+  // 旧データ・スタブの名前も日本語に寄せる（残すと英語が混ざる）。
+  body: "胴体",
+  hand: "手",
+  back: "背中",
+  legs: "脚",
+  feet: "足",
+  accessory: "アクセサリ",
+};
+export function slotLabel(slot) {
+  return SLOT_LABEL[slot] || String(slot ?? "");
+}
 
 /** 装備中の item_name から slot を引く。当てはまらなければ null。 */
 export function slotOf(equipment, itemName) {
@@ -101,11 +123,16 @@ export async function loadEquipment(root) {
 }
 
 function slotList(equipment, repaint) {
-  const rows = SLOTS.filter((s) => equipment?.[s]).map((slot) =>
+  // SLOTS の順で並べ、表に無い名前（旧データ・別環境）は後ろに回す——行ごと落とさない。
+  const slots = [
+    ...SLOTS.filter((s) => equipment?.[s]),
+    ...Object.keys(equipment || {}).filter((s) => !SLOTS.includes(s) && equipment[s]),
+  ];
+  const rows = slots.map((slot) =>
     el(
       "div",
       { class: "frow" },
-      el("label", {}, slot),
+      el("label", {}, slotLabel(slot)),
       el(
         "div",
         { class: "ctl" },
@@ -200,7 +227,7 @@ function itemRow(item, equipment, repaint) {
       "td",
       {},
       el("strong", {}, name),
-      slot ? el("span", { class: "badge g" }, slot) : null,
+      slot ? el("span", { class: "badge g" }, slotLabel(slot)) : null,
     ),
     el("td", {}, item.category ? el("span", { class: "badge" }, item.category) : ""),
     el("td", { class: "muted" }, stockLabel(item)),

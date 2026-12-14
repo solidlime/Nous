@@ -161,3 +161,19 @@ describe("next.css の select（#301）", () => {
   });
 });
 
+
+/* #305: 未選択タブの文字が暗い。旧モックの `nav [role="tab"]`（--muted #8b93a7）が
+ * 詳細度で .tab-btn に勝っていた。1段強いセレクタで未選択だけ持ち上げる。 */
+describe("next.css のタブ（#305）", () => {
+  const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const at = (sel) => declsOf(css).get(sel) || "";
+
+  it("未選択タブは --text-secondary（旧モックの --muted に勝つ）", () => {
+    expect(at(".tab-bar .tab-btn")).toMatch(/color:\s*var\(--text-secondary\)/);
+  });
+
+  it("選択中・ホバーは --text-primary のまま（差を残す）", () => {
+    expect(css).toMatch(/\.tab-bar \.tab-btn\.active[^{]*\{[^}]*color:\s*var\(--text-primary\)/);
+    expect(css).toMatch(/\.tab-bar \.tab-btn:hover[^{]*\{[^}]*color:\s*var\(--text-primary\)/);
+  });
+});

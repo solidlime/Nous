@@ -426,3 +426,21 @@ describe("systemNode", () => {
     expect(n.textContent).toBe("切替");
   });
 });
+
+/* #305: 利用者側のアバターが「あ」一文字で弱い。人型の線画に置き換える。 */
+describe("利用者アバター（#305）", () => {
+  it("「あ」の一文字ではなく人型の線画を置く", () => {
+    const card = node({ role: "user" });
+    const face = card.root.querySelector(".chip-me");
+    expect(face.textContent.trim()).toBe("");
+    const svg = face.querySelector("svg");
+    expect(svg).not.toBeNull();
+    expect(svg.dataset.icon).toBe("user");
+  });
+
+  it("ペルソナ側の顔は画像のまま（触らない）", () => {
+    const card = node({ persona: "herta" });
+    expect(card.root.querySelector("img.chip-face")).not.toBeNull();
+    expect(card.root.querySelector(".chip-me")).toBeNull();
+  });
+});

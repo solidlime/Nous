@@ -99,8 +99,9 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
   const mine = role === "user";
   const who = mine ? "あなた" : displayName(persona, role_);
 
+  // 利用者は「あ」の一文字だと誰か分からない（#305）。人型の線画を置く。
   const avatar = mine
-    ? el("span", { class: "avatar-img chip-face chip-me", "aria-hidden": "true" }, "あ")
+    ? el("span", { class: "avatar-img chip-face chip-me", "aria-hidden": "true" }, icon("user", 16))
     : el("img", {
         class: "avatar-img chip-face",
         src: `/static-next/assets/char-${faceFor(persona)}.webp`,
