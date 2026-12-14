@@ -340,7 +340,7 @@ async function chatSection(host, isCurrent = () => true) {
   // ペルソナ切替の連番。遅れて届いた応答は自分が最新でなければ描かない。
   let seq = 0;
   const pane = el("div", {});
-  const sel = el("select", { class: "txt", "aria-label": "ペルソナ" }, personas.map((p) => el("option", { value: p }, p)));
+  const sel = el("select", { class: "txt", "aria-label": "ペルソナ" }, personas.map((p) => el("option", { value: p }, mainName(p))));
   sel.value = picked;
 
   const draw = async () => {

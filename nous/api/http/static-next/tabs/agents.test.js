@@ -159,7 +159,11 @@ describe("loadAgents", () => {
         else if (u.includes("/api/v2/overview/")) body = overview;
         else if (u.includes("/api/inbox/timeline")) body = { threads: [] };
         else if (u.includes("/api/v2/relationships/herta"))
-          body = { relationships: [{ peer_id: "doll-011", current: true, trust: 62, affinity: 55 }] };
+          body = {
+            relationships: [
+              { peer_id: "doll-011", current: true, trust: 62, affinity: 55, status: "doll-011 とは公的な話が中心。" },
+            ],
+          };
         else if (u.includes("/api/v2/relationships/")) body = { relationships: [] };
         else if (u.includes("/api/metrics/")) body = { search: { count: 2 }, tools: { count: 3 }, wiki: {} };
         return { ok: true, status: 200, text: async () => JSON.stringify(body) };
@@ -174,6 +178,8 @@ describe("loadAgents", () => {
     expect(section("関係").querySelector(".agent-name").textContent).toBe("ヘルタ - orchestrator");
     // 相手も名前で出す（id そのままを主表示にしない）。
     expect(section("関係").querySelector(".relation-peer").textContent).toBe("ヘルタ人形#011");
+    // 本文（status）はバックエンドの自由文。IDが混ざっていても名前で出す。
+    expect(section("関係").querySelector(".relation-status").textContent).toBe("ヘルタ人形#011 とは公的な話が中心。");
     expect(section("使用量").querySelector(".agent-name").textContent).toBe("ヘルタ - orchestrator");
   });
 
@@ -188,6 +194,8 @@ describe("loadAgents", () => {
     expect(sysmsgs.length).toBeGreaterThan(0);
     expect(root.textContent).toContain("直近イベント");
     expect(sysmsgs[0].textContent).toContain("diff を承認キューに積んだ");
+    // 地の文も見出しと同じ名前で出す（#297: ID の羅列をやめる）。
+    expect(sysmsgs[0].textContent).toContain("ヘルタ → doll-011");
   });
 
   it("直近イベントが空ならカード自体を出さない", async () => {
@@ -249,7 +257,7 @@ describe("openModal", () => {
   it("mem: overview の件数と読み物を出し、閉じるで消す", async () => {
     const back = await openViaCard("mem");
     expect(back).not.toBeNull();
-    expect(back.textContent).toContain("記憶 — herta");
+    expect(back.textContent).toContain("記憶 — ヘルタ");
     expect(back.textContent).toContain("3 件");
     expect(back.textContent).toContain("運用規約");
     expect(back.querySelector('[role="dialog"]').getAttribute("aria-modal")).toBe("true");
@@ -259,14 +267,14 @@ describe("openModal", () => {
 
   it("state: overview の場所と体の記憶を出す", async () => {
     const back = await openViaCard("state");
-    expect(back.textContent).toContain("状態 — herta");
+    expect(back.textContent).toContain("状態 — ヘルタ");
     expect(back.textContent).toContain("談話室");
     expect(back.textContent).toContain("肩が軽い");
   });
 
   it("diary: recent の本文を出し、backdrop 押下で閉じる", async () => {
     const back = await openViaCard("diary");
-    expect(back.textContent).toContain("日記 — herta");
+    expect(back.textContent).toContain("日記 — ヘルタ");
     expect(back.textContent).toContain("diff を承認キューに積んだ");
     back.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(document.querySelector(".modal-back")).toBeNull();
@@ -303,7 +311,7 @@ describe("openModal", () => {
     await openModal("mem", "herta");
     await openModal("state", "herta");
     expect(document.querySelectorAll(".modal-back")).toHaveLength(1);
-    expect(document.querySelector(".modal-back").textContent).toContain("状態 — herta");
+    expect(document.querySelector(".modal-back").textContent).toContain("状態 — ヘルタ");
   });
 });
 

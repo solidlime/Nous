@@ -121,6 +121,13 @@ describe("loadEquipment の器", () => {
     expect(root.querySelector(".additem")).toBeNull();
   });
 
+  it("見出しのペルソナは表示名（生IDを出さない）", async () => {
+    state.persona = "herta";
+    const root = document.createElement("div");
+    await loadEquipment(root);
+    expect(root.querySelector("h2").textContent).toBe("装備 — ヘルタ");
+  });
+
   it("操作ボタンは .actions に並べる", async () => {
     const root = document.createElement("div");
     await loadEquipment(root);

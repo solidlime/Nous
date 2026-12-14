@@ -416,7 +416,7 @@ export async function loadHousing(root) {
       const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
       const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
       status.append(
-        el("tr", {}, el("td", {}, id), el("td", {}, num(stats.fatigue)), el("td", {}, num(stats.warmth)), el("td", {}, since(stats.place_since))),
+        el("tr", {}, el("td", {}, mainName(id)), el("td", {}, num(stats.fatigue)), el("td", {}, num(stats.warmth)), el("td", {}, since(stats.place_since))),
       );
     }
     if (!ids.length) {

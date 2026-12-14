@@ -9,6 +9,7 @@ import {
   faceFor,
   imagesIn,
   messageNode,
+  nameInText,
   node,
   resultText,
   roleSuffix,
@@ -122,6 +123,26 @@ describe("displayName", () => {
       state.personaNames["doll-011"] = "ヘルタ人形#011";
       expect(displayName("doll-011", "ヘルタ人形#011 - 実装・修正")).toBe("ヘルタ人形#011 - 実装・修正");
       expect(roleSuffix("doll-011", "ヘルタ人形#011 - 実装・修正")).toBe("実装・修正");
+    } finally {
+      state.personaNames = {};
+    }
+  });
+});
+
+describe("nameInText", () => {
+  it("自由文に混ざったペルソナIDを表示名に置き換える", () => {
+    expect(nameInText("herta → ruan-mei: 日常の応援。")).toBe("ヘルタ → ルアン・メェイ: 日常の応援。");
+    // 名前が無い id はそのまま（壊さない）
+    expect(nameInText("doll-011 とは公的な話が中心。")).toBe("doll-011 とは公的な話が中心。");
+    expect(nameInText("")).toBe("");
+  });
+
+  it("agent.yaml の保存名があればそれに寄せる", () => {
+    state.personaNames = { "doll-011": "#011" };
+    try {
+      expect(nameInText("doll-011 → herta")).toBe("#011 → ヘルタ");
+      // 未知の id はそのまま
+      expect(nameInText("doll-012 は未知")).toBe("doll-012 は未知");
     } finally {
       state.personaNames = {};
     }

@@ -987,7 +987,8 @@ export async function loadDev(root, ctx) {
       "header",
       { class: "chat-head" },
       railToggle,
-      el("strong", { class: "grow" }, persona),
+      // 見出しは表示名（#297）。生IDは宛先の内部値でしか使わない。
+      el("strong", { class: "grow" }, mainName(persona)),
       badge,
       status,
     ),

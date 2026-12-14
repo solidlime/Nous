@@ -4,7 +4,7 @@
  * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
 import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
-import { displayName, faceFor, mainName, roleSuffix } from "../lib/chatmsg.js";
+import { displayName, faceFor, mainName, nameInText, roleSuffix } from "../lib/chatmsg.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
 
@@ -132,7 +132,7 @@ function eventLine(r) {
         if (e.key === "Enter" || e.key === " ") openTimeline();
       },
     },
-    `${hhmm} ${r.sender_id || ""} → ${r.recipient_id || ""} ${r.kind || ""}${body ? `「${body}」` : ""}`.trim(),
+    `${hhmm} ${displayName(r.sender_id)} → ${displayName(r.recipient_id)} ${r.kind || ""}${body ? `「${body}」` : ""}`.trim(),
   );
 }
 
@@ -180,7 +180,7 @@ export async function openModal(kind, agentKey) {
   const box = el(
     "div",
     { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "modal-title" },
-    el("div", { class: "modal-head" }, el("span", { id: "modal-title" }, `${MODAL_TITLES[kind] || "詳細"} — ${id}`), shut),
+    el("div", { class: "modal-head" }, el("span", { id: "modal-title" }, `${MODAL_TITLES[kind] || "詳細"} — ${displayName(id)}`), shut),
     el("div", { class: "modal-body" }),
   );
   back.append(box);
@@ -315,7 +315,7 @@ function relationContent(id, data, meta) {
             el("span", { class: "relation-peer" }, displayName(r.peer_id)),
             r.current ? el("span", { class: "badge" }, "今の相手") : null,
           ),
-          r.status ? el("div", { class: "relation-status muted" }, r.status) : null,
+          r.status ? el("div", { class: "relation-status muted" }, nameInText(r.status)) : null,
           meter(r.trust, "信頼"),
           meter(r.affinity, "親密"),
         ),

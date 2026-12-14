@@ -629,3 +629,30 @@ describe("会話タブの作り直し（#294）", () => {
     expect(row.querySelector(".chip-role").textContent).toBe("impl");
   });
 });
+
+/* #297: 生IDを画面に出さない。会話の見出しと左のペルソナ列は表示名。
+ * 名前を持たない id（旧データ・メタ無し）は mainName が id を返すので壊れない。 */
+describe("ペルソナは表示名で出す（#297）", () => {
+  it("チャット見出しは表示名（生IDを出さない）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    state.personaNames = { herta: "ヘルタ" };
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    expect(root.querySelector(".chat-head .grow").textContent).toBe("ヘルタ");
+  });
+
+  it("左のペルソナ列も表示名。名前の無い id は id のまま（フォールバック）", async () => {
+    const { agentsPanel } = await import("./dev/sessions.js");
+    state.persona = "herta";
+    state.personas = ["herta", "persona"];
+    state.personaNames = { herta: "ヘルタ" };
+    const box = agentsPanel("herta");
+    document.body.append(box);
+
+    const labels = [...box.querySelectorAll(".agent-mini > span:not(.badge)")].map((n) => n.textContent);
+    expect(labels).toEqual(["ヘルタ", "persona"]);
+  });
+});

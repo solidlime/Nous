@@ -78,7 +78,10 @@ test("モックの2カラム: 左に背景＋いま起きてること、右に�
 
   const right = layout.querySelectorAll(":scope > .card, :scope > div > .card");
   expect(right.length).toBeGreaterThan(0);
-  expect(layout.textContent).toContain("herta");
+  // 在席表の「誰」列は表示名（#297）。名前を持たない id は id のまま落ちる。
+  const who = [...layout.querySelectorAll("table tbody td:first-child")].map((td) => td.textContent);
+  expect(who).toEqual(["ヘルタ", "doll-011"]);
+  expect(layout.querySelector("table").textContent).not.toContain("herta");
 });
 
 /* #295: チップの名前は名前だけ。ロールは詳細パネルの従行（属性）に出す。 */

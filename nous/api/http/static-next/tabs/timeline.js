@@ -4,7 +4,7 @@
  * 読むだけのタブ。ここで ack や expire を走らせない —— 画面を開いただけで
  * エージェントのキューが動くと、原因の切り分けができなくなる。
  */
-import { displayName } from "../lib/chatmsg.js";
+import { displayName, mainName } from "../lib/chatmsg.js";
 import { el, emptyCard, ensurePersona, get, render } from "../lib/core.js";
 
 const KIND_LABEL = {
@@ -137,7 +137,7 @@ export async function loadTimeline(root) {
   const sub = el(
     "p",
     { class: "muted" },
-    persona ? `${persona} が見ている相関の一覧（読むだけ）。` : "相関の一覧（読むだけ）。",
+    persona ? `${mainName(persona)} が見ている相関の一覧（読むだけ）。` : "相関の一覧（読むだけ）。",
   );
 
   if (!threads.length) {

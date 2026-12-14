@@ -100,6 +100,8 @@ describe("相関は1件1枚の .card（モック 404–416行）", () => {
     const root = await mount([ROWS]);
     expect(root.querySelector("h2").textContent).toBe("活動タイムライン");
     expect(root.querySelector("p.muted")).not.toBeNull();
+    // 説明の1行も表示名（#297）。ここが生IDだと見出しと食い違う。
+    expect(root.querySelector("p.muted").textContent).toBe("ヘルタ が見ている相関の一覧（読むだけ）。");
   });
 });
 

@@ -65,6 +65,17 @@ export function roleSuffix(id, role) {
   return r.startsWith(`${main} - `) ? r.slice(main.length + 3) : r;
 }
 
+// バックエンドが組み立てた自由文（関係の status など）にペルソナIDが混ざるので、
+// 表示の直前に表示名へ寄せる。未知のIDはそのまま返す。
+export function nameInText(text) {
+  const ids = [...new Set([...Object.keys(NAME), ...Object.keys(state.personaNames || {})])].filter((id) =>
+    /^[a-z0-9][a-z0-9_-]*$/i.test(id),
+  );
+  if (!ids.length) return String(text ?? "");
+  const re = new RegExp(`(?<![\\w-])${ids.join("|")}(?![\\w-])`, "gi");
+  return String(text ?? "").replace(re, (m) => mainName(m.toLowerCase()));
+}
+
 export function displayName(id, role) {
   const main = mainName(id);
   const suffix = role ? roleSuffix(id, role) : "";

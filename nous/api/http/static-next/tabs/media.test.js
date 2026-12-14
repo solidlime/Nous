@@ -88,7 +88,7 @@ describe("面は .card（見出し h3）", () => {
 
   it("画面全体は h2（タブ名）", async () => {
     const root = await mount();
-    expect(root.querySelector("h2").textContent).toBe("メディア — herta");
+    expect(root.querySelector("h2").textContent).toBe("メディア — ヘルタ");
   });
 });
 

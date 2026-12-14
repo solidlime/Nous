@@ -5,6 +5,7 @@
  * アバターは GET がファイル配信なので、JSON としてではなく URL として扱う
  * （core.js の get() を通すと JSON パースで落ちる）。
  */
+import { mainName } from "../lib/chatmsg.js";
 import { el, emptyCard, ensurePersona, get, post, render } from "../lib/core.js";
 
 /** 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
@@ -118,7 +119,7 @@ export async function loadMedia(root) {
 
   render(
     root,
-    el("h2", {}, `メディア — ${persona}`),
+    el("h2", {}, `メディア — ${mainName(persona)}`),
     el(
       "section",
       { class: "card" },

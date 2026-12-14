@@ -7,6 +7,7 @@
  * recompute_appearance を呼ぶので、画面は結果を取り直すだけでよい。
  * ここで外見を自前で計算しないこと（二重の正本を作らない）。
  */
+import { mainName } from "../lib/chatmsg.js";
 import { del, el, emptyCard, ensurePersona, get, post, put, render } from "../lib/core.js";
 
 /** スロットの並び。サーバーの SLOTS と順序を合わせる（表示のためだけ）。 */
@@ -76,7 +77,7 @@ export async function loadEquipment(root) {
     });
 
     body.replaceChildren(
-      el("h2", {}, `装備 — ${persona}`),
+      el("h2", {}, `装備 — ${mainName(persona)}`),
       el("section", { class: "card" }, el("h3", {}, "追加"), addForm, el("div", { class: "actions" }, addBtn)),
       el("section", { class: "card" }, el("h3", {}, "装備中"), slotList(equipment, paint)),
       el(
