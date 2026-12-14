@@ -275,8 +275,10 @@ function fieldRow(section, key, meta, read, write, onSave, scope = "") {
       "div",
       { class: "ctl" },
       ctl,
-      desc ? el("span", { class: "muted" }, desc) : null,
-      el("span", { class: `src ${source}` }, SOURCE_LABELS[source] || source),
+      desc ? el("span", { class: "desc muted" }, desc) : null,
+      // source が masked の行は .src も「秘匿」を出すので、バッジと合わせて2個並ぶ。
+      // 秘匿は .badge 側に1回だけ出す（#303）。
+      source === "masked" ? null : el("span", { class: `src ${source}` }, SOURCE_LABELS[source] || source),
       meta?.hot_reload ? el("span", { class: "badge g" }, "即時反映") : null,
       isSecret ? el("span", { class: "badge" }, "秘匿") : null,
       save,

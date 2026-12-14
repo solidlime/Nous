@@ -249,6 +249,18 @@ describe("設定タブの表示", () => {
     expect(heads).toContain("基本");
   });
 
+  it("秘匿の表示は1行1回だけ（src とバッジで重複させない）", async () => {
+    const { root } = await open();
+    const row = [...root.querySelectorAll(".frow")].find(
+      (r) => r.querySelector('[data-key="general.api_key"]') !== null,
+    );
+    const ctl = row.querySelector(".ctl");
+    // #303: source: "masked" の行は .src も「秘匿」を出すので、バッジと合わせて2個並んでいた。
+    expect((ctl.textContent.match(/秘匿/g) || [])).toHaveLength(1);
+    // 説明文は入力欄の行から切り離す（同じ flex 行に置くと input が押し潰される）。
+    expect(ctl.querySelector(":scope > .desc")).not.toBeNull();
+  });
+
   it("秘匿項目は触らずに保存しても送らない（マスクを本物の鍵として書き込まない）", async () => {
     const { root, calls } = await open();
     const row = [...root.querySelectorAll(".frow")].find(

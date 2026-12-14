@@ -1132,10 +1132,12 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 /* ラベルは「日本語名 + 設定キー」を持つ。inline のままだとキーが行末で 180px 列をはみ出す。 */
 .frow>label small{display:block;margin-top:.15em}
 .frow .ctl{min-width:0;flex-wrap:wrap}
-/* 制御列は input + 説明 + バッジ + 保存ボタンの横並び。input に flex-basis を
-   与えないと、説明文が場所を取った分だけ input が萎む（900px で textarea が
-   140px まで潰れた）。basis を持たせて、入りきらない時は説明側を次行へ落とす。 */
+/* 制御列は input + バッジ + 保存ボタンの横並び。input に flex-basis を与えないと、
+   説明文が場所を取った分だけ input が萎む（900px で textarea が 140px まで潰れた）。 */
 .frow .ctl> :is(input,select,textarea){flex:1 1 240px;min-width:0}
+/* 説明文は制御列の2行目に回す（同じ行に並べていた時は input が 250px まで潰れた。#303）。
+   order で input/バッジ/保存を先に置き、説明だけ全幅で次行へ落とす。 */
+.frow .ctl> .desc{flex:1 1 100%;order:9;font-size:12px;line-height:1.45}
 .avatar-big{width:120px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--glass-border)}
 @media(max-width:1100px){.settings-layout{grid-template-columns:minmax(0,1fr)}.setnav{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--glass-border)}.frow{grid-template-columns:minmax(0,1fr)}.frow .ctl> :is(input,select,textarea){flex-basis:100%}}
 @media(max-width:1000px){.grid.two,.grid.twoeq,.kanban,.wiki-layout,.sess-layout{grid-template-columns:minmax(0,1fr)}.phases{grid-template-columns:repeat(4,minmax(0,1fr))}.residence-bg{grid-template-columns:minmax(0,1fr)}.housing-layout{grid-template-columns:minmax(0,1fr)}}
