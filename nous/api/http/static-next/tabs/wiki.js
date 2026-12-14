@@ -65,6 +65,8 @@ export async function loadWiki(root) {
   const list = el("div", { class: "wiki-list", id: "wiki-list" });
   const body = el("div", { class: "wiki-body" });
   const title = el("h3", {}, "ページを選ぶ");
+  // 未選択のあいだは .idle で grid の stretch を切る（一覧の高さまで伸びる空箱を防ぐ。#306）。
+  const pageCard = el("div", { class: "card wiki-page idle" }, title, body);
   // 検索。モックの #wiki-search と同じく一覧だけ畳む。本文は触らないので選択は壊れない。
   // カテゴリ見出しに一致したらそのグループ全体を出す。
   const search = el("input", {
@@ -89,6 +91,7 @@ export async function loadWiki(root) {
   });
 
   const open = async (slug) => {
+    pageCard.classList.remove("idle");
     title.textContent = slug;
     body.textContent = "読み込み中…";
     const one = await page(persona, slug);
@@ -135,7 +138,7 @@ export async function loadWiki(root) {
           "div",
           { class: "wiki-layout" },
           el("div", { class: "card" }, el("h3", {}, "ページ一覧"), list),
-          el("div", { class: "card" }, title, body),
+          pageCard,
         )
       : el("p", { class: "muted" }, "ページがまだ無い。"),
   );

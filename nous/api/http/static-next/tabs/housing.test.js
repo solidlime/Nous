@@ -118,3 +118,38 @@ test("エリアに居ないペルソナは「いま起きてること」に残�
   expect(hnow).toContain("ラウンジ");
   expect(hnow).toContain("知らない場所");
 });
+
+/* #306: 在席表の空列。値が1つも無い列は出さない（全行「—」の縦帯を残さない）。
+ * バックエンドは warmth / place_since を返す（persona_views.py）ので、値が入れば出る。 */
+test("全行が「—」の列は出さない", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => {
+      const u = String(url);
+      const body = u.includes("/api/personas")
+        ? { personas: ["doll-011"] }
+        : { context: { environment: "ラウンジ" }, stats: { fatigue: 0.2 } };
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    }),
+  );
+  const root = document.createElement("div");
+  await loadHousing(root);
+
+  const heads = [...root.querySelectorAll("table thead th")].map((th) => th.textContent);
+  expect(heads).toEqual(["誰", "疲労"]);
+  for (const tr of root.querySelectorAll("table tbody tr")) {
+    expect(tr.children).toHaveLength(2);
+  }
+});
+
+test("値がある列はそのまま出す（温もり・着いてから）", async () => {
+  vi.stubGlobal("fetch", stubFetch());
+  const root = document.createElement("div");
+  await loadHousing(root);
+
+  const heads = [...root.querySelectorAll("table thead th")].map((th) => th.textContent);
+  expect(heads).toEqual(["誰", "疲労", "温もり", "着いてから"]);
+  const first = [...root.querySelectorAll("table tbody tr")[0].children].map((td) => td.textContent);
+  expect(first).toEqual(["ヘルタ", "0.20", "0.60", "00:00"]);
+});
+

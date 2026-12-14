@@ -208,6 +208,7 @@ export async function loadHousing(root) {
   }
 
   const hnow = el("ul", { class: "hnow" });
+  const head = el("thead", {});
   const status = el("tbody", {});
   const toks = new Map(); // id -> { node, face, panel, last }
   const nowLines = [];
@@ -365,7 +366,7 @@ export async function loadHousing(root) {
         el(
           "table",
           {},
-          el("thead", {}, el("tr", {}, el("th", {}, "誰"), el("th", {}, "疲労"), el("th", {}, "温もり"), el("th", {}, "着いてから"))),
+          head,
           status,
         ),
       ),
@@ -412,12 +413,19 @@ export async function loadHousing(root) {
     // どの部屋にも入らなかった者は下端に寄せる（モックの未割当と同じ扱い）。
     const outside = persons.filter((p) => !p.area);
     outside.forEach((person, idx) => { paint(person, idx, outside.length); });
+    // 値が1つも無い列は落とす（全行「—」の空列を残さない。#306）。API は warmth /
+    // place_since を返す（persona_views.py）ので、データが入ればそのまま出る。
+    const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
+    const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
+    const cols = [
+      ["疲労", (s) => num(s.fatigue)],
+      ["温もり", (s) => num(s.warmth)],
+      ["着いてから", (s) => since(s.place_since)],
+      // 誰も居ないときまで列を削ると見出しが「誰」だけになるので、行が有るときだけ削る。
+    ].filter(([, cell]) => !rows.length || rows.some(([, s]) => cell(s) !== "—"));
+    head.replaceChildren(el("tr", {}, el("th", {}, "誰"), ...cols.map(([label]) => el("th", {}, label))));
     for (const [id, stats] of rows) {
-      const num = (v) => (typeof v === "number" ? v.toFixed(2) : "—");
-      const since = (v) => (typeof v === "string" && v.length >= 16 ? v.slice(11, 16) : "—");
-      status.append(
-        el("tr", {}, el("td", {}, mainName(id)), el("td", {}, num(stats.fatigue)), el("td", {}, num(stats.warmth)), el("td", {}, since(stats.place_since))),
-      );
+      status.append(el("tr", {}, el("td", {}, mainName(id)), ...cols.map(([, cell]) => el("td", {}, cell(stats)))));
     }
     if (!ids.length) {
       seated = ["誰も居ない。"];

@@ -198,3 +198,23 @@ describe("loadWiki の日記スイッチ", () => {
     });
   });
 });
+
+/* #306: 未選択の本文カード。grid の stretch で左の一覧の高さまで伸びると空箱になる。 */
+describe("loadWiki の未選択状態", () => {
+  it("未選択の本文はガイドだけの軽い箱（選択で解除）", async () => {
+    vi.stubGlobal("fetch", stubOnePage("本文"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+
+    const right = root.querySelectorAll(".wiki-layout > .card")[1];
+    expect(right.classList.contains("idle")).toBe(true);
+    // ガイドは見出しだけ。本文に1行足すと狭幅で箱が伸びるので中身は空のまま。
+    expect(right.querySelector("h3").textContent).toBe("ページを選ぶ");
+    expect(right.querySelector(".wiki-body").textContent).toBe("");
+
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(right.classList.contains("idle")).toBe(false);
+  });
+});
+

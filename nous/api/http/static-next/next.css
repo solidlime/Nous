@@ -495,6 +495,8 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .wiki-item:hover, .wiki-item.sel { background: #1a2030; color: var(--fg); }
 .wiki-body { white-space: pre-wrap; max-height: 70vh; overflow: auto; }
+/* 未選択の本文カードは一覧の高さまで伸ばさない（#306）。 */
+.wiki-page.idle { align-self: start; }
 
 /* ---- 設定 ---- */
 .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
@@ -1134,7 +1136,8 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .ext-row .ver{color:var(--text-muted);font-size:11.5px}
 .ext-row .desc{color:var(--text-muted);font-size:11.5px;flex:1;min-width:140px}
 .settings-shell{padding:0;overflow:hidden}
-.settings-layout{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);min-height:440px}
+/* min-height:440px は中身が短いと下端に ~100px の空洞を作るので外す（#306）。 */
+.settings-layout{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr)}
 .setnav{border-right:1px solid var(--glass-border);padding:12px 10px;display:flex;flex-direction:column;gap:4px;background:rgba(0,0,0,.18)}
 .setnav button{background:transparent;border:1px solid transparent;border-radius:var(--radius-sm);color:var(--text-secondary);padding:8px 12px;cursor:pointer;font-size:13px;text-align:left}
 .setnav button:hover{background:var(--glass-hover);color:var(--text-primary)}
