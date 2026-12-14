@@ -110,3 +110,26 @@ describe("next.css のモバイル節（#293）", () => {
     expect(at('.chat-dock .dcol[data-col="right"]')).toMatch(/max-height:/);
   });
 });
+
+/* #301: 素の select が UA 既定の灰色の箱で浮く（実測 rgb(107,107,107)）。
+ * 裸要素に暗い地を敷いて一括で揃える。クラス付き（.txt / .ctl select / .frow）は
+ * 詳細度で勝つので、そちらの見た目とサイズは変えない。 */
+describe("next.css の select（#301）", () => {
+  const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const bare = declsOf(css).get("select") || "";
+
+  it("裸の select に地・文字色・枠の一括指定がある", () => {
+    expect(bare).toMatch(/background:/);
+    expect(bare).toMatch(/color:\s*var\(--text-primary\)/);
+    expect(bare).toMatch(/border:\s*1px solid var\(--glass-border\)/);
+  });
+
+  it("appearance を消すなら矢印を自前で描く", () => {
+    if (/appearance:\s*none/.test(bare)) expect(bare).toMatch(/background-image:/);
+  });
+
+  it("ネイティブ描画はダークに寄せる（color-scheme: dark がルートにある）", () => {
+    expect(css).toMatch(/(:root|html)\s*\{[^}]*color-scheme:\s*dark/);
+  });
+});
+

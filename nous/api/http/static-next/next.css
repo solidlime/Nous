@@ -1106,6 +1106,12 @@ select.txt{flex:1}
 textarea.txt{width:100%;min-height:76px;resize:vertical;font-family:inherit;font-size:12.5px;line-height:1.6;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);outline:none}
 select.txt{width:100%;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);font-size:12.5px;outline:none}
 input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);font-size:12.5px;outline:none;min-width:0}
+
+/* #301: UA 既定の select は暗色環境でも灰色の箱で浮く（実測 rgb(107,107,107)）。
+   素の select を一括でテーマ色に寄せる。クラス付き（.txt / .ctl select / .frow）は
+   詳細度で勝つので、そちらの地・寸法は変えない。appearance は触らない
+   （自前の矢印を持たないため、ネイティブの矢印を残す）。 */
+select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid var(--glass-border);border-radius:var(--radius-sm)}
 .chk{display:inline-flex;gap:5px;align-items:center;font-size:12px;background:rgba(235,235,245,.05);border-radius:8px;padding:4px 10px;margin:2px 4px 2px 0;color:var(--text-secondary)}
 .skillrow{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;background:rgba(235,235,245,.05);border-radius:8px;padding:5px 10px;margin-bottom:6px}
 .ext-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid rgba(235,235,245,.06);font-size:12.5px;flex-wrap:wrap}
