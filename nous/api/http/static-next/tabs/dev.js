@@ -16,6 +16,7 @@ import {
   stripAnsi,
   systemNode,
   thinkingSegment,
+  timeLabel,
   toolSegment,
 } from "../lib/chatmsg.js";
 import { mountDock } from "../lib/dock.js";
@@ -874,7 +875,7 @@ export async function loadDev(root, ctx) {
     if (time) row.querySelector(".who")?.append(el("time", { class: "msg-time" }, time));
     return row;
   };
-  const nowLabel = () => new Date().toTimeString().slice(0, 5);
+  const nowLabel = () => timeLabel(new Date().toISOString());
 
   // ツール行は「名前・状態・所要」の1行に畳み、ヘッダを押した時だけ結果を開く（#294）。
   // settle() が .tool-out の hidden を外すので、開閉の正は data-open に持たせる。
@@ -1140,7 +1141,7 @@ export async function loadDev(root, ctx) {
   };
 
   for (const m of await loadHistory(persona)) {
-    const row = decorateRow(bubble(m, persona), m.time || "");
+    const row = decorateRow(bubble(m, persona), timeLabel(m.ts, m.time));
     for (const seg of row.querySelectorAll(".seg-tool")) foldTool(seg);
     log.append(withBranch(row, m));
   }

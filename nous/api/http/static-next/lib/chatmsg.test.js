@@ -17,6 +17,7 @@ import {
   systemNode,
   textSegment,
   thinkingSegment,
+  timeLabel,
   toolSegment,
   usageText,
 } from "./chatmsg.js";
@@ -381,6 +382,36 @@ describe("messageNode", () => {
     expect(withUsage.querySelector(".chip-usage").textContent).toBe("↑10 ↓2 · 12 tok");
     const none = messageNode({ role: "assistant", content: "x" });
     expect(none.querySelector(".chip-usage").textContent).toBe("");
+  });
+});
+
+describe("timeLabel", () => {
+  const at = (base, h, m) => {
+    const d = new Date(base);
+    d.setHours(h, m, 0, 0);
+    return d.toISOString();
+  };
+  const pad = (n) => String(n).padStart(2, "0");
+
+  it("当日は HH:MM", () => {
+    expect(timeLabel(at(new Date(), 9, 7))).toBe("09:07");
+  });
+
+  it("別日は MM/DD HH:MM", () => {
+    const y = new Date(Date.now() - 24 * 3600 * 1000);
+    expect(timeLabel(at(y, 9, 7))).toBe(`${pad(y.getMonth() + 1)}/${pad(y.getDate())} 09:07`);
+  });
+
+  it("ts が壊れていればサーバーの time（HH:MM）に落とす", () => {
+    expect(timeLabel("なにか", "12:34")).toBe("12:34");
+    expect(timeLabel(null, "12:34")).toBe("12:34");
+  });
+
+  it("どちらも読めなければ空（時刻要素を出さない）", () => {
+    expect(timeLabel("", "")).toBe("");
+    expect(timeLabel("なにか", "")).toBe("");
+    expect(timeLabel(undefined, "なにか")).toBe("");
+    expect(timeLabel("なにか", "9:7")).toBe("");
   });
 });
 

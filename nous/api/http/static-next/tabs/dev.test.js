@@ -559,6 +559,37 @@ describe("会話タブの作り直し（#294）", () => {
     expect(row.querySelector(".msg-time").textContent).toBe("12:34");
   });
 
+  it("別日の履歴は MM/DD HH:MM、壊れた時刻は何も出さない", async () => {
+    state.persona = "herta";
+    const y = new Date(Date.now() - 24 * 3600 * 1000);
+    y.setMinutes(0, 0, 0);
+    const pad = (n) => String(n).padStart(2, "0");
+    const ts = y.toISOString();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/sessions/"))
+          return json({
+            messages: [
+              { role: "user", content: "前の日", ts },
+              { role: "assistant", content: "壊れた時刻", ts: "なにか" },
+            ],
+          });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const rows = [...root.querySelectorAll(".msgs .msg")];
+    expect(rows[0].querySelector(".msg-time").textContent).toBe(
+      `${pad(y.getMonth() + 1)}/${pad(y.getDate())} ${pad(y.getHours())}:00`,
+    );
+    expect(rows[1].querySelector(".msg-time")).toBeNull();
+  });
+
   it("ツール行は1行に畳み、ヘッダを押した時だけ結果を開く", async () => {
     vi.stubGlobal(
       "fetch",

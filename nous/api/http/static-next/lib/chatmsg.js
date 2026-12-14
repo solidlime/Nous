@@ -324,6 +324,25 @@ export function imagesIn(result) {
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 export const stripAnsi = (t) => String(t ?? "").replace(ANSI, "");
 
+/** 発言時刻のラベル。当日は HH:MM、別日は MM/DD HH:MM（カード #300）。
+ *  ISO の `ts` を最優先、無ければサーバーの `time`（HH:MM）。どちらも読めなければ空
+ *  ——呼び手は空なら時刻要素を出さない（古い履歴・壊れた値で行を壊さない）。 */
+export function timeLabel(ts, fallback = "") {
+  const d = ts ? new Date(ts) : null;
+  if (d && !Number.isNaN(d.getTime())) {
+    const pad = (n) => String(n).padStart(2, "0");
+    const hhmm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const now = new Date();
+    const sameDay =
+      d.getFullYear() === now.getFullYear() &&
+      d.getMonth() === now.getMonth() &&
+      d.getDate() === now.getDate();
+    return sameDay ? hhmm : `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${hhmm}`;
+  }
+  const t = String(fallback ?? "").trim();
+  return /^\d{1,2}:\d{2}$/.test(t) ? t : "";
+}
+
 /** サーバーが返す1件（role/content/segments/ts）を吹き出しにする。 */
 export function messageNode(msg, { persona, role_ } = {}) {
   const mine = msg?.role === "user";
