@@ -226,8 +226,9 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 /* 底の番人。見えているかどうかだけを見る（scrollHeight の読み取りはスクロール毎の
    強制レイアウトになるので、それを避けるための1pxの要素）。 */
 .msgs-end { flex: none; height: 1px; }
-/* スクロール箱の外に置く（中に置くと中身と一緒に流れる）。コンポーザの上に浮かせる。 */
-.jump-latest { position: absolute; right: 16px; bottom: 72px; z-index: 2; box-shadow: 0 2px 10px #0008; }
+/* スクロール箱の外に置く（中に置くと中身と一緒に流れる）。位置はコンポーザの直上で、
+ * 流れの中に取る（#304）。absolute で浮かせると、遡って読んでいる時に最終行へ被る。 */
+.jump-latest { align-self: flex-end; flex: none; margin: 4px 0 0; box-shadow: 0 2px 10px #0008; }
 
 .msg {
   display: flex;
@@ -387,7 +388,8 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .composer { display: flex; gap: 8px; align-items: flex-end; margin-top: 10px; }
 .composer-input {
   flex: 1;
-  resize: vertical;
+  /* 取っ手は出さない（#304）。自動拡張する .composer-bar 側も none（1292行）。 */
+  resize: none;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--line);
@@ -845,6 +847,14 @@ main{padding:14px 18px 40px;max-width:1440px;margin:0 auto;min-width:0;overflow-
 .panel h3{font-size:13.5px;margin:0 0 8px;color:var(--text-secondary)}
 .card{background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
   backdrop-filter:blur(20px) saturate(180%);padding:14px 16px;min-width:0}
+/* 記憶カードのメタ行（#304）。1本の文字列だと幅が足りない時に行の途中で折れ、
+ * 「模擬宇／宙」のように語が割れる。項目は span に割り、折り返しは項目の境目だけ。
+ * 1項目が入り切らない時は省略記号で切る（横にはみ出さない）。 */
+.card-meta{display:flex;flex-wrap:wrap;gap:0 6px;min-width:0}
+.card-meta>.meta-item{flex:0 0 auto;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card-meta>.meta-item:not(:last-child)::after{content:"・";color:var(--text-muted);margin-left:6px}
+/* タブ内の素の textarea は取っ手を出さない（#304）。自動拡張する入力欄は別規則。 */
+.card textarea{resize:none}
 .grid{display:flex;flex-direction:column;gap:12px}
 .grid.agents{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
 .grid.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}
@@ -1412,7 +1422,6 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .composer-bar .composer-input { flex: 1 1 60%; min-width: 0; height: 44px; overflow: auto; }
   .composer-bar .chat-input > .btn { flex: none; }
   .composer-tools .btn { min-height: 32px; padding: 4px 10px; }
-  .jump-latest { right: 10px; bottom: 84px; }
 }
 
 /* ---- アイコン（#302）。フォント依存の字形（☰ / ▾ / × 等）は豆腐（⊠）になる環境が

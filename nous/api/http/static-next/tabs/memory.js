@@ -58,20 +58,24 @@ function badge(text, cls = "") {
   return el("span", { class: `badge${cls ? ` ${cls}` : ""}` }, text);
 }
 
+/** メタ行の項目（#304）。「 ・ 」で1本の文字列に繋ぐと、幅が足りない時に
+ * 行の好きな位置で折れて「模擬宇／宙」のように語が割れる。項目のまま渡す。 */
+export function metaItems(m) {
+  return [
+    `重要度 ${Number(m?.importance ?? 0).toFixed(2)}`,
+    m?.emotion && m.emotion !== "neutral" ? String(m.emotion) : null,
+    (m?.tags || []).join(", ") || null,
+    m?.created_at ? String(m.created_at).slice(0, 16).replace("T", " ") : null,
+  ].filter(Boolean);
+}
+
 function memoryCard(m, onChanged) {
   const key = String(m?.key ?? "");
   const body = el("h3", {}, memoryTitle(m));
   const meta = el(
     "div",
-    { class: "muted" },
-    [
-      `重要度 ${Number(m?.importance ?? 0).toFixed(2)}`,
-      m?.emotion && m.emotion !== "neutral" ? m.emotion : null,
-      (m?.tags || []).join(", ") || null,
-      m?.created_at ? String(m.created_at).slice(0, 16).replace("T", " ") : null,
-    ]
-      .filter(Boolean)
-      .join(" ・ "),
+    { class: "muted card-meta" },
+    metaItems(m).map((t) => el("span", { class: "meta-item" }, t)),
   );
   const actions = el("div", { class: "actions" });
 

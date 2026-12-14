@@ -96,6 +96,31 @@ describe("mountDock 実マウント後の setWidget", () => {
   });
 });
 
+/* #304: 添付ボタンが入力欄の左上に浮いていた。ツール行（.composer-tools）へ寄せる。
+ * 「最新へ」はメッセージ列の外に置く（最終行に被せない）。 */
+describe("コンポーザの配置（#304）", () => {
+  const mount = async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return root;
+  };
+
+  it("添付ボタンはツール行に載り、入力欄の行には残らない", async () => {
+    const root = await mount();
+    expect(root.querySelector(".composer-tools .attach-btn")).not.toBeNull();
+    expect(root.querySelector(".composer-bar .chat-input > .attach-btn")).toBeNull();
+  });
+
+  it("「最新へ」はメッセージ列の外（流れの中）に置く", async () => {
+    const root = await mount();
+    const btn = root.querySelector(".jump-latest");
+    expect(btn).not.toBeNull();
+    expect(btn.closest(".msgs")).toBeNull();
+    expect(btn.parentElement.querySelector(".msgs")).not.toBeNull();
+  });
+});
+
 describe("ドックの中身（モック 470–660行の構造）", () => {
   const mount = async () => {
     const root = document.createElement("div");

@@ -114,6 +114,34 @@ describe("next.css のモバイル節（#293）", () => {
 /* #301: 素の select が UA 既定の灰色の箱で浮く（実測 rgb(107,107,107)）。
  * 裸要素に暗い地を敷いて一括で揃える。クラス付き（.txt / .ctl select / .frow）は
  * 詳細度で勝つので、そちらの見た目とサイズは変えない。 */
+/* #304: 細部。(a) 記憶カードのメタ行は語中で折らない (b) 「最新へ」は最終行に被せない
+ * (c) textarea の resize 取っ手は既定で出さない。 */
+describe("next.css の細部（#304）", () => {
+  const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const decls = declsOf(css);
+  const at = (sel) => decls.get(sel) || "";
+
+  it("記憶カードのメタ行は要素単位で折り返す（語中で割らない）", () => {
+    expect(at(".card-meta")).toMatch(/flex-wrap:\s*wrap/);
+    const item = at(".card-meta>.meta-item");
+    expect(item).toMatch(/white-space:\s*nowrap/);
+    expect(item).toMatch(/text-overflow:\s*ellipsis/);
+  });
+
+  it("「最新へ」は流れの中（align-self）に置き、絶対配置にしない", () => {
+    expect(at(".jump-latest")).toMatch(/align-self:\s*flex-end/);
+    expect(css).not.toMatch(/\.jump-latest[^{}]*\{[^{}]*position:\s*absolute/);
+    expect(css).not.toMatch(/\.jump-latest[^{}]*\{[^{}]*bottom:/);
+  });
+
+  it("textarea の取っ手は既定で出さない（自動拡張のものはそのまま）", () => {
+    expect(at(".card textarea")).toMatch(/resize:\s*none/);
+    expect(at(".composer-input")).toMatch(/resize:\s*none/);
+    // モバイル節にも同名の規則があるので、宣言の最後勝ち（declsOf）ではなく本文で見る。
+    expect(css).toMatch(/\.composer-bar \.composer-input \{[^}]*resize:\s*none/);
+  });
+});
+
 describe("next.css の select（#301）", () => {
   const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const bare = declsOf(css).get("select") || "";

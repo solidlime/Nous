@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { memoryTitle, pageLabel, sortByImportance, summarizeGraph } from "./memory.js";
+import { memoryTitle, metaItems, pageLabel, sortByImportance, summarizeGraph } from "./memory.js";
 
 describe("memoryTitle", () => {
   it("長い本文は90文字で切って … を付ける", () => {
@@ -20,6 +20,31 @@ describe("memoryTitle", () => {
   it("空でも落ちない", () => {
     expect(memoryTitle(null)).toBe("(空)");
     expect(memoryTitle({ content: "   " })).toBe("(空)");
+  });
+});
+
+/* #304: メタ行が「模擬宇／宙」のように語中で割れていた。項目ごとに要素へ割って
+ * 折り返しを項目の境目に寄せる（memoryCard がこれを span にする）。 */
+describe("metaItems", () => {
+  it("重要度・感情・タグ・時刻を1項目ずつに割る", () => {
+    expect(
+      metaItems({
+        importance: 0.5,
+        emotion: "joy",
+        tags: ["模擬宇宙", "研究"],
+        created_at: "2026-12-19T11:01:00+09:00",
+      }),
+    ).toEqual(["重要度 0.50", "joy", "模擬宇宙, 研究", "2026-12-19 11:01"]);
+  });
+
+  it("中立の感情と空の項目は出さない", () => {
+    expect(metaItems({ importance: 0.25, emotion: "neutral", tags: [], created_at: null })).toEqual([
+      "重要度 0.25",
+    ]);
+  });
+
+  it("null でも落ちない", () => {
+    expect(metaItems(null)).toEqual(["重要度 0.00"]);
   });
 });
 

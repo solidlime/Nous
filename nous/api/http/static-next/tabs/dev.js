@@ -969,14 +969,14 @@ export async function loadDev(root, ctx) {
     focusApprovalsPanel(root);
   }
 
-  // 入力を広く取るため、主の列は「宛先・添付・入力・送信・停止」だけにする。
+  // 入力を広く取るため、主の列は「宛先・入力・送信・停止」だけにする。添付は道具の列へ（#304）。
   // steer / follow-up / 凭依 は副の列へ逃がす（機能は据え置き）。
   const composer = el(
     "div",
     { class: "composer-bar" },
     pendingBox,
-    el("div", { class: "chat-input" }, toBadge, attachBtn, filePick, input, sendBtn, stopBtn),
-    el("div", { class: "composer-tools" }, followBtn, steerBtn, possessBtn),
+    el("div", { class: "chat-input" }, toBadge, filePick, input, sendBtn, stopBtn),
+    el("div", { class: "composer-tools" }, attachBtn, followBtn, steerBtn, possessBtn),
   );
   // 入力欄は中身に合わせて伸ばす（上限は CSS の max-height:160px）。
   input.addEventListener("input", () => {
