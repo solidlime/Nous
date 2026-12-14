@@ -164,7 +164,6 @@ PostProcessStep（記憶抽出・状態更新）
 | | `memory_search` | ハイブリッド検索（ベクトル+キーワード+RRFスコアリング） |
 | | `memory_stats` | 統計（総数/タグ分布/感情分布） |
 | **コンテキスト** | `session_begin` | ペルソナ状態＋記憶概要（セッション開始時に第一呼出推奨） |
-| | `get_context` | `session_begin` の互換別名（旧名） |
 | | `update_context` | 感情・体調・環境・関係性を更新 |
 | **アイテム** | `item_add` | インベントリに物理アイテムを追加 |
 | | `item_equip` | 装備スロットにセット |
@@ -175,11 +174,8 @@ PostProcessStep（記憶抽出・状態更新）
 | | `wiki_grep` | 本文を行単位の正規表現で grep |
 | | `wiki_write` | ページを書く（slug 規約 `project-<slug>-<topic>` / `<persona>-<topic>`、`sources` に根拠記憶 key） |
 | | `wiki_delete` | ページ削除（`index` は拒否、検索索引からも削除） |
-| **承認** | `approval` | 差分の承認要求 `request` / 判断 `decide` / マージ `merge`。`merge` は `approval_id` と `diff_hash` の一致を要求する（差分が変われば失効） |
-| **開発** | `dev_workspace` | 開発ワーカーの依頼（`start`）と状態確認。worktree を切って Pi を1ターンだけ actor uid で走らせる |
-| **予定** | `schedule_task` | 自分の予定を `agent:task` 記憶として置く（`when` / `prompt` / `recur`）。期限に自走ターンで話しかける |
 
-`inbox` / `kanban_*` / `image_generate` は MCP 面に出さない（`inbox` と `kanban_*` は外部クライアントから使うと連携が取れないため、`image_generate` はダッシュボードのチャット経路だけで使うため。いずれもダッシュボード/HTTP 経由でのみ使う）。
+`inbox` / `kanban_*` / `image_generate` / `approval` / `dev_workspace` / `schedule_task` / `get_context` は MCP 面に出さない（`inbox` と `kanban_*` は外部クライアントから使うと連携が取れないため、`image_generate` はダッシュボードのチャット経路だけで使うため、`approval` / `dev_workspace` / `schedule_task` は外部から叩けると危険または誤用になるため、`get_context` は `session_begin` に統合したため。#307）。
 
 MCP として公開しないチャット組み込みツール（`invoke_skill` / `list_skills` / `move` / `search_tools`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。ただし Pi 経路では次の**別機構**が担う（`tests/meta/test_pi_tool_surface_parity.py` が固定）:
 

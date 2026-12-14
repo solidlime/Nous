@@ -16,7 +16,7 @@ async def test_session_begin_is_registered_and_owns_side_effects():
     from nous.api.mcp import tools as mcp_tools
 
     assert "session_begin" in mcp_tools.TOOL_DISPATCH
-    assert "get_context" in mcp_tools.TOOL_DISPATCH
+    assert "get_context" not in mcp_tools.TOOL_DISPATCH  # #307: 外部公開と dispatch をやめた
     assert mcp_tools.TOOL_DISPATCH["session_begin"] is _tools_persona._tool_session_begin
 
     with patch("nous.api.mcp._tools_persona._tool_get_context", new=AsyncMock(return_value={"ok": True})) as g:

@@ -239,7 +239,8 @@ interface RecallConfig {
 }
 
 // nous の MCP からモデルへ直接見せる道具。チャット経路の `MEMORY_TOOLS` のうち、
-// 記憶・状態・所持品の7本 + 共有 sandbox の `dev_workspace`(S6-1)。
+// 記憶・状態・所持品の7本。`dev_workspace` / `schedule_task` / `get_context` は
+// 外部 MCP 面に出さない(#307)。
 // `invoke_skill` は pi ネイティブのスキル機構が担い、`move` は
 // `update_context(environment=…)` が移動として扱う。`image_generate` はダッシュボードの
 // チャット専用で MCP 面に出さない(#277)。
@@ -252,10 +253,6 @@ export const MCP_TOOLS = [
   "item_add",
   "item_equip",
   "item_search",
-  // 共有 sandbox の lease + exec(actor はペルソナ固定)。無いと開発道具に手が届かない。
-  "dev_workspace",
-  // #225: 旧ターン経路を消しても残るよう、予定を MCP 面に移した。
-  "schedule_task",
 ] as const;
 
 /**
@@ -446,7 +443,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
         url,
         headers: mcpHeaders(config.persona, config.generalKey),
         description: "Nous の記憶・ペルソナ状態・所持品",
-        // 既定は hidden。MCP_TOOLS だけをモデルへ直接見せる(session_begin/get_context は
+        // 既定は hidden。MCP_TOOLS だけをモデルへ直接見せる(session_begin は
         // 注入が代替し、wiki は別カード)。
         exposure: "hidden",
         toolExposure: Object.fromEntries(MCP_TOOLS.map((name) => [name, "direct" as const])),

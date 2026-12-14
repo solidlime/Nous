@@ -62,24 +62,11 @@ class ToolSpec:
 
 
 TOOL_SPECS: Final[dict[str, ToolSpec]] = {
-    "get_context": ToolSpec(
-        name="get_context",
-        summary="ペルソナ状態と記憶の概観を返す（session_begin への移行期間の互換ツール）",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (ToolParam("project", "string|null", required=False),),
-        },
-    ),
     "schedule_task": ToolSpec(
         name="schedule_task",
-        summary="自分で決めた予定を記憶に置く（when / prompt / recur）",
-        surfaces=frozenset({MCP, BUILTIN, HTTP}),
+        summary="自分で決めた予定を記憶に置く（when / prompt / recur）。外部 MCP 面には出さない",
+        surfaces=frozenset({BUILTIN, HTTP}),
         params={
-            MCP: (
-                ToolParam("when", "string", required=True),
-                ToolParam("prompt", "string", required=True),
-                ToolParam("recur", "string", required=False),
-            ),
             BUILTIN: (
                 ToolParam("when", "string", required=True),
                 ToolParam("prompt", "string", required=True),
@@ -528,40 +515,30 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             MCP: (ToolParam("slug", "string", required=True),),
         },
     ),
-    "dev_workspace": ToolSpec(
-        name="dev_workspace",
-        summary="共有 sandbox（他ペルソナと共有の開発領域）を lease 付きで使う（lease 取得・解放・exec・run・状態/list）",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("op", "string", required=True),
-                ToolParam("resource_key", "string", required=False),
-                ToolParam("command", "string", required=False),
-                ToolParam("cwd", "string", required=False),
-                ToolParam("lease_id", "string", required=False),
-                ToolParam("ttl_seconds", "number", required=False),
-            ),
-        },
+}
+
+
+@dataclass(frozen=True, slots=True)
+class InternalOnly:
+    # 外部 MCP 面に出さないツールの宣言。reason は必須（テストが空文字を許さない）。
+    # dispatch は TOOL_DISPATCH（内部経路の実装表）に実体を残すか。
+    # False は「実装は別名（session_begin 等）から呼ばれるだけ」を意味する。
+
+    reason: str
+    dispatch: bool = True
+
+
+# 外部 MCP クライアントに見せない道具（#307）。宣言外の dispatch-only は drift として落ちる。
+INTERNAL_ONLY: Final[dict[str, InternalOnly]] = {
+    "get_context": InternalOnly(
+        reason="session_begin が内包する旧互換 API。外部公開も dispatch もやめた（#307）",
+        dispatch=False,
     ),
-    "approval": ToolSpec(
-        name="approval",
-        summary="承認キューに自分の作業を出す（モデル面は request のみ。decide/merge は管理側）",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("op", "string", required=True),
-                ToolParam("job_id", "string", required=False),
-                ToolParam("project", "string", required=False),
-                ToolParam("base_commit", "string", required=False),
-                ToolParam("diff_hash", "string", required=False),
-                ToolParam("tree_hash", "string", required=False),
-                ToolParam("patch_ref", "string", required=False),
-                ToolParam("summary", "string", required=False),
-                ToolParam("approval_id", "string", required=False),
-                ToolParam("decision", "string", required=False),
-            ),
-        },
+    "schedule_task": InternalOnly(
+        reason="chat 組込（builtin / HTTP 面）が担う。外部 MCP クライアントには公開しない（#307）",
     ),
+    "dev_workspace": InternalOnly(reason="内部開発用の共有 sandbox。外部 MCP クライアントには公開しない（#307）"),
+    "approval": InternalOnly(reason="承認キューは管理側 HTTP が担う。外部 MCP クライアントには公開しない（#307）"),
 }
 
 

@@ -351,5 +351,5 @@ class TestRegistration:
         mock_mcp = MagicMock()
         mock_mcp.tool = mock_tool_decorator
         register_tools(mock_mcp)
-        assert "dev_workspace" in names
-        assert "dev_workspace" in TOOL_DISPATCH
+        assert "dev_workspace" not in names  # #307: 外部 MCP 面から外した
+        assert "dev_workspace" in TOOL_DISPATCH  # 内部経路の実装表には残す

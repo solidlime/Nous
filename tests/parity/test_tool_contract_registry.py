@@ -27,6 +27,7 @@ from nous.application.chat.tools.definitions import MEMORY_TOOLS
 from nous.domain.tools.registry import (
     BUILTIN,
     HTTP,
+    INTERNAL_ONLY,
     MCP,
     TOOL_SPECS,
     VALID_SURFACES,
@@ -110,13 +111,41 @@ def test_registry_declaration_is_well_formed() -> None:
 
 
 def test_mcp_surface_matches_dispatch_table() -> None:
+    """MCP 面と dispatch は一致する。dispatch だけに残るものは INTERNAL_ONLY で理由を宣言する。"""
     from nous.api.mcp.tools import TOOL_DISPATCH
 
-    assert tool_names(MCP) == frozenset(TOOL_DISPATCH), (
+    # dispatch に実体を残す（内部経路専用）と宣言された名前
+    declared_dispatch_only = frozenset(name for name, entry in INTERNAL_ONLY.items() if entry.dispatch)
+
+    registry_only = tool_names(MCP) - frozenset(TOOL_DISPATCH)
+    act_dispatch_only = frozenset(TOOL_DISPATCH) - tool_names(MCP)
+    assert not registry_only, f"MCP registry にあるのに dispatch に実体が無い: {sorted(registry_only)}"
+    assert act_dispatch_only == declared_dispatch_only, (
         f"MCP registry/dispatch drift: "
-        f"registry-only={sorted(tool_names(MCP) - set(TOOL_DISPATCH))}, "
-        f"dispatch-only={sorted(set(TOOL_DISPATCH) - tool_names(MCP))}"
+        f"宣言外の dispatch-only={sorted(act_dispatch_only - declared_dispatch_only)}, "
+        f"宣言はあるが実体なし={sorted(declared_dispatch_only - act_dispatch_only)}"
     )
+
+
+def test_internal_only_tools_are_documented_and_off_the_mcp_face() -> None:
+    """外部非公開にしたツールは理由必須。MCP 面に戻したら落ちる（握り潰し防止）。"""
+    assert INTERNAL_ONLY, "内部専用の宣言が空（このテストが無条件に緑になる）"
+    on_face = tool_names(MCP) & set(INTERNAL_ONLY)
+    assert not on_face, f"INTERNAL_ONLY なのに MCP 面に公開されている: {sorted(on_face)}"
+
+    from nous.api.mcp.tools import TOOL_DISPATCH
+
+    for name, entry in INTERNAL_ONLY.items():
+        assert entry.reason.strip(), f"{name}: INTERNAL_ONLY には理由が要る"
+        spec = TOOL_SPECS.get(name)
+        if spec is not None:
+            assert MCP not in spec.surfaces, f"{name}: registry が MCP 面を宣言している"
+        else:
+            # 他の面も持たない名前は、dispatch に実体が残っているかだけが生存条件
+            assert entry.dispatch == (name in TOOL_DISPATCH), (
+                f"{name}: dispatch の実体と宣言が食い違う（dispatch_kept={entry.dispatch}, "
+                f"in_dispatch={name in TOOL_DISPATCH}）"
+            )
 
 
 def test_mcp_surface_params_match_live_signatures(live_mcp_tools) -> None:

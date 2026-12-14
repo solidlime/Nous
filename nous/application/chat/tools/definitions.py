@@ -112,7 +112,7 @@ MEMORY_TOOLS: list[ToolDefinition] = [
                 "relationship_type": {"type": "string", "description": "関係性の種類"},
                 "context_note": {
                     "type": "string",
-                    "description": "現在の作業内容の要約（1行・50字以内）。次回セッションのget_contextで自動復元",
+                    "description": "現在の作業内容の要約（1行・50字以内）。次回セッションのsession_beginで自動復元",
                 },
                 "user_info": {"type": "object", "description": "ユーザー情報 {name, nickname, preferred_address}"},
                 "persona_info": {"type": "object", "description": "ペルソナ情報 {nickname, ...}"},
@@ -514,7 +514,6 @@ _NOUS_TOOL_NAMES: frozenset[str] = frozenset(
         "memory_delete",
         "memory_search",
         "memory_stats",
-        "get_context",
         "update_context",
         "item_add",
         "item_equip",

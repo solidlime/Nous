@@ -1,9 +1,9 @@
-"""Tests for context-related MCP tool handlers (update_context, get_context)."""
+"""Tests for context-related MCP tool handlers (update_context) and decay-note helpers."""
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,8 +11,7 @@ import pytest
 from nous.domain.memory.entities import Memory
 from nous.domain.persona.entities import PersonaState
 from nous.domain.search.engine import SearchResult
-from nous.domain.shared.errors import DomainError
-from nous.domain.shared.result import Failure, Success
+from nous.domain.shared.result import Success
 
 UTC = UTC
 
@@ -287,99 +286,7 @@ class TestUpdateContext:
         assert "fatigue:40%" in result
 
 
-# ---------------------------------------------------------------------------
-# get_context()
-# ---------------------------------------------------------------------------
-
-
-class TestGetContext:
-    @pytest.mark.asyncio
-    async def test_get_context_success(self, registered_tools):
-        tools, ctx, _ = registered_tools
-        state = PersonaState(persona="test_persona", emotion="joy", emotion_intensity=0.8)
-        ctx.persona_service.get_context.return_value = Success(state)
-        ctx.memory_service.get_stats.return_value = Success({"total": 10})
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_recent_searches.return_value = Success([])
-        ctx.memory_service.count_decayed_important.return_value = Success(0)
-        ctx.memory_service.get_memory_index.return_value = Success(None)
-        ctx.persona_service.record_conversation_time.return_value = Success(None)
-        get_context = tools["get_context"]
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context()
-        assert "test_persona" in result
-        assert "CURRENT STATE" in result
-        assert "joy" in result
-
-    @pytest.mark.asyncio
-    async def test_get_context_persona_service_failure(self, registered_tools):
-        tools, ctx, _ = registered_tools
-        ctx.persona_service.get_context.return_value = Failure(DomainError("persona error"))
-        get_context = tools["get_context"]
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context()
-        assert json.loads(result)["ok"] is False
-
-    @pytest.mark.asyncio
-    async def test_get_context_default_no_project_section(self, registered_tools):
-        """project 引数なし → 従来通り動作し PROJECT MEMORIES 節が出ない（後方互換）。"""
-        tools, ctx, _ = registered_tools
-        state = PersonaState(persona="test_persona")
-        ctx.persona_service.get_context.return_value = Success(state)
-        ctx.memory_service.get_top_by_importance.return_value = Success([])
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_recent.return_value = Success([])
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_equipment.return_value = Success({})
-        ctx.persona_service.get_emotion_history.return_value = Success([])
-        ctx.persona_service.record_conversation_time.return_value = Success(None)
-        get_context = tools["get_context"]
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context()
-        assert "test_persona" in result
-        assert "PROJECT MEMORIES" not in result
-
-    @pytest.mark.asyncio
-    async def test_get_context_with_project_memories(self, registered_tools):
-        """project 指定時: project:<slug> タグ付き記憶が PROJECT MEMORIES 節に渡される。"""
-        tools, ctx, _ = registered_tools
-        state = PersonaState(persona="test_persona")
-        proj_mem = _mem("proj_1", "PROJECT_FOCUS_CONTENT")
-        proj_mem.tags = ["project:testslug"]
-        ctx.persona_service.get_context.return_value = Success(state)
-        ctx.memory_service.get_top_by_importance.return_value = Success([])
-        ctx.memory_service.get_by_tags.side_effect = lambda tags, include_consumed=False: (
-            Success([proj_mem]) if tags == ["project:testslug"] else Success([])
-        )
-        ctx.memory_service.get_recent.return_value = Success([])
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_equipment.return_value = Success({})
-        ctx.persona_service.get_emotion_history.return_value = Success([])
-        ctx.persona_service.record_conversation_time.return_value = Success(None)
-        get_context = tools["get_context"]
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context(project="testslug")
-        assert "--- PROJECT MEMORIES (project:testslug) ---" in result
-        assert "PROJECT_FOCUS_CONTENT" in result
-        # project:<slug> タグで問い合わせている
-        assert (["project:testslug"],) in [c.args for c in ctx.memory_service.get_by_tags.call_args_list]
-
+class TestEmotionDecayNote:
     # ------------------------------------------------------------------
     # Emotion decay notification
     # ------------------------------------------------------------------
@@ -441,85 +348,3 @@ class TestGetContext:
         note = _format_emotion_decay_note(result)
         assert "30分" in note
         assert "消失した" in note
-
-    @pytest.mark.asyncio
-    async def test_get_context_includes_decay_notification(self, registered_tools):
-        """When emotion decay is applied, context output includes the before→after line."""
-        from nous.domain.persona.emotion_decay import EmotionDecayResult
-
-        tools, ctx, _ = registered_tools
-        state_before = PersonaState(
-            persona="test_persona",
-            emotion="anger",
-            emotion_intensity=0.72,
-            last_conversation_time=datetime.now(UTC) - timedelta(hours=48),
-        )
-        state_after = PersonaState(
-            persona="test_persona",
-            emotion="neutral",
-            emotion_intensity=0.0,
-            last_conversation_time=datetime.now(UTC) - timedelta(hours=48),
-        )
-        # First get_context returns before-decay state, second returns after
-        ctx.persona_service.get_context.side_effect = [Success(state_before), Success(state_after)]
-        ctx.persona_service.update_emotion.return_value = Success(None)
-        ctx.memory_service.get_stats.return_value = Success({"total": 10})
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_recent_searches.return_value = Success([])
-        ctx.memory_service.count_decayed_important.return_value = Success(0)
-        ctx.memory_service.get_memory_index.return_value = Success(None)
-        ctx.persona_service.record_conversation_time.return_value = Success(None)
-        get_context = tools["get_context"]
-        decay_result = EmotionDecayResult(
-            before_emotion="anger",
-            before_intensity=0.72,
-            after_emotion="neutral",
-            after_intensity=0.0,
-            elapsed_hours=48.0,
-        )
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-            patch(
-                "nous.domain.persona.emotion_decay.apply_emotion_decay_if_needed",
-                return_value=decay_result,
-            ),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context()
-        assert "anger" in result
-        assert "消失した" in result
-        assert "2日" in result
-
-    @pytest.mark.asyncio
-    async def test_get_context_no_decay_no_notification(self, registered_tools):
-        """When no decay happens, context output should NOT include a decay line."""
-        tools, ctx, _ = registered_tools
-        state = PersonaState(
-            persona="test_persona",
-            emotion="joy",
-            emotion_intensity=0.8,
-            last_conversation_time=datetime.now(UTC),
-        )
-        ctx.persona_service.get_context.return_value = Success(state)
-        ctx.persona_service.update_emotion.return_value = Success(None)
-        ctx.memory_service.get_stats.return_value = Success({"total": 10})
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        ctx.memory_service.get_recent_searches.return_value = Success([])
-        ctx.memory_service.count_decayed_important.return_value = Success(0)
-        ctx.memory_service.get_memory_index.return_value = Success(None)
-        ctx.persona_service.record_conversation_time.return_value = Success(None)
-        get_context = tools["get_context"]
-        with (
-            patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
-            patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
-            patch(
-                "nous.domain.persona.emotion_decay.apply_emotion_decay_if_needed",
-                return_value=None,
-            ),
-        ):
-            mock_reg_cls.get.return_value = ctx
-            result = await get_context()
-        assert "CURRENT STATE" in result
-        assert "joy" in result
-        assert "faded" not in result.lower()

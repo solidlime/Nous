@@ -38,18 +38,18 @@ def test_new_tools_are_in_the_dispatch_table() -> None:
 
 def test_registry_surfaces() -> None:
     """registry が MCP 面を宣言しているか（parity はここを正とする）。"""
-    assert MCP in TOOL_SPECS["schedule_task"].surfaces, "schedule_task に MCP 面が無い"
+    assert MCP not in TOOL_SPECS["schedule_task"].surfaces, "#307: schedule_task を MCP 面から外した"
     assert MCP not in TOOL_SPECS["image_generate"].surfaces, "image_generate に MCP 面が残っている"
 
 
-def test_nous_events_exposes_schedule_task_to_pi() -> None:
-    """Pi 拡張の MCP_TOOLS に載っているか（載っていないとモデルに見えない）。"""
+def test_nous_events_does_not_expose_schedule_task_to_pi() -> None:
+    """#307: 外部 MCP 面から外したので、Pi 拡張の MCP_TOOLS にも載せない。"""
     from pathlib import Path
 
     src = (Path(__file__).resolve().parents[2] / "pi" / "extensions" / "nous-events.ts").read_text()
     start = src.index("export const MCP_TOOLS = [")
     block = src[start : src.index("] as const;", start)]
-    assert '"schedule_task"' in block, "schedule_task が MCP_TOOLS に無い"
+    assert '"schedule_task"' not in block, "外部非公開のはずの schedule_task が MCP_TOOLS に残っている"
 
 
 @pytest.mark.asyncio

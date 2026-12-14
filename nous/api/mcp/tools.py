@@ -32,7 +32,7 @@ def _envelope_wrap(result: object) -> str:
             return tool_error(ToolErrorCode.INTERNAL, result.removeprefix("Error: ").strip())
         return tool_ok(result)
     if isinstance(result, dict):
-        # Legacy {"ok": bool, ...} dicts (get_context / update_context).
+        # Legacy {"ok": bool, ...} dicts (update_context).
         extra = {k: v for k, v in result.items() if k not in ("ok", "result", "error")}
         if result.get("ok"):
             return tool_ok(result.get("result", ""), **extra)
@@ -75,7 +75,6 @@ from nous.api.mcp._tools_memory import (  # noqa: E402, F401
     _tool_memory_update,
 )
 from nous.api.mcp._tools_persona import (  # noqa: E402, F401  # noqa: E402, F401
-    _tool_get_context,
     _tool_schedule_task,
     _tool_session_begin,
     _tool_update_context,
@@ -93,7 +92,6 @@ from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
 # =============================================================================
 
 TOOL_DISPATCH: dict[str, Any] = {
-    "get_context": _tool_get_context,
     "session_begin": _tool_session_begin,
     "memory_create": _tool_memory_create,
     "memory_read": _tool_memory_read,
@@ -149,16 +147,6 @@ def register_tools(mcp: MCPServer) -> None:
         if desc:
             return mcp.tool(description=desc)
         return mcp.tool()
-
-    # get_context (v4.x compat — deprecated in favor of session_begin, audit M8)
-    @_tool("get_context")
-    async def get_context(project: str | None = None) -> str:
-        """Get persona state and memory overview. Lightweight: active commitments + essential story + body/emotion state (~500-800 tokens).
-        DEPRECATED: performs session side effects (conversation-time record, one-shot consumption) for v4.x compat — prefer session_begin.
-        project: 任意。project:<slug> タグ付き記憶を PROJECT MEMORIES 節で表示する。"""
-        p = _resolve_persona()
-        r = await _tool_get_context(AppContextRegistry.get(p), p, project=project)
-        return _envelope_wrap(r)
 
     # session_begin (audit M8: canonical session-start entry, owns side effects)
     @_tool("session_begin")
@@ -496,76 +484,12 @@ def register_tools(mcp: MCPServer) -> None:
         p = _resolve_persona()
         return _envelope_wrap(await _tool_wiki_grep(AppContextRegistry.get(p), p, pattern=pattern, limit=limit))
 
-    # dev_workspace (S6-1: actor/lease 付きの共有 sandbox)
-    @_tool("dev_workspace")
-    async def dev_workspace(
-        op: str,
-        resource_key: str = "",
-        command: str = "",
-        cwd: str = "",
-        lease_id: str = "",
-        ttl_seconds: float = 0.0,
-    ) -> str:
-        """共有 sandbox（他ペルソナと共有の開発領域）を lease 付きで使う。自分だけが actor になれる。
-        op: lease=取得（resource_key 例 worktree:demo） / release / exec / run / status / list。
-        exec/run は lease_id 必須。cwd 既定 /workspace。同じ resource_key は同時に1人だけ（409 = 誰かが使用中）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_dev_workspace(
-                AppContextRegistry.get(p), p, op, resource_key, command, cwd, lease_id, ttl_seconds
-            )
-        )
-
-    # approval (S6-4 / 12.5.9: モデル面は request だけ。decide/merge は管理側)
-    @_tool("approval")
-    async def approval(
-        op: str,
-        job_id: str = "",
-        project: str = "",
-        base_commit: str = "",
-        diff_hash: str = "",
-        tree_hash: str = "",
-        patch_ref: str = "",
-        summary: str = "",
-        approval_id: str = "",
-        decision: str = "",
-    ) -> str:
-        """承認キューに自分の作業を出す（モデル面で使えるのは request だけ）。
-        request: diff_hash（固定した unified diff の sha256）・tree_hash・patch_ref・summary を渡す。
-        同一 job_id の pending があれば既存の approval_id が返る（行は増えない）。
-        decide / merge は管理側（HTTP /api/dev/approvals/{id}）の口で、ここからは呼べない。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_approval(
-                AppContextRegistry.get(p),
-                p,
-                op,
-                job_id=job_id,
-                project=project,
-                base_commit=base_commit,
-                diff_hash=diff_hash,
-                tree_hash=tree_hash,
-                patch_ref=patch_ref,
-                summary=summary,
-                approval_id=approval_id,
-                decision=decision,
-            )
-        )
-
     # wiki_delete
     @_tool("wiki_delete")
     async def wiki_delete(slug: str) -> str:
         """wiki ページを削除する（``index`` は拒否、検索索引からも落とす）。取り消せない。"""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_wiki_delete(AppContextRegistry.get(p), p, slug=slug))
-
-    # schedule_task（#225: 旧ターン経路の削除に備えて MCP 面へ移す）
-    @_tool("schedule_task")
-    async def schedule_task(when: str, prompt: str, recur: str = "") -> str:
-        """自分で決めた予定を記憶に置く（``when`` は「明日の9時」「30分後」など）。
-        ``recur`` を渡すと繰り返す（毎日 / 毎週 / 毎月）。期限が来ると自走ターンで話しかける。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_schedule_task(AppContextRegistry.get(p), p, when, prompt, recur or None))
 
 
 def _resolve_persona() -> str:
