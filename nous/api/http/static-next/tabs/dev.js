@@ -27,6 +27,7 @@ import { bubble, bubbleSpeaker, loadHistory, sessionId } from "./dev/chat-msg.js
 import { filesPanel } from "./dev/files.js";
 import { groupPanel } from "./dev/group.js";
 import { kanbanPanel } from "./dev/kanban.js";
+import { terminalPanel } from "./dev/terminal.js";
 import { agentsPanel, sessionsPanel, uploadAttachment } from "./dev/sessions.js";
 import { audioSrc } from "./media.js";
 import {
@@ -62,6 +63,7 @@ const DOCK = {
     { id: "dock-ftree", title: "ファイル", collapsed: true },
     { id: "dock-group", title: "群像", collapsed: true },
     { id: "dock-kanban", title: "カンバン", collapsed: true },
+    { id: "dock-term", title: "端末", collapsed: true },
     // pi の setWidget（lib/shell.js）が開く板。初期は hidden、届いたら開く。
     { id: "dock-widget", title: "ウィジェット", hidden: true },
   ],
@@ -1039,6 +1041,7 @@ export async function loadDev(root, ctx) {
       "dock-ftree": filesPanel(),
       "dock-chat": chatPanel,
       "dock-kanban": kanbanPanel(),
+      "dock-term": terminalPanel(),
       "dock-group": groupPanel(),
       "dock-widget": el("div", { id: "widget-body" }),
     },

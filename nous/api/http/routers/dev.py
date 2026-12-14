@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse
@@ -44,6 +46,50 @@ def _worker() -> Any:
     from nous.services import dev_worker
 
     return dev_worker
+
+
+#: 端末（#296）の1コマンド長。``bash -lc`` に渡るので、暴走しない程度に切る。
+_TERMINAL_MAX_COMMAND = 2000
+
+#: 端末の既定＝上限秒。idle 掃除と噛み合うので、ここは短く保つ（sandbox の exec 上限に倣う）。
+_TERMINAL_MAX_SECONDS = 120.0
+
+
+def _terminal_timeout(raw: Any) -> float:
+    """要素の欠落・文字列・範囲外をすべて 1〜上限秒に丸める（500 を返さない）。"""
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return _TERMINAL_MAX_SECONDS
+    return max(1.0, min(_TERMINAL_MAX_SECONDS, value))
+
+
+def _persona_dir() -> Path:
+    from nous.config.settings import get_settings
+
+    return Path(str(get_settings().persona_dir))
+
+
+def _persona_error(persona: str) -> str | None:
+    """実在するペルソナだけ通す（規則は sandbox の ``PERSONA_RE`` と同じ）。
+
+    AppContext は作らない——端末はチャットの文脈を読まないので、構築（DB を開く）を
+    1打鍵ごとに走らせる理由が無い。判定は persona ディレクトリの実在で足りる。
+    """
+    from nous.services.sandbox_manager import PERSONA_RE
+
+    if not PERSONA_RE.fullmatch(persona):
+        return f"invalid persona: {persona!r}"
+    if not (_persona_dir() / persona).is_dir():
+        return f"unknown persona: {persona!r}"
+    return None
+
+
+def _run_terminal(persona: str, command: str, timeout: float) -> dict[str, Any]:
+    """sandbox で1コマンド。返り値の形は ``exec_in_sandbox`` のまま（画面がそのまま読む）。"""
+    from nous.services.sandbox_api import ExecRequest, exec_in_sandbox
+
+    return exec_in_sandbox(ExecRequest(persona=persona, command=command, timeout_seconds=timeout))
 
 
 async def _body(request: Request) -> dict[str, Any] | None:
@@ -114,6 +160,34 @@ def register_dev_routes(mcp) -> None:
         except Exception as exc:
             logger.exception("dev_task failed: %s", exc)
             return api_error(500, "Internal server error")
+
+    @mcp.custom_route("/api/dev/terminal", methods=["POST"])
+    async def dev_terminal(request: Request) -> JSONResponse:
+        """会話タブの端末（#296）。``exec_in_sandbox`` の返り値をそのまま返す。
+
+        認証は他の dev ルートと同じ（middleware の鍵検査に乗る。ここでは緩めも締めも
+        しない）。``exec`` は同期の docker exec なので、イベントループを止めないよう
+        スレッドへ逃がす——端末は最大 _TERMINAL_MAX_SECONDS 待つ。
+        """
+        body = await _body(request)
+        if body is None:
+            return api_error(400, "Invalid JSON")
+        persona = str(body.get("persona") or "").strip() or _resolve_persona_from_request(request)
+        command = str(body.get("command") or "")
+        if not command.strip():
+            return api_error(400, "command is required")
+        if len(command) > _TERMINAL_MAX_COMMAND:
+            return api_error(400, f"command is too long (max {_TERMINAL_MAX_COMMAND})")
+        problem = _persona_error(persona)
+        if problem:
+            return api_error(400, problem)
+
+        try:
+            result = await asyncio.to_thread(_run_terminal, persona, command, _terminal_timeout(body.get("timeout")))
+        except Exception as exc:
+            logger.exception("dev_terminal failed: %s", exc)
+            return api_error(500, "Internal server error")
+        return JSONResponse(result)
 
     mcp.custom_route("/api/dev/projects", methods=["GET", "POST"])(dev_projects)
 

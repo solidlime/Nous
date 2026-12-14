@@ -518,7 +518,7 @@ describe("会話タブの作り直し（#294）", () => {
     ]);
     expect(ids(root, "center")).toEqual(["dock-chat"]);
     expect(ids(root, "left")).toEqual(["dock-sessions", "dock-agents"]);
-    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-group", "dock-kanban", "dock-widget"]);
+    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-group", "dock-kanban", "dock-term", "dock-widget"]);
     // 承認キューはドックの列には残らず、drawer の中に居る。
     expect(root.querySelector(".dcol #dock-approvals")).toBeNull();
     expect(root.querySelector("#approval-drawer #dock-approvals")).not.toBeNull();

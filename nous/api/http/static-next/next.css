@@ -1087,6 +1087,10 @@ select.txt{flex:1}
 .term-bar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted);margin-bottom:10px;flex-wrap:wrap}
 .term-input{display:flex;gap:8px;align-items:center;margin-top:10px}
 .term-ps{color:#7ee787;font-size:12.5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:nowrap}
+/* 端末パネル（#296）。出力は pre の中で横スクロールに閉じる（390px でもページを押し広げない）。 */
+.term .term-status{margin-left:auto}
+.term-err{color:#ff7b72}
+.term-input .txt{flex:1;min-width:0}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #proj-sel{width:auto;padding:4px 10px;font-size:12.5px;flex:0 0 auto}
 textarea.txt{width:100%;min-height:76px;resize:vertical;font-family:inherit;font-size:12.5px;line-height:1.6;background:rgba(44,44,46,.5);border:1px solid var(--glass-border);border-radius:var(--radius-sm);padding:7px 10px;color:var(--text-primary);outline:none}
