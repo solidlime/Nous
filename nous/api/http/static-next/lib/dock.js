@@ -61,11 +61,23 @@ function dpanel(id, title, body) {
   );
   bindRowResizer(rowRz);
   const bodyEl = n.querySelector(".dbody");
-  collapse.onclick = () => {
+  const toggle = () => {
     // body だけ隠す。パネルごと消すと行リサイザが残って隙間が空く。
     setCollapsed(n, bodyEl.style.display !== "none");
     saveDock();
   };
+  collapse.onclick = toggle;
+  // ヘッダ全面を開閉の的にする（#298）。ボタンは自前の onclick に任せ、
+  // ドラッグ（pointerdown から閾値超の移動）は開閉と区別する。
+  let downAt = null;
+  head.addEventListener("pointerdown", (e) => {
+    downAt = { x: e.clientX, y: e.clientY };
+  });
+  head.addEventListener("click", (e) => {
+    if (e.target.closest("button")) return;
+    if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+    toggle();
+  });
   panels.set(id, n);
   return n;
 }

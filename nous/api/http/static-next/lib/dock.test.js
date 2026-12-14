@@ -119,6 +119,38 @@ describe("折りたたみ", () => {
     expect(dock.querySelector("#dock-agents .dbody").style.display).toBe("");
   });
 });
+/* #298: 開閉トグルはボタンだけでなくヘッダ全面で効く。ドラッグ（移動あり）は開閉しない。 */
+describe("ヘッダ全面クリック", () => {
+  const head = (dock) => dock.querySelector("#dock-agents .dhead");
+
+  it("余白・タイトルどこを押しても開閉する", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    const bodyEl = p.querySelector(".dbody");
+
+    head(dock).click(); // ヘッダ自身が的（余白相当）
+    expect(bodyEl.style.display).toBe("none");
+    p.querySelector(".dhead .t").click();
+    expect(bodyEl.style.display).toBe("");
+  });
+
+  it("トグルボタンはヘッダと二重に反応しない（1回で1回）", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    p.querySelector("[data-collapse]").click();
+    expect(p.querySelector(".dbody").style.display).toBe("none");
+  });
+
+  it("ドラッグ（しきい値超の移動）では開閉しない", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    const h = head(dock);
+    h.dispatchEvent(new MouseEvent("pointerdown", { clientX: 10, clientY: 10, bubbles: true }));
+    h.dispatchEvent(new MouseEvent("click", { clientX: 10, clientY: 60, bubbles: true }));
+    expect(p.querySelector(".dbody").style.display).toBe("");
+  });
+});
+
 
 /* #295: 畳んだ棚が120pxの空箱になる。畳み状態を .collapsed でも持たせ、
  * CSS が min-height と行リサイザを落とせるようにする（3経路すべて）。 */
