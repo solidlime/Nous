@@ -4,7 +4,7 @@
  * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
 import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
-import { displayName, faceFor } from "../lib/chatmsg.js";
+import { displayName, faceFor, mainName, roleSuffix } from "../lib/chatmsg.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
 
@@ -59,9 +59,10 @@ function agentCard(id, ov, agent = {}) {
       el(
         "div",
         {},
-        el("div", { class: "agent-name" }, displayName(id, role), " ", kindBadge(id)),
-        // 表示は「{名前} - {ロール}」（計画書8章）。正本は agent.yaml。
-        el("div", { class: "agent-role muted" }, role ? `${id} - ${role}` : id),
+        // 名前が主、ロールは従行（#295）。同じ行に置くとどちらが名前か読めない。
+        el("div", { class: "agent-name" }, mainName(id), " ", kindBadge(id)),
+        // 従行はロールだけ。ID を繰り返さない（名前の無い id は mainName が id を返す）。
+        role ? el("div", { class: "agent-role muted" }, roleSuffix(id, role)) : null,
       ),
     ),
     kv([
@@ -291,8 +292,8 @@ function meter(value, label) {
 
 /* 関係と使用量は .grid.two の2枚に畳む（モックにこの節は無いので器だけ寄せる）。
  * カードの器は loadAgents が持つ。ここは中身の列だけ返す。 */
-function relationContent(id, data) {
-  const head = el("div", { class: "agent-name" }, id);
+function relationContent(id, data, meta) {
+  const head = el("div", { class: "agent-name" }, displayName(id, meta?.role));
   if (!data?.relationships?.length) {
     return [
       head,
@@ -311,7 +312,7 @@ function relationContent(id, data) {
           el(
             "div",
             { class: "relation-head" },
-            el("span", { class: "relation-peer" }, r.peer_id),
+            el("span", { class: "relation-peer" }, displayName(r.peer_id)),
             r.current ? el("span", { class: "badge" }, "今の相手") : null,
           ),
           r.status ? el("div", { class: "relation-status muted" }, r.status) : null,
@@ -325,8 +326,8 @@ function relationContent(id, data) {
 
 /** 使用量の計測（5群の残り）。プロセス内の値と永続値が混ざるので、
  *  応答の scopes を見て「この数字は何の範囲か」を添える。 */
-function metricsContent(id, data) {
-  const head = el("div", { class: "agent-name" }, id);
+function metricsContent(id, data, meta) {
+  const head = el("div", { class: "agent-name" }, displayName(id, meta?.role));
   if (!data) return [head, el("p", { class: "muted" }, "計測を取れなかった。")];
   const search = data.search || {};
   const tools = data.tools || {};
@@ -475,7 +476,7 @@ export async function loadAgents(root) {
           { class: "muted" },
           "相手ごとの信頼と親密。ターン中に抽出された値で、画面からは編集しない。",
         ),
-        ...ids.flatMap((id, i) => relationContent(id, relations[i].ok ? relations[i].data : null)),
+        ...ids.flatMap((id, i) => relationContent(id, relations[i].ok ? relations[i].data : null, metaById.get(id))),
       ),
       el(
         "section",
@@ -486,7 +487,7 @@ export async function loadAgents(root) {
           { class: "muted" },
           "検索とツールはプロセス内の値（再起動で 0 に戻る）。Wiki は DB に残る。",
         ),
-        ...ids.flatMap((id, i) => metricsContent(id, metrics[i].ok ? metrics[i].data : null)),
+        ...ids.flatMap((id, i) => metricsContent(id, metrics[i].ok ? metrics[i].data : null, metaById.get(id))),
       ),
     ),
   );

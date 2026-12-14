@@ -120,6 +120,39 @@ describe("折りたたみ", () => {
   });
 });
 
+/* #295: 畳んだ棚が120pxの空箱になる。畳み状態を .collapsed でも持たせ、
+ * CSS が min-height と行リサイザを落とせるようにする（3経路すべて）。 */
+describe("畳み状態の .collapsed", () => {
+  it("spec の初期折りたたみで付く（開いたパネルには付かない）", () => {
+    const { dock } = mount({}, {
+      left: [{ id: "a", title: "A" }, { id: "b", title: "B", collapsed: true }],
+    });
+    expect(dock.querySelector("#b").classList.contains("collapsed")).toBe(true);
+    expect(dock.querySelector("#a").classList.contains("collapsed")).toBe(false);
+  });
+
+  it("トグルで付いて外れる", () => {
+    const { dock } = mount();
+    const p = dock.querySelector("#dock-agents");
+    const btn = p.querySelector("[data-collapse]");
+
+    btn.click();
+    expect(p.classList.contains("collapsed")).toBe(true);
+    btn.click();
+    expect(p.classList.contains("collapsed")).toBe(false);
+  });
+
+  it("保存状態の復元でも付く（旧保存データの hidden だけでも畳む）", () => {
+    localStorage.setItem(
+      DOCK_KEY,
+      JSON.stringify({ cols: [], panels: { "dock-sessions": { hidden: true, glyph: "＋" } } }),
+    );
+    const { dock } = mount();
+    expect(dock.querySelector("#dock-sessions").classList.contains("collapsed")).toBe(true);
+    expect(dock.querySelector("#dock-agents").classList.contains("collapsed")).toBe(false);
+  });
+});
+
 describe("保存と復元", () => {
   it("折りたたみの記号も一緒に戻す", () => {
     localStorage.setItem(

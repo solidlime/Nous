@@ -11,6 +11,7 @@
  * 巻き戻す事故が起きるため。
  */
 import { openAgentSettings } from "../lib/agent-settings.js";
+import { mainName, roleSuffix } from "../lib/chatmsg.js";
 import { el, get, post, put, render, state } from "../lib/core.js";
 import { attachTablist } from "../lib/tablist.js";
 import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
@@ -516,14 +517,17 @@ export async function loadConfig(root) {
       const ids = people.ok ? people.data?.personas || [] : [];
       const roles = people.ok ? people.data?.roles || {} : {};
       const models = people.ok ? people.data?.models || {} : {};
+      // 表示名の正本。これを入れないと mainName が生IDに落ちる（#295）。
+      if (people.ok) state.personaNames = people.data?.names || {};
       pane.append(
         el("p", { class: "muted" }, `${ids.length} 体。行の「設定」は agent.yaml を直接書き換える。`),
         ...ids.map((pid) =>
           el(
             "div",
             { class: "role-row" },
-            el("b", {}, pid),
-            el("span", { class: "muted" }, [roles[pid], models[pid]].filter(Boolean).join(" / ") || "—"),
+            // 名前が主、ロールとモデルは従（#295）。生IDは名前の無い相手だけの最後の手段。
+            el("b", {}, mainName(pid)),
+            el("span", { class: "muted" }, [roleSuffix(pid, roles[pid]), models[pid]].filter(Boolean).join(" / ") || "—"),
             el("button", { class: "btn ghost", type: "button", onclick: () => openAgentSettings(pid) }, "設定"),
           ),
         ),

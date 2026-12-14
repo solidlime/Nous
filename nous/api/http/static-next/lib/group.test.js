@@ -84,6 +84,13 @@ describe("speakerChip", () => {
     expect(chip.querySelector(".grp-to").textContent).toBe("→ ヘルタ");
   });
 
+  /* #295: チップの名前は名前だけ（ロールは行の高さを食うので混ぜない）。 */
+  it("role を渡されてもチップの名前は名前だけ", () => {
+    const chip = speakerChip({ id: "doll-003", role: "実装", patterns: assignPatterns(CAST) });
+    expect(chip.querySelector(".grp-name").textContent).toBe("doll-003");
+    expect(chip.querySelector(".sr-only").textContent).toBe("doll-003 の発言。");
+  });
+
   it("宛先が無ければ grp-to を作らない", () => {
     const chip = speakerChip({ id: "herta", patterns: assignPatterns(CAST) });
     expect(chip.querySelector(".grp-to")).toBeNull();

@@ -28,6 +28,7 @@ beforeEach(() => {
   state.persona = null;
   state.personas = [];
   state.personaRoles = {};
+  state.personaNames = {};
   state.session = "main";
   vi.stubGlobal("fetch", stubFetch());
   // dev.js は購読と追従に実物を使う。jsdom には無いので最低限だけ差す。
@@ -588,6 +589,22 @@ describe("会話タブの作り直し（#294）", () => {
     expect(out.hidden).toBe(true);
     root.querySelector(".msgs .seg-tool .tool-head").click();
     expect(out.hidden).toBe(false);
+  });
+
+  /* #295: 宛先セレクトは1行要素。名前だけを入れ、ロールは詰めない。 */
+  it("宛先セレクトの表示は名前だけ（1行要素にロールを詰めない）", async () => {
+    state.persona = "herta";
+    // オブジェクト形で role を持たせる（以前は displayName がロールまで1行に詰めていた）。
+    state.personas = [{ id: "herta", role: "impl" }];
+    state.personaRoles = { herta: "impl" };
+    state.personaNames = { herta: "ヘルタ" };
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const opt = root.querySelector("select.chat-to option");
+    expect(opt.value).toBe("herta");
+    expect(opt.textContent).toBe("ヘルタ");
   });
 
   it("personas が文字列配列の時も role は personaRoles から拾う（本番の /api/personas の形）", async () => {

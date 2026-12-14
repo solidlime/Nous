@@ -14,7 +14,7 @@ function json(body) {
 function stubFetch(threads) {
   return vi.fn(async (url) => {
     const u = String(url);
-    if (u === "/api/personas") return json({ personas: ["herta"] });
+    if (u === "/api/personas") return json({ personas: ["herta"], names: { "doll-003": "ヘルタ人形#003" } });
     if (u === "/api/inbox/timeline") return json({ threads });
     return json({});
   });
@@ -62,6 +62,7 @@ const ROWS = [
 beforeEach(() => {
   state.persona = null;
   state.personas = [];
+  state.personaNames = {};
 });
 
 afterEach(() => {
@@ -131,6 +132,14 @@ describe("状態バッジは .badge の修飾だけを使う（off / err は語�
     const root = await mount([ROWS]);
     const kind = [...root.querySelectorAll(".tl-node .badge")].find((b) => b.textContent === "相談");
     expect(kind.classList.contains("gray")).toBe(true);
+  });
+});
+
+describe("発話者は名前で出す（#295）", () => {
+  it("生IDを主表示にせず、名前へ寄せる", async () => {
+    const root = await mount([ROWS]);
+    expect(root.querySelector(".tl-sender").textContent).toBe("ヘルタ");
+    expect(root.querySelector(".tl-recipient").textContent).toBe("ヘルタ人形#003");
   });
 });
 

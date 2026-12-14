@@ -5,9 +5,45 @@ import { settingLabel } from "../lib/settings-ja.js";
 
 import { coerce, loadConfig } from "./config.js";
 
+// #295: エージェント一覧の行は名前が主、ロールとモデルは従。
+const json = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+const ticks = async () => {
+  await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
+};
+
 // `coerce` はフォームの生値をサーバーが期待する型へ寄せる唯一の場所。
 // ここが間違うと「保存したのに値が変わらない」が起きる（boolean を文字列で送る等）。
 const ctl = (type, extra = {}) => ({ type, dataset: {}, ...extra });
+
+describe("エージェント一覧の表示（#295）", () => {
+  it("名前を主に、ロールとモデルを従に出す（生IDを繰り返さない）", async () => {
+    state.personas = [];
+    state.persona = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/api/personas"))
+          return json({
+            personas: ["doll-011"],
+            names: { "doll-011": "ヘルタ人形#011" },
+            roles: { "doll-011": "ヘルタ人形#011 - 実装・修正" },
+            models: { "doll-011": "fixer" },
+          });
+        return json({ settings: {} });
+      }),
+    );
+    const root = document.createElement("div");
+    await loadConfig(root);
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "エージェント").click();
+    await ticks();
+
+    const row = root.querySelector(".setbody .role-row");
+    expect(row.querySelector("b").textContent).toBe("ヘルタ人形#011");
+    expect(row.querySelector(".muted").textContent).toBe("実装・修正 / fixer");
+  });
+});
 
 describe("coerce", () => {
   it("text はそのまま", () => {

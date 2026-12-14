@@ -4,7 +4,7 @@
  * 増減したら places.py と両方直す。
  */
 import { el, emptyCard, ensurePersona, get, render, state, switchPersona } from "../lib/core.js";
-import { displayName, faceFor } from "../lib/chatmsg.js";
+import { faceFor, mainName } from "../lib/chatmsg.js";
 
 const AREAS_KEY = "nous.housing.areas";
 
@@ -393,7 +393,8 @@ export async function loadHousing(root) {
       const area = areaFor(place, areas);
       const person = {
         id,
-        name: displayName(id, roles[id]),
+        // 札は名前だけ（#295）。ロールは詳細パネルの「属性」行に出す。
+        name: mainName(id),
         role: roles[id] || "",
         icon: iconFor(id, roles[id]),
         // 活動は状態の自由記述（心 → 身体の順）。場所から決め打ちしない（改訂16）。

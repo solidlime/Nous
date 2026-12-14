@@ -81,6 +81,32 @@ test("モックの2カラム: 左に背景＋いま起きてること、右に�
   expect(layout.textContent).toContain("herta");
 });
 
+/* #295: チップの名前は名前だけ。ロールは詳細パネルの従行（属性）に出す。 */
+test("チップの札は名前だけを出し、ロールを混ぜない", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url) => {
+      const u = String(url);
+      const body = u.includes("/api/personas")
+        ? {
+            personas: ["doll-011"],
+            names: { "doll-011": "ヘルタ人形#011" },
+            roles: { "doll-011": "ヘルタ人形#011 - 実装・修正" },
+          }
+        : u.includes("/overview/")
+          ? { context: { environment: "ラウンジ" }, stats: {} }
+          : {};
+      return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+    }),
+  );
+  const root = document.createElement("div");
+  await loadHousing(root);
+
+  expect(root.querySelector(".hname").textContent).toBe("ヘルタ人形#011");
+  // ロールは消さず、詳細パネルの従行に残す。
+  expect(root.querySelector(".hpanel").textContent).toContain("実装・修正");
+});
+
 test("エリアに居ないペルソナは「いま起きてること」に残す（消さない）", async () => {
   vi.stubGlobal("fetch", stubFetch());
   const root = document.createElement("div");

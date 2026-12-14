@@ -8,7 +8,6 @@
 import { createApprovalGate, sendApproval } from "../lib/approval.js";
 import { el, ensurePersona, get, post, put, refresh, state } from "../lib/core.js";
 import {
-  displayName,
   mainName,
   messageNode,
   node,
@@ -187,8 +186,8 @@ export async function loadDev(root, ctx) {
   const toBadge = el("select", { class: "chat-to" });
   for (const p of state.personas || []) {
     const id = typeof p === "string" ? p : p.id;
-    const role = typeof p === "object" ? p.role : "";
-    const opt = el("option", { value: id }, displayName(id, role));
+    // 1行の要素なので名前だけ。ロールまで詰めると折り返して誰か読めない（#295）。
+    const opt = el("option", { value: id }, mainName(id));
     if (id === persona) opt.selected = true;
     toBadge.append(opt);
   }

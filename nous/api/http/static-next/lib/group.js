@@ -16,7 +16,7 @@
  * 同じペルソナの色が画面ごとに変わって「覚えられない」ものになる。
  */
 import { el } from "./core.js";
-import { displayName, faceFor } from "./chatmsg.js";
+import { displayName, faceFor, mainName } from "./chatmsg.js";
 
 // 線種は色に依存しない。6種で足りない人数は巡回させる（10体同時は想定しない）。
 export const PATTERNS = ["solid", "dashed", "dotted", "double", "groove", "ridge"];
@@ -153,7 +153,9 @@ export function speakerChip({
   patterns = null,
 } = {}) {
   const mark = speakerMark(id, patterns);
-  const name = mark.human ? HUMAN : displayName(id, role);  const { text, clipped } = chipWidth(name, { many });
+  // チップは名前が主（#295）。ロールまで入れると折り返して誰か読めなくなる。
+  const name = mark.human ? HUMAN : mainName(id);
+  const { text, clipped } = chipWidth(name, { many });
 
   const face = mark.human
     ? el("span", { class: "grp-mono grp-mono-me", "aria-hidden": "true" }, mark.monogram)
@@ -188,7 +190,7 @@ export function speakerChip({
 /** 「doll03 が考えている…」のような応答待ち。名前に結びつけるのが目的。 */
 export function pendingRow({ id = "", role = "", to = "", many = false, patterns = null } = {}) {
   const mark = speakerMark(id, patterns);
-  const name = mark.human ? HUMAN : displayName(id, role);
+  const name = mark.human ? HUMAN : mainName(id);
   const { text } = chipWidth(name, { many });
   const toText = addresseeText(to, id);
   // 扇状送信を畳むと宛先が複数になる。そのとき「A,B が考えている」は嘘になる

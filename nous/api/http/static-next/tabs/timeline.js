@@ -4,6 +4,7 @@
  * 読むだけのタブ。ここで ack や expire を走らせない —— 画面を開いただけで
  * エージェントのキューが動くと、原因の切り分けができなくなる。
  */
+import { displayName } from "../lib/chatmsg.js";
 import { el, emptyCard, ensurePersona, get, render } from "../lib/core.js";
 
 const KIND_LABEL = {
@@ -79,9 +80,10 @@ function node(row, children, depth) {
     el(
       "div",
       { class: "tl-head" },
-      el("span", { class: "tl-sender" }, row.sender_id),
+      // 名前が主。生IDは名前の分からない相手だけの最後の手段（#295）。
+      el("span", { class: "tl-sender" }, displayName(row.sender_id)),
       el("span", { class: "tl-arrow" }, "→"),
-      el("span", { class: "tl-recipient" }, row.recipient_id),
+      el("span", { class: "tl-recipient" }, displayName(row.recipient_id)),
       el("span", { class: "badge gray" }, kind),
       el("span", { class: `badge ${STATUS_CLASS[row.status] || "gray"}` }, status),
       row.depth ? el("span", { class: "tl-depth", title: `深さ ${row.depth}` }, `d${row.depth}`) : null,
@@ -152,7 +154,7 @@ export async function loadTimeline(root) {
     if (r.kind) kinds.add(r.kind);
   }
   const whoSel = el("select", { "aria-label": "相手" }, el("option", { value: "" }, "相手: 全員"));
-  for (const id of [...who].sort()) whoSel.append(el("option", { value: id }, id));
+  for (const id of [...who].sort()) whoSel.append(el("option", { value: id }, displayName(id)));
   const kindSel = el("select", { "aria-label": "種別" }, el("option", { value: "" }, "種別: すべて"));
   for (const k of [...kinds].sort()) kindSel.append(el("option", { value: k }, KIND_LABEL[k] || k));
   const onlyPending = el("input", { type: "checkbox", id: "tl-pending-only" });

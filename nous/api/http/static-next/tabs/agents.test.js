@@ -127,6 +127,56 @@ describe("loadAgents", () => {
     expect(dts).toEqual(["場所", "感情", "モデル", "記憶", "Wiki"]);
   });
 
+  /* #295: 名前が主、ロールは従。以前は名前とロールが同じ行に並び、
+   * ロール行が「{id} - {ロール}」でIDを繰り返していた。 */
+  it("カードの見出しは名前が主で、ロールは従行にだけ出す", async () => {
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    const card = root.querySelector('[data-agent="herta"]');
+    const name = card.querySelector(".agent-name").textContent;
+    expect(name.startsWith("ヘルタ")).toBe(true);
+    expect(name).not.toContain("orchestrator");
+    // ID を繰り返さない（従行はロールだけ）。
+    expect(card.querySelector(".agent-role").textContent).toBe("orchestrator");
+  });
+
+  it("関係と使用量の見出しも名前で出す（生IDを主表示にしない）", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        let body = {};
+        if (u.includes("/api/personas"))
+          body = {
+            personas: ["herta", "doll-011"],
+            names: { "doll-011": "ヘルタ人形#011" },
+            roles: { herta: "orchestrator", "doll-011": "ヘルタ人形#011 - 実装・修正" },
+            models: { herta: "opus" },
+          };
+        else if (u.includes("/api/v2/overview/")) body = overview;
+        else if (u.includes("/api/inbox/timeline")) body = { threads: [] };
+        else if (u.includes("/api/v2/relationships/herta"))
+          body = { relationships: [{ peer_id: "doll-011", current: true, trust: 62, affinity: 55 }] };
+        else if (u.includes("/api/v2/relationships/")) body = { relationships: [] };
+        else if (u.includes("/api/metrics/")) body = { search: { count: 2 }, tools: { count: 3 }, wiki: {} };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      }),
+    );
+    const { loadAgents } = await import("./agents.js");
+    const root = document.createElement("div");
+
+    await loadAgents(root);
+
+    const section = (t) => [...root.querySelectorAll("section.card")].find((s) => s.querySelector("h3")?.textContent === t);
+    expect(section("関係").querySelector(".agent-name").textContent).toBe("ヘルタ - orchestrator");
+    // 相手も名前で出す（id そのままを主表示にしない）。
+    expect(section("関係").querySelector(".relation-peer").textContent).toBe("ヘルタ人形#011");
+    expect(section("使用量").querySelector(".agent-name").textContent).toBe("ヘルタ - orchestrator");
+  });
+
   it("先頭に直近イベントのカードを出す（取れない時は出さない）", async () => {
     const { loadAgents } = await import("./agents.js");
     const root = document.createElement("div");

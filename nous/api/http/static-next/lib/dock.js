@@ -27,6 +27,16 @@ const LAYOUT = {
 const cols = {};
 const panels = new Map();
 
+/** 畳み状態の正は .collapsed クラス（#295）。.dbody のインライン display は
+ *  従来どおり併用する——CSS の min-height:120px を落とすのはクラス側の役目で、
+ *  クラスが無いと畳んだ棚が120pxの空箱として残る。 */
+function setCollapsed(p, hid) {
+  p.classList.toggle("collapsed", hid);
+  p.querySelector(".dbody").style.display = hid ? "none" : "";
+  const cb = p.querySelector("[data-collapse]");
+  if (cb) cb.textContent = hid ? "＋" : "─";
+}
+
 function dpanel(id, title, body) {
   const head = el(
     "div",
@@ -53,9 +63,7 @@ function dpanel(id, title, body) {
   const bodyEl = n.querySelector(".dbody");
   collapse.onclick = () => {
     // body だけ隠す。パネルごと消すと行リサイザが残って隙間が空く。
-    const hid = bodyEl.style.display === "none";
-    bodyEl.style.display = hid ? "" : "none";
-    collapse.textContent = hid ? "─" : "＋";
+    setCollapsed(n, bodyEl.style.display !== "none");
     saveDock();
   };
   panels.set(id, n);
@@ -112,9 +120,10 @@ function loadDock() {
     if (!p) continue;
     if (st.flex) p.style.flex = st.flex;
     // 保存された開閉を既定より優先する（開いていたなら開き直す）。
-    p.querySelector(".dbody").style.display = st.hidden ? "none" : "";
+    // 旧保存データ（collapsed クラス導入前）も hidden だけで同じ結果になる。
+    setCollapsed(p, !!st.hidden);
     const cb = p.querySelector("[data-collapse]");
-    if (cb) cb.textContent = st.hidden ? st.glyph || "＋" : "─";
+    if (cb && st.hidden) cb.textContent = st.glyph || "＋";
   }
 }
 
@@ -190,8 +199,7 @@ export function mountDock(root, bodies = {}, custom = null) {
         n.style.display = "none";
       } else if (p.collapsed) {
         // spec 既定の折りたたみ。保存（loadDock）があればそちらが優先される。
-        n.querySelector(".dbody").style.display = "none";
-        n.querySelector("[data-collapse]").textContent = "＋";
+        setCollapsed(n, true);
       }
       cols[where].append(n);
     }

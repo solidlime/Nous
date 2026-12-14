@@ -37,6 +37,14 @@ describe("next.css の器", () => {
     expect(missing).toEqual([]);
   });
 
+  /* #295: 畳んだ棚が120pxの空箱になる。.dpanel の定義は2コピーあるので両方に置く。 */
+  it("畳んだパネルには高さの床も行リサイザも無い", () => {
+    const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect([...css.matchAll(/\.dpanel\{/g)]).toHaveLength(2);
+    expect([...css.matchAll(/\.dpanel\.collapsed\{min-height:0\}/g)]).toHaveLength(2);
+    expect([...css.matchAll(/\.dpanel\.collapsed \.row-resizer\{display:none\}/g)]).toHaveLength(2);
+  });
+
   it(":root の器は1ブロックだけ", () => {
     const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     expect([...css.matchAll(/:root\s*\{/g)]).toHaveLength(1);
