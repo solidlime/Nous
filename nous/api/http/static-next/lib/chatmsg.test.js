@@ -306,22 +306,24 @@ describe("textSegment / thinkingSegment", () => {
 });
 
 describe("toolSegment", () => {
-  it("実行中は … で、成否と所要時間が後から入る", () => {
+  it("実行中は … で、成否は線画と所要時間が後から入る", () => {
     const card = toolSegment({ name: "bash", input: { cmd: "ls" } });
     expect(card.root.querySelector(".tool-name").textContent).toBe("bash");
     expect(card.root.querySelector(".tool-args").textContent).toBe("cmd=ls");
     expect(card.root.querySelector(".tool-state").textContent).toBe("…");
     card.settle(true, { output: "a\nb" });
     expect(card.root.classList.contains("ok")).toBe(true);
-    expect(card.root.querySelector(".tool-state").textContent).toBe("✓");
+    // 成否はフォントに依存しない線画（#302）。
+    expect(card.root.querySelector(".tool-state svg").dataset.icon).toBe("check");
+    expect(card.root.querySelector(".tool-state").textContent).toBe("");
     expect(card.root.querySelector(".tool-took").textContent).toMatch(/\d+(ms|s)/);
     expect(card.root.querySelector(".tool-out").textContent).toBe("a\nb");
   });
 
-  it("失敗は ✕ と err クラス、中断も ✕", () => {
+  it("失敗は × の線画と err クラス、中断も同じ", () => {
     const card = toolSegment({ name: "bash" });
     card.settle(false, { error: "boom" });
-    expect(card.root.querySelector(".tool-state").textContent).toBe("✕");
+    expect(card.root.querySelector(".tool-state svg").dataset.icon).toBe("x");
     expect(card.root.classList.contains("err")).toBe(true);
     const abandoned = toolSegment({ name: "bash" });
     abandoned.abandon();

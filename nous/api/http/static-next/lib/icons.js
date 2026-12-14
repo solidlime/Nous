@@ -1,0 +1,38 @@
+/* 文字アイコン（☰ / ▾ / × 等）はフォントに字形が無い環境で豆腐（⊠）になる（#302）。
+ * 線画はインラインSVGで描く。stroke=currentColor なので色は CSS の color に従う。
+ * 情報を持つアイコンは呼び出し側が aria-label / title を持つ（svg は aria-hidden）。 */
+const NS = "http://www.w3.org/2000/svg";
+
+export const ICONS = {
+  menu: "M4 7h16M4 12h16M4 17h16", // ☰
+  caretDown: "M6 9l6 6 6-6", // ▾
+  caretRight: "M9 6l6 6-6 6", // ▸
+  x: "M6 6l12 12M18 6L6 18", // ×
+  check: "M5 13l4 4L19 7", // ✓
+  arrowLeft: "M14 6l-6 6 6 6", // ←
+  arrowRight: "M10 6l6 6-6 6", // →
+  arrowDown: "M12 5v14M6 13l6 6 6-6", // ↓
+  pencil: "M17 3a2.8 2.8 0 114 4L7.5 20.5 2 22l1.5-5.5L17 3z", // ✎
+};
+
+/** 名前 → 24x24 の線画。size は px（既定16）。未知の名前は空の path を返す
+ *  （豆腐を出すより空白のほうがまし。呼び出し側のラベルは残る）。 */
+export function icon(name, size = 16) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "icon");
+  svg.setAttribute("data-icon", name);
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("focusable", "false");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", ICONS[name] || "");
+  svg.append(path);
+  return svg;
+}

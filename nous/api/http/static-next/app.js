@@ -6,6 +6,7 @@
  */
 import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
 import { faceFor, displayName, roleSuffix } from "./lib/chatmsg.js";
+import { icon } from "./lib/icons.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
 import { attachTablist } from "./lib/tablist.js";
 
@@ -120,7 +121,7 @@ function paintPersonaSwitch() {
       el("span", { class: "pname" }, id ? displayName(id) : "相手を選ぶ"),
       roleSuffix(id, role) ? el("span", { class: "prole" }, roleSuffix(id, role)) : null,
     ),
-    el("span", { class: "caret" }, "▾"),
+    el("span", { class: "caret" }, icon("caretDown", 11)),
   );
   switchHost.replaceChildren(...[btn, menuOpen ? personaMenu() : null].filter(Boolean));
 }

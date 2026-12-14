@@ -2,6 +2,7 @@
  * 取得に失敗したら列を空で埋めず、理由を .muted に出す。
  */
 import { del, el, get, post, put, state } from "../../lib/core.js";
+import { icon } from "../../lib/icons.js";
 
 /* カンバン（plans/2026-12-06-nous-kanban.md の UI 節）。3列固定、移動は PUT の部分更新。
  * 取得に失敗したら列を空で埋めず、理由を .muted に出す。 */
@@ -110,8 +111,8 @@ function kanbanPanel() {
     const ops = el("div", { class: "actions" });
     // 両端は移動先が無い。押させない（押しても 400 になるだけ）。
     for (const [dir, target, label] of [
-      ["prev", KANBAN_COLUMNS[at - 1], "←"],
-      ["next", KANBAN_COLUMNS[at + 1], "→"],
+      ["prev", KANBAN_COLUMNS[at - 1], icon("arrowLeft", 13)],
+      ["next", KANBAN_COLUMNS[at + 1], icon("arrowRight", 13)],
     ]) {
       const btn = el(
         "button",
@@ -130,7 +131,7 @@ function kanbanPanel() {
     const editBtn = el(
       "button",
       { class: "btn ghost small", type: "button", "data-act": "edit", title: "編集" },
-      "✎",
+      icon("pencil", 13),
     );
     editBtn.onclick = () => node.replaceChildren(editForm(card, show));
     ops.append(editBtn);

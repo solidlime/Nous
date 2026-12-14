@@ -1412,3 +1412,11 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .composer-tools .btn { min-height: 32px; padding: 4px 10px; }
   .jump-latest { right: 10px; bottom: 84px; }
 }
+
+/* ---- アイコン（#302）。フォント依存の字形（☰ / ▾ / × 等）は豆腐（⊠）になる環境が
+ * あるので、線画は lib/icons.js のインラインSVGで描く。色は currentColor に従う。 */
+.icon { display: inline-block; vertical-align: -0.15em; flex: none; }
+/* ファイルツリーの開閉は同じ線画を回す（▸ → ▾）。開閉の正は .open（files.js）。 */
+.ftree-dir { display: inline-flex; align-items: center; gap: 5px; }
+.ftree-dir > .icon { transition: transform .15s; }
+.ftree-dir.open > .icon { transform: rotate(90deg); }

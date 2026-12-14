@@ -128,6 +128,15 @@ describe("ドックの中身（モック 470–660行の構造）", () => {
     expect(find.getAttribute("type")).toBe("text");
   });
 
+  it("レール開閉のアイコンは文字ではなく線画（#302）", async () => {
+    const root = await mount();
+    const btn = root.querySelector(".rail-toggle");
+    // 読み上げは今までどおり aria-label が担う（svg は aria-hidden）。
+    expect(btn.getAttribute("aria-label")).toBe("会話の一覧を開閉する");
+    expect(btn.querySelector("svg.icon").dataset.icon).toBe("menu");
+    expect(btn.textContent).toBe("");
+  });
+
   it("承認1件は .card.approval の3列（kv / hash / 操作）", async () => {
     vi.stubGlobal(
       "fetch",
@@ -215,6 +224,10 @@ describe("カンバン（実データ）", () => {
     expect(meta).toContain("#7");
     expect(meta).toContain("経理");
     expect(meta).toContain("!2");
+    // 移動と編集のアイコンも線画（#302）。文字（← → ✎）はフォント依存で化ける。
+    const moves = ["prev", "next"].map((d) => card.querySelector('[data-move="' + d + '"] svg'));
+    expect(moves.map((sv) => sv && sv.dataset.icon)).toEqual(["arrowLeft", "arrowRight"]);
+    expect(card.querySelector('[data-act="edit"] svg').dataset.icon).toBe("pencil");
     // 空の DOING は「空」、DONE には次の列が無いので → を押させない。
     expect(root.querySelectorAll("#dock-kanban .kcol")[1].querySelector(".muted").textContent).toBe("空");
     expect(card.querySelector('[data-move="prev"]').disabled).toBe(true);
@@ -460,11 +473,13 @@ describe("ファイルツリー（#252）", () => {
     await vi.waitFor(() => expect(panel().querySelector(".ftree-file")).not.toBeNull());
     expect(panel().textContent).toContain("projects");
 
+    // 開閉は文字（▸/▾）ではなく .open と回転で表す（#302）。
     const dir = panel().querySelector(".ftree-dir");
-    expect(dir.textContent).toContain("▸");
+    expect(dir.querySelector("svg.icon").dataset.icon).toBe("caretRight");
+    expect(dir.classList.contains("open")).toBe(false);
     dir.click();
     await vi.waitFor(() => expect(panel().textContent).toContain("demo"));
-    expect(dir.textContent).toContain("▾");
+    expect(dir.classList.contains("open")).toBe(true);
 
     panel().querySelector(".ftree-file").click();
     await vi.waitFor(() => expect(panel().querySelector(".ftree-view").textContent).toBe("hello"));

@@ -2,6 +2,7 @@
  * 1階層ずつ遅延展開する——/workspace には worktrees が溜まるので、丸ごと先読みしない。
  * 名前検索（#287）だけは根を再帰で掘らせる（打ち切りはサーバ側の上限）。 */
 import { el, get } from "../../lib/core.js";
+import { icon } from "../../lib/icons.js";
 
 function filesPanel() {
   const tree = el("ul", { class: "ftree" });
@@ -34,7 +35,13 @@ function filesPanel() {
     if (entry.type !== "dir") return fileRow(entry.name, path);
     const children = el("ul", {});
     children.hidden = true;
-    const btn = el("button", { class: "ghost ftree-dir", type: "button" }, `▸ ${entry.name}`);
+    // ▸/▾ は回転で表す（文字ではなく線画。#302）。開閉は .open が正。
+    const btn = el(
+      "button",
+      { class: "ghost ftree-dir", type: "button" },
+      icon("caretRight", 10),
+      el("span", {}, entry.name),
+    );
     let loaded = false;
     btn.onclick = async () => {
       if (!loaded) {
@@ -49,7 +56,7 @@ function filesPanel() {
         if (!kids.length) children.append(el("li", { class: "muted" }, "空"));
       }
       children.hidden = !children.hidden;
-      btn.textContent = `${children.hidden ? "▸" : "▾"} ${entry.name}`;
+      btn.classList.toggle("open", !children.hidden);
     };
     return el("li", {}, btn, children);
   };

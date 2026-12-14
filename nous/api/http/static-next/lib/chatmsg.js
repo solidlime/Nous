@@ -12,6 +12,7 @@
  * DOM を作り直さずに進められることが、そのまま「スクロール位置が飛ばない」になる。
  */
 import { el, state } from "./core.js";
+import { icon } from "./icons.js";
 import { renderMarkdown } from "./markdown.js";
 
 // 顔の絵は assets/ に居る分だけ。居ないペルソナは人形の顔から選ぶ
@@ -215,12 +216,13 @@ export function thinkingSegment(content = "") {
   return { root: details, append };
 }
 
-const TOOL_ICON = { ok: "✓", err: "✕", run: "…" };
+// 成否は線画（#302）。実行中だけは進捗の意味を持つ三点リーダを文字で出す。
+const TOOL_ICON = { ok: () => icon("check", 12), err: () => icon("x", 12) };
 
 /** ツール呼び出し。引数の要約・成否・所要時間。結果が画像ならインライン。 */
 export function toolSegment({ name = "", input = {}, id = "" } = {}) {
   const summary = summarizeInput(input);
-  const status = el("span", { class: "tool-state" }, TOOL_ICON.run);
+  const status = el("span", { class: "tool-state" }, "…");
   const took = el("span", { class: "tool-took" });
   const out = el("pre", { class: "tool-out" });
   out.hidden = true;
@@ -244,7 +246,7 @@ export function toolSegment({ name = "", input = {}, id = "" } = {}) {
     settle(ok, result) {
       const ms = Math.round(performance.now() - started);
       card.settled = true;
-      status.textContent = ok ? TOOL_ICON.ok : TOOL_ICON.err;
+      status.replaceChildren(ok ? TOOL_ICON.ok() : TOOL_ICON.err());
       root.classList.add(ok ? "ok" : "err");
       took.textContent = ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
       const text = resultText(result);
@@ -267,7 +269,7 @@ export function toolSegment({ name = "", input = {}, id = "" } = {}) {
     /** 実行中のままターンが終わったとき（中断）。 */
     abandon() {
       card.settled = true;
-      status.textContent = TOOL_ICON.err;
+      status.replaceChildren(TOOL_ICON.err());
       root.classList.add("err");
       took.textContent = "中断";
     },

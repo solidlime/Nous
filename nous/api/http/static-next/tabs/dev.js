@@ -22,6 +22,7 @@ import {
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
 import { trapFocus } from "../lib/focus-trap.js";
+import { icon } from "../lib/icons.js";
 import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
 import { approvalsPanel, focusApprovalsPanel, notify } from "./dev/approvals.js";
 import { bubble, bubbleSpeaker, loadHistory, sessionId } from "./dev/chat-msg.js";
@@ -133,12 +134,13 @@ export async function loadDev(root, ctx) {
               class: "btn ghost tiny",
               type: "button",
               title: "外す",
+              "aria-label": "外す",
               onclick: () => {
                 pending.splice(i, 1);
                 renderPending();
               },
             },
-            "×",
+            icon("x", 12),
           ),
         ),
       ),
@@ -845,7 +847,8 @@ export async function loadDev(root, ctx) {
         log.scrollTop = log.scrollHeight;
       },
     },
-    "最新へ ↓",
+    "最新へ ",
+    icon("arrowDown", 12),
   );
   new IntersectionObserver(
     ([e]) => {
@@ -914,7 +917,7 @@ export async function loadDev(root, ctx) {
       "aria-label": "会話の一覧を開閉する",
       onclick: () => root.querySelector(".dock")?.classList.toggle("rail-open"),
     },
-    "☰",
+    icon("menu", 18),
   );
   const badge = el(
     "button",
@@ -947,7 +950,7 @@ export async function loadDev(root, ctx) {
       el(
         "button",
         { class: "btn ghost tiny", type: "button", "aria-label": "閉じる", onclick: () => closeDrawer() },
-        "×",
+        icon("x", 14),
       ),
     ),
     drawerBody,
