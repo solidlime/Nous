@@ -678,10 +678,20 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .follow-btn { flex: none; }
 /* セッション棚（#210 C）。 */
 .sess-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
-.sess-mini { display: flex; gap: 4px; align-items: flex-start; }
+.sess-mini { display: flex; gap: 4px; align-items: center; }
 .sess-mini .sess-go { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess-mini .sess-edit { flex: 1; min-width: 0; }
 .sess-mini .btn.tiny { flex: none; font-size: 11px; padding: 2px 6px; }
 .sess-mini.active .sess-go b { color: var(--fg, #e6e6f0); }
+/* #299 行操作。常時並べるとタイトルが潰れるので、選択中・ホバー・編集中の
+   行だけ出す（非表示は display:none。幅を食わず、タイトルに被らない）。 */
+.sess-ops { display: none; gap: 4px; }
+.sess-mini.active .sess-ops, .sess-mini.editing .sess-ops { display: flex; }
+/* ホバーで出すのはマウスだけ。タッチはホバーが発生して指の下にボタンが
+   現れ、行のタップ（選択）を食うため。 */
+@media (hover: hover) {
+  .sess-mini:hover .sess-ops, .sess-mini:focus-within .sess-ops { display: flex; }
+}
 .branch-btn { align-self: flex-end; margin-top: 2px; font-size: 11px; padding: 1px 6px; opacity: .55; }
 .branch-btn:hover { opacity: 1; }
 /* 関係グラフ（#223）。canvas に力学モデルを描く。左に絵、右に選んだ記憶。

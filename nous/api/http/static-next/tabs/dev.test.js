@@ -656,3 +656,113 @@ describe("ペルソナは表示名で出す（#297）", () => {
     expect(labels).toEqual(["ヘルタ", "persona"]);
   });
 });
+
+/* #299 会話一覧の行操作。改名はインライン編集、操作列は選択中／ホバー行だけに出す。
+ * 3ボタン常時表示だとタイトルが潰れる（実測で「今日の雑…」まで切れていた）。 */
+describe("会話一覧の行操作（#299）", () => {
+  const SESSIONS = [
+    { session_id: "main", title: "今日の雑談", count: 3 },
+    { session_id: "s2", title: "設計の話", count: 1 },
+  ];
+  const stub = (calls = []) =>
+    vi.fn(async (url, init) => {
+      const u = String(url);
+      if (u.endsWith("/sessions")) return json({ sessions: SESSIONS });
+      calls.push({ url: u, method: (init && init.method) || "GET", body: init && init.body });
+      if (u.includes("/sessions/")) return json({ messages: [] });
+      return json({});
+    });
+  const mount = async (session = "main", calls = []) => {
+    state.session = session;
+    vi.stubGlobal("fetch", stub(calls));
+    const { sessionsPanel } = await import("./dev/sessions.js");
+    const box = sessionsPanel("herta", () => {});
+    document.body.append(box);
+    await vi.waitFor(() => {
+      if (!box.querySelector("[data-session]")) throw new Error("まだ描いていない");
+    });
+    return box;
+  };
+
+  it("操作は .sess-ops にまとめ、表示条件は選択中の行だけ（active）", async () => {
+    const box = await mount("main");
+    const rows = [...box.querySelectorAll("[data-session]")];
+    expect(rows.map((r) => r.classList.contains("active"))).toEqual([true, false]);
+    for (const row of rows) {
+      const ops = row.querySelector(".sess-ops");
+      expect(ops).not.toBeNull();
+      // 操作はタイトルボタンの隣に並べない（行の幅を食わない）
+      expect(row.querySelector(".sess-go + .sess-ops")).not.toBeNull();
+      expect([...ops.querySelectorAll("button")].map((b) => b.dataset.act)).toEqual([
+        "edit",
+        "export",
+        "del",
+      ]);
+    }
+    // 保存（JSON 書き出し）の意味はボタン title で残す。
+    expect(box.querySelector('.sess-ops [data-act="export"]').getAttribute("title")).toBe(
+      "JSON で保存する",
+    );
+  });
+
+  /* 視覚的な非表示は CSS（opacity/pointer-events）が担う。jsdom は next.css を
+   * 読まないので、ここでは表示条件のクラスだけを固定する（実寸はブラウザ検証）。
+   * 対象行は「選択中（active）」か「編集中（editing）」の2条件だけ。 */
+  it("表示条件は active と editing の2クラスだけ。active は選択行へ移る", async () => {
+    const box = await mount("s2");
+    const rows = [...box.querySelectorAll("[data-session]")];
+    expect(rows.map((r) => r.classList.contains("active"))).toEqual([false, true]);
+    expect(rows.every((r) => !r.classList.contains("editing"))).toBe(true);
+
+    box.querySelector('[data-session="main"] [data-act="edit"]').click();
+    const after = [...box.querySelectorAll("[data-session]")];
+    expect(after.map((r) => r.classList.contains("editing"))).toEqual([true, false]);
+    expect(after[0].querySelector(".sess-ops")).not.toBeNull();
+  });
+
+  it("改名はその行だけ入力に変わり、保存で従来の PUT を送る（window.prompt は使わない）", async () => {
+    const calls = [];
+    const box = await mount("main", calls);
+    const prompted = vi.fn();
+    vi.stubGlobal("prompt", prompted);
+
+    box.querySelector('[data-session="s2"] [data-act="edit"]').click();
+
+    const input = box.querySelector('[data-session="s2"] input.sess-edit');
+    expect(input).not.toBeNull();
+    expect(box.querySelector('[data-session="main"] input.sess-edit')).toBeNull();
+    expect([...box.querySelectorAll('[data-session="s2"] .sess-ops button')].map((b) => b.dataset.act)).toEqual([
+      "save",
+      "cancel",
+    ]);
+
+    input.value = "設計の話（改）";
+    box.querySelector('[data-session="s2"] [data-act="save"]').click();
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
+    const sent = calls.find((c) => c.method === "PUT");
+    expect(sent.url).toBe("/api/chat/herta/sessions/s2/title");
+    expect(JSON.parse(sent.body)).toEqual({ title: "設計の話（改）" });
+    expect(prompted).not.toHaveBeenCalled();
+  });
+
+  it("キャンセルは入力を閉じ、PUT を送らない", async () => {
+    const calls = [];
+    const box = await mount("main", calls);
+    box.querySelector('[data-session="s2"] [data-act="edit"]').click();
+    box.querySelector('[data-session="s2"] [data-act="cancel"]').click();
+
+    expect(box.querySelector('[data-session="s2"] input.sess-edit')).toBeNull();
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+  });
+
+  it("削除は行のボタンから従来の確認つき DELETE を送る", async () => {
+    const calls = [];
+    const box = await mount("main", calls);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    box.querySelector('[data-session="s2"] [data-act="del"]').click();
+
+    await vi.waitFor(() => expect(calls.filter((c) => c.method === "DELETE")).toHaveLength(1));
+    expect(calls.find((c) => c.method === "DELETE").url).toBe("/api/chat/herta/sessions/s2");
+  });
+});

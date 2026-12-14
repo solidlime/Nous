@@ -58,6 +58,8 @@ function sessionsPanel(persona, sysmsg = toast) {
   });
   const findRow = el("div", { class: "chat-input" }, find);
   let rows = [];
+  // インライン編集中の session_id（null なら通常表示）。
+  let editing = null;
   const draw = () => {
     const q = find.value.trim().toLowerCase();
     const shown = q ? rows.filter((s) => String(s.title || "").toLowerCase().includes(q)) : rows;
@@ -65,77 +67,131 @@ function sessionsPanel(persona, sysmsg = toast) {
     note.textContent = q && !shown.length ? "一致する会話が無い。" : "";
     for (const s of shown) {
       const isCur = s.session_id === sessionId();
+      const isEdit = s.session_id === editing;
+      // タイトルは常に1行の本体。操作は .sess-ops にまとめ、CSS が
+      // 選択中（.active）／ホバー／編集中（.editing）の行だけ出す。
+      const input = el("input", {
+        class: "sess-edit",
+        type: "text",
+        value: s.title,
+        "aria-label": "新しい名前",
+      });
+      const close = () => {
+        editing = null;
+        draw();
+      };
+      // 改名は API そのまま（PUT title）。window.prompt は使わない。
+      const commit = async () => {
+        const next = input.value.trim();
+        if (!next || next === s.title) return close();
+        const r = await put(
+          `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}/title`,
+          { title: next },
+        );
+        if (!r.ok) {
+          sysmsg(`改名に失敗: ${r.error}`);
+          return;
+        }
+        editing = null;
+        await load();
+      };
+      const ops = isEdit
+        ? [
+            el(
+              "button",
+              { class: "btn tiny", type: "button", "data-act": "save", onclick: commit },
+              "保存",
+            ),
+            el(
+              "button",
+              { class: "btn ghost tiny", type: "button", "data-act": "cancel", onclick: close },
+              "キャンセル",
+            ),
+          ]
+        : [
+            el(
+              "button",
+              {
+                class: "btn ghost tiny",
+                type: "button",
+                "data-act": "edit",
+                title: "名前を変える",
+                onclick: () => {
+                  editing = s.session_id;
+                  draw();
+                },
+              },
+              "改名",
+            ),
+            // 中身の JSON 書き出し（サーバーに保存の口は無い。ブラウザ側の download）。
+            el(
+              "button",
+              {
+                class: "btn ghost tiny",
+                type: "button",
+                "data-act": "export",
+                title: "JSON で保存する",
+                onclick: () => exportSession(persona, s.session_id, sysmsg),
+              },
+              "JSON",
+            ),
+            el(
+              "button",
+              {
+                class: "btn ghost tiny danger",
+                type: "button",
+                "data-act": "del",
+                title: "削除する",
+                onclick: async () => {
+                  if (!window.confirm(`「${s.title}」を消す？`)) return;
+                  const r = await del(
+                    `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}`,
+                  );
+                  if (!r.ok) {
+                    sysmsg(`削除に失敗: ${r.error}`);
+                    return;
+                  }
+                  if (isCur) state.session = "main";
+                  refresh();
+                },
+              },
+              "削除",
+            ),
+          ];
       const row = el(
         "div",
-        { class: `sess-mini${isCur ? " active" : ""}`, "data-session": s.session_id },
-        el(
-          "button",
-          {
-            class: "sess-go",
-            type: "button",
-            title: s.updated_at,
-            onclick: () => {
-              if (isCur) return;
-              state.session = s.session_id;
-              refresh();
-            },
-          },
-          el("b", {}, s.title),
-          el("span", { class: "muted" }, ` ${s.count}件`),
-          isCur ? el("span", { class: "badge g" }, "表示中") : null,
-        ),
-        el(
-          "button",
-          {
-            class: "btn ghost tiny",
-            type: "button",
-            title: "名前を変える",
-            onclick: async () => {
-              const next = window.prompt("新しい名前", s.title);
-              if (!next) return;
-              const r = await put(
-                `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}/title`,
-                { title: next },
-              );
-              if (r.ok) await load();
-              else sysmsg(`改名に失敗: ${r.error}`);
-            },
-          },
-          "改名",
-        ),
-        el(
-          "button",
-          {
-            class: "btn ghost tiny",
-            type: "button",
-            title: "JSON で保存する",
-            onclick: () => exportSession(persona, s.session_id, sysmsg),
-          },
-          "保存",
-        ),
-        el(
-          "button",
-          {
-            class: "btn ghost tiny danger",
-            type: "button",
-            title: "削除する",
-            onclick: async () => {
-              if (!window.confirm(`「${s.title}」を消す？`)) return;
-              const r = await del(
-                `/api/chat/${encodeURIComponent(persona)}/sessions/${encodeURIComponent(s.session_id)}`,
-              );
-              if (!r.ok) {
-                sysmsg(`削除に失敗: ${r.error}`);
-                return;
-              }
-              if (isCur) state.session = "main";
-              refresh();
-            },
-          },
-          "削除",
-        ),
+        {
+          class: `sess-mini${isCur ? " active" : ""}${isEdit ? " editing" : ""}`,
+          "data-session": s.session_id,
+        },
+        isEdit
+          ? input
+          : el(
+              "button",
+              {
+                class: "sess-go",
+                type: "button",
+                title: s.updated_at,
+                onclick: () => {
+                  if (isCur) return;
+                  state.session = s.session_id;
+                  refresh();
+                },
+              },
+              el("b", {}, s.title),
+              el("span", { class: "muted" }, ` ${s.count}件`),
+              isCur ? el("span", { class: "badge g" }, "表示中") : null,
+            ),
+        el("div", { class: "sess-ops" }, ...ops),
       );
+      if (isEdit) {
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") commit();
+          else if (e.key === "Escape") close();
+        });
+      }
       box.append(row);
+      if (isEdit) input.focus();
     }
     box.append(
       el(
