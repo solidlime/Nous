@@ -59,6 +59,7 @@ describe("openAgentSettings", () => {
       "キャラチップ",
       "使用可能ツール",
       "スキル",
+      "MCPサーバ",
       "プロンプト（核人格・本人と人間のみ）",
     ]);
     expect(back.querySelector(".modal-body > .muted").textContent).toContain("config/agents/herta/agent.yaml");

@@ -90,12 +90,15 @@ async def _research(ctx: Any, persona: str, question: str, *, max_calls: int) ->
     from nous.domain.config.chat_config import ChatConfigFileRepository
 
     config = ChatConfigFileRepository(ctx.settings.data_root).get(persona)
-    if not config.mcp_servers:
+    from nous.domain.config.mcp_catalog import effective_mcp_servers
+
+    servers = effective_mcp_servers(ctx.settings.data_root, config)
+    if not servers:
         return {"reason": "no_tools"}  # 登録が無いなら MCP を張らない（fetch もしない）
 
     from nous.infrastructure.mcp_client.pool import MCPClientPool
 
-    async with MCPClientPool(config.mcp_servers) as pool:
+    async with MCPClientPool(servers) as pool:
         tools = pool.list_all_tools()
         if not tools:
             return {"reason": "no_tools"}

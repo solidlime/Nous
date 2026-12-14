@@ -158,7 +158,7 @@ describe("設定タブの表示", () => {
       const body = u.includes("/api/personas")
         ? { personas: ["alpha", "beta"] }
         : u.includes("/api/chat/alpha/config")
-          ? { temperature: 0.7, mcp_servers: [], is_configured: true }
+          ? { temperature: 0.7, custom_headers: [], is_configured: true }
           : u.includes("/api/chat/beta/config")
             ? { provider: "anthropic" }
             : u.includes("/api/skills")
@@ -237,7 +237,7 @@ describe("設定タブの表示", () => {
     const { root } = await open("チャット");
     const ta = root.querySelector('.setbody textarea[data-json="1"]');
     expect(ta).not.toBeNull();
-    expect(ta.getAttribute("data-key")).toBe("chat.mcp_servers");
+    expect(ta.getAttribute("data-key")).toBe("chat.custom_headers");
     expect(JSON.parse(ta.value)).toEqual([]);
     expect(root.querySelector('[data-key="chat.is_configured"]')).toBeNull();
   });
@@ -245,8 +245,7 @@ describe("設定タブの表示", () => {
   it("チャットは接頭辞でグルーピングする（149 項目を平らに並べない）", async () => {
     const { root } = await open("チャット");
     const heads = [...root.querySelectorAll(".setbody h3")].map((h) => h.textContent);
-    expect(heads).toContain("ツール");
-    expect(heads).toContain("基本");
+        expect(heads).toContain("基本");
   });
 
   it("秘匿の表示は1行1回だけ（src とバッジで重複させない）", async () => {
@@ -344,7 +343,7 @@ describe("設定の保存を壊さない（#235）", () => {
         const u = String(url);
         calls.push(`${opts?.method || "GET"} ${u}`);
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/api/chat/alpha/config")) return json({ mcp_servers: [] });
+        if (u.includes("/api/chat/alpha/config")) return json({ custom_headers: [] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -352,7 +351,7 @@ describe("設定の保存を壊さない（#235）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     const ta = row.querySelector('textarea[data-json="1"]');
     ta.value = "[oops";
     row.querySelector("button").click();
@@ -371,7 +370,7 @@ describe("設定の保存を壊さない（#235）", () => {
         const u = String(url);
         calls.push(`${opts?.method || "GET"} ${u}`);
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/api/chat/alpha/config")) return json({ mcp_servers: [{ name: "hub" }] });
+        if (u.includes("/api/chat/alpha/config")) return json({ custom_headers: [{ name: "hub" }] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -379,7 +378,7 @@ describe("設定の保存を壊さない（#235）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     row.querySelector("button").click();
     await ticks();
     expect(calls.filter((c) => c.startsWith("POST") || c.startsWith("PUT")).length).toBe(0);
@@ -397,7 +396,7 @@ describe("設定の保存を壊さない（#235）", () => {
         calls.push(`${opts?.method || "GET"} ${u}`);
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
         if (u.includes("/api/chat/alpha/config"))
-          return json({ mcp_servers: [{ name: "hub", headers: { Authorization: "Bearer ****" } }] });
+          return json({ custom_headers: [{ name: "hub", headers: { Authorization: "Bearer ****" } }] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -405,7 +404,7 @@ describe("設定の保存を壊さない（#235）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     row.querySelector("button").click();
     await ticks();
     expect(calls.filter((c) => c.startsWith("POST") || c.startsWith("PUT")).length).toBe(0);
@@ -488,8 +487,8 @@ describe("マスク形式と保存の型（#237）", () => {
   it("ルート設定の <頭4文字>**** を見落とさず、別の属性を編集しても送らない", async () => {
     const { root, calls } = boot({
       settings: {
-        mcp_client: {
-          mcp_servers: {
+        general: {
+          custom_headers: {
             value: { hub: { url: "http://x", headers: { Authorization: "Bear****" } } },
             source: "file",
           },
@@ -497,8 +496,8 @@ describe("マスク形式と保存の型（#237）", () => {
       },
     });
     await loadConfig(root);
-    await openTab(root, "プラグイン");
-    const row = rowOf(root, "mcp_client.mcp_servers");
+    await openTab(root, "一般");
+    const row = rowOf(root, "general.custom_headers");
     expect(row).not.toBeNull();
     const ta = row.querySelector('textarea[data-json="1"]');
     ta.value = JSON.stringify({ hub: { url: "http://y", headers: { Authorization: "Bear****" } } });
@@ -511,13 +510,13 @@ describe("マスク形式と保存の型（#237）", () => {
   it("空白入りの Bearer **** も従来どおり送らない", async () => {
     const { root, calls } = boot({
       settings: {
-        mcp_client: { mcp_servers: { value: { hub: { headers: { Authorization: "Bearer ****" } } }, source: "file" } },
+        general: { custom_headers: { value: { hub: { headers: { Authorization: "Bearer ****" } } }, source: "file" } },
       },
     });
     await loadConfig(root);
-    await openTab(root, "プラグイン");
-    const row = rowOf(root, "mcp_client.mcp_servers");
-    row.querySelector('[data-key="mcp_client.mcp_servers"]').value = JSON.stringify({
+    await openTab(root, "一般");
+    const row = rowOf(root, "general.custom_headers");
+    row.querySelector('[data-key="general.custom_headers"]').value = JSON.stringify({
       hub: { url: "http://y", headers: { Authorization: "Bearer ****" } },
     });
     row.querySelector("button").click();
@@ -644,7 +643,7 @@ describe("マスク葉の消失を止める（#238）", () => {
     await ticks();
     await ticks();
     return [...root.querySelectorAll(".setbody .frow")].find(
-      (r) => r.querySelector('[data-key="chat.mcp_servers"]') !== null,
+      (r) => r.querySelector('[data-key="chat.custom_headers"]') !== null,
     );
   };
 
@@ -655,7 +654,7 @@ describe("マスク葉の消失を止める（#238）", () => {
   };
 
   it("マスク済みのヘッダーを削除して保存させない", async () => {
-    const { root, calls } = boot({ mcp_servers: SERVERS });
+    const { root, calls } = boot({ custom_headers: SERVERS });
     const row = await openChat(root);
     await save(row, [{ name: "hub", url: "http://x" }]);
     expect(writes(calls).length).toBe(0);
@@ -663,7 +662,7 @@ describe("マスク葉の消失を止める（#238）", () => {
   });
 
   it("星を1つ削った Bear*** を鍵として保存させない", async () => {
-    const { root, calls } = boot({ mcp_servers: SERVERS });
+    const { root, calls } = boot({ custom_headers: SERVERS });
     const row = await openChat(root);
     await save(row, [{ name: "hub", url: "http://x", headers: { Authorization: "Bear***" } }]);
     expect(writes(calls).length).toBe(0);
@@ -671,7 +670,7 @@ describe("マスク葉の消失を止める（#238）", () => {
   });
 
   it("マスクを残したまま name を変えても送らない（既存ガード）", async () => {
-    const { root, calls } = boot({ mcp_servers: SERVERS });
+    const { root, calls } = boot({ custom_headers: SERVERS });
     const row = await openChat(root);
     await save(row, [{ name: "hub2", url: "http://x", headers: { Authorization: "Bear****" } }]);
     expect(writes(calls).length).toBe(0);
@@ -679,7 +678,7 @@ describe("マスク葉の消失を止める（#238）", () => {
   });
 
   it("マスクを含まない JSON は普通に保存できる", async () => {
-    const { root, calls } = boot({ mcp_servers: [{ name: "hub", url: "http://x" }] });
+    const { root, calls } = boot({ custom_headers: [{ name: "hub", url: "http://x" }] });
     const row = await openChat(root);
     await save(row, [
       { name: "hub", url: "http://x" },
@@ -688,7 +687,7 @@ describe("マスク葉の消失を止める（#238）", () => {
     const post = writes(calls);
     expect(post.length).toBe(1);
     expect(post[0].body).toEqual({
-      mcp_servers: [
+      custom_headers: [
         { name: "hub", url: "http://x" },
         { name: "sub", url: "http://y" },
       ],
@@ -718,7 +717,7 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/config")) return json({ mcp_servers: method === "GET" ? getValue : postValue });
+        if (u.includes("/config")) return json({ custom_headers: method === "GET" ? getValue : postValue });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -728,7 +727,7 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
 
   const rowOf = (root) =>
     [...root.querySelectorAll(".setbody .frow")].find(
-      (r) => r.querySelector('[data-key="chat.mcp_servers"]') !== null,
+      (r) => r.querySelector('[data-key="chat.custom_headers"]') !== null,
     );
 
   async function openChat(root) {
@@ -748,11 +747,11 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
     rowOf(root).querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
-    expect(writes(calls)[0].body).toEqual({ mcp_servers: added });
+    expect(writes(calls)[0].body).toEqual({ custom_headers: added });
 
     // 再 paint。GET 時の [] のままだと鍵の無い配列が行に戻り、次の保存で鍵が落ちる。
     const q = root.querySelector('.setbody input[aria-label="項目名で絞る"]');
-    q.value = "mcp";
+    q.value = "custom";
     q.dispatchEvent(new Event("input"));
     await ticks();
     const ta = rowOf(root).querySelector('textarea[data-json="1"]');
@@ -777,7 +776,7 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
     await ticks();
     const post = writes(calls);
     expect(post.length).toBe(1);
-    expect(post[0].body).toEqual({ mcp_servers: [] });
+    expect(post[0].body).toEqual({ custom_headers: [] });
   });
 });
 
@@ -828,10 +827,10 @@ describe("保存後の比較元は生きた正本（#239 5巡目）", () => {
   it("鍵を追加して保存した同じ行で、ヘッダーを削除して再保存させない", async () => {
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
     const { root, calls } = boot((u, method) =>
-      u.includes("/config") ? json({ mcp_servers: method === "GET" ? [] : MASKED }) : json({}),
+      u.includes("/config") ? json({ custom_headers: method === "GET" ? [] : MASKED }) : json({}),
     );
     await openChat(root);
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     const ta = row.querySelector('textarea[data-json="1"]');
 
     ta.value = JSON.stringify(added);
@@ -852,27 +851,27 @@ describe("保存後の比較元は生きた正本（#239 5巡目）", () => {
     const gate = new Promise((r) => (release = r));
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
     const { root, calls } = boot((u, method) =>
-      u.includes("/config") ? (method === "GET" ? json({ mcp_servers: [] }) : gate) : json({}),
+      u.includes("/config") ? (method === "GET" ? json({ custom_headers: [] }) : gate) : json({}),
     );
     await openChat(root);
 
-    rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
 
     // 応答を待たずに絞り込みで行を作り直す。
     const q = root.querySelector('.setbody input[aria-label="項目名で絞る"]');
-    q.value = "mcp";
+    q.value = "custom";
     q.dispatchEvent(new Event("input"));
     await ticks();
-    expect(rowOf(root, "chat.mcp_servers")).not.toBeNull();
+    expect(rowOf(root, "chat.custom_headers")).not.toBeNull();
 
-    release(json({ mcp_servers: MASKED }));
+    release(json({ custom_headers: MASKED }));
     await ticks();
 
     // 再 paint で作り直された行から、鍵の無い配列を送ろうとする。
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     row.querySelector('textarea[data-json="1"]').value = JSON.stringify([{ name: "hub", url: "http://x" }]);
     row.querySelector("button").click();
     await ticks();
@@ -944,7 +943,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
         if (u.includes("/api/personas")) return json({ personas: ["alpha", "beta"] });
-        if (u.includes("/api/chat/alpha/config")) return method === "GET" ? json({ mcp_servers: saved }) : gate;
+        if (u.includes("/api/chat/alpha/config")) return method === "GET" ? json({ custom_headers: saved }) : gate;
         if (u.includes("/api/chat/beta/config")) return json({ provider: "anthropic" });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -957,8 +956,8 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     expect(gets()).toBe(1);
 
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
-    rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
 
@@ -973,19 +972,19 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     expect(gets()).toBe(1);
 
     saved = masked;
-    release(json({ mcp_servers: masked }));
+    release(json({ custom_headers: masked }));
     await ticks();
     await ticks();
     expect(gets()).toBe(2);
-    const ta = rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]');
+    const ta = rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]');
     expect(ta.value).toContain("Bear****");
 
     // 再入場後の行から鍵を消して保存。マスク入りの正本を見ているのでガードが止める。
     ta.value = JSON.stringify([{ name: "hub", url: "http://x" }]);
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
-    expect(rowOf(root, "chat.mcp_servers").querySelector(".ctl").textContent).toContain(
+    expect(rowOf(root, "chat.custom_headers").querySelector(".ctl").textContent).toContain(
       "マスク済みの値は削除・変更できない",
     );
   });
@@ -1000,7 +999,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
         const u = String(url);
         const method = opts?.method || "GET";
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/config")) return json({ mcp_servers: method === "GET" ? [] : masked });
+        if (u.includes("/config")) return json({ custom_headers: method === "GET" ? [] : masked });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -1008,7 +1007,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    const row = rowOf(root, "chat.mcp_servers");
+    const row = rowOf(root, "chat.custom_headers");
     const ta = row.querySelector('textarea[data-json="1"]');
     ta.value = JSON.stringify([{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }]);
     row.querySelector("button").click();
@@ -1077,7 +1076,7 @@ describe("保存中に作り直された行（#239 7巡目）", () => {
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/config")) return method === "GET" ? json({ mcp_servers: [] }) : gate;
+        if (u.includes("/config")) return method === "GET" ? json({ custom_headers: [] }) : gate;
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -1087,17 +1086,17 @@ describe("保存中に作り直された行（#239 7巡目）", () => {
     await openTab(root, "チャット");
 
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
-    rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
 
     // 応答の前に絞り込む。行は作り直されるが、保存はまだ終わっていない。
     const q = root.querySelector('.setbody input[aria-label="項目名で絞る"]');
-    q.value = "mcp";
+    q.value = "custom";
     q.dispatchEvent(new Event("input"));
     await ticks();
-    const rebuilt = rowOf(root, "chat.mcp_servers");
+    const rebuilt = rowOf(root, "chat.custom_headers");
     expect(rebuilt.querySelector("button").disabled).toBe(true);
 
     // 鍵の無い配列を送ろうとしても、ボタンが無効なので送信されない。
@@ -1106,10 +1105,10 @@ describe("保存中に作り直された行（#239 7巡目）", () => {
     await ticks();
     expect(writes(calls).length).toBe(1);
 
-    release(json({ mcp_servers: MASKED }));
+    release(json({ custom_headers: MASKED }));
     await ticks();
     await ticks();
-    expect(rowOf(root, "chat.mcp_servers").querySelector("button").disabled).toBe(false);
+    expect(rowOf(root, "chat.custom_headers").querySelector("button").disabled).toBe(false);
   });
 
   it("保存中に設定タブへ入り直しても、2回目の GET は保存完了後", async () => {
@@ -1190,7 +1189,7 @@ describe("再生成行の権威値同期と古い GET の破棄（#239 8巡目�
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
         if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/config")) return method === "GET" ? json({ mcp_servers: [] }) : gate;
+        if (u.includes("/config")) return method === "GET" ? json({ custom_headers: [] }) : gate;
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -1199,29 +1198,29 @@ describe("再生成行の権威値同期と古い GET の破棄（#239 8巡目�
     await loadConfig(root);
     await openTab(root, "チャット");
 
-    rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
 
     // 応答の前に絞り込む。行は保存前の [] から作り直される。
     const q = root.querySelector('.setbody input[aria-label="項目名で絞る"]');
-    q.value = "mcp";
+    q.value = "custom";
     q.dispatchEvent(new Event("input"));
     await ticks();
 
-    release(json({ mcp_servers: added }));
+    release(json({ custom_headers: added }));
     await ticks();
     await ticks();
 
     // 権威値（サーバーが返した配列）へ同期していること。[] のままだと次の保存で追加分が消える。
-    const ta = rowOf(root, "chat.mcp_servers").querySelector('textarea[data-json="1"]');
+    const ta = rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]');
     expect(JSON.parse(ta.value)).toEqual(added);
     // 未編集のまま押しても送らない（送れば追加分が消える）。
-    rowOf(root, "chat.mcp_servers").querySelector("button").click();
+    rowOf(root, "chat.custom_headers").querySelector("button").click();
     await ticks();
     expect(writes(calls).length).toBe(1);
-    expect(rowOf(root, "chat.mcp_servers").querySelector(".ctl").textContent).toContain("変更なし");
+    expect(rowOf(root, "chat.custom_headers").querySelector(".ctl").textContent).toContain("変更なし");
   });
 
   it("入り直す前に投げた GET の応答が後から届いても旧値に戻さない", async () => {

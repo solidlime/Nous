@@ -44,6 +44,16 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   const skills = await get("/api/skills");
   const raw = skills.ok ? (Array.isArray(skills.data) ? skills.data : skills.data?.skills || []) : [];
   const skillNames = raw.map((s) => s.name || s).filter(Boolean);
+  const mcpRes = await get("/api/mcp/servers");
+  const mcpServers = mcpRes.ok ? mcpRes.data?.servers || [] : [];
+  const mcpMine = new Set((mcpRes.ok && mcpRes.data?.assignments?.[persona]) || []);
+  const mcpChecks = new Map(
+    mcpServers.map((s) => {
+      const cb = el("input", { type: "checkbox" });
+      cb.checked = mcpMine.has(s.id);
+      return [s.id, cb];
+    }),
+  );
 
   const tools = asList(cur.disabled_tools);
   const enabled = asList(cur.enabled_skills);
@@ -132,6 +142,19 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
       row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
       row(
+        "MCPサーバ",
+        el(
+          "div",
+          { class: "ctl" },
+          !mcpRes.ok
+            ? el("span", { class: "err" }, "MCP一覧を読めなかったため、MCPわりあては保存しない。")
+            : mcpServers.length
+              ? mcpServers.map((s) => el("label", { class: "muted" }, mcpChecks.get(s.id), ` ${s.name}`))
+              : el("span", { class: "muted" }, "登録なし（設定タブのMCPで登録）"),
+          el("span", { class: "muted", style: "font-size:11px" }, "このペルソナにわりあてるMCP"),
+        ),
+      ),
+      row(
         "プロンプト（核人格・本人と人間のみ）",
         el("div", { class: "ctl" }, el("textarea", { class: "txt", rows: "5", name: "prompt" }, cur.system_prompt || "")),
       ),
@@ -179,6 +202,15 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       status.className = "err";
       status.textContent = (r.data && (r.data.detail || r.data.error)) || `保存できなかった（HTTP ${r.status}）`;
       return;
+    }
+    if (mcpRes.ok) {
+      const mcpIds = mcpServers.filter((s) => mcpChecks.get(s.id)?.checked).map((s) => s.id);
+      const mr = await put(`/api/mcp/assignments/${encodeURIComponent(persona)}`, { servers: mcpIds });
+      if (!mr.ok) {
+        status.className = "err";
+        status.textContent = `設定は保存したがMCPわりあてに失敗した: ${mr.error || mr.status}`;
+        return;
+      }
     }
     status.textContent = "保存した（次のターンから効く）";
   }

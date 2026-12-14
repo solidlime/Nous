@@ -12,7 +12,9 @@ class ToolConfig(BaseModel):
     """MCPツール・画像生成設定。"""
 
     # MCP / ツール設定
-    mcp_servers: list[dict] = Field(default=[], description="接続するMCPサーバーの定義。")
+    # mcp_servers は legacy（カタログ移行後は読まない・保存互換のため残す）。
+    mcp_servers: list[dict] = Field(default=[], description="（legacy）接続するMCPサーバーの定義。移行後はカタログが正本。")
+    mcp_enabled: list[str] = Field(default=[], description="カタログから割り当てるMCPサーバーidの一覧（順序保持）。")
     enabled_skills: list[str] = Field(default=[], description="有効にするスキルの一覧。")
     disabled_tools: list[str] = Field(default=[], description="無効にするツールの一覧。")
     enable_parallel_tools: bool = Field(default=True, description="複数のツールを並列実行します。")

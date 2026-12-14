@@ -475,9 +475,10 @@ async def execute_tool(ctx: AppContext, config: ChatConfig, tool_name: str, tool
     # ── MCP routing gate: tools with "__" go directly to MCP pool ──
     if "__" in tool_name:
         try:
+            from nous.domain.config.mcp_catalog import effective_mcp_servers
             from nous.infrastructure.mcp_client.pool import MCPClientPool
 
-            pool = MCPClientPool(config.mcp_servers)
+            pool = MCPClientPool(effective_mcp_servers(ctx.settings.data_root, config))
             result = await pool.call_tool(tool_name, tool_input)
             # Normalise MCP error responses to builtin status format
             if "error" in result:

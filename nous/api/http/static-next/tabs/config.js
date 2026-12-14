@@ -11,8 +11,10 @@
  * 巻き戻す事故が起きるため。
  */
 import { openAgentSettings } from "../lib/agent-settings.js";
+import { mcpSection } from "../lib/mcp-servers.js";
 import { mainName, roleSuffix } from "../lib/chatmsg.js";
-import { el, get, post, put, render, state } from "../lib/core.js";
+import { confirmAction } from "../lib/confirm.js";
+import { del, el, get, post, put, render, state } from "../lib/core.js";
 import { attachTablist } from "../lib/tablist.js";
 import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
 
@@ -23,7 +25,8 @@ const SECTIONS = [
   { id: "chat", label: "チャット", groups: [] },
   { id: "agents", label: "エージェント", groups: [] },
   { id: "skills", label: "スキル", groups: [] },
-  { id: "plugins", label: "プラグイン", groups: ["plugin", "mcp_client"] },
+  { id: "mcp", label: "MCP", groups: [] },
+  { id: "plugins", label: "プラグイン", groups: ["plugin"] },
   { id: "system", label: "システム", groups: ["irodori", "workers"] },
 ];
 
@@ -317,6 +320,8 @@ const CHAT_GROUPS = [
 const CHAT_OTHER = "基本";
 // サーバーが返す派生値。保存しても意味が無いので行にしない。
 const CHAT_DERIVED = new Set(["is_configured", "effective_model", "effective_base_url", "persona", "updated_at"]);
+// MCP/スキルわりあては専用セクションが正本。二重編集口を残すとどちらが正本か分からなくなる。
+const CHAT_HIDDEN = new Set(["mcp_servers", "mcp_enabled"]);
 
 function chatGroup(key) {
   const hit = CHAT_GROUPS.find(([, prefixes]) => prefixes.some((p) => key.startsWith(p)));
@@ -360,7 +365,7 @@ async function chatSection(host, isCurrent = () => true) {
 
     // キー -> 生きた値。オブジェクト/配列も落とさない（fieldRow が JSON textarea にする）。
     // paint のたびにここから初期値を取るので、保存後の権威値で古くならない。
-    const store = new Map(Object.entries(res.data || {}).filter(([k]) => !CHAT_DERIVED.has(k)));
+    const store = new Map(Object.entries(res.data || {}).filter(([k]) => !CHAT_DERIVED.has(k) && !CHAT_HIDDEN.has(k)));
     const q = el("input", { type: "text", placeholder: "項目名で絞る（例: temperature）", "aria-label": "項目名で絞る" });
     const rows = el("div", {});
 
@@ -536,23 +541,129 @@ export async function loadConfig(root) {
       );
       return;
     }
+    if (id === "mcp") {
+      await mcpSection(pane, () => myShow === showSeq);
+      return;
+    }
     if (id === "skills") {
+      const status = el("span", { class: "muted" });
+      const listBox = el("div", {});
+      const paintSkills = (skills) =>
+        render(
+          listBox,
+          el("p", { class: "muted" }, `${skills.length} 件（グローバル）。ペルソナ別の有効/無効はエージェント設定のスキル欄で。`),
+          ...skills.map((s) =>
+            el(
+              "div",
+              { class: "skillrow" },
+              el("b", {}, s.name || "—"),
+              el("span", { class: "muted" }, (s.description || "").slice(0, 140)),
+              el(
+                "button",
+                {
+                  class: "btn ghost",
+                  type: "button",
+                  onclick: async () => {
+                    if (!(await confirmAction(`${s.name} を削除する？全ペルソナから消える。`))) return;
+                    const r = await del(`/api/skills/${encodeURIComponent(s.name)}?confirm=1`);
+                    status.className = r.ok ? "muted" : "err";
+                    status.textContent = r.ok ? `${s.name} を削除した。` : `削除に失敗した: ${r.error}`;
+                    if (r.ok) paintSkills(skills.filter((x) => x.name !== s.name));
+                  },
+                },
+                "削除",
+              ),
+            ),
+          ),
+        );
       const skillRes = await get("/api/skills");
       if (myShow !== showSeq) return;
-      const skills = skillRes.ok ? skillRes.data || [] : [];
+      paintSkills(skillRes.ok ? skillRes.data || [] : []);
+      const sourceIn = el("input", { type: "text", class: "txt", placeholder: "/absolute/path/to/skill または https://github.com/owner/repo" });
       pane.append(
-        el("p", { class: "muted" }, `${skills.length} 件（読み取り専用）`),
-        // モックの .skillrow。読み取り専用なのでトグルは置かず、名前と説明だけ。
-        ...skills.map((s) =>
-          el(
-            "div",
-            { class: "skillrow" },
-            el("b", {}, s.name || "—"),
-            el("span", { class: "muted" }, (s.description || "").slice(0, 140)),
-          ),
+        listBox,
+        el("h3", {}, "スキルを入れる"),
+        el("p", { class: "muted" }, "ローカルパス（SKILL.md を持つディレクトリ。同梱ディレクトリなら直下のスキル群をまとめて）か git URL。既存名がある場合は失敗する。"),
+        el("div", { class: "frow" }, el("label", {}, "パス / URL"), el("div", { class: "ctl" }, sourceIn)),
+        el(
+          "button",
+          {
+            class: "btn",
+            type: "button",
+            onclick: async () => {
+              const r = await post("/api/skills/install", { source: sourceIn.value.trim() });
+              status.className = r.ok ? "muted" : "err";
+              status.textContent = r.ok ? `入れた: ${(r.data?.installed || []).join("、")}` : `失敗した: ${r.error}`;
+              if (r.ok) {
+                const again = await get("/api/skills");
+                if (again.ok && myShow === showSeq) paintSkills(again.data || []);
+              }
+            },
+          },
+          "インストール",
         ),
+        el("div", {}, status),
       );
       return;
+    }
+    if (id === "plugins") {
+      const box = el("div", {});
+      pane.append(box);
+      const paintExt = (items, statusEl) =>
+        render(
+          box,
+          el("h3", {}, "pi 拡張機能"),
+          el("p", { class: "muted" }, "バックエンド pi へのインストール/削除。反映には pi-web の再起動が要る場合がある。"),
+          ...items.map((x) =>
+            el(
+              "div",
+              { class: "skillrow" },
+              el("b", {}, x.source),
+              el("span", { class: "muted" }, x.path || ""),
+              el(
+                "button",
+                {
+                  class: "btn ghost",
+                  type: "button",
+                  onclick: async () => {
+                    if (!(await confirmAction(`${x.source} を削除する？pi から外れる。`))) return;
+                    const r = await del(`/api/pi-extensions?source=${encodeURIComponent(x.source)}&confirm=1`);
+                    statusEl.className = r.ok ? "muted" : "err";
+                    statusEl.textContent = r.ok ? `${x.source} を削除した。` : `失敗した: ${r.error}`;
+                    if (r.ok) paintExt(items.filter((y) => y.source !== x.source), statusEl);
+                  },
+                },
+                "削除",
+              ),
+            ),
+          ),
+        );
+      const extStatus = el("span", { class: "muted" });
+      const extRes = await get("/api/pi-extensions");
+      if (myShow !== showSeq) return;
+      paintExt(extRes.ok ? extRes.data?.extensions || [] : [], extStatus);
+      const srcIn = el("input", { type: "text", class: "txt", placeholder: "npm:@foo/bar / git:github.com/owner/repo / https://... / /abs/path" });
+      box.append(
+        el("div", { class: "frow" }, el("label", {}, "ソース"), el("div", { class: "ctl" }, srcIn)),
+        el(
+          "button",
+          {
+            class: "btn",
+            type: "button",
+            onclick: async () => {
+              const r = await post("/api/pi-extensions/install", { source: srcIn.value.trim() });
+              extStatus.className = r.ok ? "muted" : "err";
+              extStatus.textContent = r.ok ? `${srcIn.value.trim()} を入れた。${r.data?.note || ""}` : `失敗した: ${r.error}`;
+              if (r.ok) {
+                const again = await get("/api/pi-extensions");
+                if (again.ok && myShow === showSeq) paintExt(again.data?.extensions || [], extStatus);
+              }
+            },
+          },
+          "拡張をインストール",
+        ),
+        el("div", {}, extStatus),
+      );
     }
     const groups = buckets[id] || [];
     if (!groups.length) {
