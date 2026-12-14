@@ -146,7 +146,6 @@ export function collapseFanout(rows) {
 /** 発話者チップ。名前・モノグラム・（あれば）宛先を持つ。 */
 export function speakerChip({
   id = "",
-  role = "",
   to = "",
   many = false,
   shot = "",
