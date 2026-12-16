@@ -7,10 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from datetime import datetime
+from datetime import datetime  # noqa: TC003  # 実行時に get_type_hints が型を評価するため必要
 
 VALID_KINDS = frozenset(["episodic", "semantic", "procedural", "prospective"])
 
