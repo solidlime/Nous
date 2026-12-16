@@ -41,10 +41,12 @@ def test_migration_idempotent_and_headers_preserved(data_root: str) -> None:
     cat1 = mcp_catalog.load_catalog(data_root)
     assert [s["id"] for s in cat1["servers"]] == ["my-hub"]
     assert cat1["servers"][0]["headers"]["Authorization"] == "Bearer secret-token-123"
-    saved = open(mcp_catalog.catalog_path(data_root), encoding="utf-8").read()
+    with open(mcp_catalog.catalog_path(data_root), encoding="utf-8") as f:
+        saved = f.read()
     cat2 = mcp_catalog.ensure_mcp_catalog_migrated(data_root)
     assert cat2 == cat1
-    assert open(mcp_catalog.catalog_path(data_root), encoding="utf-8").read() == saved
+    with open(mcp_catalog.catalog_path(data_root), encoding="utf-8") as f:
+        assert f.read() == saved
     repo = ChatConfigFileRepository(data_root)
     assert repo.get("herta").mcp_enabled == ["my-hub"]
 

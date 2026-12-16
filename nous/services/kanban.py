@@ -59,6 +59,7 @@ class KanbanCard(TypedDict):
 #: ``KanbanBoard.list`` が組になるので、組み込み ``list`` を隠さないよう別名で持つ。
 CardList = list[KanbanCard]
 Columns = dict[str, CardList]
+StrList = list[str]  # KanbanBoard.list が組み込み list を隠すため別名
 
 
 def normalize_project(slug: str) -> str:
@@ -220,7 +221,7 @@ class KanbanBoard:
             raise KeyError(card_id)
         return _card(row)
 
-    def projects(self) -> list[str]:
+    def projects(self) -> StrList:
         """カードがあるボードのキー一覧（開発タブの project select 用。空のボードは出ない）。"""
         with closing(self._connect()) as conn:
             rows = conn.execute("SELECT DISTINCT project FROM kanban_cards ORDER BY project").fetchall()
