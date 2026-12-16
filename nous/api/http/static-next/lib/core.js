@@ -22,6 +22,7 @@ export function switchPersona(id, { resetSession = true } = {}) {
   if (!id) return false;
   const changed = state.persona !== id;
   state.persona = id;
+  try { localStorage.setItem("nousPersona", id); } catch { /* 保存不可でも切替は続ける */ }
   if (changed && resetSession) state.session = "main";
   const host = document.getElementById("app");
   if (host) host.dataset.persona = id;
@@ -133,6 +134,10 @@ export async function upload(path, file, field = "file") {
   }
 }
 
+export function savedPersona() {
+  try { return localStorage.getItem("nousPersona") || ""; } catch { return ""; }
+}
+
 // タブを直接開くと state.persona/personas が空（エージェントタブ経由でしか埋まらない）。
 // 先頭のペルソナにフォールバックする。無ければ null。
 export async function ensurePersona() {
@@ -147,8 +152,12 @@ export async function ensurePersona() {
       state.personaFaces = list.data.faces || {};
     }
   }
+  // 保存済みペルソナが消えていたら一覧の先頭に戻す（一覧は文字列配列か {id} 配列の両方がある）
+  const ids = state.personas.map((p) => (typeof p === "string" ? p : p?.id));
+  if (state.persona && ids.length && !ids.includes(state.persona)) state.persona = null;
   if (state.persona) return state.persona;
-  state.persona = state.personas[0] || null;
+  const first = state.personas[0];
+  state.persona = (typeof first === "string" ? first : first?.id) || null;
   return state.persona;
 }
 

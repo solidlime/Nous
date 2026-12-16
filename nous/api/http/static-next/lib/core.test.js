@@ -1,7 +1,7 @@
 /* lib/core.js の器と通信。auth.test.js は鍵の扱い（保存・401・再送）だけを見るので、
  * ここは el() の組み立てと、本文からのエラー取り出し（errText）、api() の失敗形を見る。
  */
-import { apiToken, clearToken, el, get, post } from "./core.js";
+import { apiToken, clearToken, el, ensurePersona, get, post, savedPersona, state, switchPersona } from "./core.js";
 
 beforeEach(() => {
   localStorage.clear();
@@ -132,5 +132,21 @@ describe("api() の失敗形", () => {
     const calls2 = stubFetch(200, {});
     await get("/api/x");
     expect(calls2[0].init.headers["Content-Type"]).toBeUndefined();
+  });
+});
+
+describe("ペルソナ選択の保存", () => {
+  it("switchPersona は localStorage に保存し savedPersona で戻す", () => {
+    switchPersona("alice");
+    expect(savedPersona()).toBe("alice");
+    expect(localStorage.getItem("nousPersona")).toBe("alice");
+  });
+
+  it("保存済みペルソナが一覧に無ければ先頭に戻す", async () => {
+    localStorage.setItem("nousPersona", "ghost");
+    state.persona = "ghost";
+    state.personas = [];
+    stubFetch(200, { personas: ["alice", "bob"] });
+    expect(await ensurePersona()).toBe("alice");
   });
 });

@@ -4,7 +4,7 @@
  * （logo / tab-bar / topstatus / 在席トグル）。データ層は lib/ の本物だけ。
  * 旧 `static/`（28,443行）は S8 で削除済み。画面の入口はここ（`/` が本番）。
  */
-import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
+import { el, ensurePersona, get, render, savedPersona, state, switchPersona } from "./lib/core.js";
 import { faceSrc, displayName, roleSuffix } from "./lib/chatmsg.js";
 import { icon } from "./lib/icons.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
@@ -345,7 +345,7 @@ function mount(host) {
 document.addEventListener("DOMContentLoaded", () => {
   const host = document.getElementById("app");
   if (!host) return;
-  state.persona = host.dataset.persona || null;
+  state.persona = savedPersona() || host.dataset.persona || null;
   restoreAbsent();
   trackViewportHeight();
   mount(host);
