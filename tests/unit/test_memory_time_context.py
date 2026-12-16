@@ -89,7 +89,6 @@ def registered_tools():
         ctx.event_bus = AsyncMock()
         ctx.vector_store = None
         ctx.settings = MagicMock()
-        ctx.settings.contradiction_threshold = 0.85
         mock_registry_cls.get.return_value = ctx
 
         from nous.api.mcp.tools import register_tools

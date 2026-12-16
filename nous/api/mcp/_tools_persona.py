@@ -33,7 +33,11 @@ from nous.api.mcp._tools_helpers import (  # noqa: E402
 
 
 async def _tool_get_context(
-    ctx: AppContext, persona: str, project: str | None = None, session_effects: bool = True
+    ctx: AppContext,
+    persona: str,
+    project: str | None = None,
+    session_effects: bool = True,
+    tool_name: str = "get_context",
 ) -> dict:
     """Get persona state and memory overview. Call FIRST at session start.
     Lightweight: essential story + recent insights + body/emotion state (~500-800 tokens).
@@ -48,7 +52,7 @@ async def _tool_get_context(
             {
                 "persona": persona,
                 "session_id": getattr(ctx, "session_id", None),
-                "tool_name": "get_context",
+                "tool_name": tool_name,
                 "params_summary": f"persona={persona}, project={project}",
                 "result_summary": str(state_result.error),
                 "success": False,
@@ -212,7 +216,7 @@ async def _tool_get_context(
         {
             "persona": persona,
             "session_id": getattr(ctx, "session_id", None),
-            "tool_name": "get_context",
+            "tool_name": tool_name,
             "params_summary": f"persona={persona}, project={project}",
             "result_summary": f"Context formatted ({len(top_memories)} memories)",
             "success": True,
@@ -226,7 +230,7 @@ async def _tool_session_begin(ctx: AppContext, persona: str, project: str | None
     get_context AND owns the session side effects (conversation-time record,
     one-shot state consumption). get_context retains those effects for v4.x
     compatibility only."""
-    return await _tool_get_context(ctx, persona, project=project, session_effects=True)
+    return await _tool_get_context(ctx, persona, project=project, session_effects=True, tool_name="session_begin")
 
 
 @tool_called_audited("update_context")

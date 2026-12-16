@@ -48,7 +48,6 @@ def mock_app_context():
     ctx.persona_service.get_context.return_value = Success(PersonaState(persona="test_persona"))
     ctx.vector_store = None  # no Qdrant by default
     ctx.settings = MagicMock()
-    ctx.settings.contradiction_threshold = 0.85
     return ctx
 
 

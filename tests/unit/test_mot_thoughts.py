@@ -18,7 +18,7 @@ from nous.domain.shared.result import Success
 from nous.domain.shared.time_utils import format_iso, get_now
 from nous.infrastructure.sqlite.connection import SQLiteConnection
 from nous.infrastructure.sqlite.memory_repo import SQLiteMemoryRepository
-from nous.infrastructure.sqlite.mot_thoughts import fetch_thoughts, save_thought
+from nous.infrastructure.sqlite.mot_thoughts import fetch_thoughts
 
 MOT_CONFIDENCE_THRESHOLD = get_settings().memory.mot_confidence_threshold
 
@@ -41,36 +41,22 @@ def _thought_rows(conn: SQLiteConnection) -> list:
     return conn.get_memory_db().execute("SELECT * FROM mot_thoughts").fetchall()
 
 
+def _insert_thought(db, key, consolidation_key, trace, confidence, created_at=None):
+    db.execute(
+        "INSERT INTO mot_thoughts (key, consolidation_key, trace, confidence, created_at) VALUES (?, ?, ?, ?, ?)",
+        (key, consolidation_key, trace, confidence, created_at or format_iso(get_now())),
+    )
+    db.commit()
+
+
 class TestMotThoughts:
-    def test_high_confidence_saved(self, tmp_path) -> None:
-        """高確信 thought は保存される（閾値以上）"""
-        conn, _repo = _setup(tmp_path)
-        try:
-            db = conn.get_memory_db()
-            assert save_thought(db, "hi", "ck", "朝の飲み物についての考察", MOT_CONFIDENCE_THRESHOLD + 0.05) is True
-            rows = _thought_rows(conn)
-            assert len(rows) == 1
-            assert rows[0]["consolidation_key"] == "ck"
-            assert float(rows[0]["confidence"]) >= MOT_CONFIDENCE_THRESHOLD
-        finally:
-            conn.close()
-
-    def test_low_confidence_dropped(self, tmp_path) -> None:
-        """低確信は保存しない（閾値未満）"""
-        conn, _repo = _setup(tmp_path)
-        try:
-            assert save_thought(conn.get_memory_db(), "lo", "ck", "trace", 0.6) is False
-            assert _thought_rows(conn) == []
-        finally:
-            conn.close()
-
     def test_top_k_slot(self, tmp_path) -> None:
         """別枠 top-k=3"""
         conn, repo = _setup(tmp_path)
         try:
             db = conn.get_memory_db()
             for i in range(5):
-                assert save_thought(db, f"t{i}", f"c{i}", f"朝の飲み物についての考察その{i}", 0.9) is True
+                _insert_thought(db, f"t{i}", f"c{i}", f"朝の飲み物についての考察その{i}", 0.9)
             engine = SearchEngine(keyword_search=_FakeKeyword([]), memory_repo=repo)
             got = engine.fetch_mot_thoughts("朝の飲み物")
             assert len(got) == 3
@@ -96,7 +82,7 @@ class TestMotThoughts:
                 " VALUES ('cor', 'ck', '朝の飲み物 腐食考察', 0.85, ?)",
                 (corroded_at,),
             )
-            save_thought(db, "fresh", "ck", "朝の飲み物 新鮮な考察", 0.9)
+            _insert_thought(db, "fresh", "ck", "朝の飲み物 新鮮な考察", 0.9)
             got = fetch_thoughts(db, "朝の飲み物")
             keys = [t.key for t in got]
             assert "old" not in keys and "cor" not in keys
@@ -118,7 +104,7 @@ class TestMotThoughts:
             before = await engine.search(SearchQuery(text="朝の飲み物", mode="keyword"))
             assert isinstance(before, Success)
             snapshot = [(r.memory.key, r.score) for r in before.value]
-            save_thought(conn.get_memory_db(), "t0", "c0", "朝の飲み物についての考察", 0.95)
+            _insert_thought(conn.get_memory_db(), "t0", "c0", "朝の飲み物についての考察", 0.95)
             after = await engine.search(SearchQuery(text="朝の飲み物", mode="keyword"))
             assert isinstance(after, Success)
             assert [(r.memory.key, r.score) for r in after.value] == snapshot

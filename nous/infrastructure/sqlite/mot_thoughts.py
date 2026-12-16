@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from nous.config.settings import get_settings
-from nous.domain.shared.time_utils import format_iso, get_now
+from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 
 logger = get_logger(__name__)
@@ -63,31 +63,6 @@ def effective_confidence(stored: float, created_at: str, now: datetime | None = 
     except (ValueError, TypeError):
         age_hours = 0.0
     return max(0.0, stored - get_settings().memory.mot_corrosion_per_hour * age_hours)
-
-
-def save_thought(
-    db_conn: sqlite3.Connection,
-    key: str,
-    consolidation_key: str,
-    trace: str,
-    confidence: float,
-    created_at: str | None = None,
-) -> bool:
-    """Persist a trace iff confidence ≥ threshold. Returns True when saved."""
-    try:
-        conf = float(confidence)
-    except (TypeError, ValueError):
-        return False
-    if conf < get_settings().memory.mot_confidence_threshold:
-        return False
-    ensure_thoughts_table(db_conn)
-    prune_expired(db_conn)
-    db_conn.execute(
-        "INSERT INTO mot_thoughts (key, consolidation_key, trace, confidence, created_at) VALUES (?, ?, ?, ?, ?)",
-        (key, consolidation_key, trace, conf, created_at or format_iso(get_now())),
-    )
-    db_conn.commit()
-    return True
 
 
 def prune_expired(db_conn: sqlite3.Connection, now: datetime | None = None) -> int:

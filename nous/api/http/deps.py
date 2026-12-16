@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import asdict
-from typing import TYPE_CHECKING
+from dataclasses import asdict, fields
+from datetime import datetime
+from typing import TYPE_CHECKING, get_args, get_type_hints
 
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
@@ -61,23 +62,31 @@ def _safe_get_context(persona: str):
         return None
 
 
+_DATETIME_FIELDS: dict[type, frozenset[str]] = {}
+
+
 def _memory_to_dict(m) -> dict:
     """Convert a Memory dataclass to a JSON-safe dict."""
     d = asdict(m)
-    for k in (
-        "created_at",
-        "updated_at",
-        "last_accessed",
-        "last_decay",
-        "last_recall",
-        "state_snapped_at",
-        "last_consumed_at",
-        "valid_from",
-        "valid_until",
-    ):
+    cls = type(m)
+    dt_fields = _DATETIME_FIELDS.get(cls)
+    if dt_fields is None:
+        hints = get_type_hints(cls)
+        dt_fields = frozenset(
+            f.name
+            for f in fields(cls)
+            if hints.get(f.name) is datetime or datetime in get_args(hints.get(f.name))
+        )
+        _DATETIME_FIELDS[cls] = dt_fields
+    for k in dt_fields:
         if k in d and d[k] is not None:
             d[k] = d[k].isoformat()
     return d
+
+
+def _valid_persona_name(value: object) -> bool:
+    """True when value is a valid persona name (canonical pattern)."""
+    return _valid_persona(value) is not None
 
 
 def _resolve_persona_from_request(request: Request, *, default: str | None = None, api_key: str | None = None) -> str:

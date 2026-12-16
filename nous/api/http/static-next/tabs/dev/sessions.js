@@ -1,7 +1,7 @@
 /* ドック左列（エージェント切替・セッション一覧）と、添付・保存。
  * agentsPanel はセッション一覧と同じ列に並ぶので、同じモジュールに置く。
  */
-import { faceFor, mainName } from "../../lib/chatmsg.js";
+import { faceSrc, mainName } from "../../lib/chatmsg.js";
 import { del, el, get, put, refresh, state, switchPersona, upload } from "../../lib/core.js";
 import { toast } from "../../lib/shell.js";
 import { sessionId } from "./chat-msg.js";
@@ -25,7 +25,7 @@ function agentsPanel(persona) {
         },
         el("img", {
           class: "avatar-img",
-          src: `/static-next/assets/char-${faceFor(id)}.webp`,
+          src: faceSrc(id),
           alt: mainName(id),
           loading: "lazy",
         }),

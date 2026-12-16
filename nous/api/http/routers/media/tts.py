@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
-from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request, _safe_get_context
+from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
 from nous.api.http.errors import api_error, error_body
 from nous.api.http.routers.media.tts_audio import (
     _concat_wav,
@@ -380,7 +380,7 @@ def _get_irodori_config(ctx, chat_config) -> IrodoriConfig:
         # 40 は「engine 層の既定が 40」だった頃の名残で、実際の chat TTS 経路は
         # 常に persona 設定値（既定 85）を使うため値が食い違っていた。
         chunk_min_chars=getattr(chat_config, "irodori_chunk_min_chars", 85),
-        first_sentence_chunk_min_chars=getattr(chat_config, "irodori_first_sentence_chunk_min_chars", 1),
+        first_sentence_chunk_min_chars=global_config.advanced.first_sentence_chunk_min_chars,
         seed=getattr(chat_config, "irodori_seed", None),
     )
     return IrodoriConfig(
@@ -669,8 +669,6 @@ def register_tts_routes(mcp) -> None:
     async def serve_tts_cache(request: Request) -> Response:
         """GET /api/tts/{persona}/cache/{filename} — serve cached TTS audio."""
         persona = _resolve_persona_from_request(request)
-        if not _PERSONA_PATTERN.match(persona):
-            return api_error(404, "File not found")
         safe_name = _sanitize_cache_filename(request.path_params.get("filename", ""))
         if not safe_name:
             return api_error(400, "Invalid filename")
@@ -683,8 +681,6 @@ def register_tts_routes(mcp) -> None:
     async def delete_tts_cache(request: Request) -> JSONResponse:
         """DELETE /api/tts/{persona}/cache/{filename} — delete a cached TTS audio file. Idempotent."""
         persona = _resolve_persona_from_request(request)
-        if not _PERSONA_PATTERN.match(persona):
-            return api_error(404, "File not found")
         safe_name = _sanitize_cache_filename(request.path_params.get("filename", ""))
         if not safe_name:
             return api_error(400, "Invalid filename")

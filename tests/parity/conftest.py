@@ -52,7 +52,6 @@ def mock_app_context():
     ctx.event_bus = AsyncMock()
     ctx.vector_store = None
     ctx.settings = MagicMock()
-    ctx.settings.contradiction_threshold = 0.85
     return ctx
 
 

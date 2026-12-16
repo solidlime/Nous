@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse, Response
 
-from nous.api.http.deps import _PERSONA_PATTERN
 from nous.api.http.errors import api_error
 from nous.api.http.routers.chat.chat_stream import _resolve_request
 from nous.config.settings import get_settings
@@ -637,7 +636,7 @@ async def attachment_serve(request: Request) -> Response:
     from starlette.responses import FileResponse
 
     persona, ctx = _resolve_request(request)
-    if not ctx or not _PERSONA_PATTERN.match(persona):
+    if not ctx:
         return api_error(404, "Persona not found")
 
     filename = request.path_params.get("filename", "")
@@ -663,7 +662,7 @@ async def memory_image_serve(request: Request) -> Response:
     from starlette.responses import FileResponse
 
     persona, ctx = _resolve_request(request)
-    if not ctx or not _PERSONA_PATTERN.match(persona):
+    if not ctx:
         return api_error(404, "Persona not found")
 
     filename = request.path_params.get("filename", "")

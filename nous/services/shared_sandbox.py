@@ -7,17 +7,14 @@ root で、作業 exec は必ず actor の uid:gid に落とす。
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import os
 import posixpath
 import re
-import secrets
 import sqlite3
 import threading
 import time
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
@@ -25,9 +22,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from nous.infrastructure.logging.structured import get_logger
+from nous.services.lease_ledger import LeaseLedger, LeaseSweeper, iso_ts
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
     from pathlib import Path
 
 logger = get_logger(__name__)
@@ -221,20 +218,19 @@ def _ttl(seconds: float | None) -> float:
     return max(1.0, min(LEASE_TTL_MAX_SECONDS, float(seconds)))
 
 
-@contextlib.contextmanager
-def _db() -> Iterator[sqlite3.Connection]:
-    path = _db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fresh = not path.exists()
-    # isolation_level=None: BEGIN IMMEDIATE を自分で打って acquire を直列化する。
-    conn = sqlite3.connect(path, timeout=5.0, isolation_level=None)
-    try:
-        conn.executescript(SCHEMA)
-        if fresh:
-            os.chmod(path, 0o600)
-        yield conn
-    finally:
-        conn.close()
+# isolation_level=None: BEGIN IMMEDIATE を自分で打って acquire を直列化する。
+_ledger = LeaseLedger(
+    db_path=lambda: _db_path(),
+    schema=SCHEMA,
+    table="resource_leases",
+    timeout=5.0,
+    isolation_level=None,
+    chmod_fresh=0o600,
+)
+
+
+def _db() -> contextlib.AbstractContextManager[sqlite3.Connection]:
+    return _ledger.db()
 
 
 def _ensure_shared() -> str | None:
@@ -368,64 +364,21 @@ def _active_lease(lease_id: str, actor: str) -> tuple[str | None, float]:
 
     期限を返すのは、exec のタイムアウトを lease の残り時間で切るため（失効後に走り続けると
     次の取得者と交錯する）。"""
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT owner_id, status, expires_at FROM resource_leases WHERE lease_id = ?", (lease_id,)
-        ).fetchone()
-    expires_at = float(row[2]) if row is not None else 0.0
-    if row is None:
-        return "lease が無い", expires_at
-    if row[1] != "active":
-        return f"lease は {row[1]}", expires_at
-    if row[0] != actor:
-        return "lease の所有者が違う", expires_at
-    if row[2] < time.time():
-        return "lease が期限切れ", expires_at
-    return None, expires_at
+    return _ledger.check(lease_id, actor)
 
 
 def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
-    now = time.time()
-    expires_at = now + ttl
-    with _db() as conn:
-        # 部分一意インデックスだけに頼らず、判定と挿入を 1 トランザクションで行う。
-        conn.execute("BEGIN IMMEDIATE")
-        held = conn.execute(
-            "SELECT owner_id, expires_at FROM resource_leases WHERE resource_key = ? AND status = 'active'",
-            (resource_key,),
-        ).fetchone()
-        if held is not None:
-            conn.execute("ROLLBACK")
-            return {"status": "busy", "held_by": held[0], "expires_at": _iso(held[1])}
-        generation = conn.execute(
-            "SELECT COALESCE(MAX(generation), 0) + 1 FROM resource_leases WHERE resource_key = ?", (resource_key,)
-        ).fetchone()[0]
-        lease_id = secrets.token_hex(16)
-        conn.execute(
-            "INSERT INTO resource_leases"
-            " (lease_id, resource_key, owner_id, generation, status, expires_at, created_at)"
-            " VALUES (?, ?, ?, ?, 'active', ?, ?)",
-            (lease_id, resource_key, actor, generation, expires_at, now),
-        )
-        conn.execute("COMMIT")
-    return {"status": "ok", "lease_id": lease_id, "generation": generation, "expires_at": _iso(expires_at)}
+    return _ledger.acquire(resource_key, actor, ttl)
 
 
 def _release(lease_id: str) -> bool:
     # 失効と同じく、返す前にこの lease のプロセスグループを止める。止めずに返すと
     # 次の取得者の作業と交錯する（「直列化」の意味が消える）。
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT pgid FROM resource_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
-        ).fetchone()
-    if row is not None and row[0]:
-        _kill_group(_container(), int(row[0]))
-    with _db() as conn:
-        cursor = conn.execute(
-            "UPDATE resource_leases SET status = 'released', released_at = ? WHERE lease_id = ? AND status = 'active'",
-            (time.time(), lease_id),
-        )
-    return cursor.rowcount > 0
+    def stop(row: sqlite3.Row) -> None:
+        if row["pgid"]:
+            _kill_group(_container(), int(row["pgid"]))
+
+    return _ledger.release(lease_id, stop)
 
 
 def _wait_pgid(name: str, path: str) -> int | None:
@@ -471,12 +424,7 @@ def _expire_due(now: float | None = None) -> list[str]:
     for lease_id, pgid in rows:
         if pgid:
             _kill_group(name, int(pgid))
-        with _db() as conn:
-            conn.execute(
-                "UPDATE resource_leases SET status = 'expired', released_at = ?"
-                " WHERE lease_id = ? AND status = 'active'",
-                (time.time(), lease_id),
-            )
+        _ledger.finish(lease_id, "expired")
         expired.append(lease_id)
     return expired
 
@@ -488,30 +436,15 @@ def _sweep_seconds() -> float:
         return 5.0
 
 
-async def _sweep_loop() -> None:
-    while True:
-        await asyncio.sleep(_sweep_seconds())
-        try:
-            await asyncio.to_thread(_expire_due)
-        except Exception:
-            # 1 回の失敗で sweeper を止めない（止まると lease が永久に解放されない）。
-            logger.warning("shared lease sweep failed", exc_info=True)
-
-
-_sweep_task: asyncio.Task[None] | None = None
+_sweeper = LeaseSweeper(_expire_due, _sweep_seconds, "shared")
 
 
 def start_sweeper() -> None:
-    global _sweep_task
-    if _sweep_task is None or _sweep_task.done():
-        _sweep_task = asyncio.create_task(_sweep_loop())
+    _sweeper.start()
 
 
 def stop_sweeper() -> None:
-    global _sweep_task
-    if _sweep_task is not None:
-        _sweep_task.cancel()
-        _sweep_task = None
+    _sweeper.stop()
 
 
 router = APIRouter(dependencies=[Depends(_auth)])
@@ -723,8 +656,7 @@ def shared_status() -> Any:
     return body
 
 
-def _iso(ts: float) -> str:
-    return datetime.fromtimestamp(ts, UTC).isoformat()
+_iso = iso_ts
 
 
 def register_routes(app: FastAPI) -> None:

@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 from pydantic import TypeAdapter, ValidationError
 
+from nous.infrastructure.fs import write_json_atomic
 from nous.config.settings import Settings, get_settings
 from nous.infrastructure.logging.structured import get_logger
 
@@ -56,7 +57,6 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
         # setup_logging は起動時に1回だけ読む（oracle PLAN 審査 #5）— 再起動要。
         "log_level": {"hot_reload": False, "description": "Log level. Restart to apply."},
         "persona_dir": {"hot_reload": False, "description": "Persona data directory"},
-        "default_persona": {"hot_reload": True, "description": "Default persona"},
         "api_key": {
             "hot_reload": True,
             "masked": True,
@@ -360,11 +360,7 @@ class RuntimeConfigManager:
     def _save_overrides(self) -> None:
         """Persist overrides to JSON file (atomic tmp+replace)."""
         try:
-            self._overrides_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp_path = self._overrides_path.with_name(self._overrides_path.name + ".tmp")
-            with open(tmp_path, "w", encoding="utf-8") as f:
-                json.dump(self._overrides, f, indent=2, ensure_ascii=False)
-            os.replace(tmp_path, self._overrides_path)
+            write_json_atomic(self._overrides_path, self._overrides, mkdir=True)
         except OSError:
             # 送出して呼び出し元 (_persist_override) にメモリ巻き戻しさせる。
             logger.exception("Failed to write config overrides to %s", self._overrides_path)

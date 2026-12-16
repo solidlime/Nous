@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from nous.domain.memory.session_ids import is_internal_session
+from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 
 from .tree_session import TreeSessionWindow
@@ -31,7 +32,7 @@ _CHAT_SESSIONS_SCHEMA = (
 def _cleanup_expired_sessions(db: sqlite3.Connection, persona: str, ttl_days: int = 7) -> None:
     """TTLを超えた古いチャットセッションをSQLiteから削除する。"""
     try:
-        cutoff = (datetime.now().astimezone() - timedelta(days=ttl_days)).isoformat()
+        cutoff = (get_now() - timedelta(days=ttl_days)).isoformat()
         db.execute("DELETE FROM chat_sessions WHERE persona=? AND updated_at < ?", (persona, cutoff))
     except Exception as e:
         logger.warning("_cleanup_expired_sessions failed: %s", e)

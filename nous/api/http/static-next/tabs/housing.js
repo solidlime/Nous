@@ -4,7 +4,7 @@
  * 増減したら places.py と両方直す。
  */
 import { el, emptyCard, ensurePersona, get, render, state, switchPersona } from "../lib/core.js";
-import { faceFor, mainName } from "../lib/chatmsg.js";
+import { faceSrc, mainName } from "../lib/chatmsg.js";
 
 const AREAS_KEY = "nous.housing.areas";
 
@@ -254,7 +254,7 @@ export async function loadHousing(root) {
       { class: "hface" },
       el("img", {
         class: "himg",
-        src: `/static-next/assets/char-${faceFor(id)}.webp`,
+        src: faceSrc(id),
         alt: person.name,
         width: "76",
         height: "76",

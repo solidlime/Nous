@@ -64,8 +64,6 @@ export const SETTING_JA = {
   "general.log_level": ["ログレベル", "出力するログのレベル。変更は再起動で反映。"],
   // Persona data directory
   "general.persona_dir": ["ペルソナ格納先", "ペルソナのデータを置くディレクトリ。"],
-  // Default persona
-  "general.default_persona": ["既定ペルソナ", "既定で使うペルソナ。"],
   // HTTP Bearer credential (empty = dev pass-through, restart not required)
   "general.api_key": ["HTTP API キー", "空なら開発用の素通し。設定すると管理操作に Bearer 認証が要る（再起動不要）。"],
   // Hours of no interaction before a session is considered ended

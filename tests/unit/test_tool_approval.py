@@ -4,61 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from nous.application.chat.tools.approval import approval_payload, approval_required
 from nous.application.chat.turn_hub import TurnHub
-from nous.domain.config.chat_config import ChatConfig
-
-# ---------------------------------------------------------------------------
-# ポリシー
-# ---------------------------------------------------------------------------
-
-
-class TestPolicy:
-    def test_ask_requires_for_write_tools(self):
-        config = ChatConfig(shell_approval_mode="ask")
-        for tool in ("bash", "write_file", "edit_file"):
-            assert approval_required(config, tool, {"command": "ls"}) is True
-
-    def test_read_file_never_requires(self):
-        config = ChatConfig(shell_approval_mode="ask")
-        assert approval_required(config, "read_file", {"path": "a.txt"}) is False
-
-    def test_non_workspace_tool_never_requires(self):
-        config = ChatConfig(shell_approval_mode="ask")
-        assert approval_required(config, "memory_search", {"query": "x"}) is False
-
-    def test_auto_allows_everything(self):
-        config = ChatConfig(shell_approval_mode="auto")
-        assert approval_required(config, "bash", {"command": "rm -rf /"}) is False
-
-    def test_allowlist_allows_listed_head_only(self):
-        config = ChatConfig(shell_approval_mode="allowlist", shell_allowed_commands=["ls", "pwd"])
-        assert approval_required(config, "bash", {"command": "ls -la"}) is False
-        assert approval_required(config, "bash", {"command": "rm -rf /"}) is True
-
-    def test_allowlist_always_requires_file_writes(self):
-        config = ChatConfig(shell_approval_mode="allowlist", shell_allowed_commands=["ls"])
-        assert approval_required(config, "write_file", {"path": "a.txt"}) is True
-
-    def test_unknown_mode_falls_back_to_ask(self):
-        config = ChatConfig(shell_approval_mode="bogus")
-        assert approval_required(config, "bash", {"command": "ls"}) is True
-
-    def test_payload_truncates_command(self):
-        payload = approval_payload("bash", {"command": "x" * 1000})
-        assert len(payload["detail"]) == 300
-
-    def test_payload_for_file_tools_uses_path(self):
-        assert approval_payload("edit_file", {"path": "a/b.txt"})["detail"] == "a/b.txt"
-        assert approval_payload("edit_file", None)["detail"] == ""
-
-    def test_payload_for_delegate_uses_prompt(self):
-        payload = approval_payload("delegate", {"prompt": "修正して", "agent": "fixer"})
-        assert payload["detail"] == "修正して"
-
-    def test_payload_for_delegate_truncates(self):
-        assert len(approval_payload("delegate", {"prompt": "x" * 500})["detail"]) == 300
-
 
 # ---------------------------------------------------------------------------
 # TurnHub

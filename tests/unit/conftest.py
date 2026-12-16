@@ -50,7 +50,6 @@ def mock_app_context(tmp_path):
     ctx.settings = MagicMock()
     # MagicMock のままだと Path("MagicMock")/... がリポジトリ直下に書かれる。
     ctx.settings.data_root = str(tmp_path)
-    ctx.settings.contradiction_threshold = 0.85
     return ctx
 
 

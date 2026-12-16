@@ -16,7 +16,7 @@
  * 同じペルソナの色が画面ごとに変わって「覚えられない」ものになる。
  */
 import { el } from "./core.js";
-import { displayName, faceFor, mainName } from "./chatmsg.js";
+import { displayName, faceSrc, mainName } from "./chatmsg.js";
 
 // 線種は色に依存しない。6種で足りない人数は巡回させる（10体同時は想定しない）。
 export const PATTERNS = ["solid", "dashed", "dotted", "double", "groove", "ridge"];
@@ -163,7 +163,7 @@ export function speakerChip({
         { class: "grp-face" },
         el("img", {
           class: "grp-img",
-          src: `/static-next/assets/char-${faceFor(id)}.webp`,
+          src: faceSrc(id),
           alt: "",
           loading: "lazy",
           decoding: "async",

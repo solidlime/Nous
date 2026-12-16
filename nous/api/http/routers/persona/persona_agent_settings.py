@@ -17,7 +17,7 @@ import yaml
 from pydantic import ConfigDict, ValidationError
 from starlette.responses import JSONResponse
 
-from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request
+from nous.api.http.deps import _resolve_persona_from_request
 from nous.api.http.errors import api_error
 from nous.config.settings import get_settings
 from nous.domain.config.agent_yaml import (
@@ -154,8 +154,7 @@ async def upload_face(request: Request) -> JSONResponse:
     from starlette.datastructures import UploadFile  # noqa: TC002
 
     persona = _resolve_persona_from_request(request)
-    # ファイル名に persona を混ぜるので、既存の流儀（_PERSONA_PATTERN）で綴りを縛る。
-    if not _PERSONA_PATTERN.match(persona or "") or not _persona_exists(persona):
+    if not _persona_exists(persona):
         return api_error(404, f"Persona '{persona}' not found")
     form = await request.form()
     upload = form.get("file")

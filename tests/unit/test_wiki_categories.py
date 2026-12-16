@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nous.application.wiki.categories import categorize, category_label
+from nous.application.wiki.categories import categorize
 from nous.infrastructure.wiki.store import WikiPage
 
 
@@ -27,6 +27,3 @@ class TestCategorize:
     def test_other(self):
         assert categorize(_page("herta-notes"), "herta") == "other"
 
-    def test_labels(self):
-        assert category_label("journal") == "日記"
-        assert category_label("unknown-cat") == "unknown-cat"

@@ -443,7 +443,9 @@ def _write_log(persona: str, command: str, stdout: str, stderr: str) -> str | No
 
 
 def _iso(ts: float | None) -> str | None:
-    return None if ts is None else datetime.fromtimestamp(ts, UTC).isoformat()
+    from nous.services.lease_ledger import iso_ts
+
+    return None if ts is None else iso_ts(ts)
 
 
 def _idle_minutes() -> float:

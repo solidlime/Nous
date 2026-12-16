@@ -23,14 +23,6 @@ def _key(persona: str, session_id: str | None) -> tuple[str, str] | None:
     return (persona, session_id)
 
 
-def get_active(persona: str, session_id: str | None) -> list[str]:
-    """発動中スキル名の一覧（発動順）。session_id 不明時は []。"""
-    key = _key(persona, session_id)
-    if key is None:
-        return []
-    return list(_sessions.get(key, []))
-
-
 def activate(persona: str, session_id: str | None, name: str) -> list[str]:
     """スキルを発動状態にする。冪等（再発動は末尾へ移動）。上限超過で最古を外す。"""
     key = _key(persona, session_id)

@@ -50,6 +50,11 @@ export function faceFor(id) {
   return DOLLS[sum % DOLLS.length];
 }
 
+/** 顔画像の URL。id 未指定は既定（herta）に落とす。 */
+export function faceSrc(id) {
+  return `/static-next/assets/char-${faceFor(id || "herta")}.webp`;
+}
+
 // 表示名。agent.yaml が持つ保存名（/api/personas の names）が正で、
 // 無い既存ペルソナだけ決め打ち表に落とす（見た目を変えないため）。役割は roles を添える。
 const NAME = { herta: "ヘルタ", "ruan-mei": "ルアン・メェイ" };
@@ -104,7 +109,7 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
     ? el("span", { class: "avatar-img chip-face chip-me", "aria-hidden": "true" }, icon("user", 16))
     : el("img", {
         class: "avatar-img chip-face",
-        src: `/static-next/assets/char-${faceFor(persona)}.webp`,
+        src: faceSrc(persona),
         alt: "",
         loading: "lazy",
         decoding: "async",

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
 from nous.infrastructure.logging.structured import get_logger
+from nous.infrastructure.sqlite import runtime_db
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -196,31 +197,18 @@ class OrchestratorLedger:
 
     # --- 接続。persona DB と同じくスレッドごとに1本（check_same_thread の既定を壊さない）。
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=30.0, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=30000")
-        return conn
+        return runtime_db.connect(self.path)
 
     def _init_schema(self) -> None:
-        with self._lock, closing(self._connect()) as conn:
-            # 新規台帳なので1回で流す（connection.py の分割実行は既存 DB の
-            # 部分適用を避けるためで、ここには当たらない）。
-            conn.executescript(_SCHEMA)
+        # 新規台帳なので1回で流す（connection.py の分割実行は既存 DB の
+        # 部分適用を避けるためで、ここには当たらない）。
+        runtime_db.init_schema(self.path, _SCHEMA, self._lock)
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
         """書き込みを1トランザクションに閉じる。例外は型を変えずに投げ直す。"""
-        conn = self._connect()
-        try:
-            with self._lock:
-                yield conn
-                conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with runtime_db.transaction(self.path, self._lock) as conn:
+            yield conn
 
     # ---------------------------------------------------------------- 予算
     def usage(self, agent_id: str, local_date: str | None = None) -> dict[str, int]:
@@ -622,4 +610,6 @@ def _now() -> datetime:
 
 
 def _now_iso() -> str:
-    return _now().isoformat()
+    from nous.domain.shared.time_utils import now_iso
+
+    return now_iso()

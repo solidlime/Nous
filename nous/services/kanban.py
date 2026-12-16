@@ -16,6 +16,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
+from nous.infrastructure.sqlite import runtime_db
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -93,9 +95,9 @@ def reset_board_cache() -> None:
 
 
 def _now_iso() -> str:
-    from nous.domain.shared.time_utils import get_now
+    from nous.domain.shared.time_utils import now_iso
 
-    return get_now().isoformat()
+    return now_iso()
 
 
 def _require_body(body: object) -> str:
@@ -135,29 +137,16 @@ class KanbanBoard:
 
     # --- 接続。persona DB と同じく呼び出しごとに1本（check_same_thread の既定を壊さない）。
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=30.0, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA journal_mode=WAL")
-        conn.execute("PRAGMA busy_timeout=30000")
-        return conn
+        return runtime_db.connect(self.path)
 
     def _init_schema(self) -> None:
-        with self._lock, closing(self._connect()) as conn:
-            conn.executescript(_SCHEMA)
+        runtime_db.init_schema(self.path, _SCHEMA, self._lock)
 
     @contextmanager
     def _tx(self) -> Iterator[sqlite3.Connection]:
         """書き込みを1トランザクションに閉じる。例外は型を変えずに投げ直す。"""
-        conn = self._connect()
-        try:
-            with self._lock:
-                yield conn
-                conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
+        with runtime_db.transaction(self.path, self._lock) as conn:
+            yield conn
 
     def list(self, project: str) -> Columns:
         """3列ぶんを返す。空の列もキーとして必ず含める。"""

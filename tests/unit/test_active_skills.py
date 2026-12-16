@@ -18,9 +18,7 @@ def test_activate_and_get_roundtrip():
     from nous.application.chat import skills_state
 
     skills_state.clear_session("herta", "s1")
-    assert skills_state.get_active("herta", "s1") == []
-    skills_state.activate("herta", "s1", "search")
-    assert skills_state.get_active("herta", "s1") == ["search"]
+    assert skills_state.activate("herta", "s1", "search") == ["search"]
 
 
 def test_activate_is_idempotent_and_moves_to_end():
@@ -29,8 +27,7 @@ def test_activate_is_idempotent_and_moves_to_end():
     skills_state.clear_session("herta", "s1")
     skills_state.activate("herta", "s1", "a")
     skills_state.activate("herta", "s1", "b")
-    skills_state.activate("herta", "s1", "a")
-    assert skills_state.get_active("herta", "s1") == ["b", "a"]
+    assert skills_state.activate("herta", "s1", "a") == ["b", "a"]
 
 
 def test_deactivate_removes():
@@ -38,17 +35,16 @@ def test_deactivate_removes():
 
     skills_state.clear_session("herta", "s1")
     skills_state.activate("herta", "s1", "a")
-    skills_state.deactivate("herta", "s1", "a")
-    assert skills_state.get_active("herta", "s1") == []
+    assert skills_state.deactivate("herta", "s1", "a") == []
 
 
 def test_max_active_evicts_oldest():
     from nous.application.chat import skills_state
 
     skills_state.clear_session("herta", "s1")
+    active = []
     for i in range(skills_state.MAX_ACTIVE_SKILLS + 2):
-        skills_state.activate("herta", "s1", f"s{i}")
-    active = skills_state.get_active("herta", "s1")
+        active = skills_state.activate("herta", "s1", f"s{i}")
     assert len(active) == skills_state.MAX_ACTIVE_SKILLS
     assert active[0] == "s2"
 
@@ -57,7 +53,6 @@ def test_none_session_id_is_noop():
     from nous.application.chat import skills_state
 
     assert skills_state.activate("herta", None, "a") == []
-    assert skills_state.get_active("herta", None) == []
     assert skills_state.deactivate("herta", None, "a") == []
 
 
@@ -66,8 +61,8 @@ def test_sessions_isolated():
 
     skills_state.clear_session("herta", "s1")
     skills_state.clear_session("herta", "s2")
-    skills_state.activate("herta", "s1", "a")
-    assert skills_state.get_active("herta", "s2") == []
+    assert skills_state.activate("herta", "s1", "a") == ["a"]
+    assert skills_state.deactivate("herta", "s2", "a") == []
 
 
 @pytest.mark.asyncio
@@ -85,7 +80,7 @@ async def test_handle_invoke_skill_records_activation(monkeypatch):
     ctx = _mock_ctx()
     out = await _handle_invoke_skill(ctx, MagicMock(), {"name": "search"})
     assert out["status"] == "ok"
-    assert skills_state.get_active("herta", "s1") == ["search"]
+    assert skills_state.deactivate("herta", "s1", "search") == []
 
 
 @pytest.mark.asyncio
@@ -103,16 +98,15 @@ async def test_handle_invoke_skill_deactivate(monkeypatch):
     ctx = _mock_ctx()
     out = await _handle_invoke_skill(ctx, MagicMock(), {"name": "search", "action": "deactivate"})
     assert out["status"] == "ok"
-    assert skills_state.get_active("herta", "s1") == []
+    assert skills_state.activate("herta", "s1", "search") == ["search"]
 
 
-def _build_prompt_with_skills(monkeypatch, enabled_skills, session_id, bodies):
+def _build_prompt_with_skills(monkeypatch, enabled_skills, active_names, bodies):
     """発動中スキル本文が注入ブロックに載るかを見る（組み立ては injection が唯一の実装）。"""
     from nous.application.chat.pipeline.injection import build_injection_block
-    from nous.application.chat.skills_state import get_active
 
     skill_map = {name: content for name, content in bodies.items()}
-    active_names = [n for n in get_active("herta", session_id) if n in skill_map]
+    active_names = [n for n in active_names if n in skill_map]
     active_skills = ""
     if active_names:
         active_blocks = "\n\n".join(f"## {n}\n{skill_map[n]}" for n in active_names)
@@ -137,11 +131,11 @@ def test_prompt_injects_active_skill_body(monkeypatch):
     from nous.application.chat import skills_state
 
     skills_state.clear_session("herta", "s1")
-    skills_state.activate("herta", "s1", "search")
+    active = skills_state.activate("herta", "s1", "search")
     prompt = _build_prompt_with_skills(
         monkeypatch,
         enabled_skills=["search"],
-        session_id="s1",
+        active_names=active,
         bodies={"search": "# search スキル本文ダミー"},
     )
     assert "<active_skills>" in prompt
@@ -155,7 +149,7 @@ def test_prompt_omits_block_when_no_active(monkeypatch):
     prompt = _build_prompt_with_skills(
         monkeypatch,
         enabled_skills=["search"],
-        session_id="s1",
+        active_names=[],
         bodies={"search": "# search スキル本文ダミー"},
     )
     assert "<active_skills>" not in prompt
@@ -169,7 +163,7 @@ def test_prompt_drops_active_missing_from_map(monkeypatch):
     prompt = _build_prompt_with_skills(
         monkeypatch,
         enabled_skills=["search"],
-        session_id="s1",
+        active_names=[],
         bodies={"search": "# search スキル本文ダミー"},
     )
     assert "<active_skills>" not in prompt

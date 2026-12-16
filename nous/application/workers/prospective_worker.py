@@ -53,10 +53,6 @@ SELF_TURN_PREFIX = "[自分で決めた予定] "
 _live: ProspectiveWorker | None = None
 
 
-def get_live_worker() -> ProspectiveWorker | None:
-    return _live
-
-
 def wake_if_running() -> bool:
     """期限が変わったことを走っている worker に伝える。走っていれば True。"""
     worker = _live

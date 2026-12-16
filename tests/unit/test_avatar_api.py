@@ -35,7 +35,6 @@ def avatar_env(tmp_path, monkeypatch):
     ctx = MagicMock()
     with (
         patch("nous.api.http.routers.chat.avatar_models._resolve_request", return_value=(PERSONA, ctx)),
-        patch("nous.api.http.routers.chat.avatar_models._PERSONA_PATTERN", __import__("re").compile(r".*")),
     ):
         yield tmp_path / "persona" / PERSONA / "media" / "avatar"
 

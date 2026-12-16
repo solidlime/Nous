@@ -16,9 +16,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
-import secrets
 import sqlite3
 import threading
 import time
@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from nous.infrastructure.logging.structured import get_logger
+from nous.services.lease_ledger import LeaseLedger, LeaseSweeper, iso_ts
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -105,14 +106,8 @@ def _db_path() -> Path:
     return sm._data_root() / "runtime" / "browser_leases.sqlite"
 
 
-def _db() -> sqlite3.Connection:
-    path = _db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=10.0)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
-    _migrate(conn)
-    return conn
+def _db() -> contextlib.AbstractContextManager[sqlite3.Connection]:
+    return _ledger.db()
 
 
 def _migrate(conn: sqlite3.Connection) -> None:
@@ -164,57 +159,27 @@ def _profile(resource_key: str) -> str:
     return resource_key[len(RESOURCE_PREFIX) :]
 
 
+_ledger = LeaseLedger(
+    db_path=lambda: _db_path(),
+    schema=SCHEMA,
+    table="browser_leases",
+    timeout=10.0,
+    lock=_guard,
+    migrate=_migrate,
+    extra_insert=lambda key: {"profile": _profile(key), "pid_ns": _pid_ns()},
+    result_extra=lambda key: {"profile": _profile(key)},
+)
+
+
 # ------------------------------------------------------------------ lease
 def _acquire(resource_key: str, actor: str, ttl: float) -> dict[str, Any]:
     """1資源を1 actor に貸す。取れなければ busy（409）。"""
-    now = time.time()
-    with _guard, _db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        held = conn.execute(
-            "SELECT owner_id, expires_at FROM browser_leases WHERE resource_key = ? AND status = 'active'",
-            (resource_key,),
-        ).fetchone()
-        if held is not None:
-            conn.execute("ROLLBACK")
-            return {"status": "busy", "held_by": held[0], "expires_at": _iso(held[1])}
-        generation = conn.execute(
-            "SELECT COALESCE(MAX(generation), 0) + 1 FROM browser_leases WHERE resource_key = ?",
-            (resource_key,),
-        ).fetchone()[0]
-        lease_id = secrets.token_hex(16)
-        expires_at = now + ttl
-        conn.execute(
-            "INSERT INTO browser_leases"
-            " (lease_id, resource_key, profile, owner_id, generation, status, expires_at, pid_ns, created_at)"
-            " VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?)",
-            (lease_id, resource_key, _profile(resource_key), actor, generation, expires_at, _pid_ns(), now),
-        )
-        conn.execute("COMMIT")
-    return {
-        "status": "ok",
-        "lease_id": lease_id,
-        "profile": _profile(resource_key),
-        "generation": generation,
-        "expires_at": _iso(expires_at),
-    }
+    return _ledger.acquire(resource_key, actor, ttl)
 
 
 def _check(lease_id: str, actor: str) -> tuple[str | None, float]:
     """(拒否理由, 失効時刻)。理由が None なら操作してよい。"""
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT owner_id, status, expires_at FROM browser_leases WHERE lease_id = ?", (lease_id,)
-        ).fetchone()
-    if row is None:
-        return "lease が無い", 0.0
-    expires_at = float(row["expires_at"])
-    if row["status"] != "active":
-        return f"lease は {row['status']}", expires_at
-    if row["owner_id"] != actor:
-        return "lease の所有者が違う", expires_at
-    if expires_at < time.time():
-        return "lease が期限切れ", expires_at
-    return None, expires_at
+    return _ledger.check(lease_id, actor)
 
 
 def _kill_group(pgid: int) -> None:
@@ -357,25 +322,18 @@ def _ws_send_json(ws_url: str, payload: dict[str, Any], timeout: float = 5.0) ->
 
 def _release(lease_id: str) -> bool:
     """lease を返す。**返す前にブラウザを止める**（止めずに返すと次の actor と交錯する）。"""
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT pgid, cdp_url FROM browser_leases WHERE lease_id = ? AND status = 'active'", (lease_id,)
-        ).fetchone()
     # まず正常終了を試す（cookie を永続化させる）。**終わるのを待つ**——
-    # `Browser.close` は「送った」だけで、Chromium はまだ後片付け中（cookie と
-    # LocalStorage をディスクへ書き戻す）に居る。直後に `_alive` を見ると生きている
+    # \`Browser.close\` は「送った」だけで、Chromium はまだ後片付け中（cookie と
+    # LocalStorage をディスクへ書き戻す）に居る。直後に \`_alive\` を見ると生きている
     # ので SIGKILL へ進み、書き戻しごと消える（実測: 同じ profile を借り直しても
     # cookie が空になる）。閉じなかった／待っても残っているならグループごと落とす。
-    if row is not None and row["pgid"]:
-        pgid = int(row["pgid"])
-        if not _close_browser(row["cdp_url"]) or not _await_exit(pgid):
-            _kill_group(pgid)
-    with _db() as conn:
-        cursor = conn.execute(
-            "UPDATE browser_leases SET status = 'released', released_at = ? WHERE lease_id = ? AND status = 'active'",
-            (time.time(), lease_id),
-        )
-    return cursor.rowcount > 0
+    def stop(row: sqlite3.Row) -> None:
+        if row["pgid"]:
+            pgid = int(row["pgid"])
+            if not _close_browser(row["cdp_url"]) or not _await_exit(pgid):
+                _kill_group(pgid)
+
+    return _ledger.release(lease_id, stop)
 
 
 def _await_exit(pgid: int, wait: float = 20.0) -> bool:
@@ -479,11 +437,7 @@ def _expire_due(now: float | None = None) -> list[str]:
             if not _close_browser(row["cdp_url"]) or not _await_exit(pgid, wait=5.0):
                 _kill_group(pgid)
         status = "expired" if expired else "crashed"
-        with _db() as conn:
-            conn.execute(
-                "UPDATE browser_leases SET status = ?, released_at = ? WHERE lease_id = ? AND status = 'active'",
-                (status, time.time(), row["lease_id"]),
-            )
+        _ledger.finish(row["lease_id"], status)
         logger.info("browser lease %s: %s", status, row["lease_id"])
         recovered.append(row["lease_id"])
     return recovered
@@ -698,41 +652,19 @@ def status() -> dict:
     return {"active": items, "sweep_seconds": SWEEP_SECONDS}
 
 
-def _iso(ts: float) -> str:
-    from datetime import UTC, datetime
-
-    return datetime.fromtimestamp(ts, UTC).isoformat()
+_iso = iso_ts
 
 
 # ------------------------------------------------------------------ sweeper
-_sweep_task: Any = None
-
-
-async def _sweep_loop() -> None:
-    import asyncio
-
-    while True:
-        await asyncio.sleep(SWEEP_SECONDS)
-        try:
-            await asyncio.to_thread(_expire_due)
-        except Exception:
-            # 1 回の失敗で sweeper を止めない（止まると lease が永久に解放されない）。
-            logger.warning("browser lease sweep failed", exc_info=True)
+_sweeper = LeaseSweeper(_expire_due, SWEEP_SECONDS, "browser")
 
 
 def start_sweeper() -> None:
-    global _sweep_task
-    import asyncio
-
-    if _sweep_task is None or _sweep_task.done():
-        _sweep_task = asyncio.create_task(_sweep_loop())
+    _sweeper.start()
 
 
 def stop_sweeper() -> None:
-    global _sweep_task
-    if _sweep_task is not None:
-        _sweep_task.cancel()
-        _sweep_task = None
+    _sweeper.stop()
 
 
 def register_routes(app: FastAPI) -> None:

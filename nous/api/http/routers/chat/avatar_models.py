@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse, Response
 
-from nous.api.http.deps import _PERSONA_PATTERN
 from nous.api.http.errors import api_error
 from nous.api.http.routers.chat.chat_stream import _resolve_request
 from nous.config.settings import get_settings
@@ -125,7 +124,7 @@ async def _do_save_model(persona: str, filename: str, file_bytes: bytes) -> dict
 async def list_avatar_models(request: Request) -> JSONResponse:
     """GET /api/chat/{persona}/avatar/models — list uploaded VRM models."""
     persona, ctx = _resolve_request(request)
-    if not ctx or not _PERSONA_PATTERN.match(persona):
+    if not ctx:
         return api_error(404, "Persona not found")
     return JSONResponse(_do_list_models(persona))
 
@@ -139,7 +138,7 @@ async def serve_avatar_model(request: Request) -> Response:
     from starlette.responses import FileResponse
 
     persona, ctx = _resolve_request(request)
-    if not ctx or not _PERSONA_PATTERN.match(persona):
+    if not ctx:
         return api_error(404, "Persona not found")
 
     name = request.query_params.get("name", "")
@@ -166,7 +165,7 @@ async def upload_avatar_model(request: Request) -> JSONResponse:
     from starlette.datastructures import UploadFile  # noqa: TC002
 
     persona, ctx = _resolve_request(request)
-    if not ctx or not _PERSONA_PATTERN.match(persona):
+    if not ctx:
         return api_error(404, "Persona not found")
 
     form = await request.form()

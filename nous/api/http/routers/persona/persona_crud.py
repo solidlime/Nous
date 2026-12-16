@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from nous.api.http.deps import _PERSONA_PATTERN, _resolve_persona_from_request, _safe_get_context
+from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context, _valid_persona_name
 from nous.api.http.errors import api_error, api_result
 from nous.application.chat.service import get_turn_hub
 from nous.application.use_cases import AppContextRegistry
@@ -98,7 +98,7 @@ async def create_persona(request: Request) -> JSONResponse:
     persona_name = (body.get("name") or "").strip()
     if not persona_name:
         return api_error(400, "Field 'name' is required")
-    if not _PERSONA_PATTERN.match(persona_name):
+    if not _valid_persona_name(persona_name):
         return api_error(400, "ペルソナ名には英数字・ハイフン・アンダースコアのみ使用できます")
     result = await _do_create_persona(persona_name)
     return api_result(result)

@@ -14,6 +14,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
+from nous.infrastructure.fs import write_json_atomic
 from nous.domain.config.chat_config import ChatConfig, ChatConfigFileRepository
 from nous.infrastructure.logging.structured import get_logger
 
@@ -94,18 +95,7 @@ def load_catalog(data_root: str) -> dict[str, Any]:
 
 
 def save_catalog(data_root: str, catalog: dict[str, Any]) -> None:
-    path = catalog_path(data_root)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = f"{path}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(catalog, f, indent=2, ensure_ascii=False)
-    if os.path.exists(path):
-        try:
-            with open(path, "rb") as src, open(path + ".bak", "wb") as dst:
-                dst.write(src.read())
-        except OSError:
-            logger.warning("mcp catalog backup failed path=%s", path, exc_info=True)
-    os.replace(tmp, path)
+    write_json_atomic(catalog_path(data_root), catalog, mkdir=True, backup=True)
 
 
 def ensure_mcp_catalog_migrated(data_root: str) -> dict[str, Any]:

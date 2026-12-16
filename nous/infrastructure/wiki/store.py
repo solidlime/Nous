@@ -18,7 +18,6 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
 
 from nous.domain.shared.result import Failure, Result, Success
@@ -202,7 +201,9 @@ def render_page(page: WikiPage) -> str:
 
 
 def _now_iso() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    from nous.domain.shared.time_utils import now_iso
+
+    return now_iso("UTC", "seconds")
 
 
 def page_hash(title: str, body: str) -> str:

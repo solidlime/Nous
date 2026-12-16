@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
+from nous.infrastructure.fs import write_json_atomic
 from nous.domain.config.agent_yaml import load_agent_yaml, migrate_system_prompt
 from nous.domain.config.compression_config import CompressionConfig
 
@@ -396,10 +397,7 @@ class ChatConfigFileRepository:
             data.pop("system_prompt", None)
             data.pop("role", None)
         data["updated_at"] = format_iso(get_now())
-        tmp_path = path + ".tmp"
-        with open(tmp_path, "w", encoding="utf-8") as f:  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        os.replace(tmp_path, path)
+        write_json_atomic(path, data, mkdir=True)
 
 
 def resolve_persona_chat_config(repo: object) -> ChatConfig | None:

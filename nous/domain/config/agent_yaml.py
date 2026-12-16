@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import shutil
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field, ValidationError
+
+from nous.infrastructure.fs import write_json_atomic, write_text_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +63,10 @@ def load_agent_yaml(data_root: str | Path, persona: str) -> AgentDefinition | No
 
 
 def save_agent_yaml(data_root: str | Path, definition: AgentDefinition) -> None:
-    """アトミック書き込み (tmp → os.replace)。未設定キーは書かない（config.json の値を消さない）。"""
+    """アトミック書き込み。未設定キーは書かない（config.json の値を消さない）。"""
     path = agent_yaml_path(data_root, definition.id)
-    path.parent.mkdir(parents=True, exist_ok=True)  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python
-    tmp_path = path.with_name(path.name + ".tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python
-        yaml.safe_dump(definition.model_dump(exclude_unset=True), f, allow_unicode=True, sort_keys=False)
-    os.replace(tmp_path, path)
+    text = yaml.safe_dump(definition.model_dump(exclude_unset=True), allow_unicode=True, sort_keys=False)
+    write_text_atomic(path, text, mkdir=True)
 
 
 def migrate_system_prompt(data_root: str | Path, persona: str) -> bool:
@@ -92,10 +90,7 @@ def migrate_system_prompt(data_root: str | Path, persona: str) -> bool:
 
     save_agent_yaml(data_root, AgentDefinition(id=persona, name=persona, system_prompt=prompt))
     del data["system_prompt"]
-    tmp_path = config_path.with_name(config_path.name + ".tmp")
-    with open(tmp_path, "w", encoding="utf-8") as f:  # pi-lens-ignore: ast-grep:unchecked-throwing-call-python
-        json.dump(data, f, indent=2, ensure_ascii=False)
-    os.replace(tmp_path, config_path)
+    write_json_atomic(config_path, data)
     logger.info("Migrated system_prompt of '%s' from config.json to agent.yaml", persona)
     return True
 

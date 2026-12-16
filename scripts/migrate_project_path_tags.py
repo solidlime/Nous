@@ -40,6 +40,8 @@ if TYPE_CHECKING:
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from nous.domain.shared.result import Failure  # noqa: E402
+
 logger = logging.getLogger("migrate_project_path_tags")
 
 # ``パス: <abs>`` 行。先頭の箇条書き記号・全角/半角コロンを許容し、
@@ -67,7 +69,7 @@ def backfill_persona(ctx: AppContext, apply: bool) -> tuple[int, int, int]:
     skipped: 既に project_path タグ付き / abs パス無し
     """
     result = ctx.memory_service.get_by_tags(["project:"])
-    if not result.is_ok:
+    if isinstance(result, Failure):
         raise RuntimeError(f"get_by_tags failed: {result.error}")
 
     targets = added = skipped = 0
@@ -88,10 +90,10 @@ def backfill_persona(ctx: AppContext, apply: bool) -> tuple[int, int, int]:
         if not apply:
             continue
         update = ctx.memory_service.update_memory(mem.key, tags=[*tags, tag])
-        if update.is_ok:
-            added += 1
-        else:
+        if isinstance(update, Failure):
             logger.warning("backfill failed key=%s: %s", mem.key, update.error)
+        else:
+            added += 1
     return targets, added, skipped
 
 
@@ -106,7 +108,7 @@ async def main() -> int:
 
     settings = Settings()
     AppContextRegistry.configure(settings)
-    persona = args.persona or settings.default_persona or "default"
+    persona = args.persona or getattr(settings, "default_persona", None) or "default"
     ctx = AppContextRegistry.get(persona)
 
     targets, added, skipped = backfill_persona(ctx, apply=args.apply)

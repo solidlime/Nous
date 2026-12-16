@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 from datetime import datetime
+
+from nous.domain.shared.time_utils import get_now
 from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse, StreamingResponse
@@ -291,7 +293,7 @@ def register_events_routes(mcp) -> None:
                     logger.warning("Skipping event with invalid timestamp '%s'", raw_ts)
                     continue
             else:
-                timestamp = datetime.now()
+                timestamp = get_now()
 
             detail = ev.get("detail")
             metadata = ev.get("metadata")

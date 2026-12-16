@@ -96,14 +96,6 @@ class UIEventSSE:
 
 
 @dataclass
-class DebugInfoSSE:
-    data: dict
-
-    def to_sse(self) -> str:
-        return _sse_encode("debug_info", self.data)
-
-
-@dataclass
 class DoneSSE:
     message: str = "completed"
     truncated: bool = False

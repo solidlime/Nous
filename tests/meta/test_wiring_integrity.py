@@ -140,17 +140,6 @@ def _config_vocabulary() -> set[str]:
     return vocabulary
 
 
-# 語彙に無いのに getattr している既知の1件。**バグではなく、意図して残している。**
-# `nous/api/http/routers/media/tts.py:382` が ChatConfig に存在しない
-# `irodori_first_sentence_chunk_min_chars` を読むので、常に既定 1 に倒れる。
-# つまり `NOUS_IRODORI__ADVANCED__FIRST_SENTENCE_CHUNK_MIN_CHARS` は chat TTS 経路で
-# 効かない。挙動を変えないのがカード #206 の条件なので、ここでは検出だけして
-# 記録に止める（修正は別カード: TODO(drive-by) tts.py:382）。
-_KNOWN_MISSING_KEYS = {
-    ("nous/api/http/routers/media/tts.py", "irodori_first_sentence_chunk_min_chars"),
-}
-
-
 def _getattr_offenders(path: Path, vocabulary: set[str]) -> list[tuple[int, str]]:
     """`getattr(config, "key", default)` で語彙に無いキーを使っている箇所。"""
     try:
@@ -193,13 +182,9 @@ def test_getattr_defaults_match_config_vocabulary() -> None:
             rel = path.relative_to(REPO_ROOT).as_posix()
             found[(rel, key)] = lineno
 
-    unexpected = {pair: line for pair, line in found.items() if pair not in _KNOWN_MISSING_KEYS}
-    assert not unexpected, "config の語彙に無いキーを getattr している（黙って既定値に倒れる）:\n" + "\n".join(
-        f"{rel}:{line}  {key}" for (rel, key), line in sorted(unexpected.items())
+    assert not found, "config の語彙に無いキーを getattr している（黙って既定値に倒れる）:\n" + "\n".join(
+        f"{rel}:{line}  {key}" for (rel, key), line in sorted(found.items())
     )
-
-    # 既知の例外が消えたら（＝直されたら）この allowlist も消す。
-    assert found, "既知の1件が消えた。_KNOWN_MISSING_KEYS を空にしてよい"
 
 
 @pytest.mark.parametrize("module_name", ["nous.domain.search.engine", "nous.application.chat.service"])

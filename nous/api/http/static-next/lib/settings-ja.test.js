@@ -14,8 +14,8 @@ import {
 const hasJapanese = (s) => /[^\x00-\x7F]/.test(s);
 
 describe("settings-ja の件数", () => {
-  it("ルート設定はサーバー側と同じ 93 項目", () => {
-    expect(Object.keys(SETTING_JA).length).toBe(93);
+  it("ルート設定はサーバー側と同じ 92 項目", () => {
+    expect(Object.keys(SETTING_JA).length).toBe(92);
   });
 
   it("チャット設定は 149 項目", () => {

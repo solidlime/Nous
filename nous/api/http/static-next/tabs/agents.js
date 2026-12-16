@@ -4,7 +4,7 @@
  * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
  */
 import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
-import { displayName, faceFor, mainName, nameInText, roleSuffix } from "../lib/chatmsg.js";
+import { displayName, faceSrc, mainName, nameInText, roleSuffix } from "../lib/chatmsg.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
 
@@ -52,7 +52,7 @@ function agentCard(id, ov, agent = {}) {
       { class: "agent-head" },
       el("img", {
         class: "avatar-img",
-        src: `/static-next/assets/char-${faceFor(id)}.webp`,
+        src: faceSrc(id),
         alt: id,
         loading: "lazy",
       }),

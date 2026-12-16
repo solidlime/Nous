@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from nous.application.chat.events import (
-    DebugInfoSSE,
     DoneSSE,
     ErrorSSE,
     TextDeltaSSE,
@@ -56,12 +55,6 @@ class TestSSEEvents:
         s = ev.to_sse()
         assert '"type": "error"' in s
         assert "oops" in s
-
-    def test_debug_info_sse(self):
-        ev = DebugInfoSSE(data={"key": "val"})
-        s = ev.to_sse()
-        assert '"type": "debug_info"' in s
-        assert "val" in s
 
 
 # --- ChatTurnContext ---

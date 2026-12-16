@@ -5,7 +5,7 @@
  * 旧 `static/`（28,443行）は S8 で削除済み。画面の入口はここ（`/` が本番）。
  */
 import { el, ensurePersona, get, render, state, switchPersona } from "./lib/core.js";
-import { faceFor, displayName, roleSuffix } from "./lib/chatmsg.js";
+import { faceSrc, displayName, roleSuffix } from "./lib/chatmsg.js";
 import { icon } from "./lib/icons.js";
 import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
 import { attachTablist } from "./lib/tablist.js";
@@ -68,7 +68,6 @@ const leaveHooks = new Map();
 const switchHost = el("div", { class: "persona-switch", id: "persona-switch" });
 let menuOpen = false;
 
-const faceSrc = (id) => `/static-next/assets/char-${faceFor(id || "herta")}.webp`;
 
 function personaItem(id) {
   const role = state.personaRoles[id] || "";

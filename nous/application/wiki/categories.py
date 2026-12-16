@@ -41,7 +41,3 @@ def categorize(page: WikiPage, persona: str) -> str:
         return "persona"
     return "other"
 
-
-def category_label(key: str) -> str:
-    """カテゴリキーの表示名（未知のキーはそのまま返す）。"""
-    return CATEGORY_LABELS.get(key, key)

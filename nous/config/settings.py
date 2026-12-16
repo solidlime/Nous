@@ -570,8 +570,6 @@ class Settings(BaseSettings):
     """``session_begin`` が「沈黙の間」の記憶を作る閾値（時間・kanban #37）。"""
     data_root: str = "./data"
     log_level: str = "INFO"
-    default_persona: str | None = None  # 未読。将来のディスパッチ用に残っている
-    contradiction_threshold: float = 0.85  # 未読。実効値は _check_duplicate の 0.75
 
     # NOTE: 重複検知の閾値は ``MemoryWriteService._check_duplicate`` の内部定数（0.75）が
     # 唯一の実効値。設定ノブは存在しない（v4.0 で未配線の duplicate_threshold を削除）。
@@ -607,13 +605,6 @@ class Settings(BaseSettings):
 
         if v not in available_timezones():
             raise ValueError(f"Invalid timezone: '{v}'. Use a valid IANA timezone (e.g., 'Asia/Tokyo').")
-        return v
-
-    @field_validator("contradiction_threshold")
-    @classmethod
-    def validate_threshold(cls, v: float) -> float:
-        if not (0.0 <= v <= 1.0):
-            raise ValueError(f"Threshold must be between 0.0 and 1.0, got {v}")
         return v
 
     @field_validator("log_level")

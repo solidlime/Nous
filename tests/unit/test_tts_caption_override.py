@@ -68,7 +68,7 @@ def _fake_ctx(monkeypatch, tmp_path, *, mode="llm", forbid_state=False):
 
     fake_ctx = types.SimpleNamespace(
         settings=types.SimpleNamespace(
-            irodori=types.SimpleNamespace(url="http://127.0.0.1:9", voice="v", model="m", timeout_seconds=5)
+            irodori=types.SimpleNamespace(url="http://127.0.0.1:9", voice="v", model="m", timeout_seconds=5, advanced=types.SimpleNamespace(first_sentence_chunk_min_chars=1))
         ),
         persona_service=types.SimpleNamespace(get_context=_get_context),
     )

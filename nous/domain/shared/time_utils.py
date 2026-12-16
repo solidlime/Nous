@@ -74,6 +74,11 @@ def get_now(tz: str = _DEFAULT_TZ) -> datetime:
     return datetime.now(ZoneInfo(tz))
 
 
+def now_iso(tz: str = _DEFAULT_TZ, timespec: str = "auto") -> str:
+    """Return current time as an ISO 8601 string."""
+    return get_now(tz).isoformat(timespec=timespec)
+
+
 def format_iso(dt: datetime) -> str:
     """Format datetime as ISO 8601 string with timezone."""
     if dt.tzinfo is None:

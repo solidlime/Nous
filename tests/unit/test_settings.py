@@ -71,9 +71,7 @@ class TestSettings:
         assert s.timezone == "Asia/Tokyo"
         assert s.data_dir == "./data/persona"
         assert s.log_level == "INFO"
-        assert s.default_persona is None
         assert s.server.port == 26262
-        assert s.contradiction_threshold == 0.85
         assert not hasattr(s, "duplicate_threshold"), (
             "duplicate_threshold は v4.0 で削除済み（実効値は write_service の 0.75）"
         )
