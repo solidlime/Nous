@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -71,11 +72,11 @@ def register_skills_routes(mcp) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
-            return JSONResponse({"detail": "JSON本文が必要"}, status_code=400)
+            return api_error(400, "JSON本文が必要")
         source = str((body or {}).get("source") or "").strip()
         overwrite = bool((body or {}).get("overwrite"))
         if not source:
-            return JSONResponse({"detail": "source（ローカルパス or git URL）が必要"}, status_code=400)
+            return api_error(400, "source（ローカルパス or git URL）が必要")
 
         tmpdir: str | None = None
         try:
@@ -88,29 +89,26 @@ def register_skills_routes(mcp) -> None:
                     timeout=120,
                 )
                 if proc.returncode != 0:
-                    return JSONResponse({"detail": f"git clone 失敗: {proc.stderr.strip()[:300]}"}, status_code=400)
+                    return api_error(400, f"git clone 失敗: {proc.stderr.strip()[:300]}")
                 src_root = Path(tmpdir)
             elif os.path.isabs(source) and os.path.isdir(source):
                 src_root = Path(source)
             else:
-                return JSONResponse(
-                    {"detail": "source は絶対パス（ディレクトリ）か git URL（https / git@）にしてちょうだい"},
-                    status_code=400,
-                )
+                return api_error(400, "source は絶対パス（ディレクトリ）か git URL（https / git@）にしてちょうだい")
             found = _skill_dirs(src_root)
             if not found:
-                return JSONResponse({"detail": "SKILL.md を持つスキルが見つからなかった"}, status_code=400)
+                return api_error(400, "SKILL.md を持つスキルが見つからなかった")
             dest_root = Path(get_settings().skills_dir)
             dest_root.mkdir(parents=True, exist_ok=True)
             # 全部そろうまでコピーしない（途中409で半端に残さない）。
             # シンボリックリンクを含むスキルは拒否する（リンク先を複製しない）。
             for d in found:
                 if not _NAME_RE.fullmatch(d.name):
-                    return JSONResponse({"detail": f"スキル名 '{d.name}' が不正な形"}, status_code=400)
+                    return api_error(400, f"スキル名 '{d.name}' が不正な形")
                 if d.is_symlink() or any(p.is_symlink() for p in d.rglob("*")):
-                    return JSONResponse({"detail": f"'{d.name}' にシンボリックリンクが含まれている"}, status_code=400)
+                    return api_error(400, f"'{d.name}' にシンボリックリンクが含まれている")
                 if (dest_root / d.name).exists() and not overwrite:
-                    return JSONResponse({"detail": f"'{d.name}' は既にインストール済み", "name": d.name}, status_code=409)
+                    return api_error(409, f"'{d.name}' は既にインストール済み", name=d.name)
             installed: list[str] = []
             for d in found:
                 name = d.name
@@ -122,11 +120,11 @@ def register_skills_routes(mcp) -> None:
                         shutil.rmtree(dest)
                     shutil.copytree(d, dest)
                 except OSError as e:
-                    return JSONResponse({"detail": f"'{name}' のコピーに失敗した: {e}"}, status_code=500)
+                    return api_error(500, f"'{name}' のコピーに失敗した: {e}")
                 installed.append(name)
             return JSONResponse({"installed": installed}, status_code=201)
         except subprocess.TimeoutExpired:
-            return JSONResponse({"detail": "git clone がタイムアウト（120秒）した"}, status_code=504)
+            return api_error(504, "git clone がタイムアウト（120秒）した")
         finally:
             if tmpdir:
                 shutil.rmtree(tmpdir, ignore_errors=True)
@@ -141,28 +139,23 @@ def register_skills_routes(mcp) -> None:
 
         name = request.path_params.get("name", "")
         if not _NAME_RE.fullmatch(name or ""):
-            return JSONResponse({"detail": "スキル名が不正"}, status_code=400)
+            return api_error(400, "スキル名が不正")
         persona = request.query_params.get("persona") or None
         if persona and not _PERSONA_RE.fullmatch(persona):
-            return JSONResponse({"detail": "persona が不正"}, status_code=400)
+            return api_error(400, "persona が不正")
         settings = get_settings()
         base = Path(settings.persona_dir) / persona / "skills" if persona else Path(settings.skills_dir)
         target = base / name
-        if target.is_symlink():
-            exists = True
-        elif target.is_dir():
-            exists = True
-        else:
-            exists = False
+        exists = target.is_symlink() or target.is_dir()
         if not exists:
-            return JSONResponse({"detail": f"スキル '{name}' が無い"}, status_code=404)
+            return api_error(404, f"スキル '{name}' が無い")
         if request.query_params.get("confirm") != "1":
-            return JSONResponse({"detail": "confirm=1 が必要", "name": name, "scope": "persona" if persona else "global"}, status_code=409)
+            return api_error(409, "confirm=1 が必要", name=name, scope="persona" if persona else "global")
         try:
             if target.is_symlink() or target.is_file():
                 target.unlink()
             else:
                 shutil.rmtree(target)
         except OSError as e:
-            return JSONResponse({"detail": f"削除に失敗した: {e}"}, status_code=500)
+            return api_error(500, f"削除に失敗した: {e}")
         return JSONResponse({"deleted": name, "scope": "persona" if persona else "global"})

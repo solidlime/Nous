@@ -15,8 +15,8 @@ if TYPE_CHECKING:
 
 from pydantic import TypeAdapter, ValidationError
 
-from nous.infrastructure.fs import write_json_atomic
 from nous.config.settings import Settings, get_settings
+from nous.infrastructure.fs import write_json_atomic
 from nous.infrastructure.logging.structured import get_logger
 
 logger = get_logger(__name__)

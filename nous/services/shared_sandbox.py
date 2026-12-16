@@ -7,12 +7,10 @@ root で、作業 exec は必ず actor の uid:gid に落とす。
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import posixpath
 import re
-import sqlite3
 import threading
 import time
 from typing import TYPE_CHECKING, Any
@@ -25,6 +23,8 @@ from nous.infrastructure.logging.structured import get_logger
 from nous.services.lease_ledger import LeaseLedger, LeaseSweeper, iso_ts
 
 if TYPE_CHECKING:
+    import contextlib
+    import sqlite3
     from pathlib import Path
 
 logger = get_logger(__name__)

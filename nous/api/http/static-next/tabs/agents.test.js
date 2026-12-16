@@ -297,6 +297,7 @@ describe("openModal", () => {
       "キャラチップ",
       "使用可能ツール",
       "スキル",
+      "MCPサーバ",
       "プロンプト（核人格・本人と人間のみ）",
     ]);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

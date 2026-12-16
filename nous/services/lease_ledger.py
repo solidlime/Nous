@@ -98,14 +98,14 @@ class LeaseLedger:
             # 部分一意インデックスだけに頼らず、判定と挿入を 1 トランザクションで行う。
             conn.execute("BEGIN IMMEDIATE")
             held = conn.execute(
-                f"SELECT owner_id, expires_at FROM {self.table} WHERE resource_key = ? AND status = 'active'",
+                f"SELECT owner_id, expires_at FROM {self.table} WHERE resource_key = ? AND status = 'active'",  # nosec B608 — table は内部定数、値はパラメータ化
                 (resource_key,),
             ).fetchone()
             if held is not None:
                 conn.execute("ROLLBACK")
                 return {"status": "busy", "held_by": held[0], "expires_at": iso_ts(held[1])}
             generation = conn.execute(
-                f"SELECT COALESCE(MAX(generation), 0) + 1 FROM {self.table} WHERE resource_key = ?",
+                f"SELECT COALESCE(MAX(generation), 0) + 1 FROM {self.table} WHERE resource_key = ?",  # nosec B608
                 (resource_key,),
             ).fetchone()[0]
             lease_id = secrets.token_hex(16)
@@ -129,7 +129,7 @@ class LeaseLedger:
     def check(self, lease_id: str, actor: str) -> tuple[str | None, float]:
         with self.db() as conn:
             row = conn.execute(
-                f"SELECT owner_id, status, expires_at FROM {self.table} WHERE lease_id = ?", (lease_id,)
+                f"SELECT owner_id, status, expires_at FROM {self.table} WHERE lease_id = ?", (lease_id,)  # nosec B608
             ).fetchone()
         if row is None:
             return "lease が無い", 0.0
@@ -145,13 +145,13 @@ class LeaseLedger:
     def release(self, lease_id: str, stop: Callable[[sqlite3.Row], None]) -> bool:
         with self.db() as conn:
             row = conn.execute(
-                f"SELECT * FROM {self.table} WHERE lease_id = ? AND status = 'active'", (lease_id,)
+                f"SELECT * FROM {self.table} WHERE lease_id = ? AND status = 'active'", (lease_id,)  # nosec B608
             ).fetchone()
         if row is not None:
             stop(row)
         with self.db() as conn:
             cursor = conn.execute(
-                f"UPDATE {self.table} SET status = 'released', released_at = ?"
+                f"UPDATE {self.table} SET status = 'released', released_at = ?"  # nosec B608
                 " WHERE lease_id = ? AND status = 'active'",
                 (time.time(), lease_id),
             )
@@ -160,7 +160,7 @@ class LeaseLedger:
     def finish(self, lease_id: str, status: str) -> None:
         with self.db() as conn:
             conn.execute(
-                f"UPDATE {self.table} SET status = ?, released_at = ? WHERE lease_id = ? AND status = 'active'",
+                f"UPDATE {self.table} SET status = ?, released_at = ? WHERE lease_id = ? AND status = 'active'",  # nosec B608
                 (status, time.time(), lease_id),
             )
 

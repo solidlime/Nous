@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 import threading
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -19,6 +18,7 @@ from typing import TYPE_CHECKING, TypedDict
 from nous.infrastructure.sqlite import runtime_db
 
 if TYPE_CHECKING:
+    import sqlite3
     from collections.abc import Iterator
 
 #: 列は3つ固定。増やすならデータを保持する migration を入れる（計画書 決定4）。

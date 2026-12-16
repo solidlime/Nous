@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
+from nous.api.http.errors import api_error
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -49,7 +50,7 @@ def parse_pi_list(output: str) -> list[dict[str, str]]:
     """
     items: list[dict[str, str]] = []
     lines = output.splitlines()
-    for i, line in enumerate(lines):
+    for _i, line in enumerate(lines):
         stripped = line.strip()
         if not stripped or stripped.endswith(":") or line[:1] not in (" ", "\t"):
             continue
@@ -86,7 +87,7 @@ def register_pi_extension_routes(mcp) -> None:
     async def list_pi_extensions(request: Request) -> JSONResponse:
         code, out, err = _run_pi(["list"])
         if code != 0:
-            return JSONResponse({"detail": f"pi list 失敗: {(err or out).strip()[:300]}"}, status_code=502)
+            return api_error(502, f"pi list 失敗: {(err or out).strip()[:300]}")
         return JSONResponse({"extensions": parse_pi_list(out)})
 
     @mcp.custom_route("/api/pi-extensions/install", methods=["POST"])
@@ -94,21 +95,15 @@ def register_pi_extension_routes(mcp) -> None:
         try:
             body = await request.json()
         except Exception:  # noqa: BLE001
-            return JSONResponse({"detail": "JSON本文が必要"}, status_code=400)
+            return api_error(400, "JSON本文が必要")
         source = str((body or {}).get("source") or "").strip()
         if not _SOURCE_RE.fullmatch(source):
-            return JSONResponse(
-                {"detail": "source は npm:<pkg> / git:<locator> / https://... / 絶対パス の形にしてちょうだい"},
-                status_code=400,
-            )
+            return api_error(400, "source は npm:<pkg> / git:<locator> / https://... / 絶対パス の形にしてちょうだい")
         import os as _os
 
         code, out, err = _run_pi(["install", _os.path.expanduser(source)])
         if code != 0:
-            return JSONResponse(
-                {"detail": f"pi install 失敗: {(err or out).strip()[-500:]}", "source": source},
-                status_code=502,
-            )
+            return api_error(502, f"pi install 失敗: {(err or out).strip()[-500:]}", source=source)
         return JSONResponse(
             {
                 "installed": source,
@@ -122,17 +117,14 @@ def register_pi_extension_routes(mcp) -> None:
     async def remove_pi_extension(request: Request) -> JSONResponse:
         source = (request.query_params.get("source") or "").strip()
         if not _SOURCE_RE.fullmatch(source):
-            return JSONResponse({"detail": "source が不正"}, status_code=400)
+            return api_error(400, "source が不正")
         if request.query_params.get("confirm") != "1":
-            return JSONResponse({"detail": "confirm=1 が必要", "source": source}, status_code=409)
+            return api_error(409, "confirm=1 が必要", source=source)
         import os as _os
 
         code, out, err = _run_pi(["remove", _os.path.expanduser(source)])
         if code != 0:
-            return JSONResponse(
-                {"detail": f"pi remove 失敗: {(err or out).strip()[-500:]}", "source": source},
-                status_code=502,
-            )
+            return api_error(502, f"pi remove 失敗: {(err or out).strip()[-500:]}", source=source)
         return JSONResponse(
             {"removed": source, "note": "反映には pi-web の再起動が要る場合がある。"}
         )

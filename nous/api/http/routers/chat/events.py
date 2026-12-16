@@ -4,8 +4,6 @@ import asyncio
 import contextlib
 import json
 from datetime import datetime
-
-from nous.domain.shared.time_utils import get_now
 from typing import TYPE_CHECKING, Any
 
 from starlette.responses import JSONResponse, StreamingResponse
@@ -25,6 +23,7 @@ from nous.application.event_bus import (
 )
 from nous.domain.memory.session_event import SessionEvent
 from nous.domain.shared.result import Success
+from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.sqlite.session_event_repo import SessionEventRepository
 

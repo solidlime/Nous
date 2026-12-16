@@ -11,11 +11,11 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from nous.infrastructure.fs import write_json_atomic
 from nous.domain.config.chat_config import ChatConfig, ChatConfigFileRepository
+from nous.infrastructure.fs import write_json_atomic
 from nous.infrastructure.logging.structured import get_logger
 
 logger = get_logger(__name__)
@@ -153,7 +153,7 @@ def ensure_mcp_catalog_migrated(data_root: str) -> dict[str, Any]:
     catalog = {
         "version": 1,
         "servers": servers,
-        "migrated_at": datetime.now(timezone.utc).isoformat(),
+        "migrated_at": datetime.now(UTC).isoformat(),
     }
     save_catalog(data_root, catalog)
     logger.info("mcp catalog migrated servers=%d personas=%d", len(servers), len(assignments))

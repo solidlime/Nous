@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from nous.infrastructure.fs import write_json_atomic
 from nous.domain.config.agent_yaml import load_agent_yaml, migrate_system_prompt
 from nous.domain.config.compression_config import CompressionConfig
 
@@ -23,6 +22,7 @@ from nous.domain.config.provider_config import ProviderConfig
 from nous.domain.config.session_config import SessionConfig
 from nous.domain.config.tool_config import ToolConfig
 from nous.domain.shared.time_utils import format_iso, get_now
+from nous.infrastructure.fs import write_json_atomic
 
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
