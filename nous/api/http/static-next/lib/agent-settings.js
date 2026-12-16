@@ -88,12 +88,13 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
   // 画像は選んだ時点で投稿する（保存を待たない）。API 側で WebP・最長辺512px に変換され、
   // 新しい face 名（up-<persona>-<hash>）が返る。select に足して選んだ状態にする。
   const faceFile = el("input", {
-    class: "txt",
     type: "file",
     name: "face-file",
     accept: "image/png,image/jpeg,image/webp",
+    hidden: true,
     "aria-label": "キャラチップ画像をアップロード",
   });
+  const facePick = el("label", { class: "btn ghost small" }, "画像を選ぶ", faceFile);
   const faceHint = el("span", { class: "muted", style: "font-size:11px" }, "PNG / JPEG / WebP を 512px の WebP に変換して置く");
   const faceStatus = el("span", { class: "muted", "data-role": "face-upload-status" });
   faceFile.addEventListener("change", async () => {
@@ -138,7 +139,7 @@ export async function openAgentSettings(id, { onOpenSettingsTab } = {}) {
       row("名前", el("div", { class: "ctl" }, nameInput)),
       row("モデル", el("div", { class: "ctl" }, modelInput, modelList)),
       row("ロール", el("div", { class: "ctl" }, roleInput, roleList)),
-      row("キャラチップ", el("div", { class: "ctl" }, faceSel, faceFile, faceHint, faceStatus)),
+      row("キャラチップ", el("div", { class: "ctl" }, faceSel, facePick, faceHint, faceStatus)),
       row("使用可能ツール", el("div", { class: "ctl" }, toolsSel, toolsCustom)),
       row("スキル", el("div", { class: "ctl" }, skillsSel, skillsCustom, skillsHint)),
       row(

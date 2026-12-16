@@ -14,16 +14,16 @@ import {
 const hasJapanese = (s) => /[^\x00-\x7F]/.test(s);
 
 describe("settings-ja の件数", () => {
-  it("ルート設定はサーバー側と同じ 92 項目", () => {
-    expect(Object.keys(SETTING_JA).length).toBe(92);
+  it("ルート設定は 97 項目（サーバー側 92 + stub のみ 5）", () => {
+    expect(Object.keys(SETTING_JA).length).toBe(97);
   });
 
   it("チャット設定は 149 項目", () => {
     expect(Object.keys(CHAT_JA).length).toBe(149);
   });
 
-  it("カテゴリ見出しは 16 件", () => {
-    expect(Object.keys(SECTION_LABELS).length).toBe(16);
+  it("カテゴリ見出しは 17 件", () => {
+    expect(Object.keys(SECTION_LABELS).length).toBe(17);
   });
 });
 

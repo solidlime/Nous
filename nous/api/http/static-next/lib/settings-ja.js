@@ -24,6 +24,7 @@ export const SECTION_LABELS = {
   memory: "記憶",
   mcp_client: "MCP クライアント",
   workers: "バックグラウンド処理",
+  appearance: "外観",
 };
 
 // ルート設定: "<category>.<key>" -> [表示名, 説明]
@@ -39,6 +40,8 @@ export const SETTING_JA = {
   // Allowed Origin headers for /mcp (comma-separated). Restart to apply.
   "mcp_security.allowed_origins": ["許可オリジン", "/mcp が受け付ける Origin ヘッダー（カンマ区切り）。変更は再起動で反映。"],
   // ── embedding
+  // Embedding provider (stub only)
+  "embedding.provider": ["埋め込みプロバイダ", "使う埋め込みの提供者。"],
   // Embedding model name
   "embedding.model": ["埋め込みモデル", "使う埋め込みモデルの名前。"],
   // Device (cpu/cuda)
@@ -66,6 +69,8 @@ export const SETTING_JA = {
   "general.persona_dir": ["ペルソナ格納先", "ペルソナのデータを置くディレクトリ。"],
   // HTTP Bearer credential (empty = dev pass-through, restart not required)
   "general.api_key": ["HTTP API キー", "空なら開発用の素通し。設定すると管理操作に Bearer 認証が要る（再起動不要）。"],
+  // Display language (stub only)
+  "general.language": ["表示言語", "画面の表示言語。"],
   // Hours of no interaction before a session is considered ended
   "general.session_silence_hours": ["セッション終了の無操作時間", "この時間やり取りが無ければセッションを終了とみなす（時間）。"],
   // Seconds to wait for user approval (sudo / agent confirmation)
@@ -112,6 +117,8 @@ export const SETTING_JA = {
   "wiki.enabled": ["Wiki ワーカー有効", "Wiki ワーカーを動かすかどうか。"],
   // Wiki compilation cycle (seconds)
   "wiki.interval_seconds": ["コンパイル周期", "Wiki のコンパイル周期（秒）。"],
+  // Autosave (stub only)
+  "wiki.autosave": ["自動保存", "Wiki を自動で保存する。"],
   // Hour of day to run (-1 = interval only)
   "wiki.run_at_hour": ["実行する時刻", "1日のうちコンパイルを開始する時刻（-1 なら周期のみで実行）。"],
   // Timezone for run_at_hour
@@ -198,6 +205,8 @@ export const SETTING_JA = {
   // Health check (GET /v1/models) timeout in seconds
   "irodori.health_timeout_seconds": ["疎通確認タイムアウト", "ヘルスチェック（GET /v1/models）のタイムアウト（秒）。"],
   // ── memory
+  // Memory auto enrich (stub only)
+  "memory.auto_enrich": ["自動整理", "記憶を自動で整える。"],
   // Semantic threshold for write-duplicate detection (unified 0.85)
   "memory.duplicate_threshold": ["重複判定のしきい値", "書き込み時の重複検知に使う意味的類似度のしきい値（統一 0.85）。"],
   // Min similarity for corroboration (evolution service)
@@ -216,6 +225,9 @@ export const SETTING_JA = {
   "memory.mot_min_effective_confidence": ["自省の残存下限", "mot が残るのに必要な実効信頼度の下限。"],
   // TTL of mot entries (hours)
   "memory.mot_ttl_hours": ["自省の保持時間", "mot の有効期限（時間）。"],
+  // ── appearance
+  // Appearance theme (stub only)
+  "appearance.theme": ["テーマ", "画面の色。"],
   // ── mcp_client
   // MCP client request timeout (http / stdio)
   "mcp_client.request_timeout_seconds": ["リクエストタイムアウト", "MCP クライアントのリクエストタイムアウト（http / stdio、秒）。"],

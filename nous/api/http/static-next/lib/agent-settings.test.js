@@ -149,6 +149,17 @@ describe("openAgentSettings", () => {
     expect(input.closest(".ctl").textContent).toContain("512");
   });
 
+  it("ファイル入力は日本語ラベルの btn に包まれて見える", async () => {
+    const back = await open();
+    const input = back.querySelector('[name="face-file"]');
+    const label = input.closest("label");
+    expect(label).not.toBeNull();
+    expect(label.classList.contains("btn")).toBe(true);
+    expect(label.classList.contains("ghost")).toBe(true);
+    expect(label.classList.contains("small")).toBe(true);
+    expect(label.textContent).toContain("画像を選ぶ");
+  });
+
   it("ファイルを選ぶと multipart で投稿し、新しい顔を選んだ状態にする", async () => {
     const back = await open();
     const input = back.querySelector('[name="face-file"]');
