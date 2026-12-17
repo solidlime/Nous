@@ -248,9 +248,6 @@ async def _build_context_section(
     if body_hint:
         state_lines.append(f"身体の傾向: {body_hint}")
 
-    if getattr(state, "relationship_status", None):
-        state_lines.append(f"関係: {state.relationship_status}")
-
     user_info = getattr(state, "user_info", None) or {}
     if user_info:
         _name = str(user_info.get("name") or "").strip()

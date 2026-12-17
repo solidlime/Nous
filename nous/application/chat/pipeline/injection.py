@@ -403,9 +403,9 @@ def relationship_lines(state_raw: dict, ctx, persona: str | None = None) -> str:
     例外は外へ出さない —— 関係が読めないだけで会話を落とす理由はない。
     """
 
-    def _rows() -> list[dict]:
+    def _rows() -> tuple[str, list[dict]]:
         user_info = state_raw.get("user_info") if isinstance(state_raw, dict) else None
-        peer = str((user_info or {}).get("name") or (user_info or {}).get("nickname") or "").strip()
+        peer_id = str((user_info or {}).get("name") or (user_info or {}).get("nickname") or "").strip()
         app = ctx
         owner = str(
             (state_raw.get("persona") if isinstance(state_raw, dict) else None)
@@ -414,18 +414,19 @@ def relationship_lines(state_raw: dict, ctx, persona: str | None = None) -> str:
             or ""
         ).strip()
         repo = getattr(app, "relationship_repo", None)
-        if not (peer and repo and owner):
-            return []
-        row = repo.for_peer(owner, peer)
-        return [row] if row else []
+        if not (peer_id and repo and owner):
+            return peer_id, []
+        row = repo.for_peer(owner, peer_id)
+        return peer_id, ([row] if row else [])
 
     try:
-        rows = _rows()
+        peer_id, rows = _rows()
     except Exception:  # noqa: BLE001 — 関係の欠損で turn を落とさない
         logger.debug("relationships section skipped", exc_info=True)
         return ""
     if not rows:
-        return ""
+        status = str((state_raw.get("relationship_status") if isinstance(state_raw, dict) else "") or "").strip()
+        return f"{peer_id}: {status}" if peer_id and status else ""
     row = rows[0]
     lines = [f"{row.get('peer_id')}: {_relation_phrase(row)}"]
     status = str(row.get("status") or "").strip()

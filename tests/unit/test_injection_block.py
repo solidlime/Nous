@@ -636,3 +636,23 @@ def test_relationship_lines_falls_back_to_nickname_and_config_persona():
     )
     assert "らうらう" in text
     repo.for_peer.assert_called_once_with("herta", "らうらう")
+
+
+def test_relationship_lines_falls_back_to_state_status_without_row():
+    """relationships 表が空でも state の relationship_status から節を出す。"""
+    from types import SimpleNamespace
+
+    from nous.application.chat.pipeline.injection import relationship_lines
+
+    repo = MagicMock()
+    repo.for_peer.return_value = None
+    ctx = SimpleNamespace(relationship_repo=repo)
+    text = relationship_lines(
+        {
+            "persona": "herta",
+            "relationship_status": "信頼している友人",
+            "user_info": {"nickname": "らうらう"},
+        },
+        ctx,
+    )
+    assert "らうらう" in text and "信頼している友人" in text
