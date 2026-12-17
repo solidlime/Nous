@@ -249,7 +249,14 @@ async def _build_injection(
     from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
 
     min_score = getattr(config, "memory_min_score", None)
-    memories, _ = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
+    kept = [r for r in rows if _passes_min_score(r, min_score)]
+    rel = float(getattr(config, "memory_relative_min_score", 0.0) or 0.0)
+    if rel > 0 and len(kept) > 1:
+        scored = [float(r.score) for r in kept if getattr(r, "score", None) is not None]
+        if scored:
+            floor = max(scored) * rel
+            kept = [r for r in kept if getattr(r, "score", None) is None or float(r.score) >= floor]
+    memories, _ = format_memory_lines(kept)
     rendered: list[str] = []
 
     state = None

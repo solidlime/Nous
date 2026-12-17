@@ -100,3 +100,12 @@ async def test_project_boost_changes_order(tmp_path):
     store.write_page("other-b", "記憶 B", "## 概要\n記憶の索引について。", project="other")
     hits = await search_wiki_pages(_ctx(tmp_path), PERSONA, "記憶の索引", limit=2, project="nous")
     assert hits[0]["slug"] == "project-nous-a"
+
+
+def test_excerpt_truncation_has_ellipsis_and_boundary():
+    from nous.application.wiki.search import _excerpt
+
+    body = "見出し\n" + "あ" * 300
+    out = _excerpt(body)
+    assert len(out) <= 200
+    assert out.endswith("…")

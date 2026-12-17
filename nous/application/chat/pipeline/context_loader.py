@@ -223,7 +223,7 @@ async def _build_context_section(
 
     body_str = _format_body_metrics(
         state,
-        labels={"fatigue": "疲労", "warmth": "体温", "arousal": "覚醒", "heart_rate": "心拍", "pain": "痛み"},
+        labels={"fatigue": "疲労", "warmth": "体温", "arousal": "興奮", "heart_rate": "心拍", "pain": "痛み"},
     )
     if body_str:
         # `|` はタグ内では読み手の邪魔になる。区切りの意味は保ったまま読点へ。
@@ -250,18 +250,6 @@ async def _build_context_section(
 
     if getattr(state, "relationship_status", None):
         state_lines.append(f"関係: {state.relationship_status}")
-
-    # Add relationship context (days known, active days, time since last)
-    try:
-        rel_ctx = _build_relationship_context(ctx)
-        if rel_ctx:
-            # 見出し行を落とす。`lines` の先頭要素は "\n--- …" なので、
-            # split 直後の [0] を捨てるだけでは見出しが残る（実際そうなっていた）。
-            rel_lines = [ln for ln in rel_ctx.split("\n") if ln.strip() and "関係性コンテキスト" not in ln]
-            if rel_lines:
-                state_lines.append("\n".join(rel_lines))
-    except Exception as e:
-        logger.debug("Failed to build relationship context: %s", e)
 
     user_info = getattr(state, "user_info", None) or {}
     if user_info:
@@ -297,9 +285,9 @@ async def _build_context_section(
     # === 常時参照する記憶 ===
     query_text = (getattr(turn_ctx, "user_message", "") or "") if turn_ctx else ""
 
-    # 重要な記憶（importance 上位）— アイデンティティ中核のため light モードでも3件に減らして残す
+    # 重要な記憶（importance 上位）— 毎ターン固定費なので絞る
     try:
-        top_n = 3 if _is_light else 5
+        top_n = 2 if _is_light else 3
         top_result = ctx.memory_service.get_top_by_importance(top_n)
         if isinstance(top_result, Success) and top_result.value:
             tops = [m for m in top_result.value[:top_n] if m.content]
@@ -333,7 +321,7 @@ async def _build_context_section(
         try:
             mm_result = ctx.memory_service.get_by_tags(["mental_model", "abstracted"])
             if isinstance(mm_result, Success) and mm_result.value:
-                for m in mm_result.value[:3]:
+                for m in mm_result.value[:2]:
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"癖: {clean}{_key_with_age(m)}")

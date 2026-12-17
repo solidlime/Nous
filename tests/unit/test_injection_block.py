@@ -484,3 +484,108 @@ def test_api_prompt_inject_emits_only_rendered_keys(monkeypatch):
     )
     assert k1 in injection and k2 not in injection
     assert emitted == [k1]
+
+
+def test_them_section_collapses_newlines_and_cuts_at_sentence():
+    """recent_turns は本文の改行を潰し、文境界で切る（1発話1行の前提を守る）。"""
+    import json
+
+    from nous.application.chat.pipeline.injection import them_section
+
+    long_text = "最初の文。" + "あ" * 120 + "。\n\n次の段落。"
+    event = SimpleNamespace(
+        event_type="turn.completed",
+        timestamp="2026-12-17T10:00:00+09:00",
+        detail=json.dumps({"user_text": "質問", "assistant_text": long_text}),
+    )
+    lines = them_section([event]).splitlines()
+    assert len(lines) == 1
+    assert "\n" not in lines[0]
+    assert "次の段落" not in lines[0]
+    assert lines[0].endswith("。") or lines[0].endswith("…")
+
+
+def test_digest_skips_task_state_logs_but_keeps_conversation_memories():
+    """最近の記憶からは作業ログ（task_state）を外し、会話記憶を優先する。"""
+    ctx = _ctx()
+    task = SimpleNamespace(
+        key="task1",
+        content="pi-kanban-board #107 完了",
+        updated_at=datetime.now(UTC) - timedelta(minutes=5),
+        tags=["project:pi", "task_state"],
+    )
+    talk = SimpleNamespace(
+        key="talk1",
+        content="注入の相談をした",
+        updated_at=datetime.now(UTC) - timedelta(minutes=10),
+        tags=["project:nous"],
+    )
+    ctx.memory_service.get_recent.return_value = Success([task, talk])
+    block = build_injection_block(
+        ctx,
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="",
+        config=_config(),
+    )
+    assert "注入の相談をした" in block
+    assert "pi-kanban-board #107 完了" not in block
+
+
+@pytest.mark.asyncio
+async def test_api_injection_drops_relative_low_score(monkeypatch):
+    """注入時は上位スコアに対する相対閾値で下位ノイズを切る。"""
+    from nous.api.http.routers.memory import search as search_mod
+    from nous.domain.persona.entities import PersonaState
+
+    ctx = _ctx()
+    state = PersonaState(persona=PERSONA)
+    ctx.persona_service.get_context.return_value = Success(state)
+
+    def _result(key: str, score: float):
+        memory = SimpleNamespace(
+            key=key,
+            content=f"内容-{key}",
+            confidence=1.0,
+            created_at=datetime.now(UTC) - timedelta(hours=1),
+            source_type="user_stated",
+            kind="semantic",
+        )
+        return SimpleNamespace(memory=memory, score=score)
+
+    rows = [_result("top", 1.7), _result("weak", 1.3)]
+    config = _config(memory_min_score=0.0, memory_relative_min_score=0.92)
+
+    async def _no_context(*args, **kwargs):
+        return ("", "")
+
+    # prepare は context_loader から import するため、テスト順でパッチを取り込まないよう先に読み込む
+    import nous.application.chat.pipeline.prepare  # noqa: F401
+
+    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config)
+    assert "内容-top" in injection
+    assert "内容-weak" not in injection
+
+
+def test_relationship_lines_uses_state_persona_when_ctx_has_none():
+    """AppContext に persona が無くても、状態側の persona で関係行が出る。"""
+    from types import SimpleNamespace
+
+    from nous.application.chat.pipeline.injection import relationship_lines
+
+    repo = MagicMock()
+    repo.for_peer.return_value = {
+        "peer_id": "らうらう",
+        "trust": 80,
+        "affinity": 72,
+        "status": "長く付き合っている",
+    }
+    ctx = SimpleNamespace(relationship_repo=repo)
+    text = relationship_lines(
+        {"persona": "herta", "user_info": {"name": "らうらう"}},
+        ctx,
+    )
+    assert "らうらう" in text
+    repo.for_peer.assert_called_once_with("herta", "らうらう")

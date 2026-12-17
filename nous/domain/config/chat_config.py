@@ -92,6 +92,12 @@ class ChatConfig(BaseModel):
     memory_min_score: float = Field(
         default=0.35, description="想起結果を注入する最低スコア。これ未満の記憶は文脈に入れない。"
     )  # 0.35: 複合スコア（recency/importance/relevance）の下位ノイズを切る実測閾値
+    memory_relative_min_score: float = Field(
+        default=0.92,
+        ge=0.0,
+        le=1.0,
+        description="注入時、上位スコアに対する相対閾値。0で無効。",
+    )
     max_attachment_bytes: int = Field(
         default=10 * 1024 * 1024,
         ge=1024 * 1024,

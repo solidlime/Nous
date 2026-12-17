@@ -67,19 +67,19 @@ class TestTopImportanceSection:
         assert "重要: ラウラというニックネームで呼ばれている" in result
 
     @pytest.mark.asyncio
-    async def test_auto_mode_requests_five(self):
+    async def test_auto_mode_requests_three(self):
         ctx = _make_ctx(top_memories=[_make_memory(f"m{i}") for i in range(5)])
         await _build(ctx, _make_state())
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(5)
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(3)
 
     @pytest.mark.asyncio
-    async def test_light_mode_kept_with_three(self):
-        """light モードでも重要な記憶は残る（3件に減らす）。"""
+    async def test_light_mode_kept_with_two(self):
+        """light モードでも重要な記憶は残る（2件に減らす）。"""
         ctx = _make_ctx(top_memories=[_make_memory(f"重要 {i}") for i in range(5)])
         result = await _build(ctx, _make_state(), compress_mode="light")
         assert "重要:" in result
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(3)
-        assert "重要 3" not in result  # 3件に丸められている
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(2)
+        assert "重要 2" not in result  # 2件に丸められている
         assert "重要 0" in result
 
     @pytest.mark.asyncio
@@ -295,3 +295,18 @@ class TestJournalTodoSection:
     async def test_todo_section_skipped_in_light_mode(self):
         result = await _build(self._ctx([_todo_memory("論文の下書きを読み返す")]), _make_state(), compress_mode="light")
         assert "未了:" not in result
+
+
+class TestBodyLabels:
+    @pytest.mark.asyncio
+    async def test_arousal_label_is_koufun_not_kakusei(self):
+        """arousal のラベルは「覚醒」ではなく「興奮」。"""
+        state = _make_state()
+        state.fatigue = 0.35
+        state.arousal = 0.01
+        state.warmth = 0.5
+        state.pain = 0.0
+        state.heart_rate = 0.5
+        result = await _build(_make_ctx(), state)
+        assert "興奮:" in result
+        assert "覚醒:" not in result

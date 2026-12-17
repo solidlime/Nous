@@ -43,11 +43,11 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # #41 相手モデル: session_events の直近発話を見て、何行に畳むか。
-# プロフィール（me/user）とは別ブロック。予算は 3 行 × 2 発話 × 60 字。
+# プロフィール（me/user）とは別ブロック。予算は 3 行 × 2 発話 × 90 字。
 # 実イベントは chat.message / chat.llm_response（Web）と turn.completed（pi）の 3 種。
 THEM_RECENT_EVENTS = 12
 THEM_LINES = 3
-THEM_PART_CHARS = 60
+THEM_PART_CHARS = 90
 THEM_EVENT_TYPES = ("chat.message", "chat.llm_response", "turn.completed")
 
 
@@ -67,7 +67,18 @@ def _examined_detail(event: object) -> dict:
 
 
 def _clip(text: str) -> str:
-    return text if len(text) <= THEM_PART_CHARS else text[:THEM_PART_CHARS] + "…"
+    """1行に潰し、文境界→区切り境界の順で切る（途中の改行で行を割らない）。"""
+    text = _one_line(text)
+    if len(text) <= THEM_PART_CHARS:
+        return text
+    head = text[:THEM_PART_CHARS]
+    cut = max(head.rfind(ch) for ch in "。！？.!?")
+    if cut >= THEM_PART_CHARS // 2:
+        return head[: cut + 1]
+    cut = max(head.rfind(ch) for ch in "、, ")
+    if cut >= THEM_PART_CHARS // 2:
+        return head[:cut].rstrip() + "…"
+    return head.rstrip() + "…"
 
 
 def _one_line(text: str) -> str:
@@ -342,10 +353,13 @@ def _build_digest(ctx, config: ChatConfig | None) -> str:
     if n <= 0:
         return ""
     try:
-        result = ctx.memory_service.get_recent(limit=n)
+        # 作業ログ（task_state）は会話記憶を押しのけるので除外し、余分に取って詰める。
+        result = ctx.memory_service.get_recent(limit=n * 3)
         memories = result.value if isinstance(result, Success) else []
         if not memories:
             return ""
+        cleaned = [m for m in memories if "task_state" not in (getattr(m, "tags", None) or [])]
+        memories = (cleaned or memories)[:n]
         now = datetime.now(tz=UTC)
         lines: list[str] = []
         for m in memories:
@@ -378,7 +392,10 @@ def relationship_lines(state_raw: dict, ctx) -> str:
         user_info = state_raw.get("user_info") if isinstance(state_raw, dict) else None
         peer = str((user_info or {}).get("name") or "").strip()
         app = ctx
-        repo, owner = getattr(app, "relationship_repo", None), getattr(ctx, "persona", None)
+        owner = str(
+            (state_raw.get("persona") if isinstance(state_raw, dict) else None) or getattr(ctx, "persona", None) or ""
+        ).strip()
+        repo = getattr(app, "relationship_repo", None)
         if not (peer and repo and owner):
             return []
         row = repo.for_peer(owner, peer)

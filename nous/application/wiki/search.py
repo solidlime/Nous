@@ -130,4 +130,13 @@ def _excerpt(body: str) -> str:
     """本文の先頭を 1 行に潰して抜粋にする（見出し記号は落とす）。"""
     flat = re.sub(r"^#+\s*", "", body, flags=re.MULTILINE)
     flat = re.sub(r"\s+", " ", flat).strip()
-    return flat[:EXCERPT_CHARS]
+    if len(flat) <= EXCERPT_CHARS:
+        return flat
+    head = flat[:EXCERPT_CHARS]
+    cut = max(head.rfind(ch) for ch in "。！？.!?")
+    if cut >= EXCERPT_CHARS // 2:
+        return head[: cut + 1]
+    cut = head.rfind(" ")
+    if cut >= EXCERPT_CHARS // 2:
+        return head[:cut].rstrip() + "…"
+    return head[: EXCERPT_CHARS - 1].rstrip() + "…"
