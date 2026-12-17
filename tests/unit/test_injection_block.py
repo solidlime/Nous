@@ -589,3 +589,32 @@ def test_relationship_lines_uses_state_persona_when_ctx_has_none():
     )
     assert "らうらう" in text
     repo.for_peer.assert_called_once_with("herta", "らうらう")
+
+
+def test_digest_drops_other_project_task_logs_when_project_given():
+    """project 指定時は別プロジェクトの記憶を recent_memory に出さない。"""
+    ctx = _ctx()
+    other = SimpleNamespace(
+        key="k1",
+        content="pi-kanban-board #107 完了",
+        updated_at=datetime.now(UTC) - timedelta(minutes=5),
+        tags=["project:pi-kanban-board", "problem"],
+    )
+    ours = SimpleNamespace(
+        key="k2",
+        content="注入の相談をした",
+        updated_at=datetime.now(UTC) - timedelta(minutes=10),
+        tags=["project:nous"],
+    )
+    ctx.memory_service.get_recent.return_value = Success([other, ours])
+    block = build_injection_block(
+        ctx,
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="",
+        config=_config(),
+        project="nous",
+    )
+    assert "注入の相談をした" in block
+    assert "pi-kanban-board #107 完了" not in block

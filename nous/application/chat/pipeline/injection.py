@@ -347,8 +347,11 @@ def _emotion_hint(config: ChatConfig | None, state_raw: dict) -> str:
     return emotion_hint(state_raw, bands=bands, texts=getattr(config, "emotion_hint_texts", None))
 
 
-def _build_digest(ctx, config: ChatConfig | None) -> str:
-    """§1 Recency digest: 直近記憶を updated_at 降順で N 件（クエリ一致不要・consumed 済みも含む）。"""
+def _build_digest(ctx, config: ChatConfig | None, project: str | None = None) -> str:
+    """§1 Recency digest: 直近記憶を updated_at 降順で N 件（クエリ一致不要・consumed 済みも含む）。
+
+    project が渡されたら、別プロジェクトのタグ付き記憶（作業ログ）を除く。
+    """
     n = int(getattr(config, "memory_digest_count", 5) or 0)
     if n <= 0:
         return ""
@@ -358,7 +361,18 @@ def _build_digest(ctx, config: ChatConfig | None) -> str:
         memories = result.value if isinstance(result, Success) else []
         if not memories:
             return ""
-        cleaned = [m for m in memories if "task_state" not in (getattr(m, "tags", None) or [])]
+
+        def _keep(m) -> bool:
+            tags = getattr(m, "tags", None) or []
+            if "task_state" in tags:
+                return False
+            if project:
+                project_tags = [t for t in tags if isinstance(t, str) and t.startswith("project:")]
+                if project_tags and f"project:{project}" not in project_tags:
+                    return False
+            return True
+
+        cleaned = [m for m in memories if _keep(m)]
         memories = (cleaned or memories)[:n]
         now = datetime.now(tz=UTC)
         lines: list[str] = []
@@ -453,6 +467,7 @@ def build_injection_block(
     wiki: str = "",
     config: ChatConfig | None = None,
     rendered: list[str] | None = None,
+    project: str | None = None,
 ) -> str:
     """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。
 
@@ -469,7 +484,7 @@ def build_injection_block(
     if hint:
         state_parts.append(f"向き: {hint}")
 
-    digest_body = _build_digest(ctx, config)
+    digest_body = _build_digest(ctx, config, project)
     rel_lines = relationship_lines(state_raw, ctx)
     # 既に別ブロックに出している記憶は recalled から落とす（#256）。
     if memories:

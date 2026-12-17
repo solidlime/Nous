@@ -6,7 +6,7 @@ Qdrant 無しでもファイル層からヒットすること、無関係クエ�
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -16,9 +16,9 @@ from nous.infrastructure.wiki.store import WikiStore
 PERSONA = "herta"
 
 
-def _ctx(tmp_path):
+def _ctx(tmp_path) -> Any:
     settings = SimpleNamespace(data_root=str(tmp_path))
-    return cast("Any", SimpleNamespace(settings=settings, vector_store=None))
+    return SimpleNamespace(settings=settings, vector_store=None)
 
 
 def _seed(tmp_path) -> None:

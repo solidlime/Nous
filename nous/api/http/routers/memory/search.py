@@ -228,6 +228,7 @@ async def _build_injection(
     *,
     inject: bool = False,
     turn_id: str = "",
+    project: str = "",
 ) -> str:
     """チャットと同じ整形で注入ブロックを組み立てる（pi 拡張がそのまま載せる）。
 
@@ -288,6 +289,7 @@ async def _build_injection(
         wiki=format_wiki_lines(wiki_hits, k=2),
         config=config,
         rendered=rendered,
+        project=project or None,
     )
     if inject and block:
         _emit_prompt_inject(persona, turn_id, rendered)
@@ -454,6 +456,7 @@ def register_search_routes(mcp) -> None:
                     _load_chat_config(persona),
                     inject=inject,
                     turn_id=turn_id,
+                    project=project or "",
                 )
             except Exception as injection_exc:
                 logger.debug("injection build unavailable: %s", injection_exc)
