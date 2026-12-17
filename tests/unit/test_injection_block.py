@@ -618,3 +618,21 @@ def test_digest_drops_other_project_task_logs_when_project_given():
     )
     assert "注入の相談をした" in block
     assert "pi-kanban-board #107 完了" not in block
+
+
+def test_relationship_lines_falls_back_to_nickname_and_config_persona():
+    """user_info に name が無く nickname だけでも関係行を出し、owner は config.persona で補う。"""
+    from types import SimpleNamespace
+
+    from nous.application.chat.pipeline.injection import relationship_lines
+
+    repo = MagicMock()
+    repo.for_peer.return_value = {"peer_id": "らうらう", "trust": 80, "affinity": 72, "status": ""}
+    ctx = SimpleNamespace(relationship_repo=repo)
+    text = relationship_lines(
+        {"user_info": {"nickname": "らうらう"}},
+        ctx,
+        persona="herta",
+    )
+    assert "らうらう" in text
+    repo.for_peer.assert_called_once_with("herta", "らうらう")

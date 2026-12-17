@@ -356,8 +356,8 @@ def _build_digest(ctx, config: ChatConfig | None, project: str | None = None) ->
     if n <= 0:
         return ""
     try:
-        # 作業ログ（task_state）は会話記憶を押しのけるので除外し、余分に取って詰める。
-        result = ctx.memory_service.get_recent(limit=n * 3)
+        # 作業ログ（task_state / 別プロジェクト）は会話記憶を押しのけるので除外し、余分に取って詰める。
+        result = ctx.memory_service.get_recent(limit=min(50, n * 10))
         memories = result.value if isinstance(result, Success) else []
         if not memories:
             return ""
@@ -372,8 +372,9 @@ def _build_digest(ctx, config: ChatConfig | None, project: str | None = None) ->
                     return False
             return True
 
-        cleaned = [m for m in memories if _keep(m)]
-        memories = (cleaned or memories)[:n]
+        memories = [m for m in memories if _keep(m)][:n]
+        if not memories:
+            return ""
         now = datetime.now(tz=UTC)
         lines: list[str] = []
         for m in memories:
@@ -394,7 +395,7 @@ def _tag(name: str, body: str) -> str:
     return f"<{name}>\n{body}\n</{name}>" if body else ""
 
 
-def relationship_lines(state_raw: dict, ctx) -> str:
+def relationship_lines(state_raw: dict, ctx, persona: str | None = None) -> str:
     """現在の相手1件だけを語にした2行を返す（12.5.7）。
 
     載せすぎると「設定を読み上げる」不自然さが出るので、status と trust/affinity を
@@ -404,10 +405,13 @@ def relationship_lines(state_raw: dict, ctx) -> str:
 
     def _rows() -> list[dict]:
         user_info = state_raw.get("user_info") if isinstance(state_raw, dict) else None
-        peer = str((user_info or {}).get("name") or "").strip()
+        peer = str((user_info or {}).get("name") or (user_info or {}).get("nickname") or "").strip()
         app = ctx
         owner = str(
-            (state_raw.get("persona") if isinstance(state_raw, dict) else None) or getattr(ctx, "persona", None) or ""
+            (state_raw.get("persona") if isinstance(state_raw, dict) else None)
+            or getattr(ctx, "persona", None)
+            or persona
+            or ""
         ).strip()
         repo = getattr(app, "relationship_repo", None)
         if not (peer and repo and owner):
@@ -485,7 +489,7 @@ def build_injection_block(
         state_parts.append(f"向き: {hint}")
 
     digest_body = _build_digest(ctx, config, project)
-    rel_lines = relationship_lines(state_raw, ctx)
+    rel_lines = relationship_lines(state_raw, ctx, persona=getattr(config, "persona", None))
     # 既に別ブロックに出している記憶は recalled から落とす（#256）。
     if memories:
         others = "\n".join(s for s in (time_context, digest_body, them, core_body or "", rel_lines) if s)
