@@ -323,3 +323,164 @@ async def test_api_injection_drops_below_min_score_memories(monkeypatch):
 
     assert "内容-high" in injection
     assert "内容-low" not in injection
+
+
+# ---------------------------------------------------------------------------
+# 注入内容の品質修正（#313）
+# ---------------------------------------------------------------------------
+
+
+def test_them_block_reads_turn_completed_events():
+    """pi 経路の対話（turn.completed）も recent_turns に載る。"""
+    import json
+
+    from nous.application.chat.pipeline.injection import them_block
+
+    event = SimpleNamespace(
+        event_type="turn.completed",
+        timestamp="2026-12-17T10:00:00+09:00",
+        detail=json.dumps({"user_text": "注入どう？", "assistant_text": "直したよ", "internal": False}),
+    )
+
+    class _Repo:
+        def __init__(self):
+            self.calls = []
+
+        def get_by_persona(self, persona, event_type=None, limit=50):
+            self.calls.append(event_type)
+            return [event] if event_type == "turn.completed" else []
+
+    ctx = _ctx()
+    ctx._session_event_repo = _Repo()
+    text = them_block(ctx, PERSONA)
+    assert "注入どう？" in text and "直したよ" in text
+    assert "turn.completed" in ctx._session_event_repo.calls
+
+
+def test_format_memory_lines_collapses_newlines():
+    memory = SimpleNamespace(
+        key="k1",
+        content="一行目。\\n\\n二行目。\n三行目。",
+        confidence=1.0,
+        created_at=datetime.now(UTC) - timedelta(hours=1),
+        source_type="user_stated",
+        kind="semantic",
+    )
+    text, _ = format_memory_lines([SimpleNamespace(memory=memory, score=1.0)])
+    assert "\\n" not in text
+    assert len(text.splitlines()) == 1
+    assert "一行目。 二行目。 三行目。" in text
+
+
+def test_digest_truncation_prefers_sentence_boundary():
+    sentence = "あ" * 140 + "。"
+    rest = "い" * 120
+    block = build_injection_block(
+        _ctx([_recent(sentence + rest, key="m1")]),
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="",
+        config=_config(),
+    )
+    line = [ln for ln in block.splitlines() if ln.startswith("- [2時間前]")][0]
+    assert line.endswith("。（m1）")
+    assert "…" not in line
+
+
+def test_digest_truncation_without_punctuation_adds_ellipsis():
+    block = build_injection_block(
+        _ctx([_recent("あ" * 300, key="m1")]),
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="",
+        config=_config(),
+    )
+    line = [ln for ln in block.splitlines() if ln.startswith("- [2時間前]")][0]
+    assert line.endswith("…（m1）")
+
+
+def test_recalled_dedups_near_duplicates_and_caps_count():
+    filler = ",".join(f"項目{i}は確認済み" for i in range(30))
+    k1 = "memory_20261216163827_728920_1e3686b6"
+    k2 = "memory_20261216163917_024196_88997782"
+    dup_a = "- 真因は datetime の未 import による NameError で検索が 500 になること" + filler + f"（{k1}）"
+    dup_b = "- 真因は datetime の未 import による NameError で検索が 500 になっている" + filler + f"（{k2}）"
+    extra = [f"- 別の記憶 {i} の本文（k{i}）" for i in range(3, 10)]
+    block = build_injection_block(
+        _ctx(),
+        time_context="",
+        state_raw={},
+        context_section=("", ""),
+        memories="\n".join([dup_a, dup_b, *extra]),
+        config=_config(memory_preload_count=5),
+    )
+    recalled = block.split("<recalled_memory>\n", 1)[1].split("\n</recalled_memory>", 1)[0]
+    lines = recalled.splitlines()
+    assert len(lines) == 5
+    assert k1 in recalled
+    assert k2 not in recalled
+
+
+def test_them_section_sorts_mixed_timezone_timestamps():
+    """UTC(Z) と +09:00 が混在しても実時刻で並べる（文字列比較だと逆になる例）。"""
+    import json
+
+    from nous.application.chat.pipeline.injection import them_section
+
+    older = SimpleNamespace(
+        event_type="chat.message",
+        timestamp="2026-12-17T09:00:00+09:00",  # = 00:00Z
+        detail=json.dumps({"content": "古い発言"}),
+    )
+    newer = SimpleNamespace(
+        event_type="turn.completed",
+        timestamp="2026-12-17T01:00:00Z",  # = 01:00Z（文字列だと older より前）
+        detail=json.dumps({"user_text": "新しい発言", "assistant_text": "新しい応答"}),
+    )
+    rows = them_section([newer, older]).splitlines()
+    assert "古い発言" in rows[0]
+    assert "新しい発言" in rows[-1]
+
+
+def test_api_prompt_inject_emits_only_rendered_keys(monkeypatch):
+    """dedup/cap で落ちた記憶は prompt_inject に出さない。"""
+    from nous.api.http.routers.memory import search as search_mod
+    from nous.domain.persona.entities import PersonaState
+
+    ctx = _ctx()
+    ctx.persona_service.get_context.return_value = Success(PersonaState(persona=PERSONA))
+    filler = ",".join(f"項目{i}は確認済み" for i in range(30))
+    k1 = "memory_20261216163827_728920_1e3686b6"
+    k2 = "memory_20261216163917_024196_88997782"
+
+    def _result(key: str, content: str):
+        return SimpleNamespace(
+            memory=SimpleNamespace(
+                key=key,
+                content=content,
+                confidence=1.0,
+                created_at=datetime.now(UTC) - timedelta(hours=1),
+                source_type="user_stated",
+                kind="semantic",
+            ),
+            score=1.0,
+        )
+
+    rows = [
+        _result(k1, "真因は datetime の未 import による NameError で検索が 500 になること" + filler),
+        _result(k2, "真因は datetime の未 import による NameError で検索が 500 になっている" + filler),
+    ]
+    emitted: list = []
+    monkeypatch.setattr(search_mod, "_emit_prompt_inject", lambda p, t, keys: emitted.extend(keys))
+
+    async def _no_context(*args, **kwargs):
+        return ("", "")
+
+    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    injection = __import__("asyncio").run(
+        search_mod._build_injection(ctx, PERSONA, rows, [], _config(memory_preload_count=5), inject=True, turn_id="t1")
+    )
+    assert k1 in injection and k2 not in injection
+    assert emitted == [k1]

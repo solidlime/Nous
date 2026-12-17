@@ -328,7 +328,7 @@ async def test_injection_carries_recent_turns(client):
     assert "観測と記録" in body["injection"]
 
 
-async def test_prompt_inject_only_when_inject_flag(client):
+async def test_prompt_inject_only_when_inject_flag(client, monkeypatch):
     """#230: 拡張の recall（`inject=1`）だけが `prompt_inject` を流す。
 
     手動検索も同じ `_build_injection` を通るので、印を見ないと「プロンプトに挿入した」
@@ -346,6 +346,19 @@ async def test_prompt_inject_only_when_inject_flag(client):
             importance=0.9,
         )
     wiring_events.clear()
+
+    # digest に同じ記憶が出ると recalled から skip されるので、digest を切って挿入だけを見る
+    from nous.domain.config.chat_config import ChatConfig
+
+    monkeypatch.setattr(
+        "nous.api.http.routers.memory.search._load_chat_config",
+        lambda persona: ChatConfig(persona=persona, memory_digest_count=0),
+    )
+
+    async def _no_context(*args, **kwargs):
+        return ("", "")
+
+    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
 
     await client.get("/api/search/search_api_test?q=注入対象&limit=5")
     assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"] == [], "手動検索は嘘をつかない"

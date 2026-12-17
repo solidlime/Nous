@@ -44,11 +44,11 @@ logger = get_logger(__name__)
 
 # #41 相手モデル: session_events の直近発話を見て、何行に畳むか。
 # プロフィール（me/user）とは別ブロック。予算は 3 行 × 2 発話 × 60 字。
-# 実イベントは chat.message（ユーザー）と chat.llm_response（私）の 2 種。
+# 実イベントは chat.message / chat.llm_response（Web）と turn.completed（pi）の 3 種。
 THEM_RECENT_EVENTS = 12
 THEM_LINES = 3
 THEM_PART_CHARS = 60
-THEM_EVENT_TYPES = ("chat.message", "chat.llm_response")
+THEM_EVENT_TYPES = ("chat.message", "chat.llm_response", "turn.completed")
 
 
 # 整形済みブロックの行末に出る記憶 key（`- …（memory_20261207010212_387846_6ce8eaf1）`）。
@@ -70,12 +70,32 @@ def _clip(text: str) -> str:
     return text if len(text) <= THEM_PART_CHARS else text[:THEM_PART_CHARS] + "…"
 
 
+def _one_line(text: str) -> str:
+    """注入行は 1 行 1 記憶なので、本文の改行（実改行とリテラル \\n）を空白に潰す。"""
+    text = re.sub(r"\\r\\n|\\n|\\r|\\t", " ", text or "")
+    return " ".join(text.split())
+
+
+def _sort_key(stamp) -> datetime:
+    """session_event の timestamp（datetime / ISO 文字列、UTC と +09:00 混在）を UTC に揃える。"""
+    if isinstance(stamp, datetime):
+        dt = stamp
+    elif stamp:
+        try:
+            dt = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+        except ValueError:
+            return datetime.min.replace(tzinfo=UTC)
+    else:
+        return datetime.min.replace(tzinfo=UTC)
+    return (dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt).astimezone(UTC)
+
+
 def _utterances(events: list) -> list[tuple[str, str]]:
     """(role, text) を古い順に。role は user / assistant。"""
-    rows: list[tuple[str, str, str]] = []
+    rows: list[tuple[datetime, str, str]] = []
     for event in events:
         detail = _examined_detail(event)
-        stamp = str(getattr(event, "timestamp", "") or "")
+        stamp = _sort_key(getattr(event, "timestamp", None))
         event_type = str(getattr(event, "event_type", "") or "")
         if event_type == "chat.llm_response":
             rows.append((stamp, "assistant", str(detail.get("content") or "").strip()))
@@ -250,10 +270,40 @@ def format_memory_lines(results, *, injected_keys: set[str] | None = None) -> tu
         if injected_keys is not None:
             injected_keys.add(m.key)
         hint = _format_memory_hint(ann)
-        content = getattr(m, "content", str(m))
+        content = _one_line(getattr(m, "content", str(m)))
         body = f"{hint} {content}" if hint else content
         lines.append(f"- {body}（{m.key}）")
     return "\n".join(lines), memories_list
+
+
+def _bigrams(text: str) -> set[str]:
+    t = re.sub(r"\s+", "", text)
+    return {t[i : i + 2] for i in range(len(t) - 1)}
+
+
+def _dedup_recalled(lines: list[str]) -> list[str]:
+    """ほぼ同じ本文の記憶を 1 行に畳む（先に並ぶ＝高スコアを残す）。"""
+    kept: list[str] = []
+    seen: list[set[str]] = []
+    for line in lines:
+        grams = _bigrams(_MEMORY_KEY_RE.sub("", line))
+        # 短い行はテンプレ類似だけで同一扱いにしない（長文の近似重複だけを畳む）。
+        if len(grams) >= 50 and any(len(grams & g) / max(1, len(grams | g)) >= 0.4 for g in seen):
+            continue
+        kept.append(line)
+        seen.append(grams)
+    return kept
+
+
+def _clip_digest(text: str, limit: int = 200) -> str:
+    """digest 用の切り詰め。文境界があればそこで切り、無ければ「…」を付ける。"""
+    if len(text) <= limit:
+        return text
+    head = text[:limit]
+    cut = max(head.rfind(ch) for ch in "。！？.!?")
+    if cut >= limit // 2:
+        return head[: cut + 1]
+    return head.rstrip() + "…"
 
 
 def format_wiki_lines(hits: Iterable[dict], k: int = 2) -> str:
@@ -299,7 +349,7 @@ def _build_digest(ctx, config: ChatConfig | None) -> str:
         now = datetime.now(tz=UTC)
         lines: list[str] = []
         for m in memories:
-            content = (getattr(m, "content", "") or "").strip()[:200]
+            content = _clip_digest(_one_line(getattr(m, "content", "") or ""))
             if not content:
                 continue
             rel = _relative_ja(getattr(m, "updated_at", None), now)
@@ -409,8 +459,13 @@ def build_injection_block(
         others = "\n".join(s for s in (time_context, digest_body, them, core_body or "", rel_lines) if s)
         skip = rendered_memory_keys(others)
         if skip:
-            kept = [ln for ln in memories.splitlines() if not (rendered_memory_keys(ln) & skip)]
-            memories = "\n".join(kept)
+            memories = "\n".join(ln for ln in memories.splitlines() if not (rendered_memory_keys(ln) & skip))
+    if memories:
+        lines = _dedup_recalled(memories.splitlines())
+        cap = int(getattr(config, "memory_preload_count", 5) or 0)
+        if cap > 0:
+            lines = lines[:cap]
+        memories = "\n".join(lines)
     if rendered is not None:
         rendered.extend(rendered_memory_keys(memories))
 

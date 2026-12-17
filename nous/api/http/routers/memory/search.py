@@ -249,7 +249,8 @@ async def _build_injection(
     from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
 
     min_score = getattr(config, "memory_min_score", None)
-    memories, inserted = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
+    memories, _ = format_memory_lines([r for r in rows if _passes_min_score(r, min_score)])
+    rendered: list[str] = []
 
     state = None
     state_result = ctx.persona_service.get_context(persona)
@@ -279,9 +280,10 @@ async def _build_injection(
         them=them_block(ctx, persona),
         wiki=format_wiki_lines(wiki_hits, k=2),
         config=config,
+        rendered=rendered,
     )
     if inject and block:
-        _emit_prompt_inject(persona, turn_id, inserted)
+        _emit_prompt_inject(persona, turn_id, rendered)
     return block
 
 
@@ -303,8 +305,8 @@ def _emit_prompt_inject(persona: str, turn_id: str, inserted: list) -> None:
         from nous.domain.memory import wiring_events
 
         injection_id = uuid4().hex
-        for m in inserted:
-            key = getattr(m, "key", "")
+        for item in inserted:
+            key = item if isinstance(item, str) else getattr(item, "key", "")
             if isinstance(key, str) and key:
                 # ``origin`` は載せない。ここに来る memories は note と episode の
                 # 合成結果で、どちら由来かは行単位でしか分からない。推測を書くと
