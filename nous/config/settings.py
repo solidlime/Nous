@@ -106,12 +106,14 @@ class McpSecurityConfig(BaseModel):
     """MCP DNS-rebinding protection allowlists (applied on restart)."""
 
     allowed_hosts: list[str] = ["nous:*", "localhost:*", "127.0.0.1:*", "[::1]:*"]
-    """Allowed Host header values ('*' suffix matches any port).
-    Env ``NOUS_MCP_SECURITY__ALLOWED_HOSTS`` accepts a JSON array.
+    """Allowed Host header values: exact match, `host:*` (any port),
+    `*.example.com:*`, `192.168.50.*:*`, or CIDR `192.168.50.0/24:*`.
+    Env `NOUS_MCP_SECURITY__ALLOWED_HOSTS` accepts a JSON array.
     WebUI stores comma-separated text."""
 
     allowed_origins: list[str] = ["http://nous:*", "http://localhost:*", "http://127.0.0.1:*"]
-    """Allowed Origin header values. Same format as allowed_hosts."""
+    """Allowed Origin header values: same format as allowed_hosts with a
+    `scheme://` prefix (e.g. `http://192.168.50.0/24:*`; scheme may be `*`)."""
 
     @field_validator("allowed_hosts", "allowed_origins", mode="before")
     @classmethod

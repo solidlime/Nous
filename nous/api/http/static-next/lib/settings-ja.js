@@ -36,9 +36,9 @@ export const SETTING_JA = {
   "server.port": ["待ち受けポート", "サーバーが待ち受けるポート番号。"],
   // ── mcp_security
   // Allowed Host headers for /mcp (comma-separated, :* = any port). Restart to apply.
-  "mcp_security.allowed_hosts": ["許可ホスト", "/mcp が受け付ける Host ヘッダー（カンマ区切り、:* は任意ポート）。変更は再起動で反映。"],
+  "mcp_security.allowed_hosts": ["許可ホスト", "/mcp が受け付ける Host ヘッダー（カンマ区切り、host:* / *.example.com:* / 192.168.50.*:* / CIDR 192.168.50.0/24:*。変更は再起動で反映）。"],
   // Allowed Origin headers for /mcp (comma-separated). Restart to apply.
-  "mcp_security.allowed_origins": ["許可オリジン", "/mcp が受け付ける Origin ヘッダー（カンマ区切り）。変更は再起動で反映。"],
+  "mcp_security.allowed_origins": ["許可オリジン", "/mcp が受け付ける Origin ヘッダー（カンマ区切り、scheme:// 前置。ホスト部は host:* / *.example.com:* / 192.168.50.*:* / CIDR 192.168.50.0/24:*、scheme は * も可。変更は再起動で反映）。"],
   // ── embedding
   // Embedding provider (stub only)
   "embedding.provider": ["埋め込みプロバイダ", "使う埋め込みの提供者。"],

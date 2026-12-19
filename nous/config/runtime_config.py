@@ -31,11 +31,11 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
     "mcp_security": {
         "allowed_hosts": {
             "hot_reload": False,
-            "description": "Allowed Host headers for /mcp (comma-separated, :* = any port). Restart to apply.",
+            "description": "Allowed Host headers for /mcp (comma-separated: exact, host:*, *.example.com:*, 192.168.50.*:*, CIDR 192.168.50.0/24:*). Restart to apply.",
         },
         "allowed_origins": {
             "hot_reload": False,
-            "description": "Allowed Origin headers for /mcp (comma-separated). Restart to apply.",
+            "description": "Allowed Origin headers for /mcp (comma-separated: scheme:// prefix, same host patterns, scheme may be *). Restart to apply.",
         },
     },
     "embedding": {

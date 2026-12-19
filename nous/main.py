@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -90,6 +91,37 @@ async def _patched_tool_run(self, arguments, context=None, convert_result=False)
 setattr(Tool, "run", _patched_tool_run)  # noqa: B010
 
 
+def _install_mcp_allowlist() -> None:
+    """SDK は完全一致と `:*` 接頭辞しか見ないため、CIDR/ワイルドカード対応の照合に差し替える."""
+    from mcp.server.transport_security import TransportSecurityMiddleware
+
+    from nous.config.mcp_allowlist import host_allowed, origin_allowed
+
+    logger = logging.getLogger(__name__)
+
+    def _validate_host(self, host: str | None) -> bool:
+        if not host:
+            return False
+        if host_allowed(self.settings.allowed_hosts, host):
+            return True
+        logger.warning("Invalid Host header: %s", host)
+        return False
+
+    def _validate_origin(self, origin: str | None) -> bool:
+        if not origin:
+            return True
+        if origin_allowed(self.settings.allowed_origins, origin):
+            return True
+        logger.warning("Invalid Origin header: %s", origin)
+        return False
+
+    setattr(TransportSecurityMiddleware, "_validate_host", _validate_host)  # noqa: B010
+    setattr(TransportSecurityMiddleware, "_validate_origin", _validate_origin)  # noqa: B010
+
+
+_install_mcp_allowlist()
+
+
 def _parse_allowlist(value: object, default: list[str]) -> list[str]:
     """Coerce a WebUI override (comma-separated str), env string, or list into a host list."""
     if isinstance(value, list) and value:
@@ -110,6 +142,7 @@ def _default_transport_security() -> TransportSecuritySettings:
     421-rejects intra-docker clients (mcp-hub → Host: nous:26262).
     Values come from Settings defaults, environment, or WebUI overrides
     (mcp_security.* — restart to apply). Protection itself stays ON.
+    Entries accept exact matches, `host:*`, wildcards and CIDR (see mcp_allowlist).
     """
     from nous.config.runtime_config import RuntimeConfigManager
     from nous.config.settings import McpSecurityConfig
