@@ -116,7 +116,7 @@ REQUIRED: tuple[Operation, ...] = (
     # 8群 メディア（TTS・添付・アバター）
     Operation("8 メディア", "添付の送信", "POST", "/api/chat/{persona}/attachment/upload"),
     Operation("8 メディア", "読み上げ", "POST", "/api/tts/{persona}"),
-    Operation("8 メディア", "アバターの取得", "GET", "/api/chat/{persona}/avatar/model"),
+    # M1-B で Live2D manifest 取得の Operation を追加し、tests/unit/test_parity_dashboard.py の 31/2 を 32/3 に戻す
 )
 
 GROUP_ORDER = (

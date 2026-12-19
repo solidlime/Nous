@@ -626,8 +626,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"sessions": SESSIONS})
                 if tail and tail.startswith("sessions/") and tail.count("/") == 1:
                     return self._json(MESSAGES)
-                if tail == "avatar/models":
-                    return self._json({"models": [{"name": "sample.vrm", "size": 128000}]})
 
         if path.startswith("/api/wiki/"):
             rest = path.removeprefix("/api/wiki/").strip("/")

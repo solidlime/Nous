@@ -109,6 +109,7 @@ RUN find /usr/local/lib/python3.12/site-packages \
 # Copy application code (v2: memory_mcp package only)
 COPY nous/ ${APP_HOME}/nous/
 COPY pyproject.toml ${APP_HOME}/
+COPY LICENSE THIRD_PARTY_NOTICES ${APP_HOME}/
 
 # デプロイ検証スクリプト(kanban #181)。HTTP 200 は「拡張が読まれた」ことを意味しないので、
 # 実機で道具呼び出しまで確かめる手段をイメージに同梱する(stdlib のみ)。

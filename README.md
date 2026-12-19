@@ -11,7 +11,7 @@
 [![CI](https://github.com/solidlime/Nous/actions/workflows/ci.yml/badge.svg)](https://github.com/solidlime/Nous/actions/workflows/ci.yml)
 [![Docker](https://github.com/solidlime/Nous/actions/workflows/docker.yml/badge.svg)](https://github.com/solidlime/Nous/actions/workflows/docker.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
 
 [![Nous Dashboard](assets/screenshots/memories.png)](assets/screenshots/memories.png)
 
@@ -357,4 +357,8 @@ lint は ruff（E, F, W, I, N, UP, B, A, SIM, TCH）、型検査は mypy、セ�
 
 ## ライセンス
 
-MIT。[LICENSE](LICENSE) を参照してください。
+AGPL-3.0-only。[LICENSE](LICENSE) を参照。
+
+- 2026-12-19 より前の版は MIT ライセンスのまま配布されています。
+- アバター描画エンジンに Misakago/langcore-live2d-studio 由来のコードを同梱予定です（M1-B）。詳細は [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) と [docs/decisions/ADR-004-live2d-avatar-langcore.md](docs/decisions/ADR-004-live2d-avatar-langcore.md) を参照してください。
+- 対応ソースコードはこの public リポジトリです。

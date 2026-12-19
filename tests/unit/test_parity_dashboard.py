@@ -51,7 +51,7 @@ def test_compatible_requires_same_length(pd):
 def test_required_groups_cover_the_plan(pd):
     """計画書の5群が全部入っていること（群を足して計器を忘れるのを防ぐ）。"""
     assert set(pd.GROUP_ORDER) == {op.group for op in pd.REQUIRED}
-    assert len(pd.REQUIRED) == 32
+    assert len(pd.REQUIRED) == 31
 
 
 def test_all_five_groups_stay_satisfied(pd):
@@ -87,7 +87,7 @@ def test_all_five_groups_stay_satisfied(pd):
         "5 可観測性": 4,
         "6 装備": 6,
         "7 ペルソナ管理": 2,
-        "8 メディア": 3,
+        "8 メディア": 2,
     }, f"実測が記録とズレた: {satisfied_by_group}。計画書 8章の表を更新すること"
 
 
@@ -104,8 +104,8 @@ def test_no_group_is_empty(pd):
 def test_href_counts_as_get(pd, tmp_path, monkeypatch):
     """`href` を GET として読むこと。
 
-    メディアのアバター取得はリンクで叩く（core.js の get() は JSON 前提で、
-    VRM のバイナリを食わせるとパースで落ちる）。ここが効かないと偽陰性になる。
+    リンクで叩く GET 経路がある（core.js の get() は JSON 前提）。ここが効かないと
+    偽陰性になる。
 
     `_calls()` は `ROOT` からの相対でも記録するので、一時ディレクトリを
     `ROOT` の下に作ってから `NEXT` だけ差し替える。
@@ -113,7 +113,7 @@ def test_href_counts_as_get(pd, tmp_path, monkeypatch):
     sandbox = Path(pd.ROOT) / ".tmp-parity-test"
     sandbox.mkdir(exist_ok=True)
     (sandbox / "x.js").write_text(
-        'el("a", { href: `/api/chat/${p}/avatar/model` }, "x");',
+        'el("a", { href: `/api/chat/${p}/config` }, "x");',
         encoding="utf-8",
     )
     try:
@@ -122,7 +122,7 @@ def test_href_counts_as_get(pd, tmp_path, monkeypatch):
     finally:
         (sandbox / "x.js").unlink(missing_ok=True)
         sandbox.rmdir()
-    assert [(m, p) for m, p, _f, _l in calls] == [("GET", "/api/chat/${p}/avatar/model")]
+    assert [(m, p) for m, p, _f, _l in calls] == [("GET", "/api/chat/${p}/config")]
 
 
 def test_draws_catches_call_without_drawing(pd, tmp_path, monkeypatch):

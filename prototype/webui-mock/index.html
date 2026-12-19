@@ -383,7 +383,7 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
     <button class="tab-btn" data-tab="settings">設定</button>
   </nav>
   <div class="topstatus">
-    <label for="proj-sel">プロジェクト:</label><select id="proj-sel" class="txt"><option>nous</option><option>dotfiles</option><option>pi-subview</option><option>vrm-avatar</option></select>
+    <label for="proj-sel">プロジェクト:</label><select id="proj-sel" class="txt"><option>nous</option><option>dotfiles</option><option>pi-subview</option></select>
     <span><span class="dot on"></span>SSE接続中</span>
     <span><span class="dot on"></span>Pi active 2/2</span>
     <span>VPN閉域網</span>
@@ -661,7 +661,7 @@ input.txt{background:rgba(44,44,46,.5);border:1px solid var(--glass-border);bord
           <div class="dbody">
             <div class="term-bar"><span class="dot on"></span><span>manager@nous — 対象: projects/<span data-proj-name>nous</span> の正本・worktree・共有sandbox</span></div>
             <pre id="term-out">manager@nous:~$ ls projects/
-dotfiles/  nous/  pi-subview/  vrm-avatar/
+dotfiles/  nous/  pi-subview/
 manager@nous:~$ git -C projects/nous status
 On branch main
 nothing to commit, working tree clean
@@ -977,7 +977,7 @@ document.getElementById("proj-sel").addEventListener("change", function(){ ACTIV
 document.getElementById("all-projects").addEventListener("change", updateApprovalScope);
 var TERM_OUT = document.getElementById("term-out");
 var TERM_CANNED = {
-  "ls": "dotfiles/  nous/  pi-subview/  vrm-avatar/",
+  "ls": "dotfiles/  nous/  pi-subview/",
   "git status": "On branch main\nnothing to commit, working tree clean",
   "npm test": "PASS  2489 passed in 41.2s",
   "help": "応答: ls / git status / npm test / clear — 他はechoのみ"
