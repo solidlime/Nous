@@ -311,4 +311,64 @@ describe("createAvatarStage", () => {
     expect(rendered[1].params.ParamMouthOpenY).toBeLessThanOrEqual(0.9);
     stage.dispose();
   });
+  it("mouth リーダの値を ParamMouthOpenY に使い、不正なら sin 波に落とす", async () => {
+    const root = makeContainer();
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: true }),
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push({ params });
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0, ParamMouthOpenY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { schema: 2, parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    const lastMouth = () => rendered.at(-1).params.ParamMouthOpenY;
+
+    stage.setState({ speaking: true, mouth: () => 0.8 });
+    expect(lastMouth()).toBe(0.8);
+
+    stage.setState({ mouth: () => 2 });
+    expect(lastMouth()).toBe(1);
+
+    stage.setState({ mouth: () => -1 });
+    expect(lastMouth()).toBe(0);
+
+    stage.setState({ mouth: () => Number.NaN });
+    expect(lastMouth()).toBeGreaterThan(0);
+    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+
+    stage.setState({ mouth: () => { throw new Error("x"); } });
+    expect(lastMouth()).toBeGreaterThan(0);
+    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+
+    stage.setState({ mouth: null });
+    expect(lastMouth()).toBeGreaterThan(0);
+    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+
+    stage.setState({ speaking: false });
+    expect(lastMouth()).toBe(0);
+    stage.dispose();
+  });
 });

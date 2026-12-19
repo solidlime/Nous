@@ -105,7 +105,7 @@ export function createAvatarStage(container, opts = {}) {
   fig.append(frame, caption);
   container.replaceChildren(fig);
 
-  const state = { emotion: null, speaking: false };
+  const state = { emotion: null, speaking: false, mouth: null };
   const reduced = prefersReducedMotion(win);
   const objectUrls = [];
   const urlApi = win?.URL || globalThis.URL;
@@ -177,7 +177,18 @@ export function createAvatarStage(container, opts = {}) {
       params.ParamBodyPosY += Math.sin(sec * 1.6) * 0.01;
     }
     if (state.speaking) {
-      params.ParamMouthOpenY = 0.45 + 0.45 * Math.abs(Math.sin(sec * 11));
+      // mouth リーダがあれば実音声の開き具合、無ければ sin 波フォールバック
+      let level = NaN;
+      if (state.mouth) {
+        try {
+          level = Number(state.mouth());
+        } catch {
+          level = NaN;
+        }
+      }
+      params.ParamMouthOpenY = Number.isFinite(level)
+        ? Math.min(1, Math.max(0, level))
+        : 0.45 + 0.45 * Math.abs(Math.sin(sec * 11));
     } else {
       params.ParamMouthOpenY = 0;
     }
@@ -286,6 +297,7 @@ export function createAvatarStage(container, opts = {}) {
       if (disposed || !patch || typeof patch !== "object") return;
       if ("emotion" in patch) state.emotion = patch.emotion;
       if ("speaking" in patch) state.speaking = Boolean(patch.speaking);
+      if ("mouth" in patch) state.mouth = typeof patch.mouth === "function" ? patch.mouth : null;
       if (mode === "live") {
         paintStatus();
         if (reduced) renderFrame(nowMs());

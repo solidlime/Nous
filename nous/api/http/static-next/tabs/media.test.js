@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { audioSrc, emotionLabel, loadMedia } from "./media.js";
+import { audioSrc, emotionLabel, loadMedia, mouthReader } from "./media.js";
 
 describe("audioSrc", () => {
   it("base64 があれば data URL を作る", () => {
@@ -131,5 +131,52 @@ describe("アバターはステージ（manifest 未設定なら静止画 fallba
     expect(() => leave()).not.toThrow();
     expect(root.querySelector(".avatar-stage")).toBeNull();
     expect(() => leave()).not.toThrow();
+  });
+});
+
+describe("mouthReader", () => {
+  function b64Wav(seconds, fn, sampleRate = 8000) {
+    const frames = Math.round(seconds * sampleRate);
+    const buf = new ArrayBuffer(44 + frames * 2);
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const str = (off, s) => {
+      for (let i = 0; i < s.length; i++) u8[off + i] = s.charCodeAt(i);
+    };
+    str(0, "RIFF");
+    dv.setUint32(4, 36 + frames * 2, true);
+    str(8, "WAVE");
+    str(12, "fmt ");
+    dv.setUint32(16, 16, true);
+    dv.setUint16(20, 1, true);
+    dv.setUint16(22, 1, true);
+    dv.setUint32(24, sampleRate, true);
+    dv.setUint32(28, sampleRate * 2, true);
+    dv.setUint16(32, 2, true);
+    dv.setUint16(34, 16, true);
+    str(36, "data");
+    dv.setUint32(40, frames * 2, true);
+    for (let i = 0; i < frames; i++) {
+      const v = fn(i / sampleRate);
+      dv.setInt16(44 + i * 2, Math.round(Math.max(-1, Math.min(1, v)) * 32767), true);
+    }
+    let s = "";
+    for (const b of u8) s += String.fromCharCode(b);
+    return btoa(s);
+  }
+
+  it("WAV の振幅を audio.currentTime で引く", () => {
+    const audio_base64 = b64Wav(1.0, (t) => (t >= 0.5 ? 0.8 * Math.sin(2 * Math.PI * 440 * t) : 0));
+    const audio = { currentTime: 0.7 };
+    const read = mouthReader({ audio_base64 }, audio);
+    expect(typeof read).toBe("function");
+    expect(read()).toBeGreaterThan(0.5);
+    audio.currentTime = 0.1;
+    expect(read()).toBe(0);
+  });
+
+  it("audio_base64 が無ければ null", () => {
+    expect(mouthReader({ audio_url: "/x.wav" }, { currentTime: 0 })).toBeNull();
+    expect(mouthReader(null, null)).toBeNull();
   });
 });

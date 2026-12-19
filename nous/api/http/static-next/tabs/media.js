@@ -6,6 +6,7 @@
 import { faceSrc, mainName } from "../lib/chatmsg.js";
 import { createAvatarGenerator } from "../lib/avatar-generate.js";
 import { createAvatarStage } from "../lib/avatar-stage.js";
+import { createMouthEnvelope } from "../lib/lipsync.js";
 import { el, emptyCard, ensurePersona, get, post, render, upload } from "../lib/core.js";
 
 /** 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
@@ -21,6 +22,13 @@ export function audioSrc(payload) {
 /** 感情の表示名。サーバーの語彙をそのまま出す（勝手に和訳しない）。 */
 export function emotionLabel(emotion) {
   return emotion ? String(emotion) : "（既定）";
+}
+
+/** TTS 応答の WAV から口パクの開き具合リーダを作る。WAV が無ければ null（sin フォールバック）。 */
+export function mouthReader(payload, audio) {
+  const voice = createMouthEnvelope(payload?.audio_base64);
+  if (!voice) return null;
+  return () => voice.levelAt(audio?.currentTime ?? 0);
 }
 
 export async function loadMedia(root, ctx) {
@@ -48,6 +56,7 @@ export async function loadMedia(root, ctx) {
       return;
     }
     const audio = el("audio", { controls: "controls", src });
+    stage.setState({ mouth: mouthReader(res.data, audio) });
     out.replaceChildren(
       audio,
       el("div", { class: "muted" }, `感情: ${emotionLabel(res.data.emotion)}`),

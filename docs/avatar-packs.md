@@ -46,3 +46,9 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 - `rig.json` は一時ファイル経由で原子的に置換する
 - パーツは新世代と前世代の 1 つ前まで保持し、それより古い `gen-*.png` は削除する
 - 作業用の `.gen-*` / `.rig-*.tmp` はドット始まりのため `/avatar/files/` からは配信されない（400）
+
+## 口パク（M1.5）
+
+media タブの読み上げ再生中、サーバーが返す WAV（`audio_base64`）から 60fps の振幅エンベロープを作り、
+`audio.currentTime` に合わせて `ParamMouthOpenY` を駆動する。`audio_base64` が無い・解析不能・`audio_url` のみのときは従来の sin 波フォールバック。
+実装は `nous/api/http/static-next/lib/lipsync.js`。

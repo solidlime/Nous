@@ -43,9 +43,9 @@ Nous WebUI のアバターは旧 VRM 実装（`nous/api/http/routers/chat/avatar
 ## 実装の分割
 
 - **M1-A（本改訂）**: 旧 VRM 削除＋ライセンス変更（AGPL-3.0-only）＋法務（`LICENSE`・`THIRD_PARTY_NOTICES`・本 ADR）＋ドキュメント追随。
-- **M1-B（実装済み・未デプロイ）**: vendor（`nous/api/http/static-next/vendor/langcore/`＋`VENDOR.json`）＋ manifest API ＋ media タブのステージ＋ステージ内に AGPL §13 のソース提示リンク。
-- **M1.5**: `AnalyserNode` による口パク。
-- **M2**: 1枚絵からのアバター生成。Gemini キー未設定環境では生成 UI を出さない。
+- **M1-B（実装済み・デプロイ済み）**: vendor（`nous/api/http/static-next/vendor/langcore/`＋`VENDOR.json`）＋ manifest API ＋ media タブのステージ＋ステージ内に AGPL §13 のソース提示リンク。
+- **M1.5（実装済み）**: 口パク。`AnalyserNode` は data: URL の `<audio>` で `createMediaElementSource` に繋ぐとブラウザ次第で無音になるため採らず、サーバーが返す WAV の振幅エンベロープを `audio.currentTime` で引く方式にした。
+- **M2（実装済み）**: 1枚絵からのアバター生成。Gemini キー未設定環境では生成 UI を出さない。
 
 ## 参照
 
