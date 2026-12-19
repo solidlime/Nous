@@ -1,7 +1,7 @@
 /* 装備タブ。所持品の一覧・追加・編集・削除・装備/解除。
  *
- * 正本は /api/v2/items/{persona}（一覧。装備スロットの解決済みの値が入る）と
- * /api/items/{persona}（書き込み）。装備は slot -> item_name の辞書で送る。
+ * 正本は /api/v2/equipment/{persona}（装備スロット。解決済みの値が入る）と
+ * /api/items/{persona}（所持品一覧・書き込み）。装備は slot -> item_name の辞書で送る。
  *
  * 装備の変更は外見（appearance）を書き換える。サーバー側が
  * recompute_appearance を呼ぶので、画面は結果を取り直すだけでよい。
@@ -70,7 +70,7 @@ export async function loadEquipment(root) {
     body.replaceChildren(el("div", { class: "sk" }));
     const [itemsRes, v2Res] = await Promise.all([
       get(`/api/items/${encodeURIComponent(persona)}`),
-      get(`/api/v2/items/${encodeURIComponent(persona)}`),
+      get(`/api/v2/equipment/${encodeURIComponent(persona)}`),
     ]);
     if (!itemsRes.ok) {
       return body.replaceChildren(el("p", { class: "err" }, `所持品の取得に失敗した: ${itemsRes.error}`));

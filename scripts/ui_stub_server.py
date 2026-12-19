@@ -591,10 +591,14 @@ class Handler(BaseHTTPRequestHandler):
             persona, _tail = self._persona("/api/v2/recent")
             if persona:
                 return self._json({"recent": RECENT})
+        if path.startswith("/api/v2/equipment/"):
+            persona, _tail = self._persona("/api/v2/equipment")
+            if persona:
+                return self._json({"equipment": EQUIPMENT})
         if path.startswith("/api/v2/items/"):
             persona, _tail = self._persona("/api/v2/items")
             if persona:
-                return self._json({"equipment": EQUIPMENT})
+                return self._json({"items": ITEMS})
         if path.startswith("/api/items/"):
             persona, tail = self._persona("/api/items")
             if persona and not tail:

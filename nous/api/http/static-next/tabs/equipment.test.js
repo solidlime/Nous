@@ -76,7 +76,8 @@ beforeEach(() => {
   globalThis.fetch = async (url) => {
     const p = String(url);
     if (p === "/api/personas") return jsonOf({ personas: ["ヘルタ"] });
-    if (p.startsWith("/api/v2/items/")) return jsonOf({ equipment: { head: "赤い帽子" } });
+    if (p.startsWith("/api/v2/equipment/")) return jsonOf({ equipment: { head: "赤い帽子" } });
+    if (p.startsWith("/api/v2/items/")) return jsonOf({ items: [] });
     if (p.startsWith("/api/items/"))
       return jsonOf({
         items: [
@@ -169,7 +170,8 @@ describe("loadEquipment の未知スロット", () => {
     globalThis.fetch = async (url) => {
       const p = String(url);
       if (p === "/api/personas") return jsonOf({ personas: ["ヘルタ"] });
-      if (p.startsWith("/api/v2/items/")) return jsonOf({ equipment: { body: "コート", tail: "しっぽ" } });
+      if (p.startsWith("/api/v2/equipment/")) return jsonOf({ equipment: { body: "コート", tail: "しっぽ" } });
+      if (p.startsWith("/api/v2/items/")) return jsonOf({ items: [] });
       if (p.startsWith("/api/items/")) return jsonOf({ items: [] });
       return { ok: false, status: 404, statusText: "not found", text: async () => "" };
     };
