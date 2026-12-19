@@ -1,0 +1,314 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  createAvatarStage,
+  emotionExpression,
+  prefersReducedMotion,
+  resolvePartUrl,
+} from "./avatar-stage.js";
+
+describe("resolvePartUrl", () => {
+  const base = "/api/chat/herta/avatar/files/";
+
+  it("相対 src を base 配下に解決する", () => {
+    expect(resolvePartUrl(base, "parts/body.png")).toBe(
+      "/api/chat/herta/avatar/files/parts/body.png",
+    );
+  });
+
+  it("./ は除去する", () => {
+    expect(resolvePartUrl(base, "./head.png")).toBe("/api/chat/herta/avatar/files/head.png");
+  });
+
+  it("base の外へ出る .. は拒否する", () => {
+    expect(() => resolvePartUrl(base, "../rig.json")).toThrow();
+    expect(() => resolvePartUrl(base, "a/../../secret.png")).toThrow();
+  });
+
+  it("絶対 URL と // と / 始まりは拒否する", () => {
+    expect(() => resolvePartUrl(base, "https://evil.example/a.png")).toThrow();
+    expect(() => resolvePartUrl(base, "//evil.example/a.png")).toThrow();
+    expect(() => resolvePartUrl(base, "/etc/passwd")).toThrow();
+  });
+
+  it("data: と javascript: は拒否する", () => {
+    expect(() => resolvePartUrl(base, "data:image/png;base64,AAAA")).toThrow();
+    expect(() => resolvePartUrl(base, "javascript:alert(1)")).toThrow();
+  });
+});
+
+describe("emotionExpression", () => {
+  it("既知の感情をプリセット id にする", () => {
+    expect(emotionExpression("neutral")).toBe("default");
+    expect(emotionExpression("joy")).toBe("happy");
+    expect(emotionExpression("angry")).toBe("focused");
+    expect(emotionExpression("sad")).toBe("sleepy");
+    expect(emotionExpression("love")).toBe("shy");
+    expect(emotionExpression("amused")).toBe("amused");
+  });
+
+  it("未知と null は default", () => {
+    expect(emotionExpression("unknown-emo")).toBe("default");
+    expect(emotionExpression(null)).toBe("default");
+    expect(emotionExpression(undefined)).toBe("default");
+  });
+});
+
+describe("prefersReducedMotion", () => {
+  it("matchMedia の matches を見る", () => {
+    expect(prefersReducedMotion({ matchMedia: () => ({ matches: true }) })).toBe(true);
+    expect(prefersReducedMotion({ matchMedia: () => ({ matches: false }) })).toBe(false);
+    expect(prefersReducedMotion(null)).toBe(false);
+  });
+});
+
+function makeContainer() {
+  const root = document.createElement("div");
+  document.body.append(root);
+  return root;
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("createAvatarStage", () => {
+  it("manifest 404 は静止画 fallback＋AGPL リンク、dispose は二重でも安全", async () => {
+    const root = makeContainer();
+    const get = vi.fn(async () => ({ ok: false, status: 404, error: "Avatar pack not found" }));
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get,
+      faceSrc: () => "/face/herta.webp",
+    });
+    await stage.ready;
+
+    const fig = root.querySelector("figure.avatar-stage");
+    expect(fig).not.toBeNull();
+    const frame = fig.querySelector(".avatar-stage-frame");
+    expect(frame.dataset.state).toBe("fallback");
+    expect(fig.querySelector("canvas.avatar-stage-canvas")).not.toBeNull();
+    const img = fig.querySelector("img.avatar-stage-fallback");
+    expect(img.getAttribute("src")).toBe("/face/herta.webp");
+    expect(fig.querySelector(".avatar-stage-status").textContent).toContain("アバター未設定");
+
+    const link = fig.querySelector("figcaption a");
+    expect(link.getAttribute("href")).toBe("https://github.com/solidlime/Nous");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener");
+    expect(link.textContent).toContain("AGPL-3.0");
+
+    expect(() => stage.dispose()).not.toThrow();
+    expect(() => stage.dispose()).not.toThrow();
+    expect(root.querySelector(".avatar-stage")).toBeNull();
+  });
+
+  it("WebGL2 非対応なら静かに fallback する", async () => {
+    const root = makeContainer();
+    const get = vi.fn(async () => ({ ok: true, data: { rig: { parts: [] } } }));
+    const engineLoader = vi.fn();
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get,
+      faceSrc: () => "/face.webp",
+      engineLoader,
+      win: { matchMedia: () => ({ matches: false }) },
+      doc: document,
+    });
+    await stage.ready;
+    expect(engineLoader).not.toHaveBeenCalled();
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("WebGL2 非対応");
+    stage.dispose();
+  });
+
+  it("fake engine で loadRig し、dispose で renderer.dispose と blob URL revoke が走る", async () => {
+    const root = makeContainer();
+    const revoked = [];
+    const createObjectURL = vi.fn((blob) => `blob:part-${blob.id}`);
+    const revokeObjectURL = vi.fn((url) => revoked.push(url));
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: vi.fn(() => 1),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL, revokeObjectURL },
+    };
+    let blobId = 0;
+    const fetchImpl = vi.fn(async () => ({
+      ok: true,
+      blob: async () => ({ id: ++blobId }),
+    }));
+    const calls = { loadRig: 0, render: 0, dispose: 0 };
+    let parsedRig = null;
+    const engine = {
+      parseRigManifest: vi.fn((rig, packId) => {
+        parsedRig = { rig, packId };
+        return parsedRig;
+      }),
+      Live2DWebGLRenderer: class {
+        async loadRig(parsed, config) {
+          calls.loadRig++;
+          calls.config = config;
+          calls.parsed = parsed;
+        }
+        render() {
+          calls.render++;
+        }
+        dispose() {
+          calls.dispose++;
+        }
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const get = vi.fn(async () => ({
+      ok: true,
+      data: {
+        rig: {
+          schema: 2,
+          parts: [{ src: "a.png" }, { src: "./b.png" }],
+        },
+      },
+    }));
+
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get,
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl,
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(fetchImpl.mock.calls[0][0]).toBe("/api/chat/herta/avatar/files/a.png");
+    expect(fetchImpl.mock.calls[1][0]).toBe("/api/chat/herta/avatar/files/b.png");
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(parsedRig.packId).toBe("nous:herta");
+    expect(parsedRig.rig.parts.map((p) => p.src)).toEqual(["blob:part-1", "blob:part-2"]);
+    expect(calls.loadRig).toBe(1);
+    expect(calls.config).toEqual({ bangsShadow: { alpha: 0, offsetY: 0 } });
+    expect(root.querySelector(".avatar-stage-frame").dataset.state).toBe("live");
+    expect(win.requestAnimationFrame).toHaveBeenCalled();
+
+    stage.setState({ emotion: "happy", speaking: true });
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("表情: happy");
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("発話中");
+
+    stage.dispose();
+    expect(calls.dispose).toBe(1);
+    expect(revoked).toEqual(["blob:part-1", "blob:part-2"]);
+    expect(win.cancelAnimationFrame).toHaveBeenCalledWith(1);
+    stage.dispose();
+    expect(calls.dispose).toBe(1);
+    expect(revoked).toEqual(["blob:part-1", "blob:part-2"]);
+  });
+
+  it("loadRig が reject したら fallback＋objectURL revoke＋renderer.dispose", async () => {
+    const root = makeContainer();
+    const revoked = [];
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      URL: {
+        createObjectURL: vi.fn(() => "blob:part-1"),
+        revokeObjectURL: vi.fn((url) => revoked.push(url)),
+      },
+    };
+    let disposed = 0;
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {
+          throw new Error("boom");
+        }
+        render() {}
+        dispose() {
+          disposed++;
+        }
+      },
+      createDefaultParams: () => ({}),
+      EXPRESSION_PRESETS: [],
+    };
+    const fetchImpl = vi.fn(async () => ({ ok: true, blob: async () => ({ id: 1 }) }));
+    const get = vi.fn(async () => ({
+      ok: true,
+      data: { rig: { schema: 2, parts: [{ src: "a.png" }] } },
+    }));
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get,
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl,
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(root.querySelector(".avatar-stage-frame").dataset.state).toBe("fallback");
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("読み込みに失敗");
+    expect(revoked).toEqual(["blob:part-1"]);
+    expect(disposed).toBe(1);
+    stage.dispose();
+  });
+
+  it("reduce-motion なら RAF を回さず静止画を1回だけ描く", async () => {
+    const root = makeContainer();
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: true }),
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params, opts) {
+          rendered.push({ params, opts });
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0, ParamMouthOpenY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: { ParamMouthForm: 0.25 } }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(win.requestAnimationFrame).not.toHaveBeenCalled();
+    expect(rendered.length).toBe(1);
+    expect(rendered[0].opts).toEqual({
+      showMeshWireframe: false,
+      showPivots: false,
+      showBounds: false,
+      head9AxisEnabled: true,
+      backgroundStyle: "transparent",
+      zoom: 1.06,
+      panX: 0,
+      panY: -0.04,
+    });
+    expect(rendered[0].params.ParamBodyPosY).toBeDefined();
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("動きなし");
+
+    stage.setState({ speaking: true });
+    expect(rendered.length).toBe(2);
+    expect(rendered[1].params.ParamMouthOpenY).toBeGreaterThan(0);
+    expect(rendered[1].params.ParamMouthOpenY).toBeLessThanOrEqual(0.9);
+    stage.dispose();
+  });
+});

@@ -69,7 +69,7 @@
 - `assets/char-*.webp` が7枚（静止画）。表情差分（`expr-*` 等）は**存在しない**。
 - 2026-12-19 の決定で、旧 VRM 実装（`avatar_models.py`・`prototype/vrm-avatar`）は削除済み。
   アバターは LangCore Live2D Studio の描画エンジンを vendor した Live2D風ステージへ
-  M1 で移行する（M1-A 削除＋法務は完了、M1-B（vendor＋manifest API＋ステージ）は未着手）。
+  M1 で移行する（M1-A 削除＋法務は完了、M1-B（vendor＋manifest API＋ステージ）は実装済み（未デプロイ））。
   1枚絵からのアバター生成は M2。
 - 詳細は `docs/decisions/ADR-004-live2d-avatar-langcore.md` と `THIRD_PARTY_NOTICES`。
 
@@ -134,7 +134,7 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 | 1 | 住居の背景＋エリア割当 | **動く**（ブラウザ確認済・回帰テスト6本） |
 | 2 | 凭依の実体 | 設計だけ（ターン所有権の状態機械が前提） |
 | 3 | 関係値の可視化と注入 | **動く**（ブラウザ確認済・12本） |
-| 4 | アバターと表情差分 | Live2D風へ移行（M1-A: 旧VRM削除・法務完了 / M1-B: vendor＋manifest API＋mediaステージ未着手） |
+| 4 | アバターと表情差分 | Live2D風へ移行（M1-A: 旧VRM削除・法務完了 / M1-B: vendor＋manifest API＋mediaステージ実装済み（未デプロイ）） |
 | 5 | 雑談 / カンバン内包 | どちらも**動く**（カンバンは nous 独自ボード・#251） |
 | 6 | 可観測性の移植 | 設計だけ（5群が揃うまで削除に進めない） |
 | 7 | モックとの差分（#212） | トークン / `uiEvent` / Wiki 検索 / 4モーダルは**動く**、`dock-term` 等は設計だけ |

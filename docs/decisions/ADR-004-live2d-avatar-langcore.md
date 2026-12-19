@@ -17,10 +17,10 @@ Nous WebUI のアバターは旧 VRM 実装（`nous/api/http/routers/chat/avatar
 ## 決定
 
 - **LangCore Live2D Studio の描画エンジンを vendor し、vanilla JS ステージで使う。** 対象は `src/engine/**` の必要ファイル＋型＋
-  `src/characters/parseRig.ts` 等で、M1-B で `nous/api/http/static-next/vendor/langcore/` に配置する。
-- **ライセンスを MIT から AGPL-3.0-only に変更する。** `LICENSE` を AGPL-3.0-only の正式全文に差し替え、`README.md` と
-  `THIRD_PARTY_NOTICES` を追随させる。
-- **旧 VRM 実装を削除する。** `avatar_models.py`、`prototype/vrm-avatar/`、関連テスト、旧 HTTP 経路、計器・stub の残参照を消す。
+  `src/characters/parseRig.ts` 等で、M1-B で `nous/api/http/static-next/vendor/langcore/` に配置済み。
+- **ライセンスを MIT から AGPL-3.0-only に変更した。** `LICENSE` を AGPL-3.0-only の正式全文に差し替え、`README.md` と
+  `THIRD_PARTY_NOTICES` を追随させた。
+- **旧 VRM 実装を削除した。** `avatar_models.py`、`prototype/vrm-avatar/`、関連テスト、旧 HTTP 経路、計器・stub の残参照を消す。
 
 ## 理由
 
@@ -38,12 +38,12 @@ Nous WebUI のアバターは旧 VRM 実装（`nous/api/http/routers/chat/avatar
 - ベンダリングは無改造を原則とし、`VENDOR.json` で pinned SHA（`862be4da95f6ff88416370db070e20014f9efa2e`）を管理する。
 - 同梱の Live2D モデル素材（`src/characters/public` 等、CC BY-NC-ND 4.0）は一切取り込まない。
 - 顔追従（カメラ・マイク入力）は提供しない。
-- ネットワーク越しの利用者に Corresponding Source を提示するため、M1-B で media タブのアバターステージにソースリポジトリ（https://github.com/solidlime/Nous ）への恒久リンク「ソースコード (AGPL-3.0)」を常設する（AGPL §13 対応）。
+- ネットワーク越しの利用者に Corresponding Source を提示するため、media タブのアバターステージにソースリポジトリ（https://github.com/solidlime/Nous ）への恒久リンク「ソースコード (AGPL-3.0)」を常設済み（AGPL §13 対応）。
 
 ## 実装の分割
 
 - **M1-A（本改訂）**: 旧 VRM 削除＋ライセンス変更（AGPL-3.0-only）＋法務（`LICENSE`・`THIRD_PARTY_NOTICES`・本 ADR）＋ドキュメント追随。
-- **M1-B**: vendor（`nous/api/http/static-next/vendor/langcore/`＋`VENDOR.json`）＋ manifest API ＋ media タブのステージ＋ステージ内に AGPL §13 のソース提示リンク。
+- **M1-B（実装済み・未デプロイ）**: vendor（`nous/api/http/static-next/vendor/langcore/`＋`VENDOR.json`）＋ manifest API ＋ media タブのステージ＋ステージ内に AGPL §13 のソース提示リンク。
 - **M1.5**: `AnalyserNode` による口パク。
 - **M2**: 1枚絵からのアバター生成。Gemini キー未設定環境では生成 UI を出さない。
 

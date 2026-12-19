@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { audioSrc, avatarQuery, emotionLabel, loadMedia } from "./media.js";
+import { audioSrc, emotionLabel, loadMedia } from "./media.js";
 
 describe("audioSrc", () => {
   it("base64 があれば data URL を作る", () => {
@@ -27,18 +27,6 @@ describe("audioSrc", () => {
   });
 });
 
-describe("avatarQuery", () => {
-  it("名前が無ければ空", () => {
-    expect(avatarQuery("")).toBe("");
-    expect(avatarQuery()).toBe("");
-  });
-
-  it("名前はエスケープする", () => {
-    expect(avatarQuery("a b.vrm")).toBe("?name=a+b.vrm");
-    expect(avatarQuery("a&b=1")).toContain("%26");
-  });
-});
-
 describe("emotionLabel", () => {
   it("感情はそのまま出す", () => {
     expect(emotionLabel("happy")).toBe("happy");
@@ -56,11 +44,21 @@ function json(body) {
   return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
 }
 
-function stubFetch(models = [{ name: "sample.vrm", size: 1234 }]) {
+function notFound() {
+  return {
+    ok: false,
+    status: 404,
+    statusText: "Not Found",
+    text: async () => JSON.stringify({ error: { message: "Avatar pack not found" } }),
+  };
+}
+
+function stubFetch() {
   return vi.fn(async (url) => {
     const u = String(url);
     if (u === "/api/personas") return json({ personas: ["herta"] });
-    if (u.includes("/avatar/models")) return json({ models });
+    if (u.includes("/avatar/manifest")) return notFound();
+    if (u.includes("/api/v2/overview/")) return json({ context: { emotion: "happy" } });
     return json({});
   });
 }
@@ -70,11 +68,11 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-async function mount(models) {
-  vi.stubGlobal("fetch", stubFetch(models));
+async function mount(ctx) {
+  vi.stubGlobal("fetch", stubFetch());
   const root = document.createElement("div");
   document.body.append(root);
-  await loadMedia(root);
+  await loadMedia(root, ctx);
   return root;
 }
 
@@ -112,28 +110,25 @@ describe("操作は .actions に並べた button.btn", () => {
     expect(btn.textContent).toBe("読み上げ");
     expect(root.querySelector("button:not(.btn)")).toBeNull();
   });
-
-  it("アバター取得は href を保ったまま .btn.ghost（計器は href を GET として読む）", async () => {
-    const root = await mount();
-    const link = root.querySelector(".actions a");
-    expect(link).not.toBeNull();
-    expect(link.getAttribute("href")).toBe("/api/chat/herta/avatar/model?name=sample.vrm");
-    expect(link.classList.contains("btn")).toBe(true);
-    expect(link.classList.contains("ghost")).toBe(true);
-  });
 });
 
-describe("モデル一覧はキー/値（dl.kv）", () => {
-  it("名前と大きさを出す", async () => {
+describe("アバターはステージ（manifest 未設定なら静止画 fallback）", () => {
+  it("avatar/manifest を読み、未設定なら fallback を出す", async () => {
     const root = await mount();
-    const kv = root.querySelector("dl.kv");
-    expect(kv.querySelector("dt").textContent).toBe("sample.vrm");
-    expect(kv.querySelector("dd").textContent).toContain("1234");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".avatar-stage")).not.toBeNull();
+    expect(root.querySelector(".avatar-stage-fallback")).not.toBeNull();
+    expect(root.querySelector(".avatar-stage-status").textContent).toContain("アバター未設定");
+    expect(root.querySelector("a[href*=\"/avatar/model\"]")).toBeNull();
   });
 
-  it("モデルが無ければ一覧を出さず .muted で言う（嘘を並べない）", async () => {
-    const root = await mount([]);
-    expect(root.querySelector("dl.kv")).toBeNull();
-    expect(root.querySelector(".muted").textContent).toContain("モデルが無い");
+  it("ctx.onLeave に dispose が登録され、呼ぶとステージが外れる", async () => {
+    let leave = null;
+    const root = await mount({ onLeave: (fn) => { leave = fn; } });
+    expect(typeof leave).toBe("function");
+    expect(root.querySelector(".avatar-stage")).not.toBeNull();
+    expect(() => leave()).not.toThrow();
+    expect(root.querySelector(".avatar-stage")).toBeNull();
+    expect(() => leave()).not.toThrow();
   });
 });

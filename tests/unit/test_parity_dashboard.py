@@ -51,7 +51,7 @@ def test_compatible_requires_same_length(pd):
 def test_required_groups_cover_the_plan(pd):
     """計画書の5群が全部入っていること（群を足して計器を忘れるのを防ぐ）。"""
     assert set(pd.GROUP_ORDER) == {op.group for op in pd.REQUIRED}
-    assert len(pd.REQUIRED) == 31
+    assert len(pd.REQUIRED) == 32
 
 
 def test_all_five_groups_stay_satisfied(pd):
@@ -87,7 +87,7 @@ def test_all_five_groups_stay_satisfied(pd):
         "5 可観測性": 4,
         "6 装備": 6,
         "7 ペルソナ管理": 2,
-        "8 メディア": 2,
+        "8 メディア": 3,
     }, f"実測が記録とズレた: {satisfied_by_group}。計画書 8章の表を更新すること"
 
 

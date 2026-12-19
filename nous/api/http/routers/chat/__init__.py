@@ -1,13 +1,18 @@
 """Chat HTTP routes — thin registration layer.
 
-Split into 3 sub-modules:
+Split into 4 sub-modules:
 - chat_stream.py — SSE streaming endpoint (+ helpers)
 - chat_messages.py — session CRUD, message updates, rollback
 - chat_management.py — config, tools, commitments, attachments, tool execution
+- avatar_packs.py — avatar pack manifest and image files
 """
 
 from __future__ import annotations
 
+from nous.api.http.routers.chat.avatar_packs import (  # noqa: F401
+    get_avatar_manifest,
+    serve_avatar_file,
+)
 from nous.api.http.routers.chat.chat_management import (  # noqa: F401
     attachment_serve,
     attachment_upload,
@@ -66,3 +71,5 @@ def register_chat_routes(mcp) -> None:
     mcp.custom_route("/api/chat/{persona}/attachment/{filename}", methods=["GET"])(attachment_serve)
     mcp.custom_route("/api/chat/{persona}/persona/images/{filename}", methods=["GET"])(memory_image_serve)
     mcp.custom_route("/api/chat/{persona}/tool", methods=["POST"])(execute_chat_tool)
+    mcp.custom_route("/api/chat/{persona}/avatar/manifest", methods=["GET"])(get_avatar_manifest)
+    mcp.custom_route("/api/chat/{persona}/avatar/files/{path:path}", methods=["GET"])(serve_avatar_file)

@@ -104,7 +104,7 @@ REQUIRED: tuple[Operation, ...] = (
     Operation("5 可観測性", "関係グラフ", "GET", "/api/v2/relationships/{persona}"),
     Operation("5 可観測性", "プロジェクト文脈", "GET", "/api/project/{persona}/{slug}/context"),
     # 6群 装備（改訂23 の 43 操作に入っているのに、上の5群に入っていなかった）
-    Operation("6 装備", "所持品の一覧", "GET", "/api/v2/items/{persona}"),
+    Operation("6 装備", "装備の一覧", "GET", "/api/v2/equipment/{persona}"),
     Operation("6 装備", "所持品の追加", "POST", "/api/items/{persona}"),
     Operation("6 装備", "装備する", "POST", "/api/items/{persona}/equip"),
     Operation("6 装備", "外す", "POST", "/api/items/{persona}/unequip"),
@@ -116,7 +116,7 @@ REQUIRED: tuple[Operation, ...] = (
     # 8群 メディア（TTS・添付・アバター）
     Operation("8 メディア", "添付の送信", "POST", "/api/chat/{persona}/attachment/upload"),
     Operation("8 メディア", "読み上げ", "POST", "/api/tts/{persona}"),
-    # M1-B で Live2D manifest 取得の Operation を追加し、tests/unit/test_parity_dashboard.py の 31/2 を 32/3 に戻す
+    Operation("8 メディア", "アバター manifest", "GET", "/api/chat/{persona}/avatar/manifest"),
 )
 
 GROUP_ORDER = (

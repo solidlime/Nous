@@ -360,5 +360,5 @@ lint は ruff（E, F, W, I, N, UP, B, A, SIM, TCH）、型検査は mypy、セ�
 AGPL-3.0-only。[LICENSE](LICENSE) を参照。
 
 - 2026-12-19 より前の版は MIT ライセンスのまま配布されています。
-- アバター描画エンジンに Misakago/langcore-live2d-studio 由来のコードを同梱予定です（M1-B）。詳細は [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) と [docs/decisions/ADR-004-live2d-avatar-langcore.md](docs/decisions/ADR-004-live2d-avatar-langcore.md) を参照してください。
+- アバター描画エンジンに Misakago/langcore-live2d-studio 由来のコードを同梱しています。詳細は [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES) と [docs/decisions/ADR-004-live2d-avatar-langcore.md](docs/decisions/ADR-004-live2d-avatar-langcore.md) を参照してください。
 - 対応ソースコードはこの public リポジトリです。

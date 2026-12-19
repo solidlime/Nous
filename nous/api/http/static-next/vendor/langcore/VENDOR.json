@@ -1,0 +1,43 @@
+{
+  "name": "langcore-live2d-engine",
+  "repo": "https://github.com/Misakago/langcore-live2d-studio",
+  "commit": "862be4da95f6ff88416370db070e20014f9efa2e",
+  "license": "AGPL-3.0-only",
+  "licenseFile": "LICENSE",
+  "upstreamSubdir": "src",
+  "vendoredDir": "src",
+  "notes": "Runtime closure of parseRigManifest + Live2DWebGLRenderer + createDefaultParams. faceTracker/MediaPipe, i18n/React and all image assets (CC BY-NC-ND) are excluded. entry.ts and build.mjs are Nous additions, not upstream. githubAccessoryRepo's type-only import of i18n/translations.tsx is erased by esbuild.",
+  "files": {
+    "src/accessories/accessoryProtocol.ts": "838465b70c76b82eabfdbc2ca31d81d5fcfb4acc4f2d84a312bcb7a9ce2323a2",
+    "src/accessories/githubAccessoryRepo.ts": "64743e458930c13149a0fe5dd9989f9062d4d04400030d0c1ceaa614d9759c8b",
+    "src/accessories/userAccessories.ts": "bc1eb0293e518d1bf208cea6e5f38471c330e6ef164a08fcbc6af2cd33d87495",
+    "src/characters/creator.ts": "aedb425b334f0dba9ef9bd65d14f533136b2b0257764b8a136f375c0a6a8b4aa",
+    "src/characters/parseRig.ts": "992e900567282ca4f1a952060671e7670f6cdd5298086bc089cd8dec987d6ddf",
+    "src/characters/types.ts": "cef6d0d67b70c1a85513b02436c50146ba439a8520944346309d7b3df023d0bb",
+    "src/engine/bangsPassPlan.ts": "5947ef095b0f259c9bb96d3beef26d1b13e4769a270c06d9f39ab46f8902ca18",
+    "src/engine/bezierWarp.ts": "512bb33ed333dccc6a0b4ffaf65ecb8b1420722d5b7434fa503b8366ce8e9dae",
+    "src/engine/body6Dof.ts": "66018efb8747c7548c4e0b428923878ab63f7407c7d3f303f692955fa4ceb5be",
+    "src/engine/expressionFrame.ts": "d00e1937d338c53b337f6fb1b3f1f22aed3cc22640130f30ba1aa83807d7f4d1",
+    "src/engine/eyeGazeConfig.ts": "28dfa0f71dba9bc0d06b1f79b5a13847cd72d3d77392a7bb387368c3b79eb4a2",
+    "src/engine/eyeLayerOpacity.ts": "c4412793c6570484e30f69c8ec87d91a441d93a5b2d2851f61918248eeb0ec84",
+    "src/engine/gripBinding.ts": "dfb1946bf7b74f65c9d396fd4c860add1d7ba502d5e9ffcd369f227f6329b991",
+    "src/engine/hairKeyforms.ts": "7e3fa4a7b90b2f4696b3ce546baeac813d2f77da3afc0ef416b67482aeaf125e",
+    "src/engine/hairRoots.ts": "262b4cdc319c364f63419bbc77f725ef8bfb59672ad33f792e5c5a02d9843fd5",
+    "src/engine/head9Axis.ts": "02d0bc8a17ee080eacdb58ed1a91eb8d91a08d307518255af51f39a26f7503f2",
+    "src/engine/partRole.ts": "8e451025f97b00bd896ca4e89653e184df2141660869b9faf794b8a7d154ec16",
+    "src/engine/tongueOut.ts": "11c72d760618d11fb0a91e48ec5909b2048ca54ae0f8c48619e01d858a15b562",
+    "src/engine/vbridgerMouth.ts": "5eb493bc53929c290bc6a909751985d2d7393599764c7836ce178dbbe6b1022b",
+    "src/engine/webglRenderer.ts": "1788c0631f1c1aba8fc056f707ef826cea0c45e3c0b577344aea746aad33cca9",
+    "src/types/live2d.ts": "3d3907fef92635513aa3604c63d5fc148821a6568d882a4685dd698857f8b6eb",
+    "src/types/petBridge.ts": "272261242b616d85b6a172a4bc0b1a073daf4268edb42c66b11cda2727c9196c"
+  },
+  "bundle": {
+    "path": "engine.js",
+    "sha256": "2ddb6c12390b1fdbe86ceb02106c00fa116249c74ff29a013785963ed06b869e",
+    "bytes": 301023
+  },
+  "build": {
+    "command": "node nous/api/http/static-next/vendor/langcore/build.mjs",
+    "tool": "esbuild (from vite devDependency)"
+  }
+}

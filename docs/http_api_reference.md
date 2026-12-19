@@ -558,6 +558,29 @@ Serve a persona image (self portraits and expression images such as `expr_joy.pn
 
 ---
 
+### `GET /api/chat/{persona}/avatar/manifest`
+
+アバターパックのリグ定義を返す（Live2D 風アバター）。保存先は
+`{data_root}/persona/{persona}/media/avatar/rig.json`。パック未設定（ファイル無し）は正常系の 404。
+
+- 200 `{"rig": <rig.json の中身>, "version": "<sha256 hex>"}` — `version` は `rig.json` の内容ハッシュ
+- 404 `{"ok": false, ...}` — persona 不在、またはパック未設定
+- `Cache-Control: private, no-cache`
+
+---
+
+### `GET /api/chat/{persona}/avatar/files/{path}`
+
+アバターパック配下の画像ファイルを配信する。保存先は
+`{data_root}/persona/{persona}/media/avatar/`。
+
+- 200 — `.png`（`image/png`）または `.webp`（`image/webp`）のみ。`Cache-Control: private, no-cache` と `ETag` 付き
+- 304 — `If-None-Match` が `ETag` と一致
+- 400 — `..`・絶対パス・バックスラッシュ等の不正パス
+- 404 — ファイル不在、ディレクトリ、未許可拡張子（`.svg` / `.html` / `.json` 等）、シンボリックリンク経由でパック外を指すもの
+
+---
+
 ### SSE: `context.expression_changed`
 
 Emitted on the dashboard SSE stream when the persona's expression changes.

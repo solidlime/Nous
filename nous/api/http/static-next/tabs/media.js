@@ -1,11 +1,10 @@
-/* メディアタブ。読み上げ（TTS）とアバター（VRM）の取得。
+/* メディアタブ。読み上げ（TTS）とアバター（Live2D 風）の表示。
  *
- * どちらも「画面で音を出す・モデルを出す」だけの入口で、正本はサーバー。
  * TTS はキャッシュ済みなら audio_base64 がそのまま返る（再合成しない）。
- * アバターは GET がファイル配信なので、JSON としてではなく URL として扱う
- * （core.js の get() を通すと JSON パースで落ちる）。
+ * アバターの実体は lib/avatar-stage.js が持ち、ここは器と読み上げ連携だけ。
  */
-import { mainName } from "../lib/chatmsg.js";
+import { faceSrc, mainName } from "../lib/chatmsg.js";
+import { createAvatarStage } from "../lib/avatar-stage.js";
 import { el, emptyCard, ensurePersona, get, post, render } from "../lib/core.js";
 
 /** 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
@@ -23,17 +22,7 @@ export function emotionLabel(emotion) {
   return emotion ? String(emotion) : "（既定）";
 }
 
-/** アバターの取得先。name が空ならサーバーが既定を解決する。
- *  リンクは `href` で直接叩く（core.js の get() は JSON を前提にしていて、
- *  VRM のバイナリを食わせるとパースで落ちる）。 */
-export function avatarQuery(name) {
-  const q = new URLSearchParams();
-  if (name) q.set("name", name);
-  const s = q.toString();
-  return s ? `?${s}` : "";
-}
-
-export async function loadMedia(root) {
+export async function loadMedia(root, ctx) {
   const persona = await ensurePersona();
   if (!persona) return render(root, emptyCard("ペルソナがまだ居ない。"));
 
@@ -63,59 +52,48 @@ export async function loadMedia(root) {
       el("div", { class: "muted" }, `感情: ${emotionLabel(res.data.emotion)}`),
       res.data.caption ? el("div", { class: "muted" }, res.data.caption) : null,
     );
-    audio.play().catch(() => {
-      // 自動再生はブラウザに止められることがある。操作は利用者に委ねる。
-    });
+    audio.addEventListener("play", () => stage.setState({ speaking: true }));
+    const notSpeaking = () => stage.setState({ speaking: false });
+    audio.addEventListener("ended", notSpeaking);
+    audio.addEventListener("pause", notSpeaking);
+    audio.addEventListener("error", notSpeaking);
+    audio
+      .play()
+      .then(() => stage.setState({ speaking: true }))
+      .catch(() => {
+        // 自動再生はブラウザに止められることがある。操作は利用者に委ねる。
+      });
   });
 
   // ---- アバター ----
   // .avatar は 38px の丸アイコン（agents 用）。ここは面の器なので別名。
   const avatarBox = el("div", { class: "avatar-box" });
-  const paintAvatar = async () => {
-    const modelsRes = await get(`/api/chat/${encodeURIComponent(persona)}/avatar/models`);
-    const models = modelsRes.ok ? modelsRes.data?.models || [] : [];
-    const chosen = models[0]?.name || "";
-    // VRM はそのままでは表示できない（three.js が要る）。ここでは「取得できること」と
-    // 「どれが既定か」だけを見せる。3D 表示は別カードの仕事。
-    let summary;
-    if (!models.length) {
-      summary = "モデルが無い（同梱の sample.vrm が返る）。";
-    } else {
-      summary = `モデル ${models.length} 件（既定: ${chosen || "sample.vrm"}）`;
-    }
-    avatarBox.replaceChildren(
-      el("p", { class: "muted" }, summary),
-      el(
-        "div",
-        { class: "actions" },
-        el(
-          "a",
-          // 経路のリテラルを href の隣に置き、クエリは足し算で外に出す。
-          // 計器（scripts/parity_dashboard.py）は href を GET として読むので、
-          // 組み立てを関数に隠したり `model${q}` のように経路の末尾に連接したりすると
-          // セグメントが崩れて偽陰性になる。
-          {
-            class: "btn ghost",
-            href: `/api/chat/${encodeURIComponent(persona)}/avatar/model` + avatarQuery(chosen),
-            target: "_blank",
-            rel: "noreferrer",
-          },
-          "既定モデルを取得",
-        ),
-      ),
-      models.length
-        ? el(
-            "dl",
-            { class: "kv" },
-            // el() の kids.flat() は1段だけ。配列の配列を渡すと文字列になる。
-            models.flatMap((m) => [
-              el("dt", {}, m.name),
-              el("dd", {}, m.size ? `${m.size} bytes` : "—"),
-            ]),
-          )
-        : null,
-    );
+  const stage = createAvatarStage(avatarBox, { persona, get, faceSrc });
+
+  const readEmotion = async () => {
+    const res = await get(`/api/v2/overview/${encodeURIComponent(persona)}`);
+    if (!res?.ok) return;
+    const data = res.data || {};
+    const context = data.context || {};
+    const emotion =
+      data.emotion ?? data.current_emotion ?? context.emotion ?? context.current_emotion;
+    if (emotion) stage.setState({ emotion });
   };
+  let left = false;
+  const onRefresh = () => {
+    if (!left) readEmotion();
+  };
+  const onVisible = () => {
+    if (!left && !document.hidden) readEmotion();
+  };
+  window.addEventListener("nous:refresh", onRefresh);
+  document.addEventListener("visibilitychange", onVisible);
+  ctx?.onLeave?.(() => {
+    left = true;
+    window.removeEventListener("nous:refresh", onRefresh);
+    document.removeEventListener("visibilitychange", onVisible);
+    stage.dispose();
+  });
 
   render(
     root,
@@ -130,5 +108,5 @@ export async function loadMedia(root) {
     ),
     el("section", { class: "card" }, el("h3", {}, "アバター"), avatarBox),
   );
-  await paintAvatar();
+  await readEmotion();
 }

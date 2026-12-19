@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-このリポジトリは、下記の第三者ソフトウェア由来のコードを同梱（vendor）予定です（M1-B）。
+このリポジトリは、下記の第三者ソフトウェア由来のコードを同梱（vendor）しています。
 
 ## LangCore Live2D Studio
 
@@ -10,7 +10,7 @@
 - Pinned commit: `862be4da95f6ff88416370db070e20014f9efa2e`
 
 Nous が vendor するのは描画エンジン部分（`src/engine/**` の必要ファイル＋型＋`src/characters/parseRig.ts` 等）のみで、
-M1-B で `nous/api/http/static-next/vendor/langcore/` に配置します。同梱の Live2D モデル素材
+`nous/api/http/static-next/vendor/langcore/` に配置しています。上流コードは無改造のまま allowlist したファイルのみを同梱し、ファイルハッシュとバンドル再生成手順は `nous/api/http/static-next/vendor/langcore/VENDOR.json` に記録しています。同梱の Live2D モデル素材
 （`src/characters/public` 等、CC BY-NC-ND 4.0）は一切取り込みません。
 
 詳細な設計判断は `docs/decisions/ADR-004-live2d-avatar-langcore.md` を参照してください。

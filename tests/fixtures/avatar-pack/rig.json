@@ -1,0 +1,143 @@
+{
+  "schema": 2,
+  "modelName": "synthetic-fixture",
+  "version": "1.0.0",
+  "canvasWidth": 480,
+  "canvasHeight": 480,
+  "headPivot": [
+    240,
+    100
+  ],
+  "neckPivot": [
+    240,
+    280
+  ],
+  "eyeLCenter": [
+    194,
+    186
+  ],
+  "eyeRCenter": [
+    286,
+    186
+  ],
+  "mouthCenter": [
+    240,
+    240
+  ],
+  "parts": [
+    {
+      "id": "body_base",
+      "name": "body_base",
+      "group": "body",
+      "zIndex": 0,
+      "pivot": [
+        240,
+        280
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "parts/body_base.png",
+      "bounds": {
+        "x": 120,
+        "y": 260,
+        "w": 240,
+        "h": 180
+      }
+    },
+    {
+      "id": "face_base",
+      "name": "face_base",
+      "group": "face",
+      "zIndex": 10,
+      "pivot": [
+        240,
+        180
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "parts/face_base.png",
+      "bounds": {
+        "x": 140,
+        "y": 80,
+        "w": 200,
+        "h": 200
+      }
+    },
+    {
+      "id": "eye_L_sclera",
+      "name": "eye_L_sclera",
+      "group": "face",
+      "zIndex": 11,
+      "pivot": [
+        194,
+        186
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "parts/eye_L_sclera.png",
+      "bounds": {
+        "x": 170,
+        "y": 168,
+        "w": 48,
+        "h": 36
+      }
+    },
+    {
+      "id": "eye_R_sclera",
+      "name": "eye_R_sclera",
+      "group": "face",
+      "zIndex": 11,
+      "pivot": [
+        286,
+        186
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "parts/eye_R_sclera.png",
+      "bounds": {
+        "x": 262,
+        "y": 168,
+        "w": 48,
+        "h": 36
+      }
+    },
+    {
+      "id": "mouth_closed",
+      "name": "mouth_closed",
+      "group": "face",
+      "zIndex": 13,
+      "pivot": [
+        240,
+        238
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "parts/mouth_closed.png",
+      "bounds": {
+        "x": 212,
+        "y": 228,
+        "w": 56,
+        "h": 20
+      }
+    },
+    {
+      "id": "mouth_cavity",
+      "name": "mouth_cavity",
+      "group": "face",
+      "zIndex": 12,
+      "pivot": [
+        240,
+        244
+      ],
+      "meshCols": 2,
+      "meshRows": 2,
+      "src": "parts/mouth_cavity.png",
+      "bounds": {
+        "x": 212,
+        "y": 228,
+        "w": 56,
+        "h": 32
+      }
+    }
+  ]
+}
