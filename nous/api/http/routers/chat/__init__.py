@@ -9,6 +9,11 @@ Split into 4 sub-modules:
 
 from __future__ import annotations
 
+from nous.api.http.routers.chat.avatar_generate import (  # noqa: F401
+    get_avatar_generate,
+    get_avatar_generate_job,
+    post_avatar_generate,
+)
 from nous.api.http.routers.chat.avatar_packs import (  # noqa: F401
     get_avatar_manifest,
     serve_avatar_file,
@@ -73,3 +78,6 @@ def register_chat_routes(mcp) -> None:
     mcp.custom_route("/api/chat/{persona}/tool", methods=["POST"])(execute_chat_tool)
     mcp.custom_route("/api/chat/{persona}/avatar/manifest", methods=["GET"])(get_avatar_manifest)
     mcp.custom_route("/api/chat/{persona}/avatar/files/{path:path}", methods=["GET"])(serve_avatar_file)
+    mcp.custom_route("/api/chat/{persona}/avatar/generate", methods=["GET"])(get_avatar_generate)
+    mcp.custom_route("/api/chat/{persona}/avatar/generate", methods=["POST"])(post_avatar_generate)
+    mcp.custom_route("/api/chat/{persona}/avatar/generate/{job_id}", methods=["GET"])(get_avatar_generate_job)

@@ -156,6 +156,13 @@ class TestFiles:
         assert resp.status_code in (400, 404)
         assert b"SECRET" not in resp.content
 
+    def test_dot_segment_blocked(self, data_root: Path) -> None:
+        avatar = _avatar_dir(data_root)
+        (avatar / ".gen-abc").mkdir(parents=True)
+        (avatar / ".gen-abc" / "a.png").write_bytes(b"PNG")
+        resp = _client().get(f"/api/chat/{PERSONA}/avatar/files/.gen-abc/a.png")
+        assert resp.status_code == 400
+
     def test_symlink_outside_blocked(self, data_root: Path) -> None:
         outside = data_root / "secret.png"
         outside.write_bytes(b"SECRET")

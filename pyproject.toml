@@ -47,7 +47,7 @@ dependencies = [
 
     # Language detection (nous/domain/language.py)
     "langdetect>=1.0.9",
-    # Face upload transcode (agent-settings face-upload → webp)
+    # Image transcode (face upload → webp, avatar pack generation)
     "pillow>=11,<14",
 ]
 

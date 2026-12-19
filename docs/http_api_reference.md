@@ -576,8 +576,40 @@ Serve a persona image (self portraits and expression images such as `expr_joy.pn
 
 - 200 — `.png`（`image/png`）または `.webp`（`image/webp`）のみ。`Cache-Control: private, no-cache` と `ETag` 付き
 - 304 — `If-None-Match` が `ETag` と一致
-- 400 — `..`・絶対パス・バックスラッシュ等の不正パス
+- 400 — `..`・絶対パス・バックスラッシュ・ドット始まりセグメント等の不正パス
 - 404 — ファイル不在、ディレクトリ、未許可拡張子（`.svg` / `.html` / `.json` 等）、シンボリックリンク経由でパック外を指すもの
+
+---
+
+### `GET /api/chat/{persona}/avatar/generate`
+
+アバター生成の可否を返す。API キーは `get_settings().google_api_key`。
+
+- 200 `{"available": bool, "model": "gemini-nano-banana-3"}`
+- 404 — persona 不在
+
+---
+
+### `POST /api/chat/{persona}/avatar/generate`
+
+1 枚絵（multipart `file`）から 6 レイヤーを生成してアバターパックを作る。
+処理はバックグラウンドジョブで行い、ポーリングで状態を取得する。
+
+- 202 `{"job_id": "<12 hex>"}`
+- 400 — `file` 無し・空・最短辺 256px 未満・画像として不正
+- 404 — persona 不在
+- 409 — 同一ペルソナで生成ジョブ実行中
+- 413 — 10MB 超
+- 415 — PNG / JPEG / WebP 以外、またはアニメーション画像
+- 503 `{"ok": false, ... "Avatar generation is not configured"}` — API キー未設定
+
+---
+
+### `GET /api/chat/{persona}/avatar/generate/{job_id}`
+
+- 200 `{"job_id": "...", "status": "queued|running|done|failed", "step": 0-6, "total": 6, "error": str|null}`
+- 404 — persona 不在、他ペルソナの job、未知または期限切れの job
+- `error` はサニタイズ済みの短文（上流レスポンス本文やキーは含まない）
 
 ---
 

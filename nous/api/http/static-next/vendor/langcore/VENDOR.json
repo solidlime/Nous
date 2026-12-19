@@ -33,8 +33,8 @@
   },
   "bundle": {
     "path": "engine.js",
-    "sha256": "2ddb6c12390b1fdbe86ceb02106c00fa116249c74ff29a013785963ed06b869e",
-    "bytes": 301023
+    "sha256": "cd640e1265caf239ccfc58b10a3fddce799a0cbf8916a4044cfa56ba0453415e",
+    "bytes": 301055
   },
   "build": {
     "command": "node nous/api/http/static-next/vendor/langcore/build.mjs",

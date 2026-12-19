@@ -58,7 +58,9 @@ async def serve_avatar_file(request: Request) -> Response:
         return api_error(404, "Persona not found")
 
     rel = request.path_params.get("path", "")
-    if not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel or any(part == ".." for part in rel.split("/")):
+    if not rel or rel.startswith("/") or "\\" in rel or "\x00" in rel:
+        return api_error(400, "Invalid path")
+    if any(not part or part == ".." or part.startswith(".") for part in rel.split("/")):
         return api_error(400, "Invalid path")
 
     mime = _ALLOWED_TYPES.get(PurePosixPath(rel).suffix.lower())

@@ -2,3 +2,4 @@
 export { parseRigManifest } from "./src/characters/parseRig";
 export { Live2DWebGLRenderer } from "./src/engine/webglRenderer";
 export { createDefaultParams, EXPRESSION_PRESETS, PARAM_DEFINITIONS } from "./src/types/live2d";
+export { classifyPartRole, PartRole } from "./src/engine/partRole";

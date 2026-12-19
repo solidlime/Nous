@@ -9897,6 +9897,8 @@ export {
   EXPRESSION_PRESETS,
   Live2DWebGLRenderer,
   PARAM_DEFINITIONS,
+  PartRole,
+  classifyPartRole,
   createDefaultParams,
   parseRigManifest
 };

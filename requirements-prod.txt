@@ -52,5 +52,8 @@ sudachipy>=0.6.0,<0.7.0
 # Language Detection (function-level import; falls back to "ja" if missing)
 langdetect>=1.0.9
 
+# Image transcode (face upload → webp, avatar pack generation)
+pillow>=11,<14
+
 # NOTE: tiktoken is intentionally NOT declared anywhere (optional) —
 # token_counter.py falls back to a heuristic count when the import fails.

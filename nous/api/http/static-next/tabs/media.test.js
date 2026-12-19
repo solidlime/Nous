@@ -58,6 +58,7 @@ function stubFetch() {
     const u = String(url);
     if (u === "/api/personas") return json({ personas: ["herta"] });
     if (u.includes("/avatar/manifest")) return notFound();
+    if (u.endsWith("/avatar/generate")) return json({ available: false, model: "" });
     if (u.includes("/api/v2/overview/")) return json({ context: { emotion: "happy" } });
     return json({});
   });

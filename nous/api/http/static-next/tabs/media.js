@@ -4,8 +4,9 @@
  * アバターの実体は lib/avatar-stage.js が持ち、ここは器と読み上げ連携だけ。
  */
 import { faceSrc, mainName } from "../lib/chatmsg.js";
+import { createAvatarGenerator } from "../lib/avatar-generate.js";
 import { createAvatarStage } from "../lib/avatar-stage.js";
-import { el, emptyCard, ensurePersona, get, post, render } from "../lib/core.js";
+import { el, emptyCard, ensurePersona, get, post, render, upload } from "../lib/core.js";
 
 /** 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
 export function audioSrc(payload) {
@@ -68,7 +69,11 @@ export async function loadMedia(root, ctx) {
   // ---- アバター ----
   // .avatar は 38px の丸アイコン（agents 用）。ここは面の器なので別名。
   const avatarBox = el("div", { class: "avatar-box" });
-  const stage = createAvatarStage(avatarBox, { persona, get, faceSrc });
+  let stage;
+  const mountStage = () => {
+    stage = createAvatarStage(avatarBox, { persona, get, faceSrc });
+  };
+  mountStage();
 
   const readEmotion = async () => {
     const res = await get(`/api/v2/overview/${encodeURIComponent(persona)}`);
@@ -79,6 +84,18 @@ export async function loadMedia(root, ctx) {
       data.emotion ?? data.current_emotion ?? context.emotion ?? context.current_emotion;
     if (emotion) stage.setState({ emotion });
   };
+
+  const genBox = el("div", { class: "avatar-generate-box" });
+  const generator = createAvatarGenerator(genBox, {
+    persona,
+    get,
+    upload,
+    onDone: () => {
+      stage.dispose();
+      mountStage();
+      readEmotion();
+    },
+  });
   let left = false;
   const onRefresh = () => {
     if (!left) readEmotion();
@@ -92,6 +109,7 @@ export async function loadMedia(root, ctx) {
     left = true;
     window.removeEventListener("nous:refresh", onRefresh);
     document.removeEventListener("visibilitychange", onVisible);
+    generator.dispose();
     stage.dispose();
   });
 
@@ -106,7 +124,7 @@ export async function loadMedia(root, ctx) {
       out,
       el("div", { class: "actions" }, speakBtn),
     ),
-    el("section", { class: "card" }, el("h3", {}, "アバター"), avatarBox),
+    el("section", { class: "card" }, el("h3", {}, "アバター"), avatarBox, genBox),
   );
   await readEmotion();
 }
