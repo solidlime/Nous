@@ -52,3 +52,5 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 media タブの読み上げ再生中、サーバーが返す WAV（`audio_base64`）から 60fps の振幅エンベロープを作り、
 `audio.currentTime` に合わせて `ParamMouthOpenY` を駆動する。`audio_base64` が無い・解析不能・`audio_url` のみのときは従来の sin 波フォールバック。
 実装は `nous/api/http/static-next/lib/lipsync.js`。
+
+会話タブでは TTS を使わず、`text_delta` の文字数に応じて `nous/api/http/static-next/lib/textlipsync.js` の `createTextMouth()` が 400ms で減衰する開き具合を作り、`ParamMouthOpenY` を駆動する（口パク用の TTS 読み上げは media タブ側の `lipsync.js`）。

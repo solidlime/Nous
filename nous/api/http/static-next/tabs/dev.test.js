@@ -7,6 +7,24 @@ import { state } from "../lib/core.js";
 import { uiEvent } from "../lib/shell.js";
 import { loadDev } from "./dev.js";
 
+// 会話タブのアバターを live 表示で観測するための偽エンジン（#327）。
+// jsdom は WebGL2 非対応なので、WebGL2RenderingContext を差した時だけ使われる。
+const engineLog = vi.hoisted(() => ({ renders: [], disposed: 0 }));
+vi.mock("../vendor/langcore/engine.js", () => ({
+  parseRigManifest: (rig, packId) => ({ rig, packId }),
+  Live2DWebGLRenderer: class {
+    async loadRig() {}
+    render(params) {
+      engineLog.renders.push(params);
+    }
+    dispose() {
+      engineLog.disposed += 1;
+    }
+  },
+  createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+  EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+}));
+
 function json(body) {
   return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
 }
@@ -837,3 +855,257 @@ describe("会話一覧の行操作（#299）", () => {
     expect(calls.find((c) => c.method === "DELETE").url).toBe("/api/chat/herta/sessions/s2");
   });
 });
+
+/* #327: 会話タブのアバターと、応答テキスト駆動の口パク。 */
+describe("会話タブのアバター（#327）", () => {
+  it("chat パネルの見出し直下に .chat-avatar とアバターステージを載せる", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const box = root.querySelector(".chat-pane > .chat-avatar");
+    expect(box).not.toBeNull();
+    expect(box.previousElementSibling.classList.contains("chat-head")).toBe(true);
+    expect(box.querySelector(".avatar-stage")).not.toBeNull();
+  });
+
+  it("text_delta で発話中になり、done の 450ms 後に消える", async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    vi.useFakeTimers();
+    try {
+      state.persona = "herta";
+      state.personas = ["herta"];
+      let es = null;
+      vi.stubGlobal(
+        "EventSource",
+        class {
+          constructor() {
+            es = this;
+          }
+          close() {}
+        },
+      );
+      vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+      vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+      vi.stubGlobal("cancelAnimationFrame", vi.fn());
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url) => {
+          const u = String(url);
+          if (u.includes("/avatar/manifest"))
+            return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+          if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+          return stubFetch()(url);
+        }),
+      );
+      const root = document.createElement("div");
+      document.body.append(root);
+      await loadDev(root, {});
+
+      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      const statusEl = root.querySelector(".chat-avatar .avatar-stage-status");
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+
+      const emit = (data) => es.onmessage({ data: JSON.stringify(data) });
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "あいう" });
+      expect(statusEl.textContent).toContain("発話中");
+
+      emit({ type: "done" });
+      await vi.advanceTimersByTimeAsync(450);
+      expect(statusEl.textContent).not.toContain("発話中");
+    } finally {
+      vi.useRealTimers();
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    }
+  });
+  it("turn_started 直後の text_delta で口が閉じられない", async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    vi.useFakeTimers();
+    try {
+      state.persona = "herta";
+      state.personas = ["herta"];
+      let es = null;
+      vi.stubGlobal(
+        "EventSource",
+        class {
+          constructor() {
+            es = this;
+          }
+          close() {}
+        },
+      );
+      vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+      vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+      vi.stubGlobal("cancelAnimationFrame", vi.fn());
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url) => {
+          const u = String(url);
+          if (u.includes("/avatar/manifest"))
+            return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+          if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+          return stubFetch()(url);
+        }),
+      );
+      const root = document.createElement("div");
+      document.body.append(root);
+      await loadDev(root, {});
+      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      const statusEl = root.querySelector(".chat-avatar .avatar-stage-status");
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+
+      const emit = (data) => es.onmessage({ data: JSON.stringify(data) });
+      emit({ type: "turn_started" });
+      await vi.advanceTimersByTimeAsync(100);
+      emit({ type: "text_delta", content: "あいう" });
+      expect(statusEl.textContent).toContain("発話中");
+      await vi.advanceTimersByTimeAsync(400);
+      expect(statusEl.textContent).toContain("発話中");
+    } finally {
+      vi.useRealTimers();
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("口パクの ParamMouthOpenY が発話中は正、終了後は 0", async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    vi.useFakeTimers();
+    try {
+      engineLog.renders.length = 0;
+      state.persona = "herta";
+      state.personas = ["herta"];
+      let es = null;
+      vi.stubGlobal(
+        "EventSource",
+        class {
+          constructor() {
+            es = this;
+          }
+          close() {}
+        },
+      );
+      vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+      const rafQueue = [];
+      vi.stubGlobal(
+        "requestAnimationFrame",
+        vi.fn((cb) => {
+          rafQueue.push(cb);
+          return rafQueue.length;
+        }),
+      );
+      vi.stubGlobal("cancelAnimationFrame", vi.fn());
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url) => {
+          const u = String(url);
+          if (u.includes("/avatar/manifest"))
+            return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+          if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+          return stubFetch()(url);
+        }),
+      );
+      const root = document.createElement("div");
+      document.body.append(root);
+      await loadDev(root, {});
+      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      const flushRaf = (ts) => {
+        for (const cb of rafQueue.splice(0)) cb(ts);
+      };
+
+      const emit = (data) => es.onmessage({ data: JSON.stringify(data) });
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "あいう" });
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThan(0);
+
+      emit({ type: "done" });
+      await vi.advanceTimersByTimeAsync(450);
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBe(0);
+    } finally {
+      vi.useRealTimers();
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    }
+  });
+
+  it("タブ離脱で sub.close と stage.dispose が両方走る", async () => {
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    vi.useFakeTimers();
+    const clearSpy = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      engineLog.disposed = 0;
+      state.persona = "herta";
+      state.personas = ["herta"];
+      const esList = [];
+      vi.stubGlobal(
+        "EventSource",
+        class {
+          constructor() {
+            this.closed = 0;
+            esList.push(this);
+          }
+          close() {
+            this.closed += 1;
+          }
+        },
+      );
+      vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+      vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
+      vi.stubGlobal("cancelAnimationFrame", vi.fn());
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url) => {
+          const u = String(url);
+          if (u.includes("/avatar/manifest"))
+            return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+          if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+          return stubFetch()(url);
+        }),
+      );
+      const root = document.createElement("div");
+      document.body.append(root);
+      const hooks = [];
+      await loadDev(root, { onLeave: (fn) => hooks.push(fn) });
+      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      expect(hooks).toHaveLength(4);
+
+      for (const fn of hooks) fn();
+      expect(clearSpy).toHaveBeenCalled();
+      expect(esList.at(-1).closed).toBe(1);
+      expect(engineLog.disposed).toBe(1);
+      expect(root.querySelector(".avatar-stage")).toBeNull();
+    } finally {
+      clearSpy.mockRestore();
+      vi.useRealTimers();
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    }
+  });
+});
+

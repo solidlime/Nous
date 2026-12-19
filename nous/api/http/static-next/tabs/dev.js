@@ -8,6 +8,7 @@
 import { createApprovalGate, sendApproval } from "../lib/approval.js";
 import { el, ensurePersona, get, post, put, refresh, state } from "../lib/core.js";
 import {
+  faceSrc,
   mainName,
   messageNode,
   node,
@@ -19,9 +20,11 @@ import {
   timeLabel,
   toolSegment,
 } from "../lib/chatmsg.js";
+import { createAvatarStage } from "../lib/avatar-stage.js";
 import { mountDock } from "../lib/dock.js";
 import { subscribeEvents } from "../lib/events.js";
 import { trapFocus } from "../lib/focus-trap.js";
+import { createTextMouth } from "../lib/textlipsync.js";
 import { icon } from "../lib/icons.js";
 import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
 import { approvalsPanel, focusApprovalsPanel, notify } from "./dev/approvals.js";
@@ -362,6 +365,7 @@ export async function loadDev(root, ctx) {
     switch (evt.type) {
       case "turn_started":
         closeTurn("done");
+        endMouth();
         if (evt.user_message)
           log.append(
             decorateRow(
@@ -373,9 +377,13 @@ export async function loadDev(root, ctx) {
         status.textContent = "応答中…";
         setHeaderStatus("応答中…");
         break;
-      case "text_delta":
+      case "text_delta": {
         ensureText().append(evt.content || "");
+        const now = performance.now();
+        textMouth.push(evt.content || "", now);
+        if (textMouth.levelAt(now) > 0) beginMouth();
         break;
+      }
       case "thinking_delta":
         if (!turn) openTurn();
         if (!thinkSeg) {
@@ -430,6 +438,7 @@ export async function loadDev(root, ctx) {
           closeTurn("done");
           void speakIfEnabled(spoken);
         }
+        stopMouthSoon();
         status.textContent = "待機";
         setHeaderStatus("待機");
         break;
@@ -461,9 +470,11 @@ export async function loadDev(root, ctx) {
           status.textContent = "中断";
           setHeaderStatus("中断");
         }
+        stopMouthSoon();
         break;
       case "error":
         closeTurn("error");
+        stopMouthSoon();
         status.textContent = "エラー";
         log.append(systemNode(evt.message || "エラー", "err"));
         break;
@@ -984,6 +995,33 @@ export async function loadDev(root, ctx) {
     input.style.height = Math.min(input.scrollHeight || 0, 160) + "px";
   });
 
+  // 会話タブのアバター（#327）。TTS が落ちていても、本文が届いている間だけ口を動かす。
+  const avatarBox = el("div", { class: "chat-avatar" });
+  const stage = createAvatarStage(avatarBox, { persona, get, faceSrc });
+  const textMouth = createTextMouth();
+  let mouthTimer = null;
+  const mouth = () => textMouth.levelAt(performance.now());
+  let mouthOn = false;
+  const beginMouth = () => {
+    clearTimeout(mouthTimer);
+    mouthTimer = null;
+    if (!mouthOn) {
+      mouthOn = true;
+      stage.setState({ speaking: true, mouth });
+    }
+  };
+  const endMouth = () => {
+    clearTimeout(mouthTimer);
+    mouthTimer = null;
+    if (!mouthOn) return;
+    mouthOn = false;
+    stage.setState({ speaking: false });
+  };
+  const stopMouthSoon = () => {
+    clearTimeout(mouthTimer);
+    mouthTimer = setTimeout(endMouth, 450);
+  };
+
   const chatPanel = el(
     "div",
     { class: "chat-pane" },
@@ -996,6 +1034,7 @@ export async function loadDev(root, ctx) {
       badge,
       status,
     ),
+    avatarBox,
     banner,
     log,
     jumpBtn,
@@ -1180,4 +1219,9 @@ export async function loadDev(root, ctx) {
   livePending = sub;
   // タブを離れたら購読を止める（重複接続を防ぐ）。
   ctx?.onLeave?.(() => sub.close());
+  ctx?.onLeave?.(() => {
+    clearTimeout(mouthTimer);
+    mouthOn = false;
+    stage.dispose();
+  });
 }

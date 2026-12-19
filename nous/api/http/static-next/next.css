@@ -1475,3 +1475,10 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .avatar-stage-frame:not([data-state="live"]) .avatar-stage-canvas{visibility:hidden}
 .avatar-stage-status{position:absolute;left:8px;bottom:8px;margin:0;padding:2px 6px;border-radius:6px;background:var(--glass-bg);font-size:12px}
 .avatar-stage figcaption{font-size:12px}
+.chat-avatar{display:flex;justify-content:flex-end;padding:0 12px;flex:0 0 auto}
+.chat-avatar .avatar-stage{margin:0}
+.chat-avatar .avatar-stage-frame{width:150px;height:150px;max-height:150px;border-radius:14px}
+.chat-avatar .avatar-stage figcaption{display:none}
+@media (max-width: 640px){
+  .chat-avatar .avatar-stage-frame{width:110px;height:110px;max-height:110px}
+}

@@ -267,8 +267,14 @@ async function show(id) {
   const gen = ++showGen;
   state.tab = id;
   // タブを離れる／描き直すタイミングで SSE などを必ず閉じる（重複接続の防止）。
-  for (const [key, hook] of leaveHooks) {
-    hook();
+  for (const [key, hooks] of leaveHooks) {
+    for (const fn of hooks) {
+      try {
+        fn();
+      } catch (err) {
+        console.error(err);
+      }
+    }
     leaveHooks.delete(key);
   }
   for (const btn of document.querySelectorAll("[data-tab]")) {
@@ -283,7 +289,13 @@ async function show(id) {
 
   const root = roots.get(id);
   if (!root) return;
-  const ctx = { onLeave: (fn) => leaveHooks.set(id, fn) };
+  const ctx = {
+    onLeave: (fn) => {
+      let set = leaveHooks.get(id);
+      if (!set) leaveHooks.set(id, (set = new Set()));
+      set.add(fn);
+    },
+  };
   try {
     const loader =
       loaders.get(id) || (await TABS.find((t) => t.id === id).load());
