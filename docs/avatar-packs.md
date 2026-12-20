@@ -51,6 +51,20 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 
 読み上げ再生中、サーバーが返す WAV（`audio_base64`）から 60fps の振幅エンベロープを作り、
 `audio.currentTime` に合わせて `ParamMouthOpenY` を駆動する。`audio_base64` が無い・解析不能・`audio_url` のみのときは従来の sin 波フォールバック。
-実装は `nous/api/http/static-next/lib/lipsync.js`（メディアタブ削除に伴い現在は未使用。会話タブへの移設予定）。
+実装は `nous/api/http/static-next/lib/lipsync.js`（メディアタブ削除に伴い現在は未使用。会話タブは本文駆動の口パクのみ）。
 
-メディアタブは削除され、アバター表示は会話タブに移った。会話タブでは TTS を使わず、`text_delta` の文字数に応じて `nous/api/http/static-next/lib/textlipsync.js` の `createTextMouth()` が 400ms で減衰する開き具合を作り、`ParamMouthOpenY` を駆動する。アバター生成 UI は会話タブへ移設予定。
+メディアタブは削除され、アバター表示は会話タブに移った。会話タブでは TTS を使わず、`text_delta` の文字数に応じて `nous/api/http/static-next/lib/textlipsync.js` の `createTextMouth()` が 400ms で減衰する開き具合を作り、`ParamMouthOpenY` を駆動する。アバター生成 UI は会話タブのステージ内（後述）に置く。
+
+## 会話タブのステージとステータス HUD（#331）
+
+- 会話タブは `.chat-body` の左にアバターステージ（`figure.avatar-stage`、デスクトップ幅 300px・高さ一杯）、
+  右にメッセージ列（`.msgs`）を置く。640px 以下ではステージが上部 126px の横帯（`order:-1`）に畳まれる。
+- ステータス HUD（`.avatar-status`）は `GET /api/v2/overview/{persona}` の `context.emotion` /
+  `context.emotion_intensity` と `stats.fatigue` / `stats.warmth` / `stats.heart_rate` / `stats.pain` を表示する。
+  値の変化時はバー幅・数値カウントアップ・フラッシュ・差分の浮遊（+6 等）で演出し、
+  `prefers-reduced-motion: reduce` では演出なしで即時反映する。
+- ヘッダの「アバター」トグル（`.avatar-toggle`）で表示／非表示を切り替え、`localStorage` の `nous.avatar`
+  （`0` / `1`、初期値は表示）に保存する。非表示時はステージ・HUD・生成 UI をまとめて隠す。
+- アバター生成 UI（`details.avatar-generate`）はステージの frame の下、HUD の上に置く。
+  API キー未設定（`available:false`）のときは何も表示しない。生成完了後はステージを再作成して新しいパックを読み込む。
+  モバイルの横帯では生成 UI を隠す。

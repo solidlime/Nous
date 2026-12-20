@@ -865,15 +865,109 @@ describe("会話一覧の行操作（#299）", () => {
 
 /* #327: 会話タブのアバターと、応答テキスト駆動の口パク。 */
 describe("会話タブのアバター（#327）", () => {
-  it("chat パネルの見出し直下に .chat-avatar とアバターステージを載せる", async () => {
+  it("chat パネルの見出し直下に .chat-body があり、アバターステージと msgs が同居する", async () => {
     const root = document.createElement("div");
     document.body.append(root);
     await loadDev(root, {});
 
-    const box = root.querySelector(".chat-pane > .chat-avatar");
+    const box = root.querySelector(".chat-pane > .chat-body");
     expect(box).not.toBeNull();
     expect(box.previousElementSibling.classList.contains("chat-head")).toBe(true);
-    expect(box.querySelector(".avatar-stage")).not.toBeNull();
+    const stage = box.querySelector(".avatar-stage");
+    const msgs = box.querySelector(".msgs");
+    expect(stage).not.toBeNull();
+    expect(msgs).not.toBeNull();
+    expect(stage.parentElement).toBe(box);
+    expect(msgs.closest(".chat-body")).toBe(box);
+  });
+
+  it("HUD は overview の値で更新され、ターン完了で再取得する", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    let overview = {
+      context: { emotion: "calm", emotion_intensity: 0.4 },
+      stats: { fatigue: 0.3, warmth: 0.5, heart_rate: 0.6, pain: 0.1 },
+    };
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    const fetchStub = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes("/api/v2/overview/")) return json(overview);
+      if (u.includes("/avatar/generate")) return json({ available: false });
+      return stubFetch()(url);
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const hud = root.querySelector(".avatar-status");
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("calm"));
+    expect(hud.querySelector(".hud-eval-num").textContent).toBe("0.40");
+    expect(hud.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("30");
+    expect(root.querySelector(".avatar-stage-status").textContent).not.toContain("calm");
+
+    overview = {
+      context: { emotion: "joy", emotion_intensity: 0.8 },
+      stats: { fatigue: 0.6, warmth: 0.5, heart_rate: 0.7, pain: 0.1 },
+    };
+    es.onmessage({ data: JSON.stringify({ type: "done" }) });
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("joy"));
+    expect(hud.querySelector(".hud-eval-num").textContent).toBe("0.80");
+    await vi.waitFor(
+      () => expect(hud.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("60"),
+      { timeout: 2000 },
+    );
+  });
+
+  it("ヘッダのアバタートグルで data-avatar と localStorage を切り替える", async () => {
+    localStorage.setItem("nous.avatar", "0");
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const pane = root.querySelector(".chat-pane");
+    const btn = pane.querySelector(".chat-head .avatar-toggle");
+    expect(btn).not.toBeNull();
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(pane.dataset.avatar).toBe("0");
+
+    btn.click();
+    expect(pane.dataset.avatar).toBe("1");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("nous.avatar")).toBe("1");
+
+    btn.click();
+    expect(pane.dataset.avatar).toBe("0");
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem("nous.avatar")).toBe("0");
+    localStorage.removeItem("nous.avatar");
+  });
+
+  it("アバター生成が未対応なら生成 UI は何も出さない", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    const fetchStub = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes("/avatar/generate")) return json({ available: false });
+      return stubFetch()(url);
+    });
+    vi.stubGlobal("fetch", fetchStub);
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    await vi.waitFor(() =>
+      expect(fetchStub.mock.calls.some((c) => String(c[0]).includes("/avatar/generate"))).toBe(true),
+    );
+    expect(root.querySelector(".avatar-generate")).toBeNull();
   });
 
   it("text_delta で発話中になり、done の 450ms 後に消える", async () => {
@@ -912,8 +1006,8 @@ describe("会話タブのアバター（#327）", () => {
       document.body.append(root);
       await loadDev(root, {});
 
-      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
-      const statusEl = root.querySelector(".chat-avatar .avatar-stage-status");
+      const frame = root.querySelector(".chat-body .avatar-stage-frame");
+      const statusEl = root.querySelector(".chat-body .avatar-stage-status");
       await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
 
       const emit = (data) => es.onmessage({ data: JSON.stringify(data) });
@@ -967,8 +1061,8 @@ describe("会話タブのアバター（#327）", () => {
       const root = document.createElement("div");
       document.body.append(root);
       await loadDev(root, {});
-      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
-      const statusEl = root.querySelector(".chat-avatar .avatar-stage-status");
+      const frame = root.querySelector(".chat-body .avatar-stage-frame");
+      const statusEl = root.querySelector(".chat-body .avatar-stage-status");
       await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
 
       const emit = (data) => es.onmessage({ data: JSON.stringify(data) });
@@ -1030,7 +1124,7 @@ describe("会話タブのアバター（#327）", () => {
       const root = document.createElement("div");
       document.body.append(root);
       await loadDev(root, {});
-      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      const frame = root.querySelector(".chat-body .avatar-stage-frame");
       await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
       const flushRaf = (ts) => {
         for (const cb of rafQueue.splice(0)) cb(ts);
@@ -1096,7 +1190,7 @@ describe("会話タブのアバター（#327）", () => {
       document.body.append(root);
       const hooks = [];
       await loadDev(root, { onLeave: (fn) => hooks.push(fn) });
-      const frame = root.querySelector(".chat-avatar .avatar-stage-frame");
+      const frame = root.querySelector(".chat-body .avatar-stage-frame");
       await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
       expect(hooks).toHaveLength(4);
 

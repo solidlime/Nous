@@ -31,6 +31,7 @@
   --accent-pink: #ff375f;
   --radius-md: 14px;
   --radius-sm: 8px;
+  --hud-color: var(--accent-teal);
 }
 
 html, body { height: 100%; }
@@ -1474,19 +1475,81 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .setpane > .btn, .setpane .frow + .btn{margin-left:0}
 }
 
-/* ---- アバターステージ（M1-B-3）。.avatar（38px アイコン）とは別名。 ---- */
-.avatar-stage{margin:0;display:flex;flex-direction:column;gap:8px}
-.avatar-stage-frame{position:relative;width:100%;max-width:420px;height:420px;max-height:60vh;border-radius:var(--radius-md);background:var(--glass-subtle);border:1px solid var(--glass-border);overflow:hidden}
+/* ---- 会話タブのアバターステージ + ステータス HUD（#331）。
+ * 左300pxの縦ステージ + 右メッセージ列。モバイルは上部126pxの横帯。 ---- */
+.chat-pane .chat-body{position:relative;flex:1;min-height:0;display:flex;gap:10px;min-width:0}
+.chat-pane .chat-main{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.chat-pane .avatar-stage{width:300px;height:100%;flex:none;min-height:0;min-width:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.avatar-stage-frame{position:relative;width:100%;flex:1;min-height:0;max-width:none;max-height:none;border-radius:var(--radius-md);background:var(--glass-subtle);border:1px solid var(--glass-border);overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .avatar-stage-canvas,.avatar-stage-fallback{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
-.avatar-stage-fallback{object-fit:cover}
+.avatar-stage-fallback{object-fit:cover;object-position:center top}
 .avatar-stage-frame[data-state="live"] .avatar-stage-fallback{display:none}
 .avatar-stage-frame:not([data-state="live"]) .avatar-stage-canvas{visibility:hidden}
-.avatar-stage-status{position:absolute;left:8px;bottom:8px;margin:0;padding:2px 6px;border-radius:6px;background:var(--glass-bg);font-size:12px}
-.avatar-stage figcaption{font-size:12px}
-.chat-avatar{display:flex;justify-content:flex-end;padding:0 12px;flex:0 0 auto}
-.chat-avatar .avatar-stage{margin:0}
-.chat-avatar .avatar-stage-frame{width:150px;height:150px;max-height:150px;border-radius:14px}
-.chat-avatar .avatar-stage figcaption{display:none}
+.avatar-stage-status{position:absolute;left:8px;bottom:8px;margin:0;padding:2px 8px;border-radius:6px;background:var(--glass-bg);border:1px solid var(--glass-border);font-size:12px;backdrop-filter:blur(8px);z-index:2}
+.avatar-stage .avatar-gen-host{flex:none;font-size:11.5px}
+.avatar-generate{color:var(--text-secondary);font-size:11.5px}
+.avatar-generate summary{cursor:pointer;color:var(--accent-teal);list-style:none}
+.avatar-generate summary::-webkit-details-marker{display:none}
+.avatar-generate[open]{display:flex;flex-direction:column;gap:4px}
+.avatar-generate input[type="file"]{font-size:10.5px;max-width:100%}
+.avatar-generate .btn.small{min-height:24px;padding:2px 8px;align-self:flex-start}
+.avatar-generate p{margin:0;font-size:10.5px}
+.avatar-toggle[aria-pressed="false"]{opacity:.55}
+.chat-pane[data-avatar="0"] .avatar-stage{display:none}
+
+.avatar-status{--hud-color:var(--accent-teal);position:relative;flex:none;display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,rgba(30,30,36,.94),rgba(12,12,16,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.4);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.25;color:var(--text-secondary);overflow:visible}
+.hud-row{display:flex;align-items:center;gap:5px;min-width:0;position:relative}
+.hud-ico{width:11px;height:11px;flex:none;color:var(--hud-color)}
+.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:10px;letter-spacing:.04em;color:var(--text-muted)}
+.hud-num{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:600}
+.hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal)}
+.hud-emotion[data-emotion="joy"]{--hud-color:var(--accent-yellow)}
+.hud-emotion[data-emotion="calm"]{--hud-color:var(--accent-green)}
+.hud-emotion[data-emotion="sad"]{--hud-color:var(--accent-blue)}
+.hud-emotion[data-emotion="angry"]{--hud-color:var(--accent-red)}
+.hud-emotion .hud-eval{color:var(--hud-color);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.hud-emotion .hud-gauge{flex:1;min-width:24px;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.hud-emotion .hud-gauge>i{display:block;height:100%;background:var(--hud-color);box-shadow:0 0 6px var(--hud-color);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+.hud-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+.hud-stat{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;padding:1px 3px;margin:-1px -3px;border-radius:4px}
+.hud-stat[data-stat="fatigue"]{--hud-color:var(--accent-yellow)}
+.hud-stat[data-stat="heartRate"]{--hud-color:var(--accent-pink)}
+.hud-stat[data-stat="temp"]{--hud-color:var(--accent-orange)}
+.hud-stat[data-stat="pain"]{--hud-color:var(--accent-purple)}
+.hud-top{display:flex;align-items:center;gap:3px;min-width:0}
+.hud-top .hud-delta{margin-left:auto}
+.hud-top .hud-num{margin-left:4px}
+.hud-bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.hud-bar>i{display:block;height:100%;border-radius:2px;background:var(--hud-color);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+.hud-delta{display:inline-block;font-size:10px;font-weight:700;color:var(--hud-color);opacity:0;pointer-events:none;white-space:nowrap;text-shadow:0 0 6px var(--hud-color)}
+.hud-emotion .hud-delta{margin-left:4px}
+.hud-delta.show{animation:hud-delta .9s ease-out forwards}
+@keyframes hud-delta{0%{opacity:0;transform:translateY(2px)}20%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-4px)}}
+.hud-flash{animation:hud-flash .7s ease-out}
+@keyframes hud-flash{0%{background:color-mix(in srgb,var(--hud-color) 20%,transparent);box-shadow:0 0 0 1px var(--hud-color),0 0 12px color-mix(in srgb,var(--hud-color) 45%,transparent)}100%{background:transparent;box-shadow:0 0 0 1px transparent}}
+.hud-emotion.hud-flash .hud-eval{text-shadow:0 0 9px var(--hud-color)}
+@media (prefers-reduced-motion: reduce){
+  .avatar-status *{transition:none !important;animation:none !important}
+  .hud-delta{display:none !important}
+}
+
 @media (max-width: 640px){
-  .chat-avatar .avatar-stage-frame{width:110px;height:110px;max-height:110px}
+  .chat-pane .chat-body{flex-direction:column}
+  .chat-pane .avatar-stage{order:-1;width:100%;height:126px;position:relative}
+  .chat-pane .avatar-stage .avatar-gen-host{display:none}
+  .chat-pane .avatar-stage-frame{width:100%;height:100%;flex:none}
+  .chat-pane .avatar-stage-fallback{object-position:center 22%}
+  .chat-pane .avatar-stage-status{top:6px;bottom:auto;left:6px;font-size:10.5px;padding:1px 6px}
+  .chat-pane .avatar-status{position:absolute;left:6px;right:6px;bottom:6px;flex-direction:row;align-items:center;gap:5px;height:24px;padding:2px 6px;font-size:9.5px;border-radius:6px;background:rgba(12,12,16,.82);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);overflow:visible;pointer-events:none}
+  .chat-pane .avatar-status .hud-lbl{display:none}
+  .chat-pane .avatar-status .hud-ico{width:10px;height:10px}
+  .chat-pane .avatar-status .hud-emotion{flex:none;gap:3px}
+  .chat-pane .avatar-status .hud-emotion .hud-gauge{flex:none;width:24px;height:4px}
+  .chat-pane .avatar-status .hud-grid{display:flex;flex-direction:row;flex:1;min-width:0;gap:6px;justify-content:flex-end}
+  .chat-pane .avatar-status .hud-stat{flex-direction:row;align-items:center;gap:3px;flex:none;padding:0;margin:0}
+  .chat-pane .avatar-status .hud-top{gap:2px}
+  .chat-pane .avatar-status .hud-top .hud-num{margin-left:2px}
+  .chat-pane .avatar-status .hud-bar{width:16px;flex:none;height:3px}
+  .chat-pane .avatar-status .hud-delta{font-size:9px}
+  .chat-pane .avatar-status .hud-stat.extra{display:none}
 }

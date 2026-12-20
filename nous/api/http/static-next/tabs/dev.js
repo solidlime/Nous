@@ -20,11 +20,13 @@ import {
   timeLabel,
   toolSegment,
 } from "../lib/chatmsg.js";
+import { createAvatarGenerator } from "../lib/avatar-generate.js";
 import { createAvatarStage } from "../lib/avatar-stage.js";
 import { mountDock } from "../lib/dock.js";
 import { clampSpeed, createChibiTts } from "../lib/chibi-tts.js";
 import { subscribeEvents } from "../lib/events.js";
 import { trapFocus } from "../lib/focus-trap.js";
+import { createStatusHud, hudStateFromOverview } from "../lib/status-hud.js";
 import { createTextMouth } from "../lib/textlipsync.js";
 import { icon } from "../lib/icons.js";
 import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
@@ -472,6 +474,7 @@ export async function loadDev(root, ctx) {
         stopMouthSoon();
         status.textContent = "待機";
         setHeaderStatus("待機");
+        void refreshHud(true);
         break;
       case "turn_status":
         // setStatus（応答不要）。ANSI を剥がして出すだけ。
@@ -1029,9 +1032,86 @@ export async function loadDev(root, ctx) {
     input.style.height = Math.min(input.scrollHeight || 0, 160) + "px";
   });
 
-  // 会話タブのアバター（#327）。TTS が落ちていても、本文が届いている間だけ口を動かす。
-  const avatarBox = el("div", { class: "chat-avatar" });
-  const stage = createAvatarStage(avatarBox, { persona, get, faceSrc });
+  // 会話タブのアバター（#327 / #331）。左ステージ + 右メッセージ列。
+  const chatMain = el("div", { class: "chat-main" }, log, jumpBtn);
+  const chatBody = el("div", { class: "chat-body" }, chatMain);
+  const genHost = el("div", { class: "avatar-gen-host" });
+  const hudHolder = el("div");
+  const hud = createStatusHud(hudHolder);
+  let hudState = null;
+  let hudLoaded = false;
+  let stage = null;
+  const mountStage = () => {
+    stage?.dispose();
+    const holder = el("div");
+    const next = createAvatarStage(holder, { persona, get, faceSrc });
+    const fig = holder.firstElementChild;
+    if (fig) {
+      fig.append(genHost, hud.el);
+      chatBody.prepend(fig);
+    }
+    stage = next;
+    if (hudState) stage.setState({ emotion: hudState.emotion });
+  };
+  mountStage();
+  const gen = createAvatarGenerator(genHost, {
+    persona,
+    onDone: () => {
+      mountStage();
+      // 発話中に作り直したら、残りのターンでも口パクを続ける。
+      if (mouthOn) stage.setState({ speaking: true, mouth });
+    },
+  });
+
+  let hudSeq = 0;
+  const refreshHud = async (animate) => {
+    const seq = ++hudSeq;
+    try {
+      const res = await get(`/api/v2/overview/${encodeURIComponent(persona)}`);
+      if (!res.ok || seq !== hudSeq) return;
+      const next = hudStateFromOverview(res.data);
+      hud.update(next, { animate: animate && hudLoaded });
+      hudLoaded = true;
+      hudState = next;
+      stage?.setState({ emotion: next.emotion });
+    } catch {
+      // overview が落ちていても画面は壊さない（前回の表示を残す）。
+    }
+  };
+  void refreshHud(false);
+  const onVisibility = () => {
+    if (!document.hidden) void refreshHud(true);
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+
+  const avatarOn = (() => {
+    try {
+      return localStorage.getItem("nous.avatar") !== "0";
+    } catch {
+      return true;
+    }
+  })();
+  const avatarToggle = el(
+    "button",
+    {
+      class: "btn ghost tiny avatar-toggle",
+      type: "button",
+      title: "アバターの表示/非表示",
+      "aria-pressed": String(avatarOn),
+    },
+    "アバター",
+  );
+  avatarToggle.addEventListener("click", () => {
+    const next = chatPanel.dataset.avatar === "0";
+    chatPanel.dataset.avatar = next ? "1" : "0";
+    avatarToggle.setAttribute("aria-pressed", String(next));
+    try {
+      localStorage.setItem("nous.avatar", next ? "1" : "0");
+    } catch {
+      // 保存できない環境でも表示切替はそのまま効く。
+    }
+  });
+
   const textMouth = createTextMouth();
   let mouthTimer = null;
   const mouth = () => textMouth.levelAt(performance.now());
@@ -1058,7 +1138,7 @@ export async function loadDev(root, ctx) {
 
   const chatPanel = el(
     "div",
-    { class: "chat-pane" },
+    { class: "chat-pane", "data-avatar": avatarOn ? "1" : "0" },
     el(
       "header",
       { class: "chat-head" },
@@ -1066,12 +1146,11 @@ export async function loadDev(root, ctx) {
       // 見出しは表示名（#297）。生IDは宛先の内部値でしか使わない。
       el("strong", { class: "grow" }, mainName(persona)),
       badge,
+      avatarToggle,
       status,
     ),
-    avatarBox,
+    chatBody,
     banner,
-    log,
-    jumpBtn,
     dlgHost,
     composer,
   );
@@ -1256,6 +1335,9 @@ export async function loadDev(root, ctx) {
   ctx?.onLeave?.(() => {
     clearTimeout(mouthTimer);
     mouthOn = false;
+    document.removeEventListener("visibilitychange", onVisibility);
+    gen.dispose();
+    hud.dispose();
     stage.dispose();
   });
 }
