@@ -104,6 +104,7 @@ export async function loadHousing(root) {
   // 背景はモックと同じ住居画像（assets/ に同梱）。無ければ CSS の単色に落ちる。
   const bg = el("div", { class: "residence-bg", style: "background-image:url(/static-next/assets/residence.webp)" });
   const actors = el("div", { class: "actors" });
+  const unplaced = el("div", { class: "actors-unplaced", "aria-label": "未割り当て" });
   bg.append(actors);
 
   const redraw = () => {
@@ -241,7 +242,7 @@ export async function loadHousing(root) {
     while (box.children.length > 3) box.firstElementChild.remove();
   }
 
-  function chipFor(id, person) {
+  function chipFor(id, person, container) {
     const node = el("div", { class: "tok", id: `htok-${id}` });
     const plate = el(
       "span",
@@ -285,43 +286,48 @@ export async function loadHousing(root) {
       node.classList.toggle("pinned");
     });
     node._hgo = go;
-    actors.append(node);
+    container.append(node);
     return { node, face, panel, last: null };
   }
 
   function paint(person, idx, total) {
-    const rec = toks.get(person.id) || chipFor(person.id, person);
-    toks.set(person.id, rec);
     const area = person.area;
-    // 部屋に居ない者は下端に横並び（同じ座標に重ねると1体にしか見えない）。
-    const p = area
-      ? slot(area, idx, total)
-      : { x: 8 + ((idx + 0.5) * 84) / Math.max(total, 1), y: 92 };
-    // 部屋割当と感情はサーバーの実状態のまま。動きを出すのは座標だけで、poll のたびに
-    // ±3%/±4% の漂いを足し、CSS の left/top transition に歩かせる。詳細を開いている
-    // （pinned）チップは視線を動かさないので止める。
-    if (!reduceMotion && !rec.node.classList.contains("pinned")) {
-      rec.jx = (Math.random() - 0.5) * 6;
-      rec.jy = (Math.random() - 0.5) * 8;
+    const parent = area ? actors : unplaced;
+    const rec = toks.get(person.id) || chipFor(person.id, person, parent);
+    toks.set(person.id, rec);
+    if (rec.node.parentElement !== parent) parent.append(rec.node);
+    const pinned = rec.node.classList.contains("pinned");
+    if (area) {
+      const p = slot(area, idx, total);
+      // 部屋割当と感情はサーバーの実状態のまま。動きを出すのは座標だけで、poll のたびに
+      // ±3%/±4% の漂いを足し、CSS の left/top transition に歩かせる。詳細を開いている
+      // （pinned）チップは視線を動かさないので止める。
+      if (!reduceMotion && !pinned) {
+        rec.jx = (Math.random() - 0.5) * 6;
+        rec.jy = (Math.random() - 0.5) * 8;
+      }
+      const jx = rec.jx || 0;
+      const jy = rec.jy || 0;
+      const x = clamp(p.x + jx, area.left + 7, area.left + area.width - 7);
+      const y = clamp(p.y + jy, area.top + 12, area.top + area.height - 8);
+      rec.node.style.left = `${x}%`;
+      rec.node.style.top = `${y}%`;
+      // low は画面の上半分に居るときで、詳細パネルを下に開く。
+      rec.node.className =
+        "tok" +
+        ` emo-${look(person.emotion)}` +
+        (y < 45 ? " low" : "") +
+        (pinned ? " pinned" : "");
+    } else {
+      // 未割り当ては通常フローの行に並べる。絶対配置の座標を残すと行と二重になる。
+      rec.jx = 0;
+      rec.jy = 0;
+      rec.node.style.left = "";
+      rec.node.style.top = "";
+      // ruan は「どの部屋にも居ない」印（モックの未割当と同じ見た目）。
+      rec.node.className =
+        "tok ruan" + ` emo-${look(person.emotion)}` + (pinned ? " pinned" : "");
     }
-    const jx = rec.jx || 0;
-    const jy = rec.jy || 0;
-    const x = area
-      ? clamp(p.x + jx, area.left + 7, area.left + area.width - 7)
-      : clamp(p.x + jx, 4, 96);
-    const y = area
-      ? clamp(p.y + jy, area.top + 12, area.top + area.height - 8)
-      : clamp(p.y + jy, 88, 96);
-    rec.node.style.left = `${x}%`;
-    rec.node.style.top = `${y}%`;
-    // ruan は「どの部屋にも居ない」印（モックの未割当と同じ見た目）。low は画面の
-    // 上半分に居るときで、詳細パネルを下に開く。
-    rec.node.className =
-      "tok" +
-      (area ? "" : " ruan") +
-      ` emo-${look(person.emotion)}` +
-      (y < 45 ? " low" : "") +
-      (rec.node.classList.contains("pinned") ? " pinned" : "");
     rec.face.title = jaEmotion(person.emotion);
     const rows = [
       ["場所", area ? area.name : "未割り当て"],
@@ -356,6 +362,7 @@ export async function loadHousing(root) {
         "div",
         {},
         bg,
+        unplaced,
         el("div", { class: "card", style: "margin-top:12px" }, el("h3", {}, "いま起きてること"), hnow),
       ),
       // 右はモックの談話室ログの席。雑談ログの口がサーバーに無いので、在席と状態を出す。

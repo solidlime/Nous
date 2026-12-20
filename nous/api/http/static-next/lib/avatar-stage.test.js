@@ -191,8 +191,12 @@ describe("createAvatarStage", () => {
     expect(win.requestAnimationFrame).toHaveBeenCalled();
 
     stage.setState({ emotion: "happy", speaking: true });
-    expect(root.querySelector(".avatar-stage-status").textContent).toContain("表情: happy");
-    expect(root.querySelector(".avatar-stage-status").textContent).toContain("発話中");
+    const status = root.querySelector(".avatar-stage-status");
+    expect(status.textContent).not.toContain("表情: happy");
+    expect(status.textContent).toContain("発話中");
+    expect(status.hidden).toBe(false);
+    stage.setState({ speaking: false });
+    expect(status.hidden).toBe(true);
 
     stage.dispose();
     expect(calls.dispose).toBe(1);

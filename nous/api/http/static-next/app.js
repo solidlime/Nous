@@ -62,6 +62,16 @@ const leaveHooks = new Map();
  * 一覧は起動時に ensurePersona() で1回だけ取る（以降は state を読むだけ）。 */
 const switchHost = el("div", { class: "persona-switch", id: "persona-switch" });
 let menuOpen = false;
+let tabBarEl = null;
+
+/* タブ列が横スクロールで溢れている時だけ右端をフェードする（next.css の 1080px 以下の節）。
+ * scrollWidth/clientWidth が 0 の環境でも負の max で壊れない。 */
+function updateTabOverflow(bar) {
+  if (!bar) return;
+  const max = bar.scrollWidth - bar.clientWidth;
+  bar.dataset.overflow = String(max > 1);
+  bar.dataset.atEnd = String(bar.scrollLeft >= max - 1);
+}
 
 
 function personaItem(id) {
@@ -193,6 +203,8 @@ function topbar() {
     );
   }
   attachTablist(tabBar);
+  tabBar.addEventListener("scroll", () => updateTabOverflow(tabBar), { passive: true });
+  tabBarEl = tabBar;
   bar.append(tabBar);
 
   const sse = el(
@@ -278,6 +290,14 @@ async function show(id) {
     btn.classList.toggle("active", on);
     if (on) revealTab(btn);
   }
+  if (tabBarEl) {
+    const bar = tabBarEl;
+    const schedule =
+      typeof requestAnimationFrame === "function"
+        ? requestAnimationFrame
+        : (fn) => setTimeout(fn, 0);
+    schedule(() => updateTabOverflow(bar));
+  }
   for (const view of document.querySelectorAll("[data-panel]")) {
     view.hidden = view.dataset.panel !== id;
   }
@@ -333,6 +353,8 @@ function mount(host) {
 
   render(host, topbar(), main, appFooter());
   host.classList.add("nous-shell");
+  updateTabOverflow(tabBarEl);
+  window.addEventListener("resize", () => updateTabOverflow(tabBarEl));
   // toast の置き場 (モックの #toast-host と同じ器)。二重 mount でも1つだけ作る。
   if (!document.getElementById("toast-host")) {
     host.append(el("div", { class: "toast-host", id: "toast-host", "aria-live": "polite" }));

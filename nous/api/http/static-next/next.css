@@ -144,7 +144,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .relation-status { font-size: 12px; }
 
 .badge {
-  font-size: 11px;
+  font-size: 12px;
   padding: 1px 7px;
   border-radius: 999px;
   border: 1px solid var(--accent);
@@ -177,7 +177,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .btn.small { padding: 3px 9px; font-size: 12px; }
 .btn:hover { filter: brightness(1.1); }
 
-.badge { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.badge { font-size: 12px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
 .badge.g { color: var(--ok); border-color: rgba(48, 209, 88, 0.4); }
 
 /* ---- 開発ドック ---- */
@@ -214,7 +214,6 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .sess.active, .sess:hover { background: var(--glass-hover); color: var(--fg); }
 
-.chat-to { display: flex; align-items: center; gap: 6px; margin-right: 4px; white-space: nowrap; }
 .chat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .status { font-size: 12px; }
 
@@ -225,8 +224,8 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
    毎フレーム走って 1000件のスクロールが p50 82ms まで落ちた（外すと 16.6ms、実測）。
    背景色は残るので見た目の差は小さい。 */
 #dock-chat .dbody { flex: 1; min-height: 0; overflow: hidden; display: flex; }
-.chat-pane { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.msgs { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
+.chat-pane { position: relative; flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.msgs { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 6px; }
 /* 底の番人。見えているかどうかだけを見る（scrollHeight の読み取りはスクロール毎の
    強制レイアウトになるので、それを避けるための1pxの要素）。 */
 .msgs-end { flex: none; height: 1px; }
@@ -282,7 +281,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .tool-images { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .tool-img { max-width: min(320px, 100%); border-radius: 6px; }
 
-.sysmsg, .msg.sys { align-self: center; font-size: 11px; color: var(--muted); padding: 2px 8px; }
+.sysmsg, .msg.sys { align-self: center; font-size: 12px; color: var(--muted); padding: 2px 8px; }
 
 /* ---- 群像（#211 / S7-5）----
    3体以上が並ぶときの識別。**色と左右に頼らない**のが要件。
@@ -550,7 +549,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .topbar{position:sticky; top:0; z-index:20; display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:10px 18px; background:rgba(20, 20, 22, 0.85); backdrop-filter:blur(20px) saturate(180%); border-bottom:1px solid var(--glass-border);}
 .logo{font-weight:700; font-size:16px; letter-spacing:0.5px; white-space:nowrap;}
 .logo small{color:var(--text-muted); font-weight:400; margin-left:6px;}
-.tab-bar{display:flex; gap:4px; flex-wrap:wrap; flex:1; min-width:0;}
+.tab-bar{display:flex; gap:4px; flex-wrap:nowrap; overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; scrollbar-color:rgba(235,235,245,.28) transparent; flex:1; min-width:0;}
 .tab-btn{background:transparent; border:0; border-radius:var(--radius-sm); color:var(--text-secondary); padding:6px 11px; cursor:pointer; font-size:13px; transition:background 0.15s, color 0.15s; white-space:nowrap;}
 .tab-btn:hover{background:var(--glass-hover); color:var(--text-primary);}
 .tab-btn.active{background:rgba(0, 122, 255, 0.22); color:var(--text-primary);}
@@ -569,7 +568,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .dhead{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-bottom:1px solid var(--glass-border); background:rgba(0, 0, 0, 0.22); cursor:grab; user-select:none; font-size:12.5px; font-weight:600; color:var(--text-secondary);}
 .dhead:active{cursor:grabbing;}
 .dhead .ops{display:flex; gap:4px;}
-.dhead .ops button{background:transparent; border:1px solid transparent; border-radius:6px; color:var(--text-muted); cursor:pointer; font-size:11px; padding:2px 7px;}
+.dhead .ops button{background:transparent; border:1px solid transparent; border-radius:6px; color:var(--text-muted); cursor:pointer; font-size:11px; padding:2px 7px; min-width:36px; min-height:36px;}
 .dhead .ops button:hover{background:var(--glass-hover); color:var(--text-primary);}
 .dbody{padding:10px 12px; overflow:auto; min-height:60px;}
 .col-resizer{flex:0 0 8px; cursor:col-resize; border-radius:6px; background:transparent; border:1px dashed transparent; align-self:stretch;}
@@ -584,13 +583,14 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .agent-mini img{width:26px; height:26px; border-radius:8px; object-fit:cover; border:1px solid var(--glass-border);}
 .sess-mini{padding:6px 8px; border:1px solid var(--glass-border); border-radius:8px; margin-bottom:6px; font-size:12px; color:var(--text-secondary); background:rgba(235, 235, 245, 0.03);}
 .absent-wrap{display:inline-flex; align-items:center; gap:7px;}
-.absent-wrap .lbl{font-size:11.5px; color:var(--text-secondary);}
+.absent-wrap .lbl{font-size:12px; color:var(--text-secondary);}
 .absent-wrap.is-absent .lbl{color:var(--accent-yellow);}
-.absent-toggle{position:relative; width:38px; height:21px; padding:0; border-radius:999px; flex:none; border:1px solid rgba(235, 235, 245, 0.25); background:rgba(235, 235, 245, 0.18); cursor:pointer; transition:background-color 0.18s ease, border-color 0.18s ease;}
-.absent-toggle::after{content:""; position:absolute; top:2px; left:2px; width:15px; height:15px; border-radius:50%; background:var(--text-primary); box-shadow:0 1px 3px rgba(0, 0, 0, 0.45); transition:transform 0.18s ease;}
-.absent-toggle[aria-checked="true"]{background:var(--accent-green); border-color:var(--accent-green);}
-.absent-toggle[aria-checked="false"]{background:rgba(235, 235, 245, 0.16); border-color:rgba(235, 235, 245, 0.22);}
-.absent-toggle[aria-checked="true"]::after{transform:translateX(17px);}
+.absent-toggle{position:relative; width:44px; height:44px; padding:0; border:0; border-radius:999px; flex:none; background:transparent; cursor:pointer;}
+.absent-toggle::before{content:""; position:absolute; left:0; right:0; top:9px; height:26px; box-sizing:border-box; border-radius:999px; border:1px solid rgba(235, 235, 245, 0.25); background:rgba(235, 235, 245, 0.18); transition:background-color 0.18s ease, border-color 0.18s ease;}
+.absent-toggle::after{content:""; position:absolute; top:12px; left:2px; width:20px; height:20px; border-radius:50%; background:var(--text-primary); box-shadow:0 1px 3px rgba(0, 0, 0, 0.45); transition:transform 0.18s ease;}
+.absent-toggle[aria-checked="true"]::before{background:var(--accent-green); border-color:var(--accent-green);}
+.absent-toggle[aria-checked="false"]::before{background:rgba(235, 235, 245, 0.16); border-color:rgba(235, 235, 245, 0.22);}
+.absent-toggle[aria-checked="true"]::after{transform:translateX(20px);}
 .possess-banner{display:flex; gap:8px; align-items:center; margin-bottom:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; background:rgba(255, 69, 58, 0.14); border:1px solid rgba(255, 69, 58, 0.4);}
 .possess-banner[hidden]{display:none;}
 .possess-banner[data-state="active"]{background:rgba(120, 200, 255, 0.14); border-color:rgba(120, 200, 255, 0.45);}
@@ -647,13 +647,13 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
    膨らみ、スクロール箱が消えて「行が増えるだけ」になる。ドックを持つパネルだけを
    高さ連鎖に載せ、他のタブ（ページごと流れる）は今まで通りにする。 */
 #app.nous-shell { height: 100vh; display: flex; flex-direction: column; }
-#app.nous-shell > main { flex: 1; min-height: 0; display: flex; flex-direction: column;
+#app.nous-shell > main { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain;
   /* モックの main は margin:0 auto + max-width。flex item の横 auto margin は stretch を
      切るので、明示的に width を張らないとペインが中身の幅に縮む。 */
   width: 100%; }
 #app.nous-shell .panel:has(.dock) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #app.nous-shell .dock { flex: 1; min-height: 0; }
-.app-footer { flex: none; padding: 3px 12px 5px; text-align: center; border-top: 1px solid var(--glass-border); font-size: 11px; }
+.app-footer { flex: none; padding: 3px 12px 5px; text-align: center; border-top: 1px solid var(--glass-border); font-size: 12px; }
 .app-footer a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---- Markdown（#210 A）。markdown.js が出す md-* に色と間隔を与える。
@@ -681,10 +681,6 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .hl-kw { color: var(--accent-blue); }
 .md-p { margin: 6px 0; }
 .md-a { color: var(--accent); }
-/* 宛先バッジ（#210 B）。コンポーザの左に、話している人格の顔と名前を固定で置く。 */
-.chat-to { display: inline-flex; align-items: center; gap: 6px; flex: none; padding-right: 8px; border-right: 1px solid var(--line); }
-.chat-to .chip-face { width: 22px; height: 22px; border-radius: 6px; object-fit: cover; }
-.chat-to .chip-name { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
 .follow-btn { flex: none; }
 /* セッション棚（#210 C）。 */
 .sess-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
@@ -835,7 +831,10 @@ img{max-width:100%}
   border-bottom:1px solid var(--glass-border)}
 .logo{font-weight:700;font-size:16px;letter-spacing:.5px;white-space:nowrap}
 .logo small{color:var(--text-muted);font-weight:400;margin-left:6px}
-.tab-bar{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0}
+.tab-bar{display:flex;gap:4px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:rgba(235,235,245,.28) transparent;flex:1;min-width:0}
+.tab-bar::-webkit-scrollbar{height:6px}
+.tab-bar::-webkit-scrollbar-thumb{background:rgba(235,235,245,.28);border-radius:999px}
+.topbar .tab-bar[data-overflow="true"]:not([data-at-end="true"]){ -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent); }
 .tab-btn{background:transparent;border:0;border-radius:var(--radius-sm);color:var(--text-secondary);
   padding:6px 11px;cursor:pointer;font-size:13px;transition:background .15s,color .15s;white-space:nowrap}
 .tab-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
@@ -876,7 +875,7 @@ main{padding:14px 18px 40px;max-width:1440px;margin:0 auto;min-width:0;overflow-
 .grid.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .muted{color:var(--text-muted)}
 .sec{color:var(--text-secondary)}
-.badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:8px;
+.badge{display:inline-block;font-size:12px;padding:2px 8px;border-radius:8px;
   background:rgba(0,122,255,.16);color:var(--accent-teal);margin-right:4px;white-space:nowrap}
 .badge.g{background:rgba(48,209,88,.14);color:var(--accent-green)}
 .badge.y{background:rgba(255,214,10,.13);color:var(--accent-yellow)}
@@ -920,7 +919,7 @@ button.btn:disabled{opacity:.4;cursor:not-allowed}
   padding:8px 12px;max-width:88%;min-width:0;overflow-wrap:anywhere}
 .msg.me .body{background:rgba(0,122,255,.16)}
 .msg .who{font-size:11px;color:var(--text-muted);margin-bottom:2px}
-.sysmsg{font-size:11.5px;color:var(--text-muted);border-left:2px solid rgba(0,122,255,.5);
+.sysmsg{font-size:12px;color:var(--text-muted);border-left:2px solid rgba(0,122,255,.5);
   padding:4px 10px;margin:2px 0;overflow-wrap:anywhere}
 .toolmsg{font-size:11.5px;color:var(--accent-teal);border:1px dashed rgba(100,210,255,.35);
   border-radius:8px;padding:5px 10px;margin:2px 0;background:rgba(100,210,255,.05);overflow-wrap:anywhere}
@@ -945,16 +944,14 @@ tr:hover td{background:rgba(235,235,245,.03)}
 
 /* 不在トグル(ヘッダー右上) */
 .absent-wrap{display:inline-flex;align-items:center;gap:7px}
-.absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary)}
+.absent-wrap .lbl{font-size:12px;color:var(--text-secondary)}
 .absent-wrap.is-absent .lbl{color:var(--accent-yellow)}
-.absent-toggle{position:relative;width:38px;height:21px;padding:0;border-radius:999px;flex:none;
-  border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);cursor:pointer;
-  transition:background-color .18s ease,border-color .18s ease}
-.absent-toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
-  background:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease}
-.absent-toggle[aria-checked="true"]{background:var(--accent-green);border-color:var(--accent-green)}
-.absent-toggle[aria-checked="false"]{background:rgba(235,235,245,.16);border-color:rgba(235,235,245,.22)}
-.absent-toggle[aria-checked="true"]::after{transform:translateX(17px)}
+.absent-toggle{position:relative;width:44px;height:44px;padding:0;border:0;border-radius:999px;flex:none;background:transparent;cursor:pointer}
+.absent-toggle::before{content:"";position:absolute;left:0;right:0;top:9px;height:26px;box-sizing:border-box;border-radius:999px;border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);transition:background-color .18s ease,border-color .18s ease}
+.absent-toggle::after{content:"";position:absolute;top:12px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease}
+.absent-toggle[aria-checked="true"]::before{background:var(--accent-green);border-color:var(--accent-green)}
+.absent-toggle[aria-checked="false"]::before{background:rgba(235,235,245,.16);border-color:rgba(235,235,245,.22)}
+.absent-toggle[aria-checked="true"]::after{transform:translateX(20px)}
 .absent-toggle:focus-visible{outline:2px solid var(--accent-blue);outline-offset:2px}
 /* 拡張UIダイアログ: ターンを止めている間だけ出す */
 .dlg{margin:10px 0;border:1px solid rgba(100,210,255,.45);border-radius:12px;
@@ -962,7 +959,7 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .dlg.wait{border-color:rgba(255,214,10,.5);background:rgba(28,24,12,.92)}
 .dlg.off{border-color:rgba(235,235,245,.2);background:rgba(20,20,24,.9);opacity:.85}
 .dlg-head{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-secondary);margin-bottom:6px}
-.dlg-head .badge{font-size:10px;padding:1px 7px;border-radius:999px;background:rgba(100,210,255,.16);
+.dlg-head .badge{font-size:12px;padding:1px 7px;border-radius:999px;background:rgba(100,210,255,.16);
   border:1px solid rgba(100,210,255,.4);color:var(--accent-teal)}
 .dlg.wait .dlg-head .badge{background:rgba(255,214,10,.16);border-color:rgba(255,214,10,.45);color:var(--accent-yellow)}
 .dlg.off .dlg-head .badge{background:rgba(235,235,245,.1);border-color:rgba(235,235,245,.25);color:var(--text-muted)}
@@ -996,6 +993,9 @@ tr:hover td{background:rgba(235,235,245,.03)}
   background:rgba(100,210,255,.45);cursor:nwse-resize;opacity:0}
 .area:hover .grip{opacity:1}
 .actors{position:absolute;inset:0;pointer-events:none}
+.actors-unplaced{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;gap:8px 12px;padding:8px 4px}
+.actors-unplaced:empty{display:none}
+.actors-unplaced .tok{position:relative;left:auto!important;top:auto!important;transform:none;transition:none;will-change:auto}
 
 .tok{position:absolute;display:flex;flex-direction:column;align-items:center;gap:0;
   transform:translate(-50%,-50%);cursor:pointer;z-index:5;pointer-events:auto;
@@ -1005,7 +1005,7 @@ tr:hover td{background:rgba(235,235,245,.03)}
 /* ネームプレート: 称号と名前を1行に */
 .hplate{display:flex;align-items:center;gap:5px;padding:2px 8px 2px 6px;border-radius:8px;
   background:rgba(8,8,11,.86);border:1px solid rgba(235,235,245,.16);white-space:nowrap;
-  font-size:11px;line-height:1.5;color:rgba(235,235,245,.94);max-width:180px}
+  font-size:12px;line-height:1.5;color:rgba(235,235,245,.94);max-width:180px}
 .hplate .hname{overflow:hidden;text-overflow:ellipsis}
 .tok.ruan .hplate{border-color:rgba(191,90,242,.5)}
 .tok.emo-joy .hplate{border-color:rgba(255,214,10,.5)}
@@ -1045,7 +1045,7 @@ tr:hover td{background:rgba(235,235,245,.03)}
   width:196px;background:rgba(10,10,14,.97);border:1px solid var(--glass-border);border-radius:10px;
   padding:8px 10px;font-size:11.5px;line-height:1.5;color:var(--text-secondary);
   display:none;z-index:16;pointer-events:none;box-shadow:0 8px 26px rgba(0,0,0,.6)}
-.tok:hover .hpanel,.tok.pinned .hpanel{display:block}
+.tok:hover .hpanel,.tok.pinned .hpanel{display:block;pointer-events:auto}
 .tok.low .hpanel{top:calc(100% + 6px);bottom:auto}
 .hpanel b{display:block;color:var(--text-primary);font-size:12px;margin-bottom:3px;font-weight:600}
 .hpanel .hr{display:flex;justify-content:space-between;gap:8px}
@@ -1177,7 +1177,7 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-bottom:1px solid var(--glass-border);background:rgba(0,0,0,.22);cursor:grab;user-select:none;font-size:12.5px;font-weight:600;color:var(--text-secondary)}
 .dhead:active{cursor:grabbing}
 .dhead .ops{display:flex;gap:4px}
-.dhead .ops button{background:transparent;border:1px solid transparent;border-radius:6px;color:var(--text-muted);cursor:pointer;font-size:11px;padding:2px 7px}
+.dhead .ops button{background:transparent;border:1px solid transparent;border-radius:6px;color:var(--text-muted);cursor:pointer;font-size:11px;padding:2px 7px;min-width:36px;min-height:36px}
 .dhead .ops button:hover{background:var(--glass-hover);color:var(--text-primary)}
 .dbody{padding:10px 12px;overflow:auto;min-height:60px}
 .col-resizer{flex:0 0 8px;cursor:col-resize;border-radius:6px;background:transparent;border:1px dashed transparent;align-self:stretch}
@@ -1209,7 +1209,12 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .toast.err{border-color:rgba(255,69,58,.55)}
 #widget-body{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;
   color:var(--text-secondary);white-space:pre-wrap;overflow-wrap:anywhere}
-@media(max-width:1100px){.dock{flex-direction:column}.dcol[data-col]{flex:1 1 auto}.col-resizer{display:none}}
+@media(max-width:1100px){
+  .dock:not(.chat-dock){flex-direction:column}
+  .dock:not(.chat-dock) .dcol[data-col]{flex:1 1 auto}
+  .dock:not(.chat-dock) .col-resizer{display:none}
+  .chat-dock .dcol[data-col="center"]{flex:1 1 0;min-height:0}
+}
 
 /* ---- 狭い器の中ではモックの多段グリッドを1段に落とす。
  * ドックの右列（dcol right = 340px）や承認カードに .frow（180px+1fr）や
@@ -1262,9 +1267,9 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .persona-btn:hover{background:var(--glass-hover)}
 .persona-btn .avatar-sm,.persona-menu .avatar-sm{width:26px;height:26px;border-radius:50%;object-fit:cover;
   background:rgba(255,255,255,.06);flex:none}
-.persona-btn .pinfo{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}
+.persona-btn .pinfo{display:flex;flex-direction:row;align-items:baseline;gap:6px;line-height:1.25;min-width:0}
 .pinfo .pname{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
-.pinfo .prole{font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.pinfo .prole{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
 .persona-btn .caret{color:var(--text-muted);font-size:10px;margin-left:2px}
 /* ドロップダウンは topbar(20) より上に出す（topbar の backdrop-filter が作る重なり文脈の外側）。 */
 .persona-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:60;min-width:220px;max-height:60vh;overflow:auto;
@@ -1277,7 +1282,7 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .persona-item.active{background:rgba(0,122,255,.22)}
 .persona-item .pinfo{display:flex;flex-direction:column;line-height:1.25;min-width:0}
 
-.topbar-badge{padding:3px 9px;border-radius:999px;border:1px solid rgba(255,159,10,.5);
+.topbar-badge{display:inline-flex;align-items:center;min-height:32px;padding:3px 9px;border-radius:999px;border:1px solid rgba(255,159,10,.5);
   background:rgba(255,159,10,.14);color:var(--accent-orange);font:inherit;font-size:11.5px;cursor:pointer;white-space:nowrap}
 .topbar-badge:hover{background:rgba(255,159,10,.24)}
 .topbar-badge[hidden]{display:none}
@@ -1355,6 +1360,8 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 
 /* 900px 未満は左レールを drawer に畳む（細部は #293）。中央のチャットを全幅に残す。 */
 @media (max-width: 900px) {
+  .chat-dock { flex-direction: column; }
+  .chat-dock .col-resizer { display: none; }
   .chat-dock .dcol[data-col="left"] {
     position: fixed; top: 0; bottom: 0; left: 0; z-index: 55; width: min(300px, 86vw);
     padding: 8px; overflow: auto; background: rgba(16, 16, 18, 0.97);
@@ -1366,15 +1373,30 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .chat-dock.rail-open .rail-backdrop {
     display: block; position: fixed; inset: 0; z-index: 54; background: rgba(0, 0, 0, 0.5);
   }
-  .chat-dock .dcol[data-col="right"] { flex: 1 1 auto; }
+  .chat-dock .dcol[data-col="right"] { flex: 0 1 auto; min-height: 0; max-height: min(34vh, 25%); overflow: auto; }
   .rail-toggle { display: inline-flex; }
 }
 
+
+@media (max-width:1080px) {
+  .topbar .tab-bar { order:1; flex:1 0 100%; padding:0 0 2px; border-bottom:0; }
+  .topbar .tab-btn{flex:none;min-height:40px}
+}
 
 /* ---- モバイル（#293）。幅390pxで全9タブが普通に使えるようにする。
  * 方針: 新規の器は作らず、既存の器を1列化・タップ高さ・横溢れ封じだけする。
  * 高さの連鎖（#app → main → .dock → #dock-chat → .chat-pane）は #210 のものを
  * そのまま使う。ここで切るとコンポーザが画面外へ出る。 ---- */
+@media (max-width: 360px) {
+  /* 320px 台では絶対配置トークン同士が必ず重なるため、通常フローの列に逃がす。
+   * 左右にパネル幅196pxの半分（98px）を空け、端のトークンでも詳細パネルが
+   * .residence-bg の外へ出ないようにする。詳細は常に下方向へ開く。 */
+  .residence-bg { overflow: visible; }
+  .actors, .actors-unplaced { position: static; display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-end; gap: 8px 12px; padding: 8px 98px; }
+  .actors .tok, .actors-unplaced .tok { position: relative; left: auto !important; top: auto !important; transform: none; transition: none; will-change: auto; }
+  .actors .tok .hpanel, .actors .tok.low .hpanel,
+  .actors-unplaced .tok .hpanel, .actors-unplaced .tok.low .hpanel { top: calc(100% + 6px); bottom: auto; width: min(196px, calc(100vw - 24px)); }
+}
 @media (max-width: 640px) {
   /* アドレスバーや仮想キーボードで変わるのは visualViewport 側（dvh は動かない）。
    * app.js が実測値を --vvh に入れる。取れない環境は 100dvh に落とす。 */
@@ -1384,14 +1406,14 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .topbar { padding: 8px 10px; gap: 8px; }
   .logo small { display: none; }
   .absent-wrap { gap: 4px; }
-  .absent-wrap .lbl { font-size: 10.5px; white-space: nowrap; }
+  .absent-wrap .lbl { font-size: 12px; white-space: nowrap; }
   /* 390px でエリア名とネームプレートが隣の区画へはみ出すため、非編集中のラベルは隠す。 */
   .area:not(.editing) i { display: none; }
-  .hplate { font-size: 10px; padding: 1px 5px; max-width: 96px; }
+  .hplate { font-size: 12px; padding: 1px 6px; max-width: 150px; }
   .persona-btn { max-width: 48vw; }
   .pinfo .pname, .pinfo .prole { max-width: 30vw; }
-  .topstatus { gap: 4px; font-size: 11px; margin-left: auto; }
-  .topbar-badge { padding: 2px 6px; font-size: 10.5px; }
+  .topstatus { gap: 4px; font-size: 12px; margin-left: auto; }
+  .topbar-badge { padding: 4px 6px; font-size: 12px; }
   /* nav[role="tablist"]（0,1,1）の 10px 上下パディングと罫線を落とす。
    * セレクタを .topbar .tab-bar にしないと負ける。 */
   .topbar .tab-bar {
@@ -1405,20 +1427,22 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
-    scrollbar-width: none;
     padding-bottom: 2px;
   }
-  /* 横スクロールのバーは高さを食う（44px のタップ高に +21px 乗っていた）。 */
-  .tab-bar::-webkit-scrollbar { display: none; height: 0; }
   .tab-btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 14px; }
+  .topbar .tab-btn { min-height: 44px; }
 
   /* 指で押すものの下限。 */
   .btn { min-height: 40px; padding: 8px 12px; }
   .btn.small, .btn.tiny { min-height: 32px; }
-  .absent-toggle { width: 44px; height: 26px; }
+  .absent-toggle { width: 44px; height: 44px; }
   .absent-toggle::after { width: 20px; height: 20px; }
   .absent-toggle[aria-checked="true"]::after { transform: translateX(20px); }
   .setnav button, .wiki-item, .sess, .tab-btn { touch-action: manipulation; }
+  .dhead .ops button { min-width: 44px; min-height: 44px; }
+  .tl-filter-check { min-height: 44px; }
+  .settings-layout .setnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  .settings-layout .setnav button { text-align: center; min-height: 40px; padding: 6px 8px; }
 
   main { padding: 10px 12px 24px; }
   .panel h2 { font-size: 16px; margin: 4px 0 10px; }
@@ -1433,20 +1457,21 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .chat-dock .dcol[data-col="center"] { flex: 1 1 0; min-height: 0; }
   /* 右の棚は伸ばさない。画面が低いときはさらに抑えて、中央のチャットと
    * コンポーザの場所を残す（畳んだ棚だけで画面が埋まるのを防ぐ）。 */
-  .chat-dock .dcol[data-col="right"] { flex: 0 1 auto; min-height: 0; max-height: min(34vh, 25%); overflow: auto; }
+  .chat-dock .dcol[data-col="right"] { flex: 0 1 auto; min-height: 0; max-height: min(34vh, 12%); overflow: auto; }
   .chat-dock .dcol[data-col="right"] .dpanel { min-height: 0; }
   .chat-pane, .chat-pane .msgs { min-width: 0; }
+  .chat-pane { --chat-avatar-h: 96px; }
   .chat-pane .msgs { padding-right: 0; }
   .chat-pane .rail-toggle { min-width: 44px; min-height: 44px; }
 
   /* コンポーザ: 入力は1行使い切る。横並びのままだと 390px で必ずはみ出す。 */
   .composer-bar, .composer-bar .chat-input { gap: 6px; }
   .composer-bar .chat-input { flex-wrap: wrap; }
-  /* 初期の2行ぶん（59px）はキーボード表示時に重い。1行で始め、入力で伸ばす
+  /* rows=2 の自然高でプレースホルダ2行を収め、入力で伸ばす
    * （dev.js の input ハンドラが inline height を書くので、そのまま追随する）。 */
-  .composer-bar .composer-input { flex: 1 1 60%; min-width: 0; height: 44px; overflow: auto; }
-  .composer-bar .chat-input > .btn { flex: none; }
-  .composer-tools .btn { min-height: 32px; padding: 4px 10px; }
+  .composer-bar .composer-input { order: 2; flex: 1 1 100%; min-width: 0; height: auto; min-height: 44px; overflow: auto; }
+  .composer-bar .chat-input > .btn { order: 1; flex: none; }
+  .composer-tools .btn { min-height: 44px; padding: 4px 10px; }
 }
 
 /* ---- アイコン（#302）。フォント依存の字形（☰ / ▾ / × 等）は豆腐（⊠）になる環境が
@@ -1458,11 +1483,12 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .ftree-dir.open > .icon { transform: rotate(90deg); }
 
 /* ---- デザイン指摘（#310）: チェックボックス / タイムライン絞り込み / 設定整列 ---- */
-.ctl input[type="checkbox"]{flex:none;margin:0;width:auto;accent-color:var(--accent-blue)}
+.ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"]{width:20px;height:20px;flex:none;accent-color:var(--accent-blue)}
+input.journal-toggle{width:20px;height:20px;flex:none;accent-color:var(--accent-blue)}
 
 .tl-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 10px;font-size:12.5px}
 .tl-filters select{background:var(--bg-secondary);border:1px solid var(--glass-border);border-radius:8px;padding:4px 8px;color:var(--text-primary);font:inherit}
-.tl-filter-check{display:inline-flex;align-items:center;gap:5px;color:var(--text-secondary)}
+.tl-filter-check{display:inline-flex;align-items:center;gap:5px;min-height:32px;color:var(--text-secondary)}
 
 .setpane > .role-row > .btn:last-child{margin-left:auto}
 .setpane > .btn, .setpane .frow + .btn{margin-left:190px;align-self:flex-start}
@@ -1485,7 +1511,7 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .avatar-stage-fallback{object-fit:cover;object-position:center top}
 .avatar-stage-frame[data-state="live"] .avatar-stage-fallback{display:none}
 .avatar-stage-frame:not([data-state="live"]) .avatar-stage-canvas{visibility:hidden}
-.avatar-stage-status{position:absolute;left:8px;bottom:8px;margin:0;padding:2px 8px;border-radius:6px;background:var(--glass-bg);border:1px solid var(--glass-border);font-size:12px;backdrop-filter:blur(8px);z-index:2}
+.avatar-stage-status{position:absolute;left:8px;top:8px;bottom:auto;margin:0;padding:2px 8px;border-radius:6px;background:var(--glass-bg);border:1px solid var(--glass-border);font-size:12px;backdrop-filter:blur(8px);z-index:2}
 .avatar-stage .avatar-gen-host{flex:none;font-size:11.5px}
 .avatar-generate{color:var(--text-secondary);font-size:11.5px}
 .avatar-generate summary{cursor:pointer;color:var(--accent-teal);list-style:none}
@@ -1497,10 +1523,10 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .avatar-toggle[aria-pressed="false"]{opacity:.55}
 .chat-pane[data-avatar="0"] .avatar-stage{display:none}
 
-.avatar-status{--hud-color:var(--accent-teal);position:relative;flex:none;display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,rgba(30,30,36,.94),rgba(12,12,16,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.4);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.25;color:var(--text-secondary);overflow:visible}
+.avatar-status{--hud-color:var(--accent-teal);position:absolute;left:8px;right:8px;bottom:8px;z-index:2;pointer-events:none;backdrop-filter:blur(8px);display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,rgba(30,30,36,.94),rgba(12,12,16,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.4);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.25;color:var(--text-secondary);overflow:visible}
 .hud-row{display:flex;align-items:center;gap:5px;min-width:0;position:relative}
 .hud-ico{width:11px;height:11px;flex:none;color:var(--hud-color)}
-.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:10px;letter-spacing:.04em;color:var(--text-muted)}
+.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:12px;letter-spacing:.04em;color:var(--text-muted)}
 .hud-num{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:600}
 .hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal)}
 .hud-emotion[data-emotion="joy"]{--hud-color:var(--accent-yellow)}
@@ -1533,9 +1559,17 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .hud-delta{display:none !important}
 }
 
-@media (max-width: 640px){
+@media (min-width: 901px) and (max-width: 1100px) {
+  /* 中央列が狭い 901–1100px では、コンポーザの横並びだと入力欄が 23px まで潰れる。 */
+  .composer-bar, .composer-bar .chat-input { gap: 6px; }
+  .composer-bar .chat-input { flex-wrap: wrap; }
+  .composer-bar .chat-input > .btn { order: 1; flex: none; }
+  .composer-bar .composer-input { order: 2; flex: 1 1 100%; min-width: 0; height: auto; min-height: 44px; overflow: auto; }
+}
+
+@media (max-width: 640px), (min-width: 901px) and (max-width: 1239px) {
   .chat-pane .chat-body{flex-direction:column}
-  .chat-pane .avatar-stage{order:-1;width:100%;height:126px;position:relative}
+  .chat-pane .avatar-stage{order:-1;width:100%;height:var(--chat-avatar-h,126px);position:relative}
   .chat-pane .avatar-stage .avatar-gen-host{display:none}
   .chat-pane .avatar-stage-frame{width:100%;height:100%;flex:none}
   .chat-pane .avatar-stage-fallback{object-position:center 22%}
@@ -1553,3 +1587,4 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-pane .avatar-status .hud-delta{font-size:9px}
   .chat-pane .avatar-status .hud-stat.extra{display:none}
 }
+

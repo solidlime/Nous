@@ -117,16 +117,19 @@ export function createAvatarStage(container, opts = {}) {
   const paintStatus = () => {
     if (mode === "fallback") {
       status.textContent = fallbackMessage;
+      status.hidden = false;
       return;
     }
     if (mode !== "live") {
       status.textContent = "読み込み中…";
+      status.hidden = false;
       return;
     }
-    const bits = [`表情: ${state.emotion || "default"}`];
+    const bits = [];
     if (state.speaking) bits.push("発話中");
     if (reduced) bits.push("動きなし");
     status.textContent = bits.join("・");
+    status.hidden = bits.length === 0;
   };
 
   const fallback = (message) => {

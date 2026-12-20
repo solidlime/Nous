@@ -37,6 +37,10 @@ describe("leaveHooks", () => {
     await vi.waitFor(() =>
       expect(host.querySelector('[data-panel="dev"]').textContent).toBe("dev"),
     );
+    // タブ列の overflow 判定は jsdom の scrollWidth=clientWidth=0 でも安全に動く。
+    const bar = host.querySelector(".tab-bar");
+    expect(bar.dataset.overflow).toBe("false");
+    expect(bar.dataset.atEnd).toBe("true");
     // location.hash 代入で遅れて飛ぶ hashchange を先に消化してから数える。
     await new Promise((r) => setTimeout(r, 30));
     leaves.length = 0;

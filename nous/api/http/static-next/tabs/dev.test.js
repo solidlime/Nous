@@ -50,6 +50,7 @@ function stubFetch() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   state.persona = null;
   state.personas = [];
   state.personaRoles = {};
@@ -586,11 +587,31 @@ describe("会話タブの作り直し（#294）", () => {
       "right",
     ]);
     expect(ids(root, "center")).toEqual(["dock-chat"]);
-    expect(ids(root, "left")).toEqual(["dock-sessions", "dock-agents"]);
-    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-group", "dock-kanban", "dock-term", "dock-widget"]);
+    expect(ids(root, "left")).toEqual(["dock-sessions", "dock-agents", "dock-group"]);
+    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-kanban", "dock-term", "dock-widget"]);
     // 承認キューはドックの列には残らず、drawer の中に居る。
     expect(root.querySelector(".dcol #dock-approvals")).toBeNull();
     expect(root.querySelector("#approval-drawer #dock-approvals")).not.toBeNull();
+  });
+
+  it("旧保存の群像パネルは左カラム最下部へ移る", async () => {
+    localStorage.setItem(
+      "nous.dock",
+      JSON.stringify({
+        cols: [
+          { col: "left", panels: ["dock-sessions", "dock-agents"] },
+          { col: "center", panels: ["dock-chat"] },
+          {
+            col: "right",
+            panels: ["dock-ftree", "dock-group", "dock-kanban", "dock-term", "dock-widget"],
+          },
+        ],
+        panels: {},
+      }),
+    );
+    const root = await mount();
+    expect(ids(root, "left")).toEqual(["dock-sessions", "dock-agents", "dock-group"]);
+    expect(ids(root, "right")).toEqual(["dock-ftree", "dock-kanban", "dock-term", "dock-widget"]);
   });
 
   it("承認待ちがあれば「人の番」を出し、押すと drawer が開き、閉じるで閉じる", async () => {
@@ -691,10 +712,9 @@ describe("会話タブの作り直し（#294）", () => {
     expect(out.hidden).toBe(false);
   });
 
-  /* #295: 宛先セレクトは1行要素。名前だけを入れ、ロールは詰めない。 */
-  it("宛先セレクトの表示は名前だけ（1行要素にロールを詰めない）", async () => {
+  /* 宛先セレクトは廃止。ペルソナ切り替えはページヘッダー側に残す。 */
+  it("チャット入力欄に select.chat-to は無い（ペルソナ切り替えはヘッダー側）", async () => {
     state.persona = "herta";
-    // オブジェクト形で role を持たせる（以前は displayName がロールまで1行に詰めていた）。
     state.personas = [{ id: "herta", role: "impl" }];
     state.personaRoles = { herta: "impl" };
     state.personaNames = { herta: "ヘルタ" };
@@ -702,9 +722,8 @@ describe("会話タブの作り直し（#294）", () => {
     document.body.append(root);
     await loadDev(root, {});
 
-    const opt = root.querySelector("select.chat-to option");
-    expect(opt.value).toBe("herta");
-    expect(opt.textContent).toBe("ヘルタ");
+    expect(root.querySelector(".chat-input select.chat-to")).toBeNull();
+    expect(root.querySelector("select.chat-to")).toBeNull();
   });
 
   it("personas が文字列配列の時も role は personaRoles から拾う（本番の /api/personas の形）", async () => {
@@ -914,6 +933,7 @@ describe("会話タブのアバター（#327）", () => {
     await loadDev(root, {});
 
     const hud = root.querySelector(".avatar-status");
+    expect(hud.closest(".avatar-stage-frame")).not.toBeNull();
     await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("calm"));
     expect(hud.querySelector(".hud-eval-num").textContent).toBe("0.40");
     expect(hud.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("30");

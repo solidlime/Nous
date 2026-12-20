@@ -142,6 +142,26 @@ test("全行が「—」の列は出さない", async () => {
   }
 });
 
+/* #345: 未割り当てを .actors 内に絶対配置するとプレート幅で重なる。
+ * 通常フローの .actors-unplaced に移し、配置済みだけを背景上の .actors に残す。 */
+test("未割り当てトークンは .actors-unplaced に入り、配置済みは .actors に残る", async () => {
+  vi.stubGlobal("fetch", stubFetch());
+  const root = document.createElement("div");
+  await loadHousing(root);
+
+  const placed = [...root.querySelectorAll(".actors .tok")].map((n) => n.id);
+  const unplaced = [...root.querySelectorAll(".actors-unplaced .tok")].map((n) => n.id);
+  expect(placed).toEqual(["htok-herta"]);
+  expect(unplaced).toEqual(["htok-doll-011"]);
+
+  const tok = root.querySelector(".actors-unplaced .tok");
+  expect(tok.classList.contains("ruan")).toBe(true);
+  expect(tok.classList.contains("low")).toBe(false);
+  expect(tok.style.left).toBe("");
+  expect(tok.style.top).toBe("");
+  expect(root.querySelector(".residence-bg .actors-unplaced")).toBeNull();
+});
+
 test("値がある列はそのまま出す（温もり・着いてから）", async () => {
   vi.stubGlobal("fetch", stubFetch());
   const root = document.createElement("div");

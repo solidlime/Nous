@@ -66,18 +66,18 @@ const chibiTts = createChibiTts();
 const played = createPlayedStore();
 const inFlight = new Set(); // 同一メッセージの同時再生を防ぐ（mark 前の窓）。
 
-// 会話タブ（#294）。チャットを主役にするので中央に全高で置き、左は会話の一覧だけ。
-// 補助の棚（ツリー・群像・カンバン・ウィジェット）は右に畳んで逃がし、
+// 会話タブ（#294）。チャットを主役にするので中央に全高で置き、左は会話の一覧と補助の棚。
+// 群像は左の最下部へ。右にはツリー・カンバン・端末・ウィジェットを畳んで逃がし、
 // 承認キューはドックから出して drawer（#approval-drawer / 「人の番」バッジ）に移した。
 const DOCK = {
   left: [
     { id: "dock-sessions", title: "会話" },
     { id: "dock-agents", title: "エージェント", collapsed: true },
+    { id: "dock-group", title: "群像", collapsed: true },
   ],
   center: [{ id: "dock-chat", title: "チャット" }],
   right: [
     { id: "dock-ftree", title: "ファイル", collapsed: true },
-    { id: "dock-group", title: "群像", collapsed: true },
     { id: "dock-kanban", title: "カンバン", collapsed: true },
     { id: "dock-term", title: "端末", collapsed: true },
     // pi の setWidget（lib/shell.js）が開く板。初期は hidden、届いたら開く。
@@ -107,7 +107,7 @@ export async function loadDev(root, ctx) {
   const input = el("textarea", {
     class: "composer-input",
     rows: "2",
-    placeholder: "メッセージ（Ctrl+Enter で送信）",
+    placeholder: "入力（Ctrl+Enterで送信）",
   });
   const sendBtn = el("button", { class: "btn", type: "button" }, "送信");
 
@@ -198,23 +198,6 @@ export async function loadDev(root, ctx) {
     },
     "添付",
   );
-  // 送り先を常に出す（#210 B）。ペルソナが複数居ると、どの人格に話しているかが
-  // 画面のどこにも無かった。顔と名前をコンポーザの隣に固定して置く。
-  // 送り先の選択（#213 B）。以前は固定のパッジで、他の人格に話しかけるには
-  // 左の agent-mini に戻るしかなかった。ここを選択にする。
-  const toBadge = el("select", { class: "chat-to" });
-  for (const p of state.personas || []) {
-    const id = typeof p === "string" ? p : p.id;
-    // 1行の要素なので名前だけ。ロールまで詰めると折り返して誰か読めない（#295）。
-    const opt = el("option", { value: id }, mainName(id));
-    if (id === persona) opt.selected = true;
-    toBadge.append(opt);
-  }
-  toBadge.onchange = () => {
-    state.persona = toBadge.value;
-    state.session = "main";
-    refresh();
-  };
   // 起動中プロセスへの割込み。走っているターンが無ければ 409 で断られる。
   const steerBtn = el(
     "button",
@@ -1128,13 +1111,14 @@ export async function loadDev(root, ctx) {
     focusApprovalsPanel(root);
   }
 
-  // 入力を広く取るため、主の列は「宛先・入力・送信・停止」だけにする。添付は道具の列へ（#304）。
+  // 入力を広く取るため、主の列は「入力・送信・停止」だけにする。添付は道具の列へ（#304）。
+  // ペルソナ切り替えはページヘッダー側に置く（入力欄からは外した）。
   // steer / follow-up / 凭依 は副の列へ逃がす（機能は据え置き）。
   const composer = el(
     "div",
     { class: "composer-bar" },
     pendingBox,
-    el("div", { class: "chat-input" }, toBadge, filePick, input, sendBtn, stopBtn),
+    el("div", { class: "chat-input" }, filePick, input, sendBtn, stopBtn),
     el("div", { class: "composer-tools" }, attachBtn, followBtn, steerBtn, possessBtn),
   );
   // 入力欄は中身に合わせて伸ばす（上限は CSS の max-height:160px）。
@@ -1147,8 +1131,7 @@ export async function loadDev(root, ctx) {
   const chatMain = el("div", { class: "chat-main" }, log, jumpBtn);
   const chatBody = el("div", { class: "chat-body" }, chatMain);
   const genHost = el("div", { class: "avatar-gen-host" });
-  const hudHolder = el("div");
-  const hud = createStatusHud(hudHolder);
+  const hud = createStatusHud();
   let hudState = null;
   let hudLoaded = false;
   let stage = null;
@@ -1158,7 +1141,9 @@ export async function loadDev(root, ctx) {
     const next = createAvatarStage(holder, { persona, get, faceSrc });
     const fig = holder.firstElementChild;
     if (fig) {
-      fig.append(genHost, hud.el);
+      const frame = fig.querySelector(".avatar-stage-frame");
+      frame?.append(hud.el);
+      fig.append(genHost);
       chatBody.prepend(fig);
     }
     stage = next;
@@ -1321,6 +1306,54 @@ export async function loadDev(root, ctx) {
     await addFiles(files);
   });
 
+  // 旧保存の掃除と群像パネルの左カラム移設（#349）。mountDock が読む前に正規化する。
+  // 一度移したら nous.dock.groupMoved を立て、以後のユーザー操作による移動は尊重する。
+  const normalizeDockStorage = () => {
+    // localStorage が投げる環境（プライベートモード等）や破損JSONは黙って諦める。
+    try {
+      const raw = localStorage.getItem("nous.dock");
+      if (raw === null) {
+        localStorage.setItem("nous.dock.groupMoved", "1");
+        return;
+      }
+      const saved = JSON.parse(raw);
+      if (!saved) {
+        localStorage.setItem("nous.dock.groupMoved", "1");
+        return;
+      }
+      const ids = new Set([...DOCK.left, ...DOCK.center, ...DOCK.right].map((p) => p.id));
+      let changed = false;
+      const cols = (saved.cols ||= []);
+      for (const c of cols) {
+        const before = c.panels || [];
+        const next = before.filter((id) => ids.has(id));
+        if (next.length !== before.length) {
+          c.panels = next;
+          changed = true;
+        }
+      }
+      if (!localStorage.getItem("nous.dock.groupMoved")) {
+        for (const c of cols) {
+          const before = c.panels || [];
+          const next = before.filter((id) => id !== "dock-group");
+          if (next.length !== before.length) {
+            c.panels = next;
+            changed = true;
+          }
+        }
+        let left = cols.find((c) => c.col === "left");
+        if (!left) {
+          left = { col: "left", panels: [] };
+          cols.push(left);
+        }
+        left.panels = [...(left.panels || []), "dock-group"];
+        changed = true;
+        localStorage.setItem("nous.dock.groupMoved", "1");
+      }
+      if (changed) localStorage.setItem("nous.dock", JSON.stringify(saved));
+    } catch {}
+  };
+  normalizeDockStorage();
   mountDock(
     root,
     {
@@ -1338,13 +1371,6 @@ export async function loadDev(root, ctx) {
   drawerBody.append(approvalsPanel(persona));
   root.append(drawer);
   root.querySelector(".dock")?.classList.add("chat-dock");
-  // 構成を作り直したので、旧 DOCK の保存（別の列へ引き戻す）は id が食い違う時だけ捨てる。
-  try {
-    const ids = new Set([...DOCK.left, ...DOCK.center, ...DOCK.right].map((p) => p.id));
-    const saved = JSON.parse(localStorage.getItem("nous.dock") || "null");
-    if ((saved?.cols || []).some((c) => (c.panels || []).some((id) => !ids.has(id))))
-      localStorage.removeItem("nous.dock");
-  } catch {}
   void refreshBadge();
 
   // 分岐（#210 C）。pi-web の "Edit from here" は木の active_leaf を戻すだけで済む
