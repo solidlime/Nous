@@ -669,9 +669,12 @@ RECENT: list[dict[str, str]] = [
 
 
 def main() -> None:
+    global AVATAR_PACK
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8791)
+    ap.add_argument("--avatar-pack", type=Path, default=AVATAR_PACK)
     args = ap.parse_args()
+    AVATAR_PACK = args.avatar_pack.resolve()
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 
 

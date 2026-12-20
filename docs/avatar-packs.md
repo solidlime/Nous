@@ -68,3 +68,9 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 - アバター生成 UI（`details.avatar-generate`）はステージの frame の下、HUD の上に置く。
   API キー未設定（`available:false`）のときは何も表示しない。生成完了後はステージを再作成して新しいパックを読み込む。
   モバイルの横帯では生成 UI を隠す。
+
+## ヘルタのパック（見本）
+
+`tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/char-herta.png` から作った見本パック（608x752、7 パーツ）。
+目は楕円ではなく輪郭ポリゴンで切り出すので、元絵の線がそのまま残る。瞬き用の `eye_*_closed` と口パク用の `mouth_cavity` は描き起こし。
+再生成は `uv run python scripts/make_herta_avatar_pack.py`、本番へは `{data_root}/persona/herta/media/avatar/` に `rig.json` と `parts/` を置く。
