@@ -1420,7 +1420,7 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
       await vi.advanceTimersByTimeAsync(600);
       expect(statusEl.textContent).toContain("発話中");
       flushRaf(performance.now());
-      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.45);
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.225);
 
       audios[0].end();
       await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
@@ -1585,7 +1585,7 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
       await vi.advanceTimersByTimeAsync(500);
       expect(statusEl.textContent).toContain("発話中");
       flushRaf(performance.now());
-      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.45);
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.225);
 
       audios[0].end();
       await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));

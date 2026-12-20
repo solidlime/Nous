@@ -177,7 +177,7 @@ export function createAvatarStage(container, opts = {}) {
       }
       params.ParamMouthOpenY = Number.isFinite(level)
         ? Math.min(1, Math.max(0, level))
-        : 0.45 + 0.45 * Math.abs(Math.sin(sec * 11));
+        : 0.225 + 0.225 * Math.abs(Math.sin(sec * 11));
     } else {
       params.ParamMouthOpenY = 0;
     }

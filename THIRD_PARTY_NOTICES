@@ -19,7 +19,7 @@ Nous が vendor するのは描画エンジン部分（`src/engine/**` の必要
 
 - License: Apache-2.0
 - Source: https://github.com/simulacra-inc/chibi-runtime
-- Version: 0.1.0 (npm `chibi-runtime@0.1.0`)
+- Version: 0.2.0 (npm `chibi-runtime@0.2.0`)
 
 Nous が vendor するのはブラウザ内日本語 TTS の実行に必要な閉包（`js/*.mjs` / `js/frontend.js` / `js/*.d.ts`、
 `dist/tts/web/{relaxed,simd}` / `dist/yomi/web/{relaxed,simd}`）のみで、
@@ -29,7 +29,7 @@ Nous が vendor するのはブラウザ内日本語 TTS の実行に必要な�
 ## chibi-tts / chibi-yomi model weights
 
 - License: Apache-2.0
-- Source: https://huggingface.co/simulacra-inc/chibi-tts （revision `dbf18c4be44f3f77beb3187d861aacb60336462f`）
+- Source: https://huggingface.co/simulacra-inc/chibi-tts （revision `f1d97065f3bd87586e2af41aef24e9acc8569c95`）
 - Source: https://huggingface.co/simulacra-inc/chibi-yomi （revision `d76d99c3c193db5bdd3086cb1723e80fb70749fd`）
 
 `herta.gguf` / `chibi-yomi-int4.gguf` / `words.tsv` を

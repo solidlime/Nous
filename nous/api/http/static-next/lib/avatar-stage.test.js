@@ -307,7 +307,7 @@ describe("createAvatarStage", () => {
     stage.setState({ speaking: true });
     expect(rendered.length).toBe(2);
     expect(rendered[1].params.ParamMouthOpenY).toBeGreaterThan(0);
-    expect(rendered[1].params.ParamMouthOpenY).toBeLessThanOrEqual(0.9);
+    expect(rendered[1].params.ParamMouthOpenY).toBeLessThanOrEqual(0.45);
     stage.dispose();
   });
   it("mouth リーダの値を ParamMouthOpenY に使い、不正なら sin 波に落とす", async () => {
@@ -356,15 +356,15 @@ describe("createAvatarStage", () => {
 
     stage.setState({ mouth: () => Number.NaN });
     expect(lastMouth()).toBeGreaterThan(0);
-    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+    expect(lastMouth()).toBeLessThanOrEqual(0.45);
 
     stage.setState({ mouth: () => { throw new Error("x"); } });
     expect(lastMouth()).toBeGreaterThan(0);
-    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+    expect(lastMouth()).toBeLessThanOrEqual(0.45);
 
     stage.setState({ mouth: null });
     expect(lastMouth()).toBeGreaterThan(0);
-    expect(lastMouth()).toBeLessThanOrEqual(0.9);
+    expect(lastMouth()).toBeLessThanOrEqual(0.45);
 
     stage.setState({ speaking: false });
     expect(lastMouth()).toBe(0);
