@@ -1462,27 +1462,38 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .cards, .cards.tight, .grid.agents,
   .grid.two, .grid.twoeq, .grid.three { grid-template-columns: minmax(0, 1fr); }
 
-  /* 会話: 残りの高さは全部中央列へ。右の棚は中身の高さで下に置く。
-   * .dpanel の min-height:120px を外さないと、畳んだ棚だけで画面が埋まる。 */
+  /* 会話: 残りの高さは全部中央列へ。
+   * #353: 重複する「チャット」見出しと行リサイザを落として高さをチャット本体に回す。 */
   .chat-dock .dcol[data-col="center"] { flex: 1 1 0; min-height: 0; }
-  /* 右の棚は伸ばさない。画面が低いときはさらに抑えて、中央のチャットと
-   * コンポーザの場所を残す（畳んだ棚だけで画面が埋まるのを防ぐ）。 */
-  .chat-dock .dcol[data-col="right"] { flex: 0 1 auto; min-height: 0; max-height: min(34vh, 12%); overflow: auto; }
-  .chat-dock .dcol[data-col="right"] .dpanel { min-height: 0; }
+  #dock-chat > .dhead { display: none; }
+  #dock-chat > .row-resizer { display: none; }
+  #dock-chat > .dbody { padding: 8px; }
+  /* #353: 畳んだ棚は横1行。縦積みだと列の高さ上限で各棚が潰れてヘッダが切れる。 */
+  .chat-dock .dcol[data-col="right"] { flex-direction: row; flex-wrap: wrap; gap: 4px; max-height: none; overflow: visible; }
+  .chat-dock .dcol[data-col="right"] .dpanel { flex: 1 1 0; min-width: 0; min-height: 0; }
+  /* #353: 展開パネルは flow から外して画面下部のオーバーレイシートにする。
+   * 100% 幅で右列に積むと、中央のチャットが潰れてコンポーザが切れる。 */
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; max-height: min(60vh, 420px); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55); }
+  .chat-dock .dcol[data-col="right"] .dhead { padding: 6px; gap: 2px; }
+  .chat-dock .dcol[data-col="right"] .dhead .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-pane, .chat-pane .msgs { min-width: 0; }
   .chat-pane { --chat-avatar-h: 96px; }
   .chat-pane .msgs { padding-right: 0; }
+  /* #353: SSE の待機は topbar にあるので重複を落とし、名前・承認バッジに幅を譲る。 */
+  .chat-pane .chat-head { margin-bottom: 6px; }
+  .chat-pane .chat-head .status { display: none; }
   .chat-pane .rail-toggle { min-width: 44px; min-height: 44px; }
   .chat-pane .chat-icon-btn { width: 44px; height: 44px; }
   .msg-act { width: 34px; height: 34px; }
 
-  /* コンポーザ: 入力は1行使い切る。横並びのままだと 390px で必ずはみ出す。 */
+  /* #353: 入力欄＋送信＋停止を1行に並べる。折り返すとボタン行が上に載って高さを食う。 */
+  .composer-bar { margin-top: 6px; }
   .composer-bar, .composer-bar .chat-input { gap: 6px; }
-  .composer-bar .chat-input { flex-wrap: wrap; }
-  /* rows=2 の自然高でプレースホルダ2行を収め、入力で伸ばす
-   * （dev.js の input ハンドラが inline height を書くので、そのまま追随する）。 */
-  .composer-bar .composer-input { order: 2; flex: 1 1 100%; min-width: 0; height: auto; min-height: 44px; overflow: auto; }
-  .composer-bar .chat-input > .btn { order: 1; flex: none; }
+  .composer-bar .chat-input { flex-wrap: nowrap; align-items: flex-end; }
+  /* rows=2 の自然高で 59px にならないよう 44px に固定。入力時は dev.js が
+   * inline height を書くので、そのまま伸びる。 */
+  .composer-bar .composer-input { order: 0; flex: 1 1 auto; min-width: 0; height: 44px; min-height: 44px; overflow: auto; }
+  .composer-bar .chat-input > .btn { order: 0; flex: none; }
   .composer-tools .btn { min-height: 44px; padding: 4px 10px; }
 }
 

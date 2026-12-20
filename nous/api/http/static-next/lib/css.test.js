@@ -111,10 +111,48 @@ describe("next.css のモバイル節（#293）", () => {
     expect(base.get(".avatar-stage-status")).toMatch(/top:\s*8px/);
   });
 
-  it("会話の中央列が残りの高さを取り、右の棚は縮む", () => {
+  it("会話の中央列が残りの高さを取り、右の棚は横1行で潰れない", () => {
     expect(at('.chat-dock .dcol[data-col="center"]')).toMatch(/flex:\s*1 1 0/);
-    expect(at('.chat-dock .dcol[data-col="right"]')).toMatch(/flex:\s*0 1 auto/);
-    expect(at('.chat-dock .dcol[data-col="right"]')).toMatch(/max-height:/);
+    const right = at('.chat-dock .dcol[data-col="right"]');
+    expect(right).toMatch(/flex-direction:\s*row/);
+    expect(right).toMatch(/flex-wrap:\s*wrap/);
+    expect(right).toMatch(/max-height:\s*none/);
+    const panel = at('.chat-dock .dcol[data-col="right"] .dpanel');
+    expect(panel).toMatch(/flex:\s*1 1 0/);
+    expect(panel).toMatch(/min-width:\s*0/);
+    const open = at('.chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed)');
+    expect(open).toMatch(/position:\s*fixed/);
+    expect(open).not.toMatch(/flex:/);
+    expect(open).not.toMatch(/100%/);
+    expect(open).toMatch(/left:\s*8px/);
+    expect(open).toMatch(/right:\s*8px/);
+    expect(open).toMatch(/bottom:\s*8px/);
+    expect(open).toMatch(/z-index:\s*50/);
+    expect(open).toMatch(/max-height:\s*min\(60vh,\s*420px\)/);
+  });
+
+  it("ユーザー発話: モバイルは重複ヘッダと行リサイザを落とし、右棚とコンポーザを1行に収める（#353）", () => {
+    expect(at("#dock-chat > .dhead")).toMatch(/display:\s*none/);
+    expect(at("#dock-chat > .row-resizer")).toMatch(/display:\s*none/);
+    expect(at("#dock-chat > .dbody")).toMatch(/padding:\s*8px/);
+    expect(at(".chat-pane .chat-head")).toMatch(/margin-bottom:\s*6px/);
+    expect(at(".chat-pane .chat-head .status")).toMatch(/display:\s*none/);
+
+    expect(at(".composer-bar")).toMatch(/margin-top:\s*6px/);
+    expect(at(".composer-bar .chat-input")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(at(".composer-bar .chat-input")).toMatch(/align-items:\s*flex-end/);
+    expect(at(".composer-bar .composer-input")).toMatch(/order:\s*0/);
+    expect(at(".composer-bar .composer-input")).toMatch(/flex:\s*1 1 auto/);
+    expect(at(".composer-bar .composer-input")).toMatch(/height:\s*44px/);
+    expect(at(".composer-bar .composer-input")).toMatch(/min-height:\s*44px/);
+    expect(at(".composer-bar .chat-input > .btn")).toMatch(/order:\s*0/);
+
+    const dhead = at('.chat-dock .dcol[data-col="right"] .dhead');
+    expect(dhead).toMatch(/padding:\s*6px/);
+    expect(dhead).toMatch(/gap:\s*2px/);
+    const title = at('.chat-dock .dcol[data-col="right"] .dhead .t');
+    expect(title).toMatch(/text-overflow:\s*ellipsis/);
+    expect(title).toMatch(/white-space:\s*nowrap/);
   });
 });
 
@@ -277,9 +315,9 @@ describe("next.css のレイアウト修正（#345）", () => {
     expect(mat(".composer-tools .btn")).toMatch(/min-height:\s*44px/);
   });
 
-  it("モバイルのコンポーザは自然高、設定サブナビは2列", () => {
+  it("モバイルのコンポーザは44px基準、設定サブナビは2列", () => {
     const input = mat(".composer-bar .composer-input");
-    expect(input).toMatch(/height:\s*auto/);
+    expect(input).toMatch(/height:\s*44px/);
     expect(input).toMatch(/min-height:\s*44px/);
     expect(input).toMatch(/overflow:\s*auto/);
     expect(mat(".settings-layout .setnav")).toMatch(/display:\s*grid/);
