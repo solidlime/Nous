@@ -41,6 +41,7 @@ import {
   audioSrc,
   chunkSrc,
   clampVolume,
+  createPlayedStore,
   createPlayer,
   createVoiceConfig,
   parseTtsEvent,
@@ -60,6 +61,10 @@ const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
 
 // ブラウザ内 TTS。モジュールレベルに1つだけ持ち、モデルのロードを共有する。
 const chibiTts = createChibiTts();
+// 再生済みと合成中は再入（タブ往復）を跨いで共有する。loadDev のローカルにすると
+// 旧インスタンスの合成完了と新インスタンスのリプレイが二重に鳴る。
+const played = createPlayedStore();
+const inFlight = new Set(); // 同一メッセージの同時再生を防ぐ（mark 前の窓）。
 
 // 会話タブ（#294）。チャットを主役にするので中央に全高で置き、左は会話の一覧だけ。
 // 補助の棚（ツリー・群像・カンバン・ウィジェット）は右に畳んで逃がし、
@@ -311,12 +316,8 @@ export async function loadDev(root, ctx) {
   const voiceConfig = createVoiceConfig(get, persona);
   let playing = null; // 今の再生（createPlayer / playSequence）。次の読み上げで止める。
 
-  const speakIfEnabled = async (rawText) => {
-    const config = await voiceConfig.load();
-    if (!shouldAutoPlay(config)) return;
-    const text = speechText(rawText);
-    if (!text) return;
-    const volume = clampVolume(config.voice_volume);
+  const speakNow = async (text, config) => {
+    const volume = clampVolume(config?.voice_volume);
 
     playing?.stop();
     const engine = config?.voice_engine === "irodori" ? "irodori" : "chibi";
@@ -356,8 +357,55 @@ export async function loadDev(root, ctx) {
     } catch {
       // 途中で切れた。鳴っている分はそのまま終わらせる。
     }
-    if (player) player.close();
-    else await speakWhole(text, volume);
+    if (player) {
+      player.close();
+      return true;
+    }
+    return speakWhole(text, volume);
+  };
+
+  const speakIfEnabled = async (rawText, msgId) => {
+    if (msgId && (played.has(msgId) || inFlight.has(msgId))) return;
+    if (msgId) inFlight.add(msgId);
+    try {
+      const config = await voiceConfig.load();
+      if (!shouldAutoPlay(config)) return;
+      const text = speechText(rawText);
+      if (!text) return;
+      const ok = await speakNow(text, config);
+      if (ok && msgId) played.mark(msgId);
+    } finally {
+      if (msgId) inFlight.delete(msgId);
+    }
+  };
+
+  const speakManual = async (rawText, msgId) => {
+    if (msgId && inFlight.has(msgId)) return;
+    if (msgId) inFlight.add(msgId);
+    try {
+      const config = await voiceConfig.load();
+      const text = speechText(rawText);
+      if (!text) return;
+      const ok = await speakNow(text, config);
+      if (ok && msgId) played.mark(msgId);
+    } finally {
+      if (msgId) inFlight.delete(msgId);
+    }
+  };
+
+  const replayButton = (text, msgId) => {
+    if (!speechText(text)) return null;
+    return el(
+      "button",
+      {
+        class: "btn ghost tiny branch-btn",
+        type: "button",
+        title: "この発言を読み上げる",
+        "aria-label": "この発言を読み上げる",
+        onclick: () => void speakManual(text, msgId),
+      },
+      "読み上げ",
+    );
   };
 
   /** ブラウザ内 chibi-tts で鳴らす。文ごとに合成できた端から鳴らす。 */
@@ -366,32 +414,50 @@ export async function loadDev(root, ctx) {
       voice: config.voice_model,
       speed: clampSpeed(config.voice_speed),
     };
+    let enqueued = false;
     try {
       if (!shouldStream(config)) {
         const srcs = [];
         await chibiTts.speak(text, { ...opts, onChunk: (src) => srcs.push(src) });
-        if (srcs.length) playing = playSequence(srcs, { volume });
-        return;
+        if (srcs.length) {
+          playing = playSequence(srcs, { volume });
+          enqueued = true;
+        }
+        return enqueued;
       }
       const player = createPlayer({ volume });
       playing = player;
       try {
-        await chibiTts.speak(text, { ...opts, onChunk: (src) => player.push(src) });
+        await chibiTts.speak(text, {
+          ...opts,
+          onChunk: (src) => {
+            if (!src) return;
+            enqueued = true;
+            player.push(src);
+          },
+        });
       } finally {
         player.close();
       }
+      return enqueued;
     } catch {
       // 読み上げは本務ではないので、失敗は黙って捨てる。
+      return enqueued;
     }
   };
 
   /** 分割せず一括で合成して鳴らす（逐次が切られたときの後退先）。 */
   const speakWhole = async (text, volume) => {
-    const res = await post(`/api/tts/${encodeURIComponent(persona)}`, { text });
-    if (!res.ok) return; // 読み上げは本務ではないので、失敗は黙って捨てる。
-    const src = audioSrc(res.data);
-    if (!src) return;
-    playing = playSequence([src], { volume });
+    try {
+      const res = await post(`/api/tts/${encodeURIComponent(persona)}`, { text });
+      if (!res.ok) return false; // 読み上げは本務ではないので、失敗は黙って捨てる。
+      const src = audioSrc(res.data);
+      if (!src) return false;
+      playing = playSequence([src], { volume });
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const onEvent = (evt) => {
@@ -467,9 +533,12 @@ export async function loadDev(root, ctx) {
           if (evt.usage) turn.setUsage(evt.usage);
           // 本文は closeTurn の前にとる（finalize がテキストノードを Markdown の
           // ノードに差し替えるので、後では読めない）。
+          // ライブは最後の textSeg のみ（履歴の再再生は msg.content 全文）。
           const spoken = textSeg?.text || "";
+          const replay = evt.assistant_msg_id ? replayButton(spoken, evt.assistant_msg_id) : null;
+          if (replay) turn.root.append(replay);
           closeTurn("done");
-          void speakIfEnabled(spoken);
+          void speakIfEnabled(spoken, evt.assistant_msg_id);
         }
         stopMouthSoon();
         status.textContent = "待機";
@@ -1292,6 +1361,8 @@ export async function loadDev(root, ctx) {
         "ここから分岐",
       ),
     );
+    const replay = replayButton(String(msg.content ?? ""), msg.id);
+    if (replay) node.append(replay);
     return node;
   };
 
@@ -1333,6 +1404,7 @@ export async function loadDev(root, ctx) {
   // タブを離れたら購読を止める（重複接続を防ぐ）。
   ctx?.onLeave?.(() => sub.close());
   ctx?.onLeave?.(() => {
+    playing?.stop();
     clearTimeout(mouthTimer);
     mouthOn = false;
     document.removeEventListener("visibilitychange", onVisibility);

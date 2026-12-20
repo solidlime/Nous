@@ -3,6 +3,7 @@ import {
   audioSrc,
   chunkSrc,
   clampVolume,
+  createPlayedStore,
   createPlayer,
   createVoiceConfig,
   parseTtsEvent,
@@ -283,5 +284,87 @@ describe("audioSrc", () => {
 
   it("base64 と url の両方なら base64 を優先する", () => {
     expect(audioSrc({ audio_base64: "AAA", audio_url: "/x.wav" })).toContain("base64");
+  });
+});
+
+describe("createPlayedStore", () => {
+  const fakeStorage = () => {
+    const map = new Map();
+    return {
+      getItem: (k) => (map.has(k) ? map.get(k) : null),
+      setItem: (k, v) => map.set(k, String(v)),
+      dump: () => map.get("nous.tts.played"),
+    };
+  };
+
+  it("mark した id は has で true になる", () => {
+    const st = fakeStorage();
+    const played = createPlayedStore(st);
+    expect(played.has("m1")).toBe(false);
+    played.mark("m1");
+    expect(played.has("m1")).toBe(true);
+    expect(JSON.parse(st.dump())).toEqual(["m1"]);
+  });
+
+  it("同じ id を重複して mark しない", () => {
+    const st = fakeStorage();
+    const played = createPlayedStore(st);
+    played.mark("m1");
+    played.mark("m1");
+    expect(JSON.parse(st.dump())).toEqual(["m1"]);
+  });
+
+  it("500 件を超えたら古い順に捨てる", () => {
+    const st = fakeStorage();
+    const played = createPlayedStore(st);
+    for (let i = 0; i < 501; i++) played.mark("m" + i);
+    const ids = JSON.parse(st.dump());
+    expect(ids).toHaveLength(500);
+    expect(ids[0]).toBe("m1");
+    expect(played.has("m0")).toBe(false);
+    expect(played.has("m500")).toBe(true);
+  });
+
+  it("壊れた JSON は空として扱う", () => {
+    const st = fakeStorage();
+    st.setItem("nous.tts.played", "{oops");
+    const played = createPlayedStore(st);
+    expect(played.has("m1")).toBe(false);
+    played.mark("m1");
+    expect(played.has("m1")).toBe(true);
+  });
+
+  it("storage が無い・setItem が投げても落ちず、メモリで重複を止める", () => {
+    const none = createPlayedStore(null);
+    expect(none.has("m1")).toBe(false);
+    expect(() => none.mark("m1")).not.toThrow();
+    expect(none.has("m1")).toBe(true);
+    const broken = createPlayedStore({
+      getItem: () => "[]",
+      setItem: () => {
+        throw new Error("quota");
+      },
+    });
+    expect(() => broken.mark("m1")).not.toThrow();
+    expect(broken.has("m1")).toBe(true);
+  });
+
+  it("localStorage ゲッターが投げても落ちず、メモリで重複を止める", () => {
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("denied");
+      },
+    });
+    try {
+      const played = createPlayedStore();
+      expect(played.has("g1")).toBe(false);
+      expect(() => played.mark("g1")).not.toThrow();
+      expect(played.has("g1")).toBe(true);
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+      else delete globalThis.localStorage;
+    }
   });
 });

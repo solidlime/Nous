@@ -161,6 +161,51 @@ export function speechText(assistantText) {
   return text ? text : null;
 }
 
+/** 再生済みのメッセージ id を localStorage に覚える（再読込のリプレイで鳴らし直さない）。 */
+export function createPlayedStore(storage) {
+  const KEY = "nous.tts.played";
+  const MAX = 500;
+  const memory = new Set(); // storage が使えない環境でも同一ページ内の重複を止める。
+  if (storage === undefined) {
+    try {
+      storage = globalThis.localStorage;
+    } catch {
+      storage = null; // ゲッターが投げる環境（Cookie 全拒否など）でも落ちない。
+    }
+  }
+  const read = () => {
+    try {
+      const arr = JSON.parse(storage?.getItem(KEY) ?? "[]");
+      return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const write = (ids) => {
+    try {
+      storage?.setItem(KEY, JSON.stringify(ids));
+    } catch {
+      // 読み上げは本務ではないので、保存に失敗しても黙って諦める。
+    }
+  };
+  return {
+    has(id) {
+      const key = String(id);
+      return memory.has(key) || read().includes(key);
+    },
+    mark(id) {
+      const key = String(id);
+      memory.add(key);
+      if (memory.size > MAX) memory.delete(memory.values().next().value);
+      const ids = read();
+      if (ids.includes(key)) return;
+      ids.push(key);
+      if (ids.length > MAX) ids.splice(0, ids.length - MAX);
+      write(ids);
+    },
+  };
+}
+
 /**
  * 設定を 1 度だけ読んで覚える。ペルソナが変わったら読み直す。
  * `get` は lib/core.js の get（`{ ok, data, error }` を返す）。

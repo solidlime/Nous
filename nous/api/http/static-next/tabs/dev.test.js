@@ -1322,3 +1322,289 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
     expect(chibiLog.speak).not.toHaveBeenCalled();
   });
 });
+
+
+describe("読み上げの重複防止と再再生（#338）", () => {
+  const mount = async (config, messages = [], extraFetch = null) => {
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async (_text, opts) => {
+      opts?.onChunk?.("data:audio/wav;base64,AAA");
+      return 1;
+    });
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "Audio",
+      class {
+        constructor(src) {
+          this.src = src;
+          this.volume = 1;
+        }
+        addEventListener() {}
+        play() {
+          return Promise.resolve();
+        }
+        pause() {}
+      },
+    );
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/config")) return json(config);
+        if (extraFetch) {
+          const res = await extraFetch(u, init);
+          if (res) return res;
+        }
+        if (u.includes("/sessions/")) return json({ messages });
+        return base(url, init);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return { root, es };
+  };
+
+  const emitDone = (es, id) => {
+    const emit = (data) => es.onmessage({ data: JSON.stringify(data), lastEventId: "" });
+    emit({ type: "turn_started" });
+    emit({ type: "text_delta", content: "こんにちは。" });
+    emit({ type: "done", assistant_msg_id: id });
+  };
+
+  const autoConfig = {
+    voice_enabled: true,
+    voice_auto_play: true,
+    voice_volume: 1,
+    voice_streaming: false,
+    voice_engine: "chibi",
+  };
+
+  it("同じ assistant_msg_id の done をリプレイしても2度鳴らさない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { es } = await mount(autoConfig);
+    emitDone(es, "dup-1");
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    emitDone(es, "dup-1");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chibiLog.speak).toHaveBeenCalledTimes(1);
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("別の assistant_msg_id なら鳴る", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { es } = await mount(autoConfig);
+    emitDone(es, "diff-1");
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    emitDone(es, "diff-2");
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(2));
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("履歴の assistant 行に読み上げボタンが付き、再生済みでもクリックで鳴る", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { root } = await mount({}, [
+      { id: "hist-1", role: "assistant", content: "やあ", ts: 1 },
+    ]);
+    localStorage.setItem("nous.tts.played", JSON.stringify(["hist-1"]));
+    const btn = root.querySelector('.msgs button[title="この発言を読み上げる"]');
+    expect(btn).not.toBeNull();
+    btn.click();
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("chibi の合成が失敗したら再生済みにしない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { es } = await mount(autoConfig);
+    chibiLog.speak.mockImplementationOnce(async () => {
+      throw new Error("boom");
+    });
+    emitDone(es, "fail-chibi");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).not.toContain("fail-chibi");
+    emitDone(es, "fail-chibi");
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).toContain("fail-chibi"),
+    );
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("irodori の /api/tts が非200なら再生済みにしない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    let fail = true;
+    const { es } = await mount(
+      {
+        voice_enabled: true,
+        voice_auto_play: true,
+        voice_volume: 1,
+        voice_streaming: false,
+        voice_engine: "irodori",
+      },
+      [],
+      (u) => {
+        if (!u.startsWith("/api/tts/")) return null;
+        if (fail) {
+          return { ok: false, status: 500, statusText: "err", text: async () => JSON.stringify({ detail: "boom" }) };
+        }
+        return json({ audio_base64: "AAA", format: "wav" });
+      },
+    );
+    emitDone(es, "fail-irodori");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).not.toContain("fail-irodori");
+    fail = false;
+    emitDone(es, "fail-irodori");
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).toContain("fail-irodori"),
+    );
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("同一 assistant_msg_id の同時 done は1回だけ鳴らす", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { es } = await mount(autoConfig);
+    let release;
+    chibiLog.speak.mockImplementationOnce(
+      (_text, opts) =>
+        new Promise((resolve) => {
+          release = () => {
+            opts?.onChunk?.("data:audio/wav;base64,AAA");
+            resolve(1);
+          };
+        }),
+    );
+    emitDone(es, "race-1");
+    emitDone(es, "race-1");
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    release();
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chibiLog.speak).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() =>
+      expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).toContain("race-1"),
+    );
+    localStorage.removeItem("nous.tts.played");
+  });
+
+  it("localStorage が投げる環境でも loadDev が落ちない", async () => {
+    chibiLog.speak.mockReset();
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {}
+        close() {}
+      },
+    );
+    vi.stubGlobal("fetch", stubFetch());
+    const desc = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        throw new Error("denied");
+      },
+    });
+    try {
+      const root = document.createElement("div");
+      document.body.append(root);
+      await expect(loadDev(root, {})).resolves.toBeUndefined();
+    } finally {
+      if (desc) Object.defineProperty(globalThis, "localStorage", desc);
+      else delete globalThis.localStorage;
+    }
+  });
+
+  it("読み上げ本文が空なら再再生ボタンを出さない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    const { root, es } = await mount({}, [{ id: "hist-empty", role: "assistant", content: "**", ts: 1 }]);
+    expect(root.querySelector('.msgs button[title="この発言を読み上げる"]')).toBeNull();
+    const emit = (data) => es.onmessage({ data: JSON.stringify(data), lastEventId: "" });
+    emit({ type: "turn_started" });
+    emit({ type: "text_delta", content: "**" });
+    emit({ type: "done", assistant_msg_id: "live-empty" });
+    expect(root.querySelector('.msgs button[title="この発言を読み上げる"]')).toBeNull();
+  });
+
+  it("タブ往復（再入）でも同じ msgId を二重に鳴らさない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async (_text, opts) => {
+      opts?.onChunk?.("data:audio/wav;base64,AAA");
+      return 1;
+    });
+    const events = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          events.push(this);
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "Audio",
+      class {
+        constructor(src) {
+          this.src = src;
+          this.volume = 1;
+        }
+        addEventListener() {}
+        play() {
+          return Promise.resolve();
+        }
+        pause() {}
+      },
+    );
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/config")) return json(autoConfig);
+        return base(url, init);
+      }),
+    );
+
+    const root1 = document.createElement("div");
+    document.body.append(root1);
+    const hooks1 = [];
+    await loadDev(root1, { onLeave: (fn) => hooks1.push(fn) });
+    let release;
+    chibiLog.speak.mockImplementationOnce(
+      (_text, opts) =>
+        new Promise((resolve) => {
+          release = () => {
+            opts?.onChunk?.("data:audio/wav;base64,AAA");
+            resolve(1);
+          };
+        }),
+    );
+    emitDone(events.at(-1), "reenter-1");
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    for (const fn of hooks1) fn();
+
+    const root2 = document.createElement("div");
+    document.body.append(root2);
+    await loadDev(root2, { onLeave: () => {} });
+    const es2 = events.at(-1);
+    emitDone(es2, "reenter-1");
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    emitDone(es2, "reenter-1");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(chibiLog.speak).toHaveBeenCalledTimes(1);
+    localStorage.removeItem("nous.tts.played");
+  });
+});
