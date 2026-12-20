@@ -225,6 +225,9 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
                 return Response("Not Found", status_code=404)
 
             mime_type, _ = mimetypes.guess_type(str(full_path))
+            if full_path.suffix == ".wasm":
+                # 環境によって guess_type が None / 誤値を返すため明示する（WASM は正しい MIME 必須）。
+                mime_type = "application/wasm"
             # サブモジュールは ?v= で版付けできない。更新がキャッシュで隠れないよう毎回確かめさせる。
             return FileResponse(
                 str(full_path),

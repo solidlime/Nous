@@ -14,3 +14,23 @@ Nous が vendor するのは描画エンジン部分（`src/engine/**` の必要
 （`src/characters/public` 等、CC BY-NC-ND 4.0）は一切取り込みません。
 
 詳細な設計判断は `docs/decisions/ADR-004-live2d-avatar-langcore.md` を参照してください。
+
+## chibi-runtime
+
+- License: Apache-2.0
+- Source: https://github.com/simulacra-inc/chibi-runtime
+- Version: 0.1.0 (npm `chibi-runtime@0.1.0`)
+
+Nous が vendor するのはブラウザ内日本語 TTS の実行に必要な閉包（`js/*.mjs` / `js/frontend.js` / `js/*.d.ts`、
+`dist/tts/web/{relaxed,simd}` / `dist/yomi/web/{relaxed,simd}`）のみで、
+`nous/api/http/static-next/vendor/chibi/` に無改造のまま配置しています。ファイルハッシュは
+`nous/api/http/static-next/vendor/chibi/VENDOR.json` に記録しています。
+
+## chibi-tts / chibi-yomi model weights
+
+- License: Apache-2.0
+- Source: https://huggingface.co/simulacra-inc/chibi-tts （revision `dbf18c4be44f3f77beb3187d861aacb60336462f`）
+- Source: https://huggingface.co/simulacra-inc/chibi-yomi （revision `d76d99c3c193db5bdd3086cb1723e80fb70749fd`）
+
+`chibi-tts-int4.gguf` / `chibi-yomi-int4.gguf` / `words.tsv` を
+`nous/api/http/static-next/vendor/chibi/models/` に同梱しています。サイズと SHA-256 は同 `VENDOR.json` に記録しています。

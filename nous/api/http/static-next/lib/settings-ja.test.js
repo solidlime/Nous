@@ -18,8 +18,8 @@ describe("settings-ja の件数", () => {
     expect(Object.keys(SETTING_JA).length).toBe(97);
   });
 
-  it("チャット設定は 149 項目", () => {
-    expect(Object.keys(CHAT_JA).length).toBe(149);
+  it("チャット設定は 150 項目", () => {
+    expect(Object.keys(CHAT_JA).length).toBe(150);
   });
 
   it("カテゴリ見出しは 17 件", () => {

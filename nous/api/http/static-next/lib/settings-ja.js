@@ -347,9 +347,11 @@ export const CHAT_JA = {
   // AIの感情を声に反映します。
   "voice_emotion_link": ["感情を声に反映", "AI の感情を声に反映する。"],
   // 使用する声質（話者名）。
-  "voice_model": ["声質", "使用する声質（話者名）。"],
+  "voice_model": ["声質", "使用する声質（話者名）。chibi では yamato / mio。"],
   // TTSサーバーのURL。
-  "voice_url": ["TTS サーバー URL", "TTS サーバーの接続先URL。"],
+  "voice_url": ["TTS サーバー URL", "外部 TTS サーバー（irodori）の接続先URL。"],
+  // 音声合成エンジン（chibi / irodori）。
+  "voice_engine": ["音声合成エンジン", "chibi = ブラウザ内蔵 chibi-tts（既定・サーバー不要） / irodori = 外部 TTS サーバー。"],
   // 読み上げの音量（0〜1）。
   "voice_volume": ["音量", "読み上げの音量（0〜1）。"],
   // 読み上げの速度（0.25〜4.0）。
@@ -542,6 +544,14 @@ export const CHAT_JA = {
   "memory_min_score": ["想起の最低スコア", "想起結果を注入する最低スコア。これ未満の記憶は文脈に入れない。"],
   // 添付ファイル1伴の上限バイト（10MB=10485760）。
   "max_attachment_bytes": ["添付のサイズ上限", "添付ファイル1件あたりの上限バイト（10MB = 10485760）。"],
+};
+
+/** 選択式の設定。key は素のキー（チャット設定）か "section.key"（ルート設定）。 */
+export const SETTING_CHOICES = {
+  voice_engine: [
+    ["chibi", "内蔵 chibi-tts（ブラウザ内）"],
+    ["irodori", "外部 TTS サーバー（Irodori）"],
+  ],
 };
 
 /** 設定の表示名。未登録キーは原キーを返すので、対応漏れは画面にそのまま出る。 */

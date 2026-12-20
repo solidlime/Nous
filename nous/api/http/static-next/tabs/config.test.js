@@ -1398,3 +1398,48 @@ describe("checkbox の権威値同期と保存開始時の世代（#239 9巡目�
   });
 });
 
+
+// voice_engine は選択式（<select>）で描く。自由入力にすると誤値が保存される。
+describe("SETTING_CHOICES の select", () => {
+  const json = (body) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
+  const ticks = async () => {
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it("chat.voice_engine を select で描き、選択値を保存する", async () => {
+    state.personas = ["alpha"];
+    state.persona = "alpha";
+    const calls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, opts) => {
+        const u = String(url);
+        calls.push({ method: opts?.method || "GET", url: u, body: opts?.body ? JSON.parse(opts.body) : null });
+        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/config")) return json({ voice_engine: "chibi" });
+        if (u.includes("/api/settings")) return json({ settings: {} });
+        return json({});
+      }),
+    );
+    const root = document.createElement("div");
+    await loadConfig(root);
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "チャット").click();
+    await ticks();
+    await ticks();
+    const row = [...root.querySelectorAll(".setbody .frow")].find(
+      (r) => r.querySelector('[data-key="chat.voice_engine"]') !== null,
+    );
+    expect(row).not.toBeUndefined();
+    const sel = row.querySelector("select");
+    expect(sel).not.toBeNull();
+    expect([...sel.options].map((o) => o.value)).toEqual(["chibi", "irodori"]);
+    expect(sel.value).toBe("chibi");
+    sel.value = "irodori";
+    row.querySelector("button").click();
+    await ticks();
+    const posts = calls.filter((c) => c.method !== "GET");
+    expect(posts.length).toBe(1);
+    expect(posts[0].body).toEqual({ voice_engine: "irodori" });
+  });
+});

@@ -37,7 +37,7 @@ class SecurityHeadersMiddleware:
                     [
                         (
                             b"content-security-policy",
-                            b"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; media-src 'self' data: blob:",
+                            b"default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' blob: data:; media-src 'self' data: blob:",
                         ),
                         (b"x-content-type-options", b"nosniff"),
                         (b"x-frame-options", b"DENY"),

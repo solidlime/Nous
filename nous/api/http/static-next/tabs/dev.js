@@ -22,6 +22,7 @@ import {
 } from "../lib/chatmsg.js";
 import { createAvatarStage } from "../lib/avatar-stage.js";
 import { mountDock } from "../lib/dock.js";
+import { clampSpeed, createChibiTts } from "../lib/chibi-tts.js";
 import { subscribeEvents } from "../lib/events.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { createTextMouth } from "../lib/textlipsync.js";
@@ -54,6 +55,9 @@ const METHOD_LABEL = {
   editor: "編集",
 };
 const APPROVAL_LABEL = { bash: "シェル", sandbox: "隔離シェル" };
+
+// ブラウザ内 TTS。モジュールレベルに1つだけ持ち、モデルのロードを共有する。
+const chibiTts = createChibiTts();
 
 // 会話タブ（#294）。チャットを主役にするので中央に全高で置き、左は会話の一覧だけ。
 // 補助の棚（ツリー・群像・カンバン・ウィジェット）は右に畳んで逃がし、
@@ -313,6 +317,8 @@ export async function loadDev(root, ctx) {
     const volume = clampVolume(config.voice_volume);
 
     playing?.stop();
+    const engine = config?.voice_engine === "irodori" ? "irodori" : "chibi";
+    if (engine === "chibi") return speakChibi(text, config, volume);
     if (!shouldStream(config)) return speakWhole(text, volume);
 
     // 逐次再生。文ができた端から鳴らすので、長い応答でも待たされない。
@@ -350,6 +356,31 @@ export async function loadDev(root, ctx) {
     }
     if (player) player.close();
     else await speakWhole(text, volume);
+  };
+
+  /** ブラウザ内 chibi-tts で鳴らす。文ごとに合成できた端から鳴らす。 */
+  const speakChibi = async (text, config, volume) => {
+    const opts = {
+      voice: config.voice_model,
+      speed: clampSpeed(config.voice_speed),
+    };
+    try {
+      if (!shouldStream(config)) {
+        const srcs = [];
+        await chibiTts.speak(text, { ...opts, onChunk: (src) => srcs.push(src) });
+        if (srcs.length) playing = playSequence(srcs, { volume });
+        return;
+      }
+      const player = createPlayer({ volume });
+      playing = player;
+      try {
+        await chibiTts.speak(text, { ...opts, onChunk: (src) => player.push(src) });
+      } finally {
+        player.close();
+      }
+    } catch {
+      // 読み上げは本務ではないので、失敗は黙って捨てる。
+    }
   };
 
   /** 分割せず一括で合成して鳴らす（逐次が切られたときの後退先）。 */

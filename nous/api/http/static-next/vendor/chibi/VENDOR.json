@@ -1,0 +1,67 @@
+{
+  "name": "chibi-runtime",
+  "version": "0.1.0",
+  "repo": "https://github.com/simulacra-inc/chibi-runtime",
+  "license": "Apache-2.0",
+  "licenseFile": "LICENSE",
+  "vendoredDir": ".",
+  "notes": "Browser-embedded Japanese TTS/reading runtime. Only the tts/yomi runtime closure is vendored (asr/llm and their wasm builds are excluded). Model weights are fetched from Hugging Face at the pinned revisions and served locally from models/ so Nous works without crypto.subtle / Cache Storage (http origins).",
+  "models": [
+    {
+      "file": "models/chibi-tts-int4.gguf",
+      "repository": "simulacra-inc/chibi-tts",
+      "revision": "dbf18c4be44f3f77beb3187d861aacb60336462f",
+      "url": "https://huggingface.co/simulacra-inc/chibi-tts/resolve/dbf18c4be44f3f77beb3187d861aacb60336462f/chibi-runtime/chibi-tts-int4.gguf",
+      "size": 3100096,
+      "sha256": "1679d028b8a70e3fe5838b1b96be94ec3f97dd375dfd7122b038b9cdd1004fe2"
+    },
+    {
+      "file": "models/chibi-yomi-int4.gguf",
+      "repository": "simulacra-inc/chibi-yomi",
+      "revision": "d76d99c3c193db5bdd3086cb1723e80fb70749fd",
+      "url": "https://huggingface.co/simulacra-inc/chibi-yomi/resolve/d76d99c3c193db5bdd3086cb1723e80fb70749fd/chibi-runtime/chibi-yomi-int4.gguf",
+      "size": 6764960,
+      "sha256": "a3257c28c7c8666c9918bcd59e9865098d94382af58bb515198816bade85a873"
+    },
+    {
+      "file": "models/words.tsv",
+      "repository": "simulacra-inc/chibi-yomi",
+      "revision": "d76d99c3c193db5bdd3086cb1723e80fb70749fd",
+      "url": "https://huggingface.co/simulacra-inc/chibi-yomi/resolve/d76d99c3c193db5bdd3086cb1723e80fb70749fd/words.tsv",
+      "size": 193974,
+      "sha256": "81fe65501b38d1428b8b23b721163d4cd80a2add9789f30fa1b66f799c0e5c3e"
+    }
+  ],
+  "files": {
+    "LICENSE": "36dbd4235ba07efde1f88e70f553403b04a0d964892d21afbcdb28f41bcd3bd8",
+    "dist/tts/web/relaxed/chibi_tts.d.ts": "f4f08db3374866b77b16f0f52b25cb97d36bb0e05e93e07ea1b980221628f525",
+    "dist/tts/web/relaxed/chibi_tts.js": "b22962bfc8fb0df841a06e41be32a27eae778c447ac946225c4b7e9b00532c72",
+    "dist/tts/web/relaxed/chibi_tts_bg.wasm": "cc78c70201eca107c08b7777234573c1a3b166c70c1a7e4de8f4145a062108b0",
+    "dist/tts/web/relaxed/chibi_tts_bg.wasm.d.ts": "a806751773a08a8407fff1f5f38a3483d53fcbb116a2ca0edbb92229b3a9f4a6",
+    "dist/tts/web/simd/chibi_tts.d.ts": "f4f08db3374866b77b16f0f52b25cb97d36bb0e05e93e07ea1b980221628f525",
+    "dist/tts/web/simd/chibi_tts.js": "b22962bfc8fb0df841a06e41be32a27eae778c447ac946225c4b7e9b00532c72",
+    "dist/tts/web/simd/chibi_tts_bg.wasm": "6885f8ce7b49b3ef7bc4deeb151e1236d5716e651c6649f1edeed78f4b6b1423",
+    "dist/tts/web/simd/chibi_tts_bg.wasm.d.ts": "a806751773a08a8407fff1f5f38a3483d53fcbb116a2ca0edbb92229b3a9f4a6",
+    "dist/yomi/web/relaxed/chibi_yomi.d.ts": "9928855be8f94b5a500e7fff9adf6bf077ff02df8897989fcba44ff97c96b379",
+    "dist/yomi/web/relaxed/chibi_yomi.js": "f153a0acee3e57b97b34c2341e8a8c726ef8472a01ca49b1025e1ec2391a44fb",
+    "dist/yomi/web/relaxed/chibi_yomi_bg.wasm": "dad0230f64f20463286acbf12f5b0a4c133a29f73a8fb2861f2a96a615bf5737",
+    "dist/yomi/web/relaxed/chibi_yomi_bg.wasm.d.ts": "0840a81f79d37e98b851b9282b82e3c4ff2af1d7d2032d629e9316b15ffa8cf3",
+    "dist/yomi/web/simd/chibi_yomi.d.ts": "9928855be8f94b5a500e7fff9adf6bf077ff02df8897989fcba44ff97c96b379",
+    "dist/yomi/web/simd/chibi_yomi.js": "f153a0acee3e57b97b34c2341e8a8c726ef8472a01ca49b1025e1ec2391a44fb",
+    "dist/yomi/web/simd/chibi_yomi_bg.wasm": "89f69d1da4933cd78ae90f09e779fadcc85377ccf09b071a72e0d18a04897728",
+    "dist/yomi/web/simd/chibi_yomi_bg.wasm.d.ts": "0840a81f79d37e98b851b9282b82e3c4ff2af1d7d2032d629e9316b15ffa8cf3",
+    "js/catalog.mjs": "e4cb1f0604e2ca45a8376851e5f53d2150e04e5081584809364446672a7fa6cc",
+    "js/fetch.mjs": "3080e60c422fd1162c18c2ae7883af54f5ec66105bcec942f7397afb0766e2ce",
+    "js/frontend.js": "0eb2690c232e02c55dcde8a5f13c6d576f07545959025ddc845f7e7e1ecb5879",
+    "js/index.d.ts": "56e0c8c8a891936b303f59913163a99692f1614894fc097d721743cc65393734",
+    "js/index.mjs": "d47d29164fc78711be20048ae012c4f1fc200e00f542153a5bfeef5f530634f0",
+    "js/load.mjs": "bedb20b833c0bc2b2357c5d21798291498d9ce0f57eb018e4ba6b79d8f47ab1a",
+    "js/tts.d.ts": "e5cb9ca7b6ab71f2b21c8d22b010ec1ce36a96081f9ac557613c19e61c675fb0",
+    "js/tts.mjs": "334e1c74490ae5cdc0c3a475917914fb8756895aa8bf2ef6a78bd1069fc4d754",
+    "js/yomi.d.ts": "25457d416626ecf357ab8b5100043e760f2fc50bdcafe341c222d9fbf12940b0",
+    "js/yomi.mjs": "ffc052c2c9fc9baf104e3e9e47283881f752c1e09b97bef19ba90698ebb44995",
+    "models/chibi-tts-int4.gguf": "1679d028b8a70e3fe5838b1b96be94ec3f97dd375dfd7122b038b9cdd1004fe2",
+    "models/chibi-yomi-int4.gguf": "a3257c28c7c8666c9918bcd59e9865098d94382af58bb515198816bade85a873",
+    "models/words.tsv": "81fe65501b38d1428b8b23b721163d4cd80a2add9789f30fa1b66f799c0e5c3e"
+  }
+}

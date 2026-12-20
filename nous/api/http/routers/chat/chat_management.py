@@ -166,6 +166,7 @@ def _field_section(name: str) -> str:
 _TIER_BASIC: frozenset[str] = frozenset(
     {
         # 音声 ON/OFF・音量・TTS モデル/URL
+        "voice_engine",
         "voice_enabled",
         "voice_auto_play",
         "voice_volume",

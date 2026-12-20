@@ -16,7 +16,7 @@ import { mainName, roleSuffix } from "../lib/chatmsg.js";
 import { confirmAction } from "../lib/confirm.js";
 import { del, el, get, post, put, render, state } from "../lib/core.js";
 import { attachTablist } from "../lib/tablist.js";
-import { SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
+import { SETTING_CHOICES, SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, settingDesc, settingLabel } from "../lib/settings-ja.js";
 
 const SECTIONS = [
   { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security"] },
@@ -116,6 +116,8 @@ function fieldRow(section, key, meta, read, write, onSave, scope = "") {
   const label = meta?.label || settingLabel(section, key);
   const desc = meta?.desc ?? settingDesc(section, key);
   const source = meta?.source || "default";
+  // 既知の選択肢がある項目は select にする（自由入力だと誤値が保存される）。
+  const choices = !isBool && !isObj && !isSecret ? (SETTING_CHOICES[key] ?? SETTING_CHOICES[section + "." + key]) : null;
   let ctl;
 
   if (isBool) {
@@ -133,6 +135,13 @@ function fieldRow(section, key, meta, read, write, onSave, scope = "") {
       placeholder: "変更する場合のみ入力（空のままなら据え置き）",
       "data-key": `${section}.${key}`,
     });
+  } else if (choices) {
+    ctl = el(
+      "select",
+      { class: "txt", "data-key": `${section}.${key}` },
+      choices.map(([v, l]) => el("option", { value: v }, l)),
+    );
+    ctl.value = value ?? "";
   } else {
     ctl = el("input", {
       type: typeof value === "number" ? "number" : "text",

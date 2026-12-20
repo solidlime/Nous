@@ -17,6 +17,7 @@ from nous.domain.value_objects import normalize_importance
 logger = logging.getLogger(__name__)
 
 VOICE_EMOTION_MODES = ("off", "anchor", "llm")
+VOICE_ENGINES = ("chibi", "irodori")
 
 DEFAULT_QUIET_HOURS = "01:00-08:00"
 _QUIET_HOURS_RE = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$")
@@ -145,6 +146,10 @@ class SessionConfig(BaseModel):
         return max(0.0, min(1.0, v))
 
     # Voice / TTS settings (TE04)
+    voice_engine: str = Field(
+        default="chibi",
+        description="音声合成エンジン（chibi = ブラウザ内蔵 chibi-tts / irodori = 外部 TTS サーバー）。",
+    )
     voice_enabled: bool = Field(default=False, description="音声合成（TTS）を有効にします。")
     voice_auto_play: bool = Field(default=False, description="AIの応答を自動で読み上げます。")
     voice_emotion_link: bool = Field(default=True, description="AIの感情を声に反映します。")
@@ -285,6 +290,11 @@ class SessionConfig(BaseModel):
     @classmethod
     def _clamp_emotion_mode(cls, v: str) -> str:
         return v if v in VOICE_EMOTION_MODES else "anchor"
+
+    @field_validator("voice_engine")
+    @classmethod
+    def _clamp_voice_engine(cls, v: str) -> str:
+        return v if v in VOICE_ENGINES else "chibi"
 
     @model_validator(mode="before")
     @classmethod

@@ -25,6 +25,13 @@ vi.mock("../vendor/langcore/engine.js", () => ({
   EXPRESSION_PRESETS: [{ id: "default", params: {} }],
 }));
 
+// 読み上げ（chibi-tts）を差し替えて、どちらの経路に入ったかだけを見る。
+const chibiLog = vi.hoisted(() => ({ speak: vi.fn() }));
+vi.mock("../lib/chibi-tts.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, createChibiTts: () => ({ speak: chibiLog.speak }) };
+});
+
 function json(body) {
   return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(body) };
 }
@@ -1109,3 +1116,115 @@ describe("会話タブのアバター（#327）", () => {
   });
 });
 
+
+
+describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => {
+  const mountVoice = async (config, urls) => {
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async (_text, opts) => {
+      opts?.onChunk?.("data:audio/wav;base64,AAA");
+      return 1;
+    });
+    const events = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor(url) {
+          this.url = url;
+          events.push(this);
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "Audio",
+      class {
+        constructor(src) {
+          this.src = src;
+          this.volume = 1;
+        }
+        addEventListener() {}
+        play() {
+          return Promise.resolve();
+        }
+        pause() {}
+      },
+    );
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        urls.push(u);
+        if (u.endsWith("/config")) return json(config);
+        if (u.startsWith("/api/tts/")) return json({ audio_base64: "AAA", format: "wav" });
+        return base(url, init);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const es = events.at(-1);
+    for (const evt of [
+      { type: "turn_started" },
+      { type: "text_delta", content: "こんにちは。" },
+      { type: "done" },
+    ]) {
+      es.onmessage({ data: JSON.stringify(evt), lastEventId: "" });
+    }
+  };
+
+  it("voice_engine 未設定なら chibi-tts で鳴らし、/api/tts は叩かない", async () => {
+    const urls = [];
+    await mountVoice(
+      {
+        voice_enabled: true,
+        voice_auto_play: true,
+        voice_volume: 0.8,
+        voice_streaming: true,
+        voice_model: "mio",
+        voice_speed: 99,
+      },
+      urls,
+    );
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    const [text, opts] = chibiLog.speak.mock.calls[0];
+    expect(text).toBe("こんにちは。");
+    expect(opts.voice).toBe("mio");
+    expect(opts.speed).toBe(4);
+    expect(typeof opts.onChunk).toBe("function");
+    expect(urls.some((u) => u.includes("/api/tts"))).toBe(false);
+  });
+
+  it("voice_engine: chibi でも chibi-tts 経路", async () => {
+    const urls = [];
+    await mountVoice(
+      {
+        voice_enabled: true,
+        voice_auto_play: true,
+        voice_volume: 1,
+        voice_streaming: false,
+        voice_engine: "chibi",
+      },
+      urls,
+    );
+    await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(1));
+    expect(urls.some((u) => u.includes("/api/tts"))).toBe(false);
+  });
+
+  it("voice_engine: irodori なら /api/tts を使い、chibi は呼ばない", async () => {
+    const urls = [];
+    await mountVoice(
+      {
+        voice_enabled: true,
+        voice_auto_play: true,
+        voice_volume: 1,
+        voice_streaming: true,
+        voice_engine: "irodori",
+      },
+      urls,
+    );
+    await vi.waitFor(() => expect(urls.some((u) => u.startsWith("/api/tts/herta"))).toBe(true));
+    expect(chibiLog.speak).not.toHaveBeenCalled();
+  });
+});
