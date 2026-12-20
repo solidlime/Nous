@@ -23,6 +23,7 @@ const submit = (input, value) => {
 const press = (input, key) => input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 
 beforeEach(() => {
+  localStorage.clear();
   state.persona = "herta";
   state.personaNames = { herta: "ヘルタ" };
 });
@@ -63,6 +64,39 @@ describe("端末パネル", () => {
     submit(input, "   ");
 
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("入力欄の案内とクリアボタンがある", () => {
+    const { root, input, out } = mount();
+    expect(input.getAttribute("placeholder")).toBe("コマンドを入力 (↑↓ 履歴)");
+    const btn = root.querySelector(".term-bar .term-clear");
+    expect(btn).not.toBeNull();
+    expect(btn.getAttribute("aria-label")).toBe("出力を消す");
+    out.append(document.createTextNode("残骸"));
+    btn.click();
+    expect(out.textContent).toBe("");
+  });
+
+  it("履歴は localStorage に残り、次の端末でも辿れる", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ status: "ok", exit_code: 0, stdout_tail: "" })));
+    const first = mount();
+    submit(first.input, "help");
+    expect(JSON.parse(localStorage.getItem("nous.term.history"))).toEqual(["help"]);
+    document.body.innerHTML = "";
+
+    const second = mount();
+    press(second.input, "ArrowUp");
+    expect(second.input.value).toBe("help");
+  });
+
+  it("書きかけを保ったまま履歴を下りると書きかけへ戻る", () => {
+    const { input } = mount();
+    submit(input, "help");
+    input.value = "ls -la";
+    press(input, "ArrowUp");
+    expect(input.value).toBe("help");
+    press(input, "ArrowDown");
+    expect(input.value).toBe("ls -la");
   });
 
   it("履歴を ↑↓ で辿る", () => {

@@ -11,6 +11,24 @@ const HELP = [
   "  他は sandbox（bash -lc）で実行する",
 ].join("\n");
 const HISTORY_MAX = 50;
+const HISTORY_KEY = "nous.term.history";
+
+const loadHistory = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === "string").slice(-HISTORY_MAX) : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveHistory = (history) => {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  } catch {
+    // 保存できない環境でも履歴は画面内で辿れる。
+  }
+};
 
 function terminalPanel() {
   const out = el("pre", { "aria-live": "polite" });
@@ -19,12 +37,13 @@ function terminalPanel() {
   const input = el("input", {
     class: "txt mono",
     type: "text",
-    placeholder: "ls / git status / help / clear",
+    placeholder: "コマンドを入力 (↑↓ 履歴)",
     "aria-label": "端末のコマンド",
     autocomplete: "off",
   });
-  const history = [];
-  let index = 0; // history のどこを指しているか（末尾＝入力中）
+  const history = loadHistory();
+  let index = history.length; // history のどこを指しているか（末尾＝入力中）
+  let draft = ""; // ↑ で辿り始める前の書きかけ。末尾へ戻ったら返す。
   let busy = false;
 
   const write = (text, cls) => {
@@ -66,7 +85,9 @@ function terminalPanel() {
     input.value = "";
     if (history[history.length - 1] !== command) history.push(command);
     if (history.length > HISTORY_MAX) history.shift();
+    saveHistory(history);
     index = history.length;
+    draft = "";
     if (command === "clear") {
       out.replaceChildren();
       return;
@@ -87,8 +108,14 @@ function terminalPanel() {
     if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     if (!history.length) return;
     e.preventDefault();
-    index = Math.max(0, Math.min(history.length, index + (e.key === "ArrowUp" ? -1 : 1)));
-    input.value = index === history.length ? "" : history[index];
+    if (e.key === "ArrowUp") {
+      if (index === history.length) draft = input.value;
+      index = Math.max(0, index - 1);
+      input.value = history[index];
+      return;
+    }
+    index = Math.min(history.length, index + 1);
+    input.value = index === history.length ? draft : history[index];
   });
 
   line("help で使い方、clear で出力を消す。");
@@ -96,7 +123,24 @@ function terminalPanel() {
   return el(
     "div",
     { class: "term" },
-    el("div", { class: "term-bar" }, el("span", {}, "対象: "), target, status),
+    el(
+      "div",
+      { class: "term-bar" },
+      el("span", {}, "対象: "),
+      target,
+      status,
+      el(
+        "button",
+        {
+          class: "btn ghost tiny term-clear",
+          type: "button",
+          title: "出力を消す",
+          "aria-label": "出力を消す",
+          onclick: () => out.replaceChildren(),
+        },
+        "クリア",
+      ),
+    ),
     out,
     el("div", { class: "term-input" }, el("span", { class: "term-ps" }, "$"), input),
   );

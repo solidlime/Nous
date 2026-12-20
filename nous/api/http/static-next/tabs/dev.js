@@ -298,10 +298,22 @@ export async function loadDev(root, ctx) {
   // ---- 読み上げ（#222）。応答が終わってから、設定が許すときだけ読む。 ----
   const voiceConfig = createVoiceConfig(get, persona);
   // 自動再生が ON のときは音声再生だけに口パクを任せる（テキスト連動と二重にしない）。
+  let voiceOn = true;
+  try {
+    voiceOn = localStorage.getItem("nous.voice") !== "0";
+  } catch {
+    // 保存できない環境では既定の ON。
+  }
   let voiceAuto = false;
   const refreshVoiceAuto = async () => {
+    if (!voiceOn) {
+      voiceAuto = false;
+      return;
+    }
     try {
-      voiceAuto = shouldAutoPlay(await voiceConfig.load());
+      const config = await voiceConfig.load();
+      // await の間に OFF へ切られたら、古い取得結果で上書きしない。
+      voiceAuto = voiceOn && shouldAutoPlay(config);
     } catch {
       // 設定が読めない環境ではテキスト口パクのまま。
     }
@@ -312,7 +324,7 @@ export async function loadDev(root, ctx) {
   let left = false; // タブを離れた後は再生を始めない。
 
   const speakNow = async (text, config) => {
-    if (left) return false;
+    if (left || !voiceOn) return false;
     const volume = clampVolume(config?.voice_volume);
     const seq = ++speakSeq;
 
@@ -379,6 +391,7 @@ export async function loadDev(root, ctx) {
   };
 
   const speakIfEnabled = async (rawText, msgId) => {
+    if (!voiceOn) return;
     if (msgId && (played.has(msgId) || inFlight.has(msgId))) return;
     if (msgId) inFlight.add(msgId);
     try {
@@ -394,6 +407,7 @@ export async function loadDev(root, ctx) {
   };
 
   const speakManual = async (rawText, msgId) => {
+    if (!voiceOn) return;
     if (msgId && inFlight.has(msgId)) return;
     if (msgId) inFlight.add(msgId);
     try {
@@ -1180,32 +1194,47 @@ export async function loadDev(root, ctx) {
   };
   document.addEventListener("visibilitychange", onVisibility);
 
-  const avatarOn = (() => {
+  const storedFlag = (key) => {
     try {
-      return localStorage.getItem("nous.avatar") !== "0";
+      return localStorage.getItem(key) !== "0";
     } catch {
       return true;
     }
-  })();
-  const avatarToggle = el(
-    "button",
-    {
-      class: "btn ghost tiny avatar-toggle",
-      type: "button",
-      title: "アバターの表示/非表示",
-      "aria-pressed": String(avatarOn),
-    },
-    "アバター",
-  );
+  };
+  const saveFlag = (key, on) => {
+    try {
+      localStorage.setItem(key, on ? "1" : "0");
+    } catch {
+      // 保存できない環境でも切替はそのまま効く。
+    }
+  };
+  const avatarOn = storedFlag("nous.avatar");
+  const iconToggle = (cls, iconName, label, on) =>
+    el(
+      "button",
+      {
+        class: `chat-icon-btn ${cls}`,
+        type: "button",
+        title: label,
+        "aria-label": label,
+        "aria-pressed": String(on),
+      },
+      icon(iconName, 16),
+    );
+  const avatarToggle = iconToggle("avatar-toggle", "user", "アバター ON/OFF", avatarOn);
   avatarToggle.addEventListener("click", () => {
     const next = chatPanel.dataset.avatar === "0";
     chatPanel.dataset.avatar = next ? "1" : "0";
     avatarToggle.setAttribute("aria-pressed", String(next));
-    try {
-      localStorage.setItem("nous.avatar", next ? "1" : "0");
-    } catch {
-      // 保存できない環境でも表示切替はそのまま効く。
-    }
+    saveFlag("nous.avatar", next);
+  });
+  const voiceToggle = iconToggle("voice-toggle", "volume", "ボイス ON/OFF", voiceOn);
+  voiceToggle.addEventListener("click", () => {
+    voiceOn = !voiceOn;
+    voiceToggle.setAttribute("aria-pressed", String(voiceOn));
+    saveFlag("nous.voice", voiceOn);
+    if (!voiceOn) stopSpeech();
+    void refreshVoiceAuto();
   });
 
   const textMouth = createTextMouth();
@@ -1219,6 +1248,15 @@ export async function loadDev(root, ctx) {
     if (audioSpeaking) stage.setState({ speaking: true, mouth: null });
     else if (mouthOn) stage.setState({ speaking: true, mouth });
     else stage.setState({ speaking: false });
+  };
+  const stopSpeech = () => {
+    speakSeq += 1; // await 中の読み上げも世代で止める。
+    if (playing) {
+      playing.stop();
+      playing = null;
+    }
+    audioSpeaking = false;
+    applySpeaking();
   };
   const trackPlayback = (player) => {
     if (playing !== player) return; // 置き換えられた古い再生では口パクを立てない。
@@ -1263,6 +1301,7 @@ export async function loadDev(root, ctx) {
       el("strong", { class: "grow" }, mainName(persona)),
       badge,
       avatarToggle,
+      voiceToggle,
       status,
     ),
     chatBody,

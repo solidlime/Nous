@@ -38,7 +38,7 @@ function filesPanel() {
     // ▸/▾ は回転で表す（文字ではなく線画。#302）。開閉は .open が正。
     const btn = el(
       "button",
-      { class: "ghost ftree-dir", type: "button" },
+      { class: "ghost ftree-dir", type: "button", "aria-expanded": "false" },
       icon("caretRight", 10),
       el("span", {}, entry.name),
     );
@@ -57,6 +57,7 @@ function filesPanel() {
       }
       children.hidden = !children.hidden;
       btn.classList.toggle("open", !children.hidden);
+      btn.setAttribute("aria-expanded", String(!children.hidden));
     };
     return el("li", {}, btn, children);
   };

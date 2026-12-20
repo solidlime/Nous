@@ -369,6 +369,12 @@ describe("ファイル検索（#287）", () => {
 
     const panel = () => root.querySelector("#dock-ftree");
     await vi.waitFor(() => expect(panel().textContent).toContain("projects"));
+    const dir = panel().querySelector(".ftree-dir");
+    expect(dir.getAttribute("aria-expanded")).toBe("false");
+    dir.click();
+    await vi.waitFor(() => expect(dir.getAttribute("aria-expanded")).toBe("true"));
+    dir.click();
+    await vi.waitFor(() => expect(dir.getAttribute("aria-expanded")).toBe("false"));
 
     const find = panel().querySelector(".ftree-find");
     expect(find).not.toBeNull();
@@ -952,8 +958,7 @@ describe("会話タブのアバター（#327）", () => {
     );
   });
 
-  it("ヘッダのアバタートグルで data-avatar と localStorage を切り替える", async () => {
-    localStorage.setItem("nous.avatar", "0");
+  it("ヘッダのアイコントグルは既定 ON、押すと data-avatar と localStorage を切り替える", async () => {
     const root = document.createElement("div");
     document.body.append(root);
     await loadDev(root, {});
@@ -961,19 +966,38 @@ describe("会話タブのアバター（#327）", () => {
     const pane = root.querySelector(".chat-pane");
     const btn = pane.querySelector(".chat-head .avatar-toggle");
     expect(btn).not.toBeNull();
-    expect(btn.getAttribute("aria-pressed")).toBe("false");
-    expect(pane.dataset.avatar).toBe("0");
-
-    btn.click();
-    expect(pane.dataset.avatar).toBe("1");
+    expect(btn.classList.contains("chat-icon-btn")).toBe(true);
+    expect(btn.querySelector("svg.icon")).not.toBeNull();
+    expect(btn.getAttribute("aria-label")).toBe("アバター ON/OFF");
     expect(btn.getAttribute("aria-pressed")).toBe("true");
-    expect(localStorage.getItem("nous.avatar")).toBe("1");
+    expect(pane.dataset.avatar).toBe("1");
 
     btn.click();
     expect(pane.dataset.avatar).toBe("0");
     expect(btn.getAttribute("aria-pressed")).toBe("false");
     expect(localStorage.getItem("nous.avatar")).toBe("0");
-    localStorage.removeItem("nous.avatar");
+
+    btn.click();
+    expect(pane.dataset.avatar).toBe("1");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("nous.avatar")).toBe("1");
+  });
+
+  it("nous.avatar=0 なら OFF で開き、CSS は ON でメッセージアイコンを隠す", async () => {
+    localStorage.setItem("nous.avatar", "0");
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const pane = root.querySelector(".chat-pane");
+    expect(pane.dataset.avatar).toBe("0");
+    expect(pane.querySelector(".chat-head .avatar-toggle").getAttribute("aria-pressed")).toBe("false");
+
+    const { readFileSync } = process.getBuiltinModule("node:fs");
+    const css = readFileSync("nous/api/http/static-next/next.css", "utf8");
+    expect(css).toContain('.chat-pane[data-avatar="1"] .msgs .avatar-img{display:none}');
+    expect(css).toContain('.chat-pane[data-avatar="0"] .avatar-stage{display:none}');
+    expect(css).toContain('.chat-icon-btn[aria-pressed="false"]');
+    expect(css).toContain('.chat-pane .chat-icon-btn { width: 44px; height: 44px; }');
   });
 
   it("アバター生成が未対応なら生成 UI は何も出さない", async () => {
@@ -2033,5 +2057,147 @@ describe("読み上げの重複防止と再再生（#338）", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(chibiLog.speak).toHaveBeenCalledTimes(1);
     localStorage.removeItem("nous.tts.played");
+  });
+});
+
+/* #347 ボイス ON/OFF トグル。 */
+describe("ボイス ON/OFF トグル（#347）", () => {
+  const mountChat = async () => {
+    const events = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor(url) {
+          this.url = url;
+          events.push(this);
+        }
+        close() {}
+      },
+    );
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async () => 1);
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/config"))
+          return json({
+            voice_enabled: true,
+            voice_auto_play: true,
+            voice_volume: 1,
+            voice_streaming: true,
+            voice_engine: "chibi",
+          });
+        if (u.includes("/avatar/manifest")) return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+        if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+        return base(url, init);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const es = events.at(-1);
+    const emitTurn = () => {
+      for (const evt of [
+        { type: "turn_started" },
+        { type: "text_delta", content: "こんにちは。" },
+        { type: "done" },
+      ])
+        es.onmessage({ data: JSON.stringify(evt), lastEventId: "" });
+    };
+    return { root, emitTurn };
+  };
+
+  it("既定 ON、押すと aria-pressed と localStorage が切り替わる", async () => {
+    const { root } = await mountChat();
+    const btn = root.querySelector(".chat-head .voice-toggle");
+    expect(btn).not.toBeNull();
+    expect(btn.classList.contains("chat-icon-btn")).toBe(true);
+    expect(btn.querySelector("svg.icon")).not.toBeNull();
+    expect(btn.getAttribute("aria-label")).toBe("ボイス ON/OFF");
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+
+    btn.click();
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem("nous.voice")).toBe("0");
+
+    btn.click();
+    expect(btn.getAttribute("aria-pressed")).toBe("true");
+    expect(localStorage.getItem("nous.voice")).toBe("1");
+  });
+
+  it("ボイス OFF なら自動読み上げを抑える", async () => {
+    localStorage.setItem("nous.voice", "0");
+    const { root, emitTurn } = await mountChat();
+    const btn = root.querySelector(".chat-head .voice-toggle");
+    expect(btn.getAttribute("aria-pressed")).toBe("false");
+    emitTurn();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(chibiLog.speak).not.toHaveBeenCalled();
+  });
+
+  it("設定取得の途中で OFF にしても、遅れて届いた自動再生設定で口パクが止まらない", async () => {
+    let resolveConfig;
+    const pending = new Promise((r) => (resolveConfig = r));
+    const events = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor(url) {
+          this.url = url;
+          events.push(this);
+        }
+        close() {}
+      },
+    );
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async () => 1);
+    vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+    const rafQueue = [];
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    urlRestore = () => {
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    };
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/config")) return pending;
+        if (u.includes("/avatar/manifest")) return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+        if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
+        return base(url, init);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    root.querySelector(".chat-head .voice-toggle").click(); // OFF のまま設定が返る
+    resolveConfig(json({ voice_enabled: true, voice_auto_play: true, voice_volume: 1, voice_streaming: true, voice_engine: "chibi" }));
+    await new Promise((r) => setTimeout(r, 30));
+    const es = events.at(-1);
+    for (const evt of [{ type: "turn_started" }, { type: "text_delta", content: "こんにちは。" }])
+      es.onmessage({ data: JSON.stringify(evt), lastEventId: "" });
+    // 古い voiceAuto が true のままだとテキスト口パクが抑止される。OFF なら口パクは動く。
+    await vi.waitFor(() => expect(rafQueue.length).toBeGreaterThan(0));
+    for (const cb of rafQueue.splice(0)) cb(0);
+    await vi.waitFor(() =>
+      expect(root.querySelector(".chat-body .avatar-stage-status").textContent).toContain("発話中"),
+    );
   });
 });
