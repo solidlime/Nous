@@ -6,6 +6,7 @@
  */
 
 import { el, render } from "./core.js";
+import { icon } from "./icons.js";
 
 const DOCK_KEY = "nous.dock";
 
@@ -198,7 +199,14 @@ export function mountDock(root, bodies = {}, custom = null) {
   };
 
   const dock = el("div", { class: "dock", id: "dev-dock" });
+  const closeRail = () => dock.classList.remove("rail-open");
+  // 900px 未満で左レールを閉じる口（レール内の ✕ / 背後の幕 / Esc）。
+  const backdrop = el("div", { class: "rail-backdrop", "aria-hidden": "true" });
+  backdrop.addEventListener("click", closeRail);
   const left = name("left");
+  left.append(
+    el("button", { class: "btn ghost tiny rail-close", type: "button", "aria-label": "一覧を閉じる", onclick: closeRail }, icon("x", 14)),
+  );
   const center = name("center");
   const right = name("right");
 
@@ -223,7 +231,7 @@ export function mountDock(root, bodies = {}, custom = null) {
     return r;
   };
 
-  dock.append(left, colResizer(), center, colResizer(), right);
+  dock.append(backdrop, left, colResizer(), center, colResizer(), right);
   render(root, dock);
 
   loadDock();

@@ -920,6 +920,9 @@ export async function loadDev(root, ctx) {
   };
 
   // 左レールは 900px 未満で drawer に畳む（細部は #293。ここは開閉の口だけ）。
+  root.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") root.querySelector(".dock")?.classList.remove("rail-open");
+  });
   const railToggle = el(
     "button",
     {

@@ -86,6 +86,7 @@ button{font:inherit}
   background:rgba(255,159,10,.14);color:var(--accent-orange);font-size:11.5px;cursor:pointer;white-space:nowrap}
 .topbar-badge:hover{background:rgba(255,159,10,.24)}
 .agpl-link{color:var(--text-muted);font-size:11px;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.app-footer{flex:none;padding:3px 12px 5px;text-align:center;border-top:1px solid var(--glass-border);background:var(--bg-primary)}
 .agpl-link:hover{color:var(--text-primary)}
 .absent-wrap{display:inline-flex;align-items:center;gap:7px}
 .absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary)}
@@ -139,6 +140,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 .sess-mini.active .sess-go{background:rgba(0,122,255,.16);border-color:rgba(0,122,255,.35);color:#fff;font-weight:600}
 .sess-meta{display:block;font-size:10px;color:var(--text-muted);font-weight:400}
 .rail-toggle{display:none}
+.rail-close{display:none}
+.rail-backdrop{display:none}
 
 /* ---- 会話ペイン（既存 #dock-chat / .chat-pane） ---- */
 #dock-chat{flex:1 1 0;min-height:0;backdrop-filter:none}
@@ -264,7 +267,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   .chat-dock .dcol[data-col="left"]{position:absolute;top:0;bottom:0;left:0;z-index:55;width:min(300px,86vw);
     padding:8px;overflow:auto;background:rgba(16,16,18,.97);border-right:1px solid var(--glass-border);
     transform:translateX(-102%);transition:transform .18s ease}
+  .chat-dock{position:relative}
   .chat-dock.rail-open .dcol[data-col="left"]{transform:none}
+  .rail-close{display:inline-flex}
+  .chat-dock.rail-open .rail-backdrop{display:block;position:absolute;inset:0;z-index:54;background:rgba(0,0,0,.5)}
   .chat-dock .dcol[data-col="right"]{flex:1 1 auto}
   .rail-toggle{display:inline-flex}
 }
@@ -405,7 +411,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
         <span><span class="dot on"></span>SSE</span>
         <span class="sec" id="hdr-status">待機</span>
         <button class="topbar-badge approvals-badge" type="button" data-open-drawer title="承認待ちを開く">人の番 1</button>
-        <a class="agpl-link" href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
         <span class="absent-wrap">
           <span class="lbl" id="absent-label">在席</span>
           <button class="absent-toggle" id="absent-toggle" type="button" role="switch"
@@ -420,11 +425,12 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 
         <!-- ============ 3列ドック（既存 .dock .chat-dock / .dcol / .dpanel） ============ -->
         <div class="dock chat-dock" id="dev-dock">
+          <div class="rail-backdrop" data-rail-close></div>
 
           <!-- 左レール: 会話一覧 -->
           <div class="dcol" data-col="left">
             <section class="dpanel" id="dock-sessions">
-              <div class="dhead"><span class="t">会話</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">-</button></span></div>
+              <div class="dhead"><span class="t">会話</span><span class="ops"><button type="button" class="rail-close" data-rail-close aria-label="一覧を閉じる"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><button type="button" data-collapse="1" aria-label="折りたたみ">-</button></span></div>
               <div class="dbody">
                 <div class="sess-list">
                   <div class="sess-mini active"><button class="btn ghost tiny sess-go" type="button">モック制作の依頼<span class="sess-meta">22:31 ・ 進行中</span></button></div>
@@ -479,7 +485,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                       </div>
                       <figcaption>
                         <button class="btn ghost tiny avatar-gen" type="button" title="アバター素材が利用可能なときだけ表示される">1枚絵から生成</button>
-                        <a href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
                       </figcaption>
                       <div class="avatar-status" aria-label="ペルソナの状態">
                         <span class="status-chip">感情: <b>neutral</b> 0.60</span>
@@ -597,6 +602,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
       </section>
     </main>
 
+    <footer class="app-footer"><a class="agpl-link" href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a></footer>
+
     <!-- ============ 承認キュー drawer（人の番バッジから開く） ============ -->
     <aside id="approval-drawer" class="drawer" hidden aria-label="承認キュー">
       <div class="drawer-head">
@@ -700,6 +707,14 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
     b.addEventListener("click", function () {
       document.querySelector(".dock").classList.toggle("rail-open");
     });
+  });
+  document.querySelectorAll("[data-rail-close]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelector(".dock").classList.remove("rail-open");
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") document.querySelector(".dock").classList.remove("rail-open");
   });
 
   // dock.js と同じ開閉（.collapsed クラス + .dbody の表示 + 記号）

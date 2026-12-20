@@ -652,6 +652,8 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
   width: 100%; }
 #app.nous-shell .panel:has(.dock) { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #app.nous-shell .dock { flex: 1; min-height: 0; }
+.app-footer { flex: none; padding: 3px 12px 5px; text-align: center; border-top: 1px solid var(--glass-border); font-size: 11px; }
+.app-footer a { color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; }
 
 /* ---- Markdown（#210 A）。markdown.js が出す md-* に色と間隔を与える。
    ここが無いと表の罫線もコードの地も出ず、「生テキストと変わらない」に見える。 ---- */
@@ -1302,6 +1304,8 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 .chat-pane .chat-head .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-pane .chat-head .status { flex: none; }
 .rail-toggle { display: none; }
+.rail-close { display: none; }
+.rail-backdrop { display: none; }
 .approvals-badge { border-color: var(--accent-yellow); color: var(--accent-yellow); white-space: nowrap; }
 .approvals-badge[hidden] { display: none; }
 .chip-role { font-size: 10px; color: var(--text-muted); border: 1px solid var(--glass-border); border-radius: 999px; padding: 0 5px; }
@@ -1357,6 +1361,10 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
     transform: translateX(-102%); transition: transform 0.18s ease;
   }
   .chat-dock.rail-open .dcol[data-col="left"] { transform: none; }
+  .rail-close { display: inline-flex; }
+  .chat-dock.rail-open .rail-backdrop {
+    display: block; position: fixed; inset: 0; z-index: 54; background: rgba(0, 0, 0, 0.5);
+  }
   .chat-dock .dcol[data-col="right"] { flex: 1 1 auto; }
   .rail-toggle { display: inline-flex; }
 }

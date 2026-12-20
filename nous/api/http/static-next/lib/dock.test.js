@@ -37,6 +37,7 @@ describe("mountDock の器", () => {
     expect(dock.querySelectorAll(".dcol")).toHaveLength(3);
     expect(dock.querySelectorAll(".col-resizer")).toHaveLength(2);
     expect([...dock.children].map((n) => n.className)).toEqual([
+      "rail-backdrop",
       "dcol",
       "col-resizer",
       "dcol",
@@ -44,6 +45,16 @@ describe("mountDock の器", () => {
       "dcol",
     ]);
     expect(root.querySelector(".dock")).toBe(dock);
+  });
+
+  it("レールは ✕ と幕で閉じられる", () => {
+    const { dock } = mount();
+    dock.classList.add("rail-open");
+    dock.querySelector(".rail-backdrop").click();
+    expect(dock.classList.contains("rail-open")).toBe(false);
+    dock.classList.add("rail-open");
+    dock.querySelector(".rail-close").click();
+    expect(dock.classList.contains("rail-open")).toBe(false);
   });
 
   it("既定は左3・中1・右1のパネルで、中身は差し込んだもの", () => {

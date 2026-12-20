@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nous WebUI — トップバー ペルソナ切り替え案</title>
+<style>
+:root{
+  --bg-primary:#1c1c1e; --bg-secondary:#2c2c2e; --bg-tertiary:#3a3a3c;
+  --glass-bg:rgba(28,28,30,.72); --glass-border:rgba(255,255,255,.09);
+  --glass-hover:rgba(56,56,58,.6); --glass-subtle:rgba(44,44,46,.5);
+  --text-primary:#fff; --text-secondary:rgba(235,235,245,.72); --text-muted:rgba(235,235,245,.55);
+  --accent-blue:#007aff; --accent-green:#30d158; --accent-yellow:#ffd60a;
+  --accent-orange:#ff9f0a; --accent-red:#ff453a; --accent-teal:#64d2ff;
+  --accent-purple:#bf5af2;
+  --radius-md:14px; --radius-sm:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:dark}
+body{
+  background:var(--bg-primary);color:var(--text-primary);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;
+  min-width:320px;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+img{display:block}
+
+/* ---- topbar ---- */
+.topbar{
+  position:sticky;top:0;z-index:40;
+  display:flex;align-items:center;gap:12px;
+  padding:10px 18px;
+  background:rgba(20,20,22,.88);
+  backdrop-filter:blur(20px) saturate(180%);
+  border-bottom:1px solid var(--glass-border);
+}
+.logo{font-weight:700;font-size:16px;letter-spacing:.5px;white-space:nowrap;flex:none}
+.logo small{color:var(--text-muted);font-weight:400;margin-left:6px}
+
+/* persona switcher */
+.persona-sw{position:relative;flex:none}
+.persona-trigger{
+  display:inline-flex;align-items:center;gap:10px;
+  padding:5px 10px 5px 5px;
+  border-radius:10px;
+  border:1px solid var(--glass-border);
+  background:var(--glass-subtle);
+  min-width:210px;
+  transition:background .15s,border-color .15s;
+}
+.persona-trigger:hover{background:var(--glass-hover);border-color:rgba(255,255,255,.16)}
+.persona-trigger[aria-expanded="true"]{border-color:rgba(0,122,255,.45);background:rgba(0,122,255,.10)}
+.persona-trigger .face{
+  width:30px;height:30px;border-radius:9px;object-fit:cover;
+  background:rgba(235,235,245,.08);border:1px solid var(--glass-border);flex:none;
+}
+.persona-trigger .meta{min-width:0;display:flex;flex-direction:column;line-height:1.2;text-align:left}
+.persona-trigger .name{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.persona-trigger .role{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.persona-trigger .chev{
+  margin-left:auto;color:var(--text-muted);font-size:11px;flex:none;
+  transition:transform .15s;
+}
+.persona-trigger[aria-expanded="true"] .chev{transform:rotate(180deg)}
+
+.persona-menu{
+  position:absolute;top:calc(100% + 8px);left:0;
+  width:320px;
+  padding:6px;
+  background:rgba(36,36,38,.96);
+  border:1px solid rgba(255,255,255,.12);
+  border-radius:14px;
+  box-shadow:0 16px 40px rgba(0,0,0,.45);
+  backdrop-filter:blur(20px) saturate(180%);
+  display:none;
+}
+.persona-menu.open{display:block}
+.menu-label{
+  padding:8px 10px 6px;
+  font-size:11px;color:var(--text-muted);letter-spacing:.02em;
+}
+.persona-option{
+  width:100%;
+  display:flex;align-items:center;gap:10px;
+  padding:8px 10px;
+  border-radius:10px;
+  text-align:left;
+  transition:background .12s;
+}
+.persona-option:hover{background:var(--glass-hover)}
+.persona-option[aria-selected="true"]{background:rgba(0,122,255,.14)}
+.persona-option .face{
+  width:34px;height:34px;border-radius:10px;object-fit:cover;
+  background:rgba(235,235,245,.08);border:1px solid var(--glass-border);flex:none;
+}
+.persona-option .body{min-width:0;flex:1}
+.persona-option .row1{display:flex;align-items:center;gap:6px;min-width:0}
+.persona-option .pname{font-size:13px;font-weight:600;white-space:nowrap}
+.persona-option .prole{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.persona-option .row2{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.badge{
+  display:inline-block;font-size:10px;padding:1px 7px;border-radius:8px;
+  background:rgba(0,122,255,.16);color:var(--accent-teal);white-space:nowrap;flex:none;
+}
+.badge.p{background:rgba(191,90,242,.15);color:var(--accent-purple)}
+.badge.gray{background:rgba(235,235,245,.10);color:var(--text-muted)}
+.check{
+  margin-left:auto;width:18px;height:18px;border-radius:50%;
+  border:1px solid rgba(255,255,255,.18);
+  display:grid;place-items:center;flex:none;
+  color:transparent;font-size:11px;
+}
+.persona-option[aria-selected="true"] .check{
+  background:var(--accent-blue);border-color:var(--accent-blue);color:#fff;
+}
+.menu-foot{
+  margin-top:6px;padding:8px 10px 4px;
+  border-top:1px solid var(--glass-border);
+  font-size:11px;color:var(--text-muted);
+}
+
+/* tabs */
+.tab-bar{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0}
+.tab-btn{
+  border-radius:var(--radius-sm);color:var(--text-secondary);
+  padding:6px 11px;font-size:13px;transition:background .15s,color .15s;white-space:nowrap;
+}
+.tab-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
+.tab-btn.active{background:rgba(0,122,255,.22);color:var(--text-primary)}
+
+.topstatus{display:flex;gap:10px;align-items:center;color:var(--text-muted);font-size:12px;white-space:nowrap;flex-wrap:wrap;margin-left:auto}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.dot.on{background:var(--accent-green)}
+.sec{color:var(--text-secondary)}
+
+/* absent toggle (matches existing mock) */
+.absent-wrap{display:inline-flex;align-items:center;gap:7px;}
+.absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary);}
+.absent-toggle{position:relative;width:38px;height:21px;padding:0;border-radius:999px;flex:none;
+  border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);
+  transition:background-color .18s ease,border-color .18s ease;}
+.absent-toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease;}
+.absent-toggle[aria-checked="true"]{background:var(--accent-green);border-color:var(--accent-green);}
+.absent-toggle[aria-checked="true"]::after{transform:translateX(17px);}
+
+/* ---- page ---- */
+main{padding:18px 18px 40px;max-width:1280px;margin:0 auto}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:6px 0 14px;flex-wrap:wrap}
+.page-head h1{font-size:20px;font-weight:700;letter-spacing:.2px}
+.page-head p{color:var(--text-muted);font-size:13px;margin-top:4px}
+.context-pill{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:7px 12px;border-radius:999px;
+  background:rgba(0,122,255,.10);border:1px solid rgba(0,122,255,.28);
+  color:var(--text-secondary);font-size:12px;
+}
+.context-pill strong{color:var(--text-primary);font-weight:600}
+
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width: 1100px){ .grid{grid-template-columns:repeat(2,minmax(0,1fr));} }
+@media (max-width: 720px){
+  .grid{grid-template-columns:1fr;}
+  .topbar{gap:10px}
+  .persona-trigger{min-width:0}
+  .persona-trigger .role{display:none}
+  .tab-bar{order:10;width:100%;overflow:auto;flex-wrap:nowrap}
+}
+
+.card{
+  background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
+  backdrop-filter:blur(20px) saturate(180%);padding:14px 16px;min-width:0;
+  transition:border-color .15s, box-shadow .15s;
+}
+.card.is-current{border-color:rgba(0,122,255,.45);box-shadow:0 0 0 1px rgba(0,122,255,.18) inset}
+.card-head{display:flex;gap:10px;align-items:center;margin-bottom:10px;min-width:0}
+.avatar-img{width:44px;height:44px;border-radius:12px;object-fit:cover;flex:none;background:rgba(235,235,245,.08);border:1px solid var(--glass-border)}
+.card-name{font-weight:600;font-size:14px}
+.card-role{color:var(--text-muted);font-size:12px}
+.kv{display:grid;grid-template-columns:64px minmax(0,1fr);gap:3px 8px;font-size:12.5px;margin:10px 0}
+.kv dt{color:var(--text-muted)}
+.kv dd{color:var(--text-secondary);min-width:0;overflow-wrap:anywhere}
+.card-actions{display:flex;gap:8px;align-items:center;margin-top:12px}
+.btn{
+  background:rgba(0,122,255,.18);border:1px solid rgba(0,122,255,.4);color:var(--text-primary);
+  border-radius:var(--radius-sm);padding:6px 12px;font-size:12.5px;
+}
+.btn:hover{background:rgba(0,122,255,.3)}
+.btn.ghost{background:var(--glass-subtle);border-color:var(--glass-border);color:var(--text-secondary)}
+.btn.ghost:hover{background:var(--glass-hover)}
+.note{
+  margin-top:18px;
+  padding:14px 16px;
+  border-radius:12px;
+  border:1px solid var(--glass-border);
+  background:rgba(44,44,46,.35);
+  color:var(--text-secondary);
+  font-size:12.5px;
+}
+.note strong{color:var(--text-primary);font-weight:600}
+.note ul{margin:8px 0 0 18px;color:var(--text-muted)}
+.note li{margin:4px 0}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="logo">Nous<small>v5</small></div>
+
+  <div class="persona-sw" id="persona-sw">
+    <button class="persona-trigger" id="persona-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="操作するペルソナを切り替え">
+      <img class="face" id="trigger-face" src="assets/char-herta.png" alt="">
+      <span class="meta">
+        <span class="name" id="trigger-name">ヘルタ</span>
+        <span class="role" id="trigger-role">オーケストレーター</span>
+      </span>
+      <span class="chev" aria-hidden="true">▾</span>
+    </button>
+
+    <div class="persona-menu" id="persona-menu" role="listbox" aria-label="ペルソナ">
+      <div class="menu-label">操作するペルソナ</div>
+      <div id="persona-options"></div>
+      <div class="menu-foot">切り替えると、会話・設定・一覧の表示対象がこのペルソナになる。</div>
+    </div>
+  </div>
+
+  <nav class="tab-bar" aria-label="タブ">
+    <button class="tab-btn active" type="button">エージェント</button>
+    <button class="tab-btn" type="button">会話</button>
+    <button class="tab-btn" type="button">住居</button>
+    <button class="tab-btn" type="button">記憶</button>
+    <button class="tab-btn" type="button">装備</button>
+    <button class="tab-btn" type="button">メディア</button>
+    <button class="tab-btn" type="button">タイムライン</button>
+    <button class="tab-btn" type="button">Wiki</button>
+    <button class="tab-btn" type="button">設定</button>
+  </nav>
+
+  <div class="topstatus">
+    <span><span class="dot on" aria-hidden="true"></span>SSE 接続中</span>
+    <span class="sec" id="top-status">待機</span>
+    <span class="absent-wrap">
+      <span class="lbl">在席</span>
+      <button class="absent-toggle" type="button" role="switch" aria-checked="true" aria-label="在席/不在の切り替え" id="absent-toggle"></button>
+    </span>
+  </div>
+</header>
+
+<main>
+  <div class="page-head">
+    <div>
+      <h1>エージェント</h1>
+      <p>いま操作している相手をトップバーで切り替える。カードの主導線は会話。</p>
+    </div>
+    <div class="context-pill" id="context-pill">
+      表示中: <strong id="context-name">ヘルタ</strong>
+      <span id="context-place">自室</span>
+    </div>
+  </div>
+
+  <div class="grid" id="agent-grid"></div>
+
+  <div class="note">
+    <strong>このモックで見せたいこと</strong>
+    <ul>
+      <li>トップバー左側に「現在のペルソナ」を常駐させる。タブを移動しても、誰の文脈かが消えない。</li>
+      <li>切り替えは小さいドロップダウン1回。顔・名前・役割・現在地が見えるので、名前だけの選択より迷わない。</li>
+      <li>選択中のペルソナはページ側にも反映される（カードの強調、右上の文脈ピル）。「会話を開く」の主ボタンもこの相手に向く。</li>
+      <li>タブ名は「開発」ではなく「会話」に寄せている。内部IDはそのままでいい。</li>
+    </ul>
+  </div>
+</main>
+
+<script>
+const PERSONAS = [
+  { id: "herta",    name: "ヘルタ",        role: "オーケストレーター", kind: "本体",   kindClass: "",     place: "自室",     emotion: "平静 0.40", face: "assets/char-herta.png" },
+  { id: "doll-009", name: "人形 009",      role: "探索",               kind: "人形",   kindClass: "gray", place: "研究区画", emotion: "期待 0.55", face: "assets/char-doll-009.png" },
+  { id: "doll-011", name: "人形 011",      role: "実装・修正",         kind: "人形",   kindClass: "gray", place: "自室",     emotion: "集中 0.62", face: "assets/char-doll-011.png" },
+  { id: "doll-042", name: "人形 042",      role: "司書",               kind: "人形",   kindClass: "gray", place: "ラウンジ", emotion: "平静 0.30", face: "assets/char-doll-042.png" },
+  { id: "doll-057", name: "人形 057",      role: "UI/UX・ビジュアル",  kind: "人形",   kindClass: "gray", place: "研究区画", emotion: "好奇心 0.71", face: "assets/char-doll-057.png" },
+  { id: "ruan-mei", name: "ルアン・メェイ", role: "相談役",             kind: "相談役", kindClass: "p",    place: "ラウンジ", emotion: "平静 0.20", face: "assets/char-ruan-mei.png" }
+];
+
+let current = "herta";
+
+const sw = document.getElementById("persona-sw");
+const trigger = document.getElementById("persona-trigger");
+const menu = document.getElementById("persona-menu");
+const options = document.getElementById("persona-options");
+const grid = document.getElementById("agent-grid");
+
+function byId(id){ return PERSONAS.find(p => p.id === id); }
+
+function renderTrigger() {
+  const p = byId(current);
+  document.getElementById("trigger-face").src = p.face;
+  document.getElementById("trigger-face").alt = p.name;
+  document.getElementById("trigger-name").textContent = p.name;
+  document.getElementById("trigger-role").textContent = p.role;
+  document.getElementById("context-name").textContent = p.name;
+  document.getElementById("context-place").textContent = p.place;
+  document.getElementById("top-status").textContent = `${p.name} を表示中`;
+}
+
+function renderMenu() {
+  options.innerHTML = "";
+  for (const p of PERSONAS) {
+    const btn = document.createElement("button");
+    btn.className = "persona-option";
+    btn.type = "button";
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", String(p.id === current));
+    btn.dataset.id = p.id;
+
+    const face = document.createElement("img");
+    face.className = "face";
+    face.src = p.face;
+    face.alt = "";
+
+    const body = document.createElement("span");
+    body.className = "body";
+    const row1 = document.createElement("span");
+    row1.className = "row1";
+    const pname = document.createElement("span");
+    pname.className = "pname";
+    pname.textContent = p.name;
+    const badge = document.createElement("span");
+    badge.className = "badge " + p.kindClass;
+    badge.textContent = p.kind;
+    row1.append(pname, badge);
+    const row2 = document.createElement("span");
+    row2.className = "row2";
+    row2.textContent = p.role + " / " + p.place;
+    body.append(row1, row2);
+
+    const check = document.createElement("span");
+    check.className = "check";
+    check.setAttribute("aria-hidden", "true");
+    check.textContent = "✓";
+
+    btn.append(face, body, check);
+    btn.addEventListener("click", () => selectPersona(p.id));
+    options.appendChild(btn);
+  }
+}
+
+function renderGrid() {
+  grid.replaceChildren();
+  for (const p of PERSONAS) {
+    const card = document.createElement("article");
+    card.className = "card" + (p.id === current ? " is-current" : "");
+
+    const head = document.createElement("div");
+    head.className = "card-head";
+    const img = document.createElement("img");
+    img.className = "avatar-img";
+    img.src = p.face;
+    img.alt = p.name;
+    const headBody = document.createElement("div");
+    const name = document.createElement("div");
+    name.className = "card-name";
+    name.append(document.createTextNode(p.name + " "));
+    const badge = document.createElement("span");
+    badge.className = "badge " + p.kindClass;
+    badge.textContent = p.kind;
+    name.append(badge);
+    const role = document.createElement("div");
+    role.className = "card-role";
+    role.textContent = p.id + " - " + p.role;
+    headBody.append(name, role);
+    head.append(img, headBody);
+
+    const kv = document.createElement("dl");
+    kv.className = "kv";
+    for (const [k, v] of [["場所", p.place], ["感情", p.emotion]]) {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      kv.append(dt, dd);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "card-actions";
+    const openBtn = document.createElement("button");
+    openBtn.className = "btn";
+    openBtn.type = "button";
+    openBtn.textContent = "会話を開く";
+    openBtn.addEventListener("click", () => {
+      selectPersona(p.id);
+      document.getElementById("top-status").textContent = `${p.name} の会話へ移動（モック）`;
+      flashContext();
+    });
+    const selectBtn = document.createElement("button");
+    selectBtn.className = "btn ghost";
+    selectBtn.type = "button";
+    selectBtn.textContent = "この相手に切替";
+    selectBtn.addEventListener("click", () => selectPersona(p.id));
+    actions.append(openBtn, selectBtn);
+
+    card.append(head, kv, actions);
+    grid.appendChild(card);
+  }
+}
+
+function flashContext() {
+  const pill = document.getElementById("context-pill");
+  pill.style.borderColor = "rgba(48,209,88,.55)";
+  pill.style.background = "rgba(48,209,88,.10)";
+  setTimeout(() => { pill.style.borderColor = ""; pill.style.background = ""; }, 500);
+}
+
+function openMenu() {
+  menu.classList.add("open");
+  trigger.setAttribute("aria-expanded", "true");
+}
+
+function closeMenu() {
+  menu.classList.remove("open");
+  trigger.setAttribute("aria-expanded", "false");
+}
+
+function toggleMenu() {
+  if (menu.classList.contains("open")) closeMenu(); else openMenu();
+}
+
+function selectPersona(id) {
+  current = id;
+  renderTrigger();
+  renderMenu();
+  renderGrid();
+  closeMenu();
+  flashContext();
+}
+
+trigger.addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(); });
+
+document.addEventListener("click", (e) => {
+  if (!sw.contains(e.target)) closeMenu();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeMenu(); trigger.focus(); }
+});
+
+// demo: absent toggle
+const absent = document.getElementById("absent-toggle");
+absent.addEventListener("click", () => {
+  const on = absent.getAttribute("aria-checked") !== "true";
+  absent.setAttribute("aria-checked", String(on));
+  absent.closest(".absent-wrap").querySelector(".lbl").textContent = on ? "在席" : "不在";
+});
+
+renderTrigger();
+renderMenu();
+renderGrid();
+</script>
+</body>
+</html>

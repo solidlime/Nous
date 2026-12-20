@@ -95,14 +95,7 @@ export function createAvatarStage(container, opts = {}) {
   status.className = "avatar-stage-status muted";
   status.textContent = "読み込み中…";
   frame.append(canvas, fallbackImg, status);
-  const caption = doc.createElement("figcaption");
-  const sourceLink = doc.createElement("a");
-  sourceLink.href = "https://github.com/solidlime/Nous";
-  sourceLink.target = "_blank";
-  sourceLink.rel = "noopener";
-  sourceLink.textContent = "ソースコード (AGPL-3.0)";
-  caption.append(sourceLink);
-  fig.append(frame, caption);
+  fig.append(frame);
   container.replaceChildren(fig);
 
   const state = { emotion: null, speaking: false, mouth: null };

@@ -306,6 +306,18 @@ async function show(id) {
   }
 }
 
+function appFooter() {
+  return el(
+    "footer",
+    { class: "app-footer" },
+    el(
+      "a",
+      { href: "https://github.com/solidlime/Nous", target: "_blank", rel: "noopener" },
+      "ソースコード (AGPL-3.0)",
+    ),
+  );
+}
+
 function mount(host) {
   const main = el("main");
 
@@ -319,7 +331,7 @@ function mount(host) {
     main.append(root);
   }
 
-  render(host, topbar(), main);
+  render(host, topbar(), main, appFooter());
   host.classList.add("nous-shell");
   // toast の置き場 (モックの #toast-host と同じ器)。二重 mount でも1つだけ作る。
   if (!document.getElementById("toast-host")) {

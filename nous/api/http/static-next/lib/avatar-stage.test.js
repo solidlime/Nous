@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 describe("createAvatarStage", () => {
-  it("manifest 404 は静止画 fallback＋AGPL リンク、dispose は二重でも安全", async () => {
+  it("manifest 404 は静止画 fallback、dispose は二重でも安全", async () => {
     const root = makeContainer();
     const get = vi.fn(async () => ({ ok: false, status: 404, error: "Avatar pack not found" }));
     const stage = createAvatarStage(root, {
@@ -91,12 +91,8 @@ describe("createAvatarStage", () => {
     const img = fig.querySelector("img.avatar-stage-fallback");
     expect(img.getAttribute("src")).toBe("/face/herta.webp");
     expect(fig.querySelector(".avatar-stage-status").textContent).toContain("アバター未設定");
-
-    const link = fig.querySelector("figcaption a");
-    expect(link.getAttribute("href")).toBe("https://github.com/solidlime/Nous");
-    expect(link.getAttribute("target")).toBe("_blank");
-    expect(link.getAttribute("rel")).toBe("noopener");
-    expect(link.textContent).toContain("AGPL-3.0");
+    // AGPL のソース提示は画面フッター（app.js の .app-footer）に常設。
+    expect(fig.querySelector("figcaption")).toBeNull();
 
     expect(() => stage.dispose()).not.toThrow();
     expect(() => stage.dispose()).not.toThrow();
