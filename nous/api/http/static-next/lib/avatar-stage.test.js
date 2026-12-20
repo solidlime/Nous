@@ -299,6 +299,9 @@ describe("createAvatarStage", () => {
       panY: -0.04,
     });
     expect(rendered[0].params.ParamBodyPosY).toBeDefined();
+    expect(rendered[0].params.ParamBreath).toBeGreaterThanOrEqual(0);
+    expect(rendered[0].params.ParamBreath).toBeLessThanOrEqual(1);
+    expect(rendered[0].params.ParamAngleZ).toBeDefined();
     expect(root.querySelector(".avatar-stage-status").textContent).toContain("動きなし");
 
     stage.setState({ speaking: true });

@@ -69,6 +69,16 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
   API キー未設定（`available:false`）のときは何も表示しない。生成完了後はステージを再作成して新しいパックを読み込む。
   モバイルの横帯では生成 UI を隠す。
 
+## 待機モーション（アイドル）
+
+待機中は `nous/api/http/static-next/lib/idle-motion.js` の `idleMotion(sec)` が毎フレームの値を返す（live2d-motion-vocabulary の 13 まばたき / 19・50 首かしげ / 20 体の向き / 49 呼吸）。
+
+- 呼吸: `ParamBreath` を 3.6s で 0..1 往復
+- まばたき: `ParamEyeLOpen/ROpen` を 0.07s で閉じ 0.13s で開く。間隔は 2.6〜5.4s、7 回に 1 回は 0.24s 後の二度まばたき。式（happy 等）の開き具合に乗じる
+- 首・体の揺れ: `ParamAngleZ/X/Y` と `ParamBodyAngleZ` を 7〜11s 周期に ±1° 前後
+
+乱数は使わず添字から決定的に作るので、時刻が同じなら値も同じ。`prefers-reduced-motion: reduce` では動かさない。
+
 ## ヘルタのパック（見本）
 
 `tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/char-herta.png` から作った見本パック（608x752、7 パーツ）。

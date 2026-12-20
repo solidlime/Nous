@@ -6,6 +6,7 @@
  */
 import { faceSrc as defaultFaceSrc } from "./chatmsg.js";
 import { apiToken, get as coreGet } from "./core.js";
+import { idleMotion } from "./idle-motion.js";
 
 const RENDER_OPTIONS = {
   showMeshWireframe: false,
@@ -158,17 +159,12 @@ export function createAvatarStage(container, opts = {}) {
   const renderFrame = (ts) => {
     if (disposed || !renderer) return;
     const preset = presetById.get(emotionExpression(state.emotion));
-    const params = { ...baseParams, ...(preset || {}) };
     const ms = Number.isFinite(Number(ts)) ? Number(ts) : nowMs();
     const sec = ms / 1000;
-    const blinkPhase = sec % 4.2;
-    if (blinkPhase > 4.08) {
-      params.ParamEyeLOpen = 0;
-      params.ParamEyeROpen = 0;
-    }
-    if (typeof params.ParamBodyPosY === "number") {
-      params.ParamBodyPosY += Math.sin(sec * 1.6) * 0.01;
-    }
+    const idle = idleMotion(sec);
+    const params = { ...baseParams, ...(preset || {}), ...idle.params };
+    params.ParamEyeLOpen = (params.ParamEyeLOpen ?? 1) * idle.eyeOpen;
+    params.ParamEyeROpen = (params.ParamEyeROpen ?? 1) * idle.eyeOpen;
     if (state.speaking) {
       // mouth リーダがあれば実音声の開き具合、無ければ sin 波フォールバック
       let level = NaN;
