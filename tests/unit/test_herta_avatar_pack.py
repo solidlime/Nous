@@ -23,18 +23,27 @@ def test_rig_schema():
     rig = json.loads((PACK / "rig.json").read_text(encoding="utf-8"))
     assert rig["schema"] == 2
     assert rig["modelName"] == "nous-herta-1shot"
-    assert (rig["canvasWidth"], rig["canvasHeight"]) == (608, 752)
+    assert (rig["canvasWidth"], rig["canvasHeight"]) == (895, 1108)
     ids = {p["id"] for p in rig["parts"]}
     expected = {
         "body_base",
+        "arm_R",
+        "arm_L",
+        "head",
+        "hair_bangs",
         "eye_R_sclera",
         "eye_L_sclera",
         "eye_R_closed",
         "eye_L_closed",
+        "eye_R_starry",
+        "eye_L_starry",
         "mouth_closed",
         "mouth_cavity",
+        "mouth_pout",
+        "blush_L",
+        "blush_R",
     }
-    assert expected <= ids
+    assert expected == ids
     for part in rig["parts"]:
         assert (PACK / part["src"]).is_file(), part["src"]
         b = part["bounds"]
@@ -44,7 +53,7 @@ def test_rig_schema():
 
 def test_regeneration_is_deterministic(tmp_path):
     mod = _load_generator()
-    mod._build(mod.SRC, tmp_path)
+    mod._build(mod.SRC_PARTS, tmp_path)
     for f in sorted(PACK.rglob("*")):
         if not f.is_file() or f.name == "README.md":
             continue

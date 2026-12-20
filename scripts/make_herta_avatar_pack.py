@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""ヘルタの 1 枚絵（prototype/webui-mock/assets/char-herta.png）から
+"""ヘルタのパーツ分解画像（prototype/webui-mock/assets/herta_parts/）から
 Live2D 風アバターパック（rig.json schema 2 + パーツ PNG）を生成する。
 
-- キャンバスは元絵の x=72..680, y=0..752 を切り出した 608x752
-- body_base は元絵そのまま（目と口の部分だけ肌色で塗り潰す）
-- 目は楕円で切り出した eye_R_sclera / eye_L_sclera、瞬き用の閉じ目を描き起こす
-- 口は線画を切り出した mouth_closed と、描き起こした mouth_cavity
+- 元絵は nanobanana で分解した透過 PNG 一式（895x1108、全パーツ同じキャンバス）
+- head は目・口・頬が焼き込まれているので、体のパーツの「空っぽの顔」を
+  重ねた head_blank を下地として書き出す（表情パーツで上書きできるように）
+- パーツは alpha の bbox で切り出し、bounds はキャンバス座標で記録する
+- 目・口の中心と顔の傾き（expressionAxes）はパーツの bbox から計算する
 
 再生成: uv run python scripts/make_herta_avatar_pack.py [出力ディレクトリ]
 """
@@ -18,225 +19,123 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "prototype/webui-mock/assets/char-herta.png"
+SRC_PARTS = ROOT / "prototype/webui-mock/assets/herta_parts"
 DEFAULT_OUT = ROOT / "tests/fixtures/herta-avatar-pack"
 
-CROP = (72, 0, 680, 752)  # 752x752 の元絵から切り出す箱
-CANVAS_W, CANVAS_H = 608, 752
+CANVAS_W, CANVAS_H = 895, 1108
+HEAD_PIVOT = (500, 370)  # 頭の回転中心（顔の中央あたり）
+NECK_PIVOT = (505, 465)  # 体の傾きの支点（首の付け根）
+FACE_BOX = (360, 280, 640, 450)  # 目・口・頬が入る顔の範囲
 
-# キャンバス座標の目ポリゴン（切り出し兼消去マスク）。元絵の座標から x-72 している
-EYE_R_POLY = [
-    (253, 275),
-    (261, 265),
-    (271, 258),
-    (284, 251),
-    (296, 247),
-    (305, 248),
-    (308, 255),
-    (309, 265),
-    (306, 274),
-    (298, 280),
-    (287, 283),
-    (276, 281),
-    (265, 278),
-]  # 画面左の目（髪を含めない）
-EYE_L_POLY = [
-    (341, 231),
-    (348, 223),
-    (360, 216),
-    (374, 212),
-    (384, 211),
-    (392, 214),
-    (393, 222),
-    (391, 232),
-    (387, 240),
-    (380, 245),
-    (370, 248),
-    (358, 248),
-    (348, 244),
-    (343, 238),
-]  # 画面右の目（髪を含めない）
-MOUTH_BOX = (318, 260, 360, 294)
+# 表情パーツ。head_blank の下地から消す範囲もこの一覧から決める
+OVERLAY_IDS = (
+    "blush_L",
+    "blush_R",
+    "mouth_closed",
+    "mouth_cavity",
+    "mouth_pout",
+    "eye_L_sclera",
+    "eye_R_sclera",
+    "eye_L_closed",
+    "eye_R_closed",
+    "eye_L_starry",
+    "eye_R_starry",
+)
 
-HEAD_PIVOT = (332, 250)
-NECK_PIVOT = (332, 345)
-MOUTH_CENTER = (341, 277)
-
-SKIN = (242, 232, 230)
-LASH = (28, 10, 30, 255)
-CAVITY = (104, 32, 50, 255)
-CAVITY_LINE = (52, 14, 28, 255)
-TONGUE = (198, 104, 120, 255)
+# (パーツID, 素材ID, group, zIndex, meshCols, meshRows)
+PARTS = (
+    ("body_base", "body", "body", 0, 8, 12),
+    ("arm_R", "arm_R", "body", 4, 4, 4),
+    ("arm_L", "arm_L", "body", 6, 4, 4),
+    ("head", "head_blank", "head", 10, 8, 12),
+    ("blush_L", "blush_L", "face", 14, 4, 2),
+    ("blush_R", "blush_R", "face", 14, 4, 2),
+    ("mouth_cavity", "mouth_cavity", "face", 20, 4, 2),
+    ("mouth_closed", "mouth_closed", "face", 21, 4, 2),
+    ("mouth_pout", "mouth_pout", "face", 22, 4, 2),
+    ("eye_R_closed", "eye_R_closed", "face", 30, 4, 2),
+    ("eye_L_closed", "eye_L_closed", "face", 30, 4, 2),
+    ("eye_R_sclera", "eye_R_sclera", "face", 32, 4, 2),
+    ("eye_L_sclera", "eye_L_sclera", "face", 32, 4, 2),
+    ("eye_R_starry", "eye_R_starry", "face", 34, 4, 2),
+    ("eye_L_starry", "eye_L_starry", "face", 34, 4, 2),
+    ("hair_bangs", "hair_bangs", "hair", 40, 8, 8),
+)
 
 
-def _poly_mask(size: tuple[int, int], poly: list[tuple[int, int]]) -> np.ndarray:
-    m = Image.new("L", size, 0)
-    ImageDraw.Draw(m).polygon(poly, fill=255)
-    return np.array(m) > 0
+def _load(path: Path) -> np.ndarray:
+    return np.array(Image.open(path).convert("RGBA"))
 
 
-def _as_rgba(img: Image.Image) -> np.ndarray:
-    return np.array(img.convert("RGBA"), dtype=np.uint8)
+def _over(dst: np.ndarray, src: np.ndarray) -> None:
+    a = src[..., 3:4].astype(np.float32) / 255.0
+    dst[..., :3] = dst[..., :3] * (1 - a) + src[..., :3] * a
+    dst[..., 3:4] = dst[..., 3:4] * (1 - a) + src[..., 3:4]
 
 
-def _is_skin(arr: np.ndarray) -> np.ndarray:
-    r, g, b = arr[..., 0].astype(int), arr[..., 1].astype(int), arr[..., 2].astype(int)
-    return (arr[..., 3] > 200) & (r > 200) & (g > 180) & (b > 170) & (b - r < 24)
+def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
+    ys, xs = np.nonzero(arr[..., 3] > 0)
+    if not len(xs):
+        raise RuntimeError("empty part")
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def _median_skin(arr: np.ndarray, region: np.ndarray, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
-    px = arr[region & _is_skin(arr)]
-    if len(px) == 0:
-        return fallback
-    med = np.median(px[:, :3].astype(float), axis=0)
-    return (int(med[0]), int(med[1]), int(med[2]))
-
-
-def _stroke(
-    draw: ImageDraw.ImageDraw, pts: list[tuple[float, float]], widths: list[float], color: tuple[int, int, int, int]
-) -> None:
-    for (x, y), w in zip(pts, widths, strict=True):
-        r = w / 2
-        draw.ellipse((x - r, y - r, x + r, y + r), fill=color)
-
-
-def _bezier(p0, p1, p2, n):
-    out = []
-    for i in range(n + 1):
-        t = i / n
-        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
-        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
-        out.append((x, y))
+def _make_head_blank(head: np.ndarray, body: np.ndarray, full: np.ndarray, overlays: list[np.ndarray]) -> np.ndarray:
+    """head の目・口・頬を body 側の空っぽの顔で塗り替える。"""
+    diff = np.abs(full[..., :3].astype(int) - body[..., :3].astype(int)).max(-1) > 6
+    face = np.zeros(full.shape[:2], dtype=bool)
+    face[FACE_BOX[1] : FACE_BOX[3], FACE_BOX[0] : FACE_BOX[2]] = True
+    mask = diff & face
+    for ov in overlays:
+        mask |= ov[..., 3] > 4
+    mask = np.array(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(5))) > 0
+    mask &= body[..., 3] > 200
+    out = head.copy()
+    out[mask] = body[mask]
     return out
 
 
-def _draw_closed_eye(
-    size: tuple[int, int], box: tuple[int, int, int, int], center: tuple[float, float], half: float, tilt_deg: float
-) -> Image.Image:
-    x0, y0, x1, y1 = box
-    img = Image.new("RGBA", size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    cx, cy = center[0] - x0, center[1] - y0
-    t = math.radians(tilt_deg)
-    ux, uy = math.cos(t), math.sin(t)
-    px_, py_ = -uy, ux  # 下向き法線（y 下向き座標なので +）
-    if py_ < 0:
-        px_, py_ = -px_, -py_
-    p0 = (cx - half * ux, cy - half * uy)
-    p2 = (cx + half * ux, cy + half * uy)
-    bow = half * 0.22
-    p1 = (cx + px_ * bow * 2, cy + py_ * bow * 2)
-    pts = _bezier(p0, p1, p2, 60)
-    widths = []
-    for i in range(len(pts)):
-        k = math.sin(math.pi * i / (len(pts) - 1))
-        widths.append(2.2 + 1.8 * k)
-    _stroke(draw, pts, widths, LASH)
-    # 目尻側の小さな跳ね
-    tip = pts[0]
-    tick = [(tip[0] - ux * i * 1.6 + px_ * i * 0.5, tip[1] - uy * i * 1.6 + py_ * i * 0.5 + i * 0.6) for i in range(4)]
-    _stroke(draw, tick, [2.0, 1.6, 1.2, 0.8], LASH)
-    return img
-
-
-def _build(src_path: Path, out_dir: Path) -> None:
-    source = Image.open(src_path).convert("RGBA").crop(CROP)
-    arr = _as_rgba(source)
-    h, w = arr.shape[:2]
+def _build(parts_dir: Path, out_dir: Path) -> None:
+    src = {p.stem: _load(p) for p in sorted(parts_dir.glob("*.png"))}
+    w, h = src["body"].shape[1], src["body"].shape[0]
     assert (w, h) == (CANVAS_W, CANVAS_H), f"unexpected canvas size {w}x{h}"
 
-    base = arr.copy()
+    full = np.zeros_like(src["body"])
+    for name in ("body", "arm_R", "arm_L", "head"):
+        _over(full, src[name])
+    src["head_blank"] = _make_head_blank(src["head"], src["body_base"], full, [src[i] for i in OVERLAY_IDS])
 
-    # --- 目 ----
-    eye_parts = []
-    for part_id, poly, tilt, iris in (
-        ("eye_R", EYE_R_POLY, -24.6, (291, 265)),
-        ("eye_L", EYE_L_POLY, -24.6, (368, 233)),
-    ):
-        mask = _poly_mask((w, h), poly)
-        # 1px 広げて切り出す。境界の元絵ピクセルを目パーツ側に持たせ、
-        # 下地の肌塗りとの間に 1px の継ぎ目が出ないようにする。
-        mask = np.array(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
-        skin = _median_skin(arr, mask, SKIN)
-        # 平坦な肌色で塗ると閉じ目のとき下地の陰影と段差が出るので、
-        # 周囲の肌をぼかした色で埋める（まつ毛・髪は混ぜない）。
-        ring = np.array(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0
-        fill_src = arr.copy()
-        fill_src[ring & ~_is_skin(arr)] = (*skin, 255)
-        fill_src[mask] = (*skin, 255)
-        soft = np.array(Image.fromarray(fill_src, "RGBA").filter(ImageFilter.GaussianBlur(5)))
-        base[mask] = soft[mask]
+    centers = {}
+    for pid in OVERLAY_IDS:
+        b = _bbox(src[pid])
+        centers[pid] = ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+    eye_r = centers["eye_R_sclera"]
+    eye_l = centers["eye_L_sclera"]
+    mouth = centers["mouth_closed"]
+    theta = round(math.degrees(math.atan2(eye_l[1] - eye_r[1], eye_l[0] - eye_r[0])), 1)
 
-        ys, xs = np.nonzero(mask)
-        x0, x1, y0, y1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
-        box = (x0, y0, x1, y1)
-        crop = arr[y0:y1, x0:x1].copy()
-        crop[~mask[y0:y1, x0:x1]] = 0
-        open_img = Image.fromarray(crop, "RGBA")
-
-        half = (x1 - x0) * 0.40
-        closed_img = _draw_closed_eye((x1 - x0, y1 - y0), box, iris, half, tilt)
-        eye_parts.append((part_id, box, open_img, closed_img, (iris[0], iris[1])))
-
-    # --- 口 ----
-    mx0, my0, mx1, my1 = MOUTH_BOX
-    mbox = arr[my0:my1, mx0:mx1].astype(int)
-    redness = mbox[..., 0] - mbox[..., 1]
-    mouth_mask = (redness > 14) & (mbox[..., 0] > 120) & (mbox[..., 3] > 200)
-    # 肌を求めてから、口の線を薄く広げた範囲を塗る
-    skin_m = _median_skin(arr, np.ones((h, w), dtype=bool), SKIN)
-    dil = np.array(Image.fromarray((mouth_mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
-    base_view = base[my0:my1, mx0:mx1]
-    base_view[dil] = (*skin_m, 255)
-
-    alpha = np.clip((redness - 6) / 60.0, 0.0, 1.0)
-    alpha[~mouth_mask] = 0
-    skin_vec = np.array(skin_m, dtype=float)
-    obs = mbox[..., :3].astype(float)
-    a_safe = np.clip(alpha, 0.2, 1.0)[..., None]
-    unblend = skin_vec + (obs - skin_vec) / a_safe
-    mouth_rgba = np.zeros((my1 - my0, mx1 - mx0, 4), dtype=np.uint8)
-    mouth_rgba[..., :3] = np.clip(unblend, 0, 255).astype(np.uint8)
-    mouth_rgba[..., 3] = (alpha * 255).astype(np.uint8)
-    ys, xs = np.nonzero(mouth_rgba[..., 3] > 0)
-    if len(xs):
-        bx0, bx1, by0, by1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
-    else:
-        raise RuntimeError("mouth not found")
-    mouth_closed_img = Image.fromarray(mouth_rgba[by0:by1, bx0:bx1], "RGBA")
-    mouth_closed_bounds = (mx0 + int(bx0), my0 + int(by0), mx0 + int(bx1), my0 + int(by1))
-
-    # 口を開けたときの cavity（描き起こし）
-    cav_box = (MOUTH_CENTER[0] - 19, MOUTH_CENTER[1] - 16, MOUTH_CENTER[0] + 19, MOUTH_CENTER[1] + 15)
-    cw, ch = cav_box[2] - cav_box[0], cav_box[3] - cav_box[1]
-    cav = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    cd = ImageDraw.Draw(cav)
-    cd.ellipse((5, 7, cw - 5, ch - 3), fill=CAVITY, outline=CAVITY_LINE, width=2)
-    cd.ellipse((cw * 0.34, ch * 0.58, cw * 0.66, ch * 0.82), fill=TONGUE)
-    cav = cav.filter(ImageFilter.GaussianBlur(0.4))
-
-    # --- パーツ書き出し ----
-    parts_dir = out_dir / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
+    parts_dir_out = out_dir / "parts"
+    parts_dir_out.mkdir(parents=True, exist_ok=True)
     parts = []
-
-    def add_part(
-        part_id: str,
-        group: str,
-        z: int,
-        img: Image.Image,
-        box: tuple[int, int, int, int],
-        pivot,
-        cols: int,
-        rows: int,
-        visible: bool = True,
-        opacity: float = 1.0,
-    ):
+    for part_id, src_id, group, z, cols, rows in PARTS:
+        arr = src[src_id]
+        x0, y0, x1, y1 = _bbox(arr)
+        crop = arr[y0:y1, x0:x1]
         rel = f"parts/{part_id}.png"
-        img.save(out_dir / rel)
+        Image.fromarray(crop, "RGBA").save(out_dir / rel)
+        if part_id in ("head",):
+            pivot = HEAD_PIVOT
+        elif part_id == "body_base":
+            pivot = NECK_PIVOT
+        elif part_id == "hair_bangs":
+            pivot = HEAD_PIVOT
+        elif part_id.startswith("arm_"):
+            pivot = ((x0 + x1) // 2, y0)
+        else:
+            pivot = ((x0 + x1) // 2, (y0 + y1) // 2)
         parts.append(
             {
                 "id": part_id,
@@ -247,38 +146,24 @@ def _build(src_path: Path, out_dir: Path) -> None:
                 "meshCols": cols,
                 "meshRows": rows,
                 "src": rel,
-                "bounds": {"x": box[0], "y": box[1], "w": box[2] - box[0], "h": box[3] - box[1]},
-                "visible": visible,
-                "opacity": opacity,
+                "bounds": {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0},
+                "visible": True,
+                "opacity": 1.0,
             }
         )
 
-    base_img = Image.fromarray(base, "RGBA")
-    add_part("body_base", "body", 0, base_img, (0, 0, w, h), NECK_PIVOT, 8, 12)
-
-    for part_id, box, open_img, _closed, center in eye_parts:
-        add_part(f"{part_id}_sclera", "face", 20 if part_id == "eye_R" else 21, open_img, box, center, 4, 2)
-    for part_id, box, _open, closed_img, center in eye_parts:
-        add_part(f"{part_id}_closed", "face", 30 if part_id == "eye_R" else 31, closed_img, box, center, 4, 2)
-
-    add_part("mouth_cavity", "face", 38, cav, cav_box, MOUTH_CENTER, 4, 2)
-    add_part("mouth_closed", "face", 40, mouth_closed_img, mouth_closed_bounds, MOUTH_CENTER, 4, 2)
-
-    eye_r_center = [eye_parts[0][4][0], eye_parts[0][4][1]]
-    eye_l_center = [eye_parts[1][4][0], eye_parts[1][4][1]]
-    theta = round(math.degrees(math.atan2(eye_l_center[1] - eye_r_center[1], eye_l_center[0] - eye_r_center[0])), 1)
     rig = {
         "schema": 2,
         "modelName": "nous-herta-1shot",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "canvasWidth": w,
         "canvasHeight": h,
         "headPivot": list(HEAD_PIVOT),
         "neckPivot": list(NECK_PIVOT),
-        "eyeLCenter": eye_l_center,
-        "eyeRCenter": eye_r_center,
-        "mouthCenter": list(MOUTH_CENTER),
-        # mouth_cavity は画像座標で軸に沿って描いた楕円なので openMouth は 0。
+        "eyeLCenter": [eye_l[0], eye_l[1]],
+        "eyeRCenter": [eye_r[0], eye_r[1]],
+        "mouthCenter": [mouth[0], mouth[1]],
+        # mouth_cavity は画像座標で軸に沿って描かれているので openMouth は 0。
         # 顔の傾き（theta）はエンジンが mouthCenter まわりに回してくれる。
         # mouth_closed は元絵の線画を切り出したもので、すでに theta 傾いている。
         "expressionAxes": {"openMouth": 0, "closedMouth": theta},
@@ -291,7 +176,7 @@ def _build(src_path: Path, out_dir: Path) -> None:
 
 def main() -> None:
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_OUT
-    _build(SRC, out)
+    _build(SRC_PARTS, out)
 
 
 if __name__ == "__main__":
