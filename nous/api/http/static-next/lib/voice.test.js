@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  audioSrc,
   chunkSrc,
   clampVolume,
   createPlayer,
@@ -259,5 +260,28 @@ describe("createPlayer", () => {
     player.push("a.wav");
     await tick();
     expect(made[0].volume).toBe(0.4);
+  });
+});
+
+describe("audioSrc", () => {
+  it("audio_base64 は data URL にする", () => {
+    expect(audioSrc({ audio_base64: "AAA", format: "wav" })).toBe("data:audio/wav;base64,AAA");
+  });
+
+  it("format が無ければ wav 扱い", () => {
+    expect(audioSrc({ audio_base64: "AAA" })).toBe("data:audio/wav;base64,AAA");
+  });
+
+  it("base64 が無ければ audio_url を使う", () => {
+    expect(audioSrc({ audio_url: "/api/tts/herta/cache/x.wav" })).toBe("/api/tts/herta/cache/x.wav");
+  });
+
+  it("空・null は null", () => {
+    expect(audioSrc({})).toBeNull();
+    expect(audioSrc(null)).toBeNull();
+  });
+
+  it("base64 と url の両方なら base64 を優先する", () => {
+    expect(audioSrc({ audio_base64: "AAA", audio_url: "/x.wav" })).toContain("base64");
   });
 });

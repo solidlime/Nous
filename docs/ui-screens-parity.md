@@ -155,7 +155,7 @@ kanban の正本は nous 側に決着済み（5、#251）。
   `.setnav`+`.setbody`+`.setpane`（設定・記憶の縦タブ）/ `.badge`（`.y .g .r .p .gray` のみ）/
   `.btn`（`.ghost` `.g` `.danger` `.small`）/ `.actions`（押せるものの列）/ `.kv`（キーと値）/
   `.chat-input`+`.composer`（入力）/ `.md-*`（Markdown）。
-- モックに無いタブ（記憶・装備・メディア・タイムライン）も同じ語彙で組んだ。固有の器
+- モックに無いタブ（記憶・装備・タイムライン）も同じ語彙で組んだ。固有の器
   （`.housing-layout` `.hnow` `.wiki-layout` `.settings-shell` `.skillrow` `.avatar-box`）は
   `next.css` 側に規則を持つ。
 
@@ -167,7 +167,7 @@ kanban の正本は nous 側に決着済み（5、#251）。
 | ペインの表示 | `.panel.active` | `hidden` 属性 | `app.js` のタブ切替が `hidden`。`.panel:not([hidden])` を `next.css` で受ける |
 | 狭い器 | 2カラム前提 | `.dbody` / `.approval` 内は1カラム | ドック右列 340px に `.frow`（180px+1fr）を置くと値が1文字幅に潰れる |
 | 住居 | 談話ログと予算 `dl` | 出さない | ログの口がサーバーに無い。でっち上げない |
-| メディア | 表情モーダル | 出さない | 表情アセットが存在しない（項目4） |
+| メディア（タブ削除済み） | 表情モーダル | 出さない | 表情アセットが存在しない（項目4）。アバター表示は会話タブ、生成 UI は会話タブへ移設予定 |
 
 ### 空状態の基準
 

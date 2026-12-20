@@ -55,6 +55,16 @@ export function parseTtsEvent(line) {
   }
 }
 
+/** TTS 応答から再生できる URL を作る。base64 が無ければ audio_url を使う。 */
+export function audioSrc(payload) {
+  if (!payload) return null;
+  if (payload.audio_base64) {
+    const fmt = payload.format || "wav";
+    return `data:audio/${fmt};base64,${payload.audio_base64}`;
+  }
+  return payload.audio_url || null;
+}
+
 /** chunk の base64 を再生できる data URL にする。 */
 export function chunkSrc(audioBase64) {
   if (!audioBase64) return null;

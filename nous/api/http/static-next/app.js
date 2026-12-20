@@ -37,11 +37,6 @@ const TABS = [
     load: () => import("./tabs/equipment.js").then((m) => m.loadEquipment),
   },
   {
-    id: "media",
-    label: "メディア",
-    load: () => import("./tabs/media.js").then((m) => m.loadMedia),
-  },
-  {
     id: "timeline",
     label: "タイムライン",
     load: () => import("./tabs/timeline.js").then((m) => m.loadTimeline),

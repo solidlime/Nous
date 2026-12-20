@@ -34,8 +34,8 @@ import { groupPanel } from "./dev/group.js";
 import { kanbanPanel } from "./dev/kanban.js";
 import { terminalPanel } from "./dev/terminal.js";
 import { agentsPanel, sessionsPanel, uploadAttachment } from "./dev/sessions.js";
-import { audioSrc } from "./media.js";
 import {
+  audioSrc,
   chunkSrc,
   clampVolume,
   createPlayer,

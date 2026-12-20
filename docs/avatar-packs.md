@@ -49,8 +49,8 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 
 ## 口パク（M1.5）
 
-media タブの読み上げ再生中、サーバーが返す WAV（`audio_base64`）から 60fps の振幅エンベロープを作り、
+読み上げ再生中、サーバーが返す WAV（`audio_base64`）から 60fps の振幅エンベロープを作り、
 `audio.currentTime` に合わせて `ParamMouthOpenY` を駆動する。`audio_base64` が無い・解析不能・`audio_url` のみのときは従来の sin 波フォールバック。
-実装は `nous/api/http/static-next/lib/lipsync.js`。
+実装は `nous/api/http/static-next/lib/lipsync.js`（メディアタブ削除に伴い現在は未使用。会話タブへの移設予定）。
 
-会話タブでは TTS を使わず、`text_delta` の文字数に応じて `nous/api/http/static-next/lib/textlipsync.js` の `createTextMouth()` が 400ms で減衰する開き具合を作り、`ParamMouthOpenY` を駆動する（口パク用の TTS 読み上げは media タブ側の `lipsync.js`）。
+メディアタブは削除され、アバター表示は会話タブに移った。会話タブでは TTS を使わず、`text_delta` の文字数に応じて `nous/api/http/static-next/lib/textlipsync.js` の `createTextMouth()` が 400ms で減衰する開き具合を作り、`ParamMouthOpenY` を駆動する。アバター生成 UI は会話タブへ移設予定。
