@@ -6,6 +6,7 @@
  */
 import { faceSrc as defaultFaceSrc } from "./chatmsg.js";
 import { apiToken, get as coreGet } from "./core.js";
+import { gestureParams } from "./gesture.js";
 import { idleMotion } from "./idle-motion.js";
 
 const RENDER_OPTIONS = {
@@ -162,7 +163,13 @@ export function createAvatarStage(container, opts = {}) {
     const ms = Number.isFinite(Number(ts)) ? Number(ts) : nowMs();
     const sec = ms / 1000;
     const idle = idleMotion(sec);
-    const params = { ...baseParams, ...(preset || {}), ...idle.params };
+    const gesture = reduced
+      ? {}
+      : gestureParams(sec, {
+          speaking: state.speaking,
+          expression: emotionExpression(state.emotion),
+        });
+    const params = { ...baseParams, ...(preset || {}), ...idle.params, ...gesture };
     params.ParamEyeLOpen = (params.ParamEyeLOpen ?? 1) * idle.eyeOpen;
     params.ParamEyeROpen = (params.ParamEyeROpen ?? 1) * idle.eyeOpen;
     if (state.speaking) {

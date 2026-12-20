@@ -314,6 +314,16 @@ export async function loadDev(root, ctx) {
 
   // ---- 読み上げ（#222）。応答が終わってから、設定が許すときだけ読む。 ----
   const voiceConfig = createVoiceConfig(get, persona);
+  // 自動再生が ON のときは音声再生だけに口パクを任せる（テキスト連動と二重にしない）。
+  let voiceAuto = false;
+  const refreshVoiceAuto = async () => {
+    try {
+      voiceAuto = shouldAutoPlay(await voiceConfig.load());
+    } catch {
+      // 設定が読めない環境ではテキスト口パクのまま。
+    }
+  };
+  void refreshVoiceAuto();
   let playing = null; // 今の再生（createPlayer / playSequence）。次の読み上げで止める。
   let speakSeq = 0; // 読み上げの世代。await をまたいだ古い呼び出しを門番で止める。
   let left = false; // タブを離れた後は再生を始めない。
@@ -494,6 +504,7 @@ export async function loadDev(root, ctx) {
       case "turn_started":
         closeTurn("done");
         endMouth();
+        void refreshVoiceAuto();
         if (evt.user_message)
           log.append(
             decorateRow(
@@ -507,9 +518,11 @@ export async function loadDev(root, ctx) {
         break;
       case "text_delta": {
         ensureText().append(evt.content || "");
-        const now = performance.now();
-        textMouth.push(evt.content || "", now);
-        if (textMouth.levelAt(now) > 0) beginMouth();
+        if (!voiceAuto) {
+          const now = performance.now();
+          textMouth.push(evt.content || "", now);
+          if (textMouth.levelAt(now) > 0) beginMouth();
+        }
         break;
       }
       case "thinking_delta":

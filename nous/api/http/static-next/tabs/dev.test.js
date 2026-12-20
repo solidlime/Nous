@@ -1692,7 +1692,43 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
       vi.useRealTimers();
     }
   });
+  it("ボイス自動再生 ON のとき text_delta でテキスト口パクを始めない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      const { frame, statusEl, audios, emit } = await mountVoice(streamConfig, urls, { emit: false });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "あいう" });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).not.toContain("発話中");
+
+      // 音声が始まれば口パクは立つ。
+      emit({ type: "done", assistant_msg_id: "lip-voice-1" });
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).toContain("発話中");
+    } finally {
+      vi.useRealTimers();
+      localStorage.removeItem("nous.tts.played");
+    }
+  });
+
+  it("ボイス自動再生 OFF のとき text_delta で従来どおりテキスト口パクする", async () => {
+    const urls = [];
+    const { frame, statusEl, emit } = await mountVoice(
+      { voice_enabled: true, voice_auto_play: false, voice_streaming: true, voice_engine: "chibi" },
+      urls,
+      { emit: false },
+    );
+    await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+    emit({ type: "turn_started" });
+    emit({ type: "text_delta", content: "あいう" });
+    expect(statusEl.textContent).toContain("発話中");
+  });
 });
+
 
 
 describe("読み上げの重複防止と再再生（#338）", () => {

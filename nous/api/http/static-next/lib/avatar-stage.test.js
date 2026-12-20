@@ -1,3 +1,4 @@
+import { gestureParams } from "./gesture.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -368,6 +369,54 @@ describe("createAvatarStage", () => {
 
     stage.setState({ speaking: false });
     expect(lastMouth()).toBe(0);
+    stage.dispose();
+  });
+
+  it("render に渡る params へ gesture が重なる（reduced では効かない）", async () => {
+    const root = makeContainer();
+    let rafCb = null;
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "happy", params: { ParamMouthForm: 1 } }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { schema: 2, parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    stage.setState({ emotion: "happy", speaking: true });
+    rafCb(5000);
+    const params = rendered.at(-1);
+    const expected = gestureParams(5, { speaking: true, expression: "happy" });
+    expect(params.ParamArmL).toBe(expected.ParamArmL);
+    expect(params.ParamArmR).toBe(expected.ParamArmR);
+    expect(params.ParamArmL).not.toBe(0);
+    expect(params.ParamMouthForm).toBe(1);
     stage.dispose();
   });
 });

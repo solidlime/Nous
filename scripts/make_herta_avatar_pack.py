@@ -163,10 +163,10 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         "eyeLCenter": [eye_l[0], eye_l[1]],
         "eyeRCenter": [eye_r[0], eye_r[1]],
         "mouthCenter": [mouth[0], mouth[1]],
-        # mouth_cavity は画像座標で軸に沿って描かれているので openMouth は 0。
-        # 顔の傾き（theta）はエンジンが mouthCenter まわりに回してくれる。
-        # mouth_closed は元絵の線画を切り出したもので、すでに theta 傾いている。
-        "expressionAxes": {"openMouth": 0, "closedMouth": theta},
+        # パーツは元絵の位置・傾きのまま切り出しているので、source 軸 = face 軸（theta）。
+        # エンジンは face - source の回転を掛けるので、両方 theta なら追加回転は 0 になる。
+        # （旧パックは口を水平に描いていたので openMouth だけ 0 にしていた）
+        "expressionAxes": {"openMouth": theta, "closedMouth": theta},
         "bust": False,
         "parts": parts,
     }
