@@ -175,12 +175,14 @@ describe("node", () => {
     expect(card.root.querySelector(".chip-state").textContent).toBe("失敗");
   });
 
-  it("usage が無ければ空、あれば 3 つの数値を出す", () => {
+  it("usage は .msg-foot の .chip-usage に出し、.who には入れない", () => {
     const card = node({ persona: "herta" });
+    expect(card.root.querySelector(".who .chip-usage")).toBeNull();
+    expect(card.root.querySelector(".msg-foot .chip-usage")).not.toBeNull();
     card.setUsage(null);
     expect(card.root.querySelector(".chip-usage").textContent).toBe("");
     card.setUsage({ prompt_tokens: 1200, completion_tokens: 34, total_tokens: 1234 });
-    expect(card.root.querySelector(".chip-usage").textContent).toBe("↑1.2k ↓34 · 1.2k tok");
+    expect(card.root.querySelector(".chip-usage").textContent).toBe("↑1.2k ↓34");
   });
 
   it("承認待ちは data-state も awaiting に動かす（バッジだけでなく）", () => {
@@ -229,27 +231,53 @@ describe("node の外枠（モック 519–543行の .msg 構造）", () => {
 
 describe("usageText", () => {
   it("input/output の別名も受ける", () => {
-    expect(usageText({ input_tokens: 5, output_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");
+    expect(usageText({ input_tokens: 5, output_tokens: 6 })).toBe("↑5 ↓6");
     expect(usageText({})).toBe("");
     expect(usageText(undefined)).toBe("");
   });
 
   it("単価があれば金額を添える（#213 A）", () => {
     expect(usageText({ prompt_tokens: 1000, completion_tokens: 0, cost_usd: 0.003 })).toBe(
-      "↑1.0k ↓0 · 1.0k tok · $0.0030",
+      "↑1.0k ↓0 $0.0030",
     );
     // 小さい額は桁を残す（0.000 に丸めると「無料」に見える）。
     expect(usageText({ prompt_tokens: 10, completion_tokens: 0, cost_usd: 0.0004 })).toContain("$0.0004");
   });
 
+  it("極小の額は $0.0000 に丸めず下限表記にする", () => {
+    expect(usageText({ cost_usd: 0.0000004 })).toBe("<$0.0001");
+  });
+
   it("cost_usd が無ければ金額を出さない——0 と「分からない」を混ぜない", () => {
-    expect(usageText({ prompt_tokens: 5, completion_tokens: 6 })).toBe("↑5 ↓6 · 11 tok");
-    expect(usageText({ prompt_tokens: 5, completion_tokens: 6, cost_usd: 0 })).toBe("↑5 ↓6 · 11 tok");
-    expect(usageText({ prompt_tokens: 5, cost_usd: null })).toBe("↑5 ↓0 · 5 tok");
+    expect(usageText({ prompt_tokens: 5, completion_tokens: 6 })).toBe("↑5 ↓6");
+    expect(usageText({ prompt_tokens: 5, completion_tokens: 6, cost_usd: 0 })).toBe("↑5 ↓6");
+    expect(usageText({ prompt_tokens: 5, cost_usd: null })).toBe("↑5 ↓0");
   });
 
   it("トークンが無くても金額だけなら出す", () => {
     expect(usageText({ cost_usd: 0.5 })).toBe("$0.500");
+  });
+
+  it("添付の形式: ↑入力 ↓出力 Rキャッシュ読み $金額", () => {
+    expect(
+      usageText({
+        prompt_tokens: 3900,
+        completion_tokens: 847,
+        cache_read_tokens: 121000,
+        cost_usd: 0.0014,
+      }),
+    ).toBe("↑3.9k ↓847 R121k $0.0014");
+  });
+
+  it("キャッシュ書き W を出す", () => {
+    expect(
+      usageText({ prompt_tokens: 100, completion_tokens: 50, cache_write_tokens: 2000 }),
+    ).toBe("↑100 ↓50 W2.0k");
+  });
+
+  it("数値の丸めは pi と同じ（k/M）", () => {
+    expect(usageText({ prompt_tokens: 12345, completion_tokens: 1500000 })).toBe("↑12k ↓1.5M");
+    expect(usageText({ prompt_tokens: 15000000, completion_tokens: 999 })).toBe("↑15M ↓999");
   });
 });
 
@@ -381,7 +409,7 @@ describe("messageNode", () => {
       content: "x",
       usage: { prompt_tokens: 10, completion_tokens: 2 },
     });
-    expect(withUsage.querySelector(".chip-usage").textContent).toBe("↑10 ↓2 · 12 tok");
+    expect(withUsage.querySelector(".msg-foot .chip-usage").textContent).toBe("↑10 ↓2");
     const none = messageNode({ role: "assistant", content: "x" });
     expect(none.querySelector(".chip-usage").textContent).toBe("");
   });

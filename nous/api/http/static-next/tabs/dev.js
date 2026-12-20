@@ -261,14 +261,18 @@ export async function loadDev(root, ctx) {
   // ターンの中身（本文・思考・ツール）は「ターン枠」に積む。枠を毎回作り直さないので
   // スクロールは飛ばず、ツール結果は id で呼び出し側に戻せる。
   let turn = null;
+  let turnText = "";
   let textSeg = null;
   let thinkSeg = null;
+  let userRow = null;
+  let userText = "";
   const tools = new Map(); // tool_call id → カード
 
   const openTurn = () => {
     const card = node({ ...bubbleSpeaker(persona), state: "streaming" });
     log.append(decorateRow(card.root, nowLabel()));
     turn = card;
+    turnText = "";
     textSeg = null;
     thinkSeg = null;
     tools.clear();
@@ -364,8 +368,9 @@ export async function loadDev(root, ctx) {
         }
         if (done) break;
         buf += decoder.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
+        for (;;) {
+          const nl = buf.indexOf("\n");
+          if (nl < 0) break;
           const evt = parseTtsEvent(buf.slice(0, nl));
           buf = buf.slice(nl + 1);
           const src = evt?.type === "tts_chunk" ? chunkSrc(evt.audio_base64) : null;
@@ -421,19 +426,61 @@ export async function loadDev(root, ctx) {
     }
   };
 
-  const replayButton = (text, msgId) => {
-    if (!speechText(text)) return null;
-    return el(
+  const actionButton = (iconName, label, onClick, cls = "") =>
+    el(
       "button",
       {
-        class: "btn ghost tiny branch-btn",
+        class: `msg-act${cls ? ` ${cls}` : ""}`,
         type: "button",
-        title: "この発言を読み上げる",
-        "aria-label": "この発言を読み上げる",
-        onclick: () => void speakManual(text, msgId),
+        title: label,
+        "aria-label": label,
+        onclick: onClick,
       },
-      "読み上げ",
+      icon(iconName, 14),
     );
+
+  const replayButton = (text, msgId) => {
+    if (!speechText(text)) return null;
+    return actionButton("volume", "この発言を読み上げる", () => void speakManual(text, msgId));
+  };
+
+  const copyButton = (text) => {
+    let timer = null;
+    const fallback = () => {
+      let ta = null;
+      try {
+        ta = el("textarea", { style: "position:fixed;opacity:0" }, text);
+        document.body.append(ta);
+        ta.select();
+        return !!document.execCommand("copy");
+      } catch {
+        return false;
+      } finally {
+        ta?.remove();
+      }
+    };
+    const btn = actionButton("copy", "メッセージをコピー", () => {
+      const settle = (ok) => {
+        clearTimeout(timer);
+        btn.replaceChildren(icon(ok ? "check" : "x", 14));
+        btn.classList.toggle("ok", ok);
+        timer = setTimeout(() => {
+          btn.replaceChildren(icon("copy", 14));
+          btn.classList.remove("ok");
+        }, 1200);
+      };
+      let p = null;
+      try {
+        if (typeof navigator.clipboard?.writeText === "function") {
+          p = Promise.resolve().then(() => navigator.clipboard.writeText(text));
+        }
+      } catch {
+        p = null;
+      }
+      if (p) p.then(() => settle(true), () => settle(fallback()));
+      else settle(fallback());
+    });
+    return btn;
   };
 
   /** ブラウザ内 chibi-tts で鳴らす。文ごとに合成できた端から鳴らす。 */
@@ -502,19 +549,23 @@ export async function loadDev(root, ctx) {
         closeTurn("done");
         endMouth();
         void refreshVoiceAuto();
-        if (evt.user_message)
-          log.append(
-            decorateRow(
-              messageNode({ role: "user", content: evt.user_message }, { persona }),
-              nowLabel(),
-            ),
+        userRow = null;
+        userText = "";
+        if (evt.user_message) {
+          userText = evt.user_message;
+          userRow = decorateRow(
+            messageNode({ role: "user", content: evt.user_message }, { persona }),
+            nowLabel(),
           );
+          log.append(userRow);
+        }
         openTurn();
         status.textContent = "応答中…";
         setHeaderStatus("応答中…");
         break;
       case "text_delta": {
         ensureText().append(evt.content || "");
+        turnText += evt.content || "";
         if (!voiceAuto) {
           const now = performance.now();
           textMouth.push(evt.content || "", now);
@@ -567,23 +618,33 @@ export async function loadDev(root, ctx) {
         notify("承認待ち", evt.summary || evt.command || "承認キューを見る");
         showApproval(evt);
         break;
-      case "done":
+      case "done": {
+        // 本文は closeTurn の前にとる（finalize がテキストノードを Markdown の
+        // ノードに差し替えるので、後では読めない）。
+        // ツール呼び出しで textSeg が切れてもターン全文を渡すため累積を使う。
+        const spoken = turn ? stripAnsi(turnText) : "";
         if (turn) {
           if (evt.usage) turn.setUsage(evt.usage);
-          // 本文は closeTurn の前にとる（finalize がテキストノードを Markdown の
-          // ノードに差し替えるので、後では読めない）。
-          // ライブは最後の textSeg のみ（履歴の再再生は msg.content 全文）。
-          const spoken = textSeg?.text || "";
-          const replay = evt.assistant_msg_id ? replayButton(spoken, evt.assistant_msg_id) : null;
-          if (replay) turn.root.append(replay);
+          attachActions(turn.root, {
+            id: evt.assistant_msg_id || "",
+            role: "assistant",
+            content: spoken,
+          });
+        }
+        if (userRow)
+          attachActions(userRow, { id: evt.user_msg_id || "", role: "user", content: userText });
+        if (turn) {
           closeTurn("done");
           void speakIfEnabled(spoken, evt.assistant_msg_id);
         }
+        userRow = null;
+        userText = "";
         stopMouthSoon();
         status.textContent = "待機";
         setHeaderStatus("待機");
         void refreshHud(true);
         break;
+      }
       case "turn_status":
         // setStatus（応答不要）。ANSI を剥がして出すだけ。
         status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
@@ -1091,7 +1152,7 @@ export async function loadDev(root, ctx) {
     const res = await get("/api/dev/approvals");
     const n = res.ok ? (res.data?.approvals || []).length : 0;
     badge.hidden = n === 0;
-    badge.textContent = n ? "人の番 " + n : "";
+    badge.textContent = n ? `人の番 ${n}` : "";
   };
 
   // 承認キューは drawer（#294）。id は focusApprovalsPanel が探すので据え置く。
@@ -1138,7 +1199,7 @@ export async function loadDev(root, ctx) {
   // 入力欄は中身に合わせて伸ばす（上限は CSS の max-height:160px）。
   input.addEventListener("input", () => {
     input.style.height = "auto";
-    input.style.height = Math.min(input.scrollHeight || 0, 160) + "px";
+    input.style.height = `${Math.min(input.scrollHeight || 0, 160)}px`;
   });
 
   // 会話タブのアバター（#327 / #331）。左ステージ + 右メッセージ列。
@@ -1362,7 +1423,8 @@ export async function loadDev(root, ctx) {
       }
       const ids = new Set([...DOCK.left, ...DOCK.center, ...DOCK.right].map((p) => p.id));
       let changed = false;
-      const cols = (saved.cols ||= []);
+      if (!saved.cols) saved.cols = [];
+      const cols = saved.cols;
       for (const c of cols) {
         const before = c.panels || [];
         const next = before.filter((id) => ids.has(id));
@@ -1454,42 +1516,45 @@ export async function loadDev(root, ctx) {
       refresh();
     });
     cancel.addEventListener("click", () => form.remove());
-    node.append(form);
+    (node.querySelector(".msg-body") ?? node).append(form);
   };
 
-  const withBranch = (node, msg) => {
-    if (!msg?.id) return node;
+  function attachActions(row, msg) {
+    const foot = row?.querySelector(".msg-foot");
+    if (!foot) return row;
+    if (foot.querySelector(".msg-acts")) return row;
+    const buttons = [];
     // 利用者の発言は「書き換える」、エージェントの発言は「ここから分岐する」。
-    // どちらも木を非破壊で触るが意味が違うので、ボタンを分ける。
-    if (msg.role === "user") {
-      node.append(
-        el(
-          "button",
-          {
-            class: "btn ghost tiny branch-btn",
-            type: "button",
-            title: "この発言を書き換える（版が違えば 409 で弾かれる）",
-            onclick: () => editMessage(msg, node),
-          },
-          "編集",
-        ),
-      );
-      return node;
+    // どちらも木を非破壊で触るが意味が違うので、ボタンを分ける。id が無い
+    // 旧形式の履歴では分岐・編集はできないので、読み上げとコピーだけを出す。
+    if (msg?.id) {
+      if (msg.role === "user") {
+        buttons.push(
+          actionButton("pencil", "この発言を書き換える（版が違えば 409 で弾かれる）", () =>
+            editMessage(msg, row),
+          ),
+        );
+      } else {
+        buttons.push(
+          actionButton("branch", "この発言の前で分岐する（以降を送り直す）", () => branchFrom(msg)),
+        );
+      }
     }
-    node.append(
-      el(
-        "button",
-        {
-          class: "btn ghost tiny branch-btn",
-          type: "button",
-          title: "この発言の前で分岐する（以降を送り直す）",
-          onclick: () => branchFrom(msg),
-        },
-        "ここから分岐",
-      ),
-    );
-    const replay = replayButton(String(msg.content ?? ""), msg.id);
-    if (replay) node.append(replay);
+    if (msg?.role !== "user") {
+      const replay = replayButton(String(msg?.content ?? ""), msg?.id);
+      if (replay) buttons.push(replay);
+    }
+    const text = String(msg?.content ?? "");
+    if (text.trim()) buttons.push(copyButton(text));
+    if (!buttons.length) return row;
+    const acts = el("span", { class: "msg-acts" }, ...buttons);
+    foot.prepend(acts);
+    foot.hidden = false;
+    return row;
+  }
+
+  const withBranch = (node, msg) => {
+    attachActions(node, msg);
     return node;
   };
 

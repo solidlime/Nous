@@ -207,6 +207,22 @@ class TestUsage:
         assert _usage_from_pi(None) is None
         assert _usage_from_pi({"input": 0, "output": 0}) is None
 
+    def test_cache_read_and_write_are_mapped(self):
+        usage = _usage_from_pi({"input": 10, "output": 2, "cacheRead": 121000, "cacheWrite": 300})
+        assert usage == {
+            "prompt_tokens": 10,
+            "completion_tokens": 2,
+            "total_tokens": 12,
+            "cache_read_tokens": 121000,
+            "cache_write_tokens": 300,
+        }
+
+    def test_zero_cache_is_omitted(self):
+        usage = _usage_from_pi({"input": 5, "output": 1, "cacheRead": 0, "cacheWrite": 0})
+        assert usage is not None
+        assert "cache_read_tokens" not in usage
+        assert "cache_write_tokens" not in usage
+
     def test_message_end_feeds_usage_sink(self):
         sink: list[dict] = []
         evts = _handle(
@@ -245,6 +261,35 @@ class TestSumUsage:
         got = _sum_usage([{"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}])
         assert got is not None
         assert "cost_usd" not in got
+
+    def test_sums_cache_tokens(self):
+        got = _sum_usage(
+            [
+                {
+                    "prompt_tokens": 10,
+                    "completion_tokens": 2,
+                    "total_tokens": 12,
+                    "cache_read_tokens": 100,
+                    "cache_write_tokens": 10,
+                },
+                {
+                    "prompt_tokens": 5,
+                    "completion_tokens": 1,
+                    "total_tokens": 6,
+                    "cache_read_tokens": 50,
+                    "cache_write_tokens": 5,
+                },
+            ]
+        )
+        assert got is not None
+        assert got["cache_read_tokens"] == 150
+        assert got["cache_write_tokens"] == 15
+
+    def test_cache_keys_omitted_when_zero(self):
+        got = _sum_usage([{"prompt_tokens": 3, "completion_tokens": 1, "total_tokens": 4}])
+        assert got is not None
+        assert "cache_read_tokens" not in got
+        assert "cache_write_tokens" not in got
 
     def test_empty_is_none(self):
         assert _sum_usage([]) is None

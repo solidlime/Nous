@@ -13,7 +13,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | 項目 | 判定 | 実体 |
 |---|---|---|
 | ペルソナ名の明示（herta / doll03 / あなた） | 実装済み | `lib/chatmsg.js` `displayName()` + `.msg .who` |
-| キャラチップ（顔 + 名前 + 状態バッジ） | 実装済み | `lib/chatmsg.js` `faceFor()` / `messageNode()` |
+| キャラチップ（顔 + 名前 + 状態バッジ） | 実装済み | `lib/chatmsg.js` `faceFor()` / `messageNode()`。アバター表示時（`.chat-pane[data-avatar="1"]`）は `.who` / `.avatar-img` を隠す |
 | 人間側は「あなた」+ 中立アイコン | 実装済み | `chatmsg.js`（role=user は `あなた`、顔は出さない） |
 | Markdown（見出し・リスト・表・コード・リンク） | 実装済み | `lib/markdown.js`（自作・依存なし） |
 | シンタックスハイライト | 対象外 | 依存を増やさない方針（CSP `script-src 'self'` で CDN 不可）。`<pre class="md-pre"><code>` のままで、`class="language-…"` を付けるだけにした |
@@ -22,7 +22,8 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | ツール結果が画像ならインライン | 実装済み | `chatmsg.js` `imagesIn()` → `<img>`。base64 は本文に出さない |
 | ターン状態（実行中/完了/中断/承認待ち） | 実装済み | `msg.dataset.state` + `.msg-state`（`streaming/done/error`） |
 | 承認待ちの表示 | 実装済み | `chatmsg.js` `setAwaiting()` が `data-state=awaiting` と `.state-awaiting` を付ける。SSE の `dialog_request` / `approval_requested` で呼ぶ |
-| context 使用量とコスト | 実装済み | `usage`（↑prompt ↓completion total）に `cost_usd` を添える。単価は `nous/domain/config/provider_config.py` の `price_input_per_1m` / `price_output_per_1m` で設定し、未設定なら **`cost_usd` を入れない**（0 と「分からない」を混ぜない） |
+| context 使用量とコスト | 実装済み | メッセージ下の `.msg-foot` に pi footer 風（`↑3.9k ↓847 R121k $0.0014`）。`R` は `cache_read_tokens`、`W` は `cache_write_tokens`。単価は `nous/domain/config/provider_config.py` の `price_input_per_1m` / `price_output_per_1m` で設定し、未設定なら **`cost_usd` を入れない**（0 と「分からない」を混ぜない） |
+| メッセージ操作（分岐・読み上げ・コピー） | 実装済み | `.msg-foot` のアイコン。assistant は分岐・読み上げ・コピー、user は編集・コピー。ライブ SSE の done でも付与し、コピーは全文（tool_call を跨いだ累積）を使う |
 | スクロール追従 | 実装済み | `.msgs-end` の IntersectionObserver（pinned） |
 | 「最新へ」ボタン | 実装済み | `.jump-latest` |
 | 長い履歴の仮想化 | 実装済み（別手段） | `content-visibility: auto` + `.dpanel` の `backdrop-filter` 除去。**1000件で p95 25.2ms**（仮想化なしで達成） |

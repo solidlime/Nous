@@ -994,7 +994,8 @@ describe("会話タブのアバター（#327）", () => {
 
     const { readFileSync } = process.getBuiltinModule("node:fs");
     const css = readFileSync("nous/api/http/static-next/next.css", "utf8");
-    expect(css).toContain('.chat-pane[data-avatar="1"] .msgs .avatar-img{display:none}');
+    expect(css).toContain('.chat-pane[data-avatar="1"] .msgs .avatar-img');
+    expect(css).toContain('.chat-pane[data-avatar="1"] .msgs .who{display:none}');
     expect(css).toContain('.chat-pane[data-avatar="0"] .avatar-stage{display:none}');
     expect(css).toContain('.chat-icon-btn[aria-pressed="false"]');
     expect(css).toContain('.chat-pane .chat-icon-btn { width: 44px; height: 44px; }');
@@ -2199,5 +2200,212 @@ describe("ボイス ON/OFF トグル（#347）", () => {
     await vi.waitFor(() =>
       expect(root.querySelector(".chat-body .avatar-stage-status").textContent).toContain("発話中"),
     );
+  });
+});
+
+
+/* メッセージ下の操作アイコン（分岐・読み上げ・コピー）と消費トークン表示。 */
+describe("メッセージ下の操作アイコンと消費トークン", () => {
+  const mountChat = async (messages = []) => {
+    const events = [];
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          events.push(this);
+        }
+        close() {}
+      },
+    );
+    chibiLog.speak.mockReset();
+    chibiLog.speak.mockImplementation(async () => 1);
+    const base = stubFetch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, init) => {
+        const u = String(url);
+        if (u.endsWith("/config"))
+          return json({
+            voice_enabled: false,
+            voice_auto_play: false,
+            voice_volume: 1,
+            voice_streaming: false,
+            voice_engine: "chibi",
+          });
+        if (u.includes("/sessions/")) return json({ messages });
+        return base(url, init);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    return { root, es: events.at(-1) };
+  };
+
+  it("履歴の assistant 行の .msg-foot に分岐・読み上げ・コピーが付く", async () => {
+    const { root } = await mountChat([{ id: "a1", role: "assistant", content: "やあ", ts: 1 }]);
+    const row = root.querySelector(".msgs .msg.agent");
+    const foot = row.querySelector(".msg-foot");
+    expect(foot).not.toBeNull();
+    expect(
+      foot.querySelector('button[title="この発言の前で分岐する（以降を送り直す）"]'),
+    ).not.toBeNull();
+    expect(foot.querySelector('button[title="この発言を読み上げる"]')).not.toBeNull();
+    expect(foot.querySelector('button[title="メッセージをコピー"]')).not.toBeNull();
+    expect(row.querySelector(".who .chip-usage")).toBeNull();
+    expect(foot.querySelector(".chip-usage")).not.toBeNull();
+  });
+
+  it("履歴の user 行に編集とコピーが付き、分岐・読み上げは付かない", async () => {
+    const { root } = await mountChat([{ id: "u1", role: "user", content: "ねえ", ts: 1 }]);
+    const row = root.querySelector(".msgs .msg.user");
+    const foot = row.querySelector(".msg-foot");
+    expect(
+      foot.querySelector('button[title="この発言を書き換える（版が違えば 409 で弾かれる）"]'),
+    ).not.toBeNull();
+    expect(foot.querySelector('button[title="メッセージをコピー"]')).not.toBeNull();
+    expect(
+      foot.querySelector('button[title="この発言の前で分岐する（以降を送り直す）"]'),
+    ).toBeNull();
+    expect(foot.querySelector('button[title="この発言を読み上げる"]')).toBeNull();
+  });
+
+  it("コピーを押すと navigator.clipboard.writeText が本文で呼ばれる", async () => {
+    const writeText = vi.fn(async () => {});
+    const desc = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const { root } = await mountChat([{ id: "u1", role: "user", content: "コピー本文", ts: 1 }]);
+      const btn = root.querySelector('.msgs button[title="メッセージをコピー"]');
+      btn.click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("コピー本文"));
+    } finally {
+      if (desc) Object.defineProperty(navigator, "clipboard", desc);
+      else delete navigator.clipboard;
+    }
+  });
+
+  it("ライブ done で assistant の操作と usage が .msg-foot に付く", async () => {
+    const { root, es } = await mountChat([]);
+    const emit = (data) => es.onmessage({ data: JSON.stringify(data), lastEventId: "" });
+    emit({ type: "turn_started", user_message: "質問", user_msg_id: "live-u1" });
+    emit({ type: "text_delta", content: "答え" });
+    emit({
+      type: "done",
+      assistant_msg_id: "live-a1",
+      user_msg_id: "live-u1",
+      usage: {
+        prompt_tokens: 3900,
+        completion_tokens: 847,
+        cache_read_tokens: 121000,
+        cost_usd: 0.0014,
+      },
+    });
+    const agentRow = [...root.querySelectorAll(".msgs .msg.agent")].at(-1);
+    const foot = agentRow.querySelector(".msg-foot");
+    expect(
+      foot.querySelector('button[title="この発言の前で分岐する（以降を送り直す）"]'),
+    ).not.toBeNull();
+    expect(foot.querySelector('button[title="この発言を読み上げる"]')).not.toBeNull();
+    expect(foot.querySelector('button[title="メッセージをコピー"]')).not.toBeNull();
+    expect(foot.querySelector(".chip-usage").textContent).toBe("↑3.9k ↓847 R121k $0.0014");
+    const userRow = root.querySelector(".msgs .msg.user");
+    expect(userRow.querySelector('.msg-foot button[title="メッセージをコピー"]')).not.toBeNull();
+  });
+
+  it("id 無しの履歴 assistant 行でも読み上げとコピーは出る（分岐は出ない）", async () => {
+    const { root } = await mountChat([{ role: "assistant", content: "旧形式の応答", ts: 1 }]);
+    const foot = root.querySelector(".msgs .msg.agent .msg-foot");
+    expect(foot).not.toBeNull();
+    expect(foot.querySelector('button[title="この発言を読み上げる"]')).not.toBeNull();
+    expect(foot.querySelector('button[title="メッセージをコピー"]')).not.toBeNull();
+    expect(
+      foot.querySelector('button[title="この発言の前で分岐する（以降を送り直す）"]'),
+    ).toBeNull();
+  });
+
+  it("ライブ done はツールを挟んでもターン全文をコピーする", async () => {
+    const writeText = vi.fn(async () => {});
+    const desc = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const { root, es } = await mountChat([]);
+      const emit = (data) => es.onmessage({ data: JSON.stringify(data), lastEventId: "" });
+      emit({ type: "turn_started", user_message: "質問" });
+      emit({ type: "text_delta", content: "前半" });
+      emit({ type: "tool_call", id: "t1", name: "bash", input: { cmd: "ls" } });
+      emit({ type: "tool_result", id: "t1", name: "bash", result: "a.txt" });
+      emit({ type: "text_delta", content: "後半" });
+      emit({ type: "done", assistant_msg_id: "live-a2" });
+      const agentRow = [...root.querySelectorAll(".msgs .msg.agent")].at(-1);
+      const btn = agentRow.querySelector('.msg-foot button[title="メッセージをコピー"]');
+      expect(btn).not.toBeNull();
+      btn.click();
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("前半後半"));
+    } finally {
+      if (desc) Object.defineProperty(navigator, "clipboard", desc);
+      else delete navigator.clipboard;
+    }
+  });
+
+  it("コピー失敗時は execCommand に落ち、textarea を残さず check になる", async () => {
+    const clipDesc = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const execDesc = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
+    });
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => true),
+    });
+    try {
+      const { root } = await mountChat([{ id: "u1", role: "user", content: "コピー本文", ts: 1 }]);
+      const btn = root.querySelector('.msgs button[title="メッセージをコピー"]');
+      const before = document.body.querySelectorAll("textarea").length;
+      btn.click();
+      await vi.waitFor(() => expect(btn.querySelector('svg[data-icon="check"]')).not.toBeNull());
+      expect(document.execCommand).toHaveBeenCalledWith("copy");
+      expect(document.body.querySelectorAll("textarea").length).toBe(before);
+    } finally {
+      if (clipDesc) Object.defineProperty(navigator, "clipboard", clipDesc);
+      else delete navigator.clipboard;
+      if (execDesc) Object.defineProperty(document, "execCommand", execDesc);
+      else delete document.execCommand;
+    }
+  });
+
+  it("fallback も失敗したら x アイコンになる", async () => {
+    const clipDesc = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    const execDesc = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: vi.fn(async () => Promise.reject(new Error("denied"))) },
+    });
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      writable: true,
+      value: vi.fn(() => false),
+    });
+    try {
+      const { root } = await mountChat([{ id: "u1", role: "user", content: "コピー本文", ts: 1 }]);
+      const btn = root.querySelector('.msgs button[title="メッセージをコピー"]');
+      const before = document.body.querySelectorAll("textarea").length;
+      btn.click();
+      await vi.waitFor(() => expect(btn.querySelector('svg[data-icon="x"]')).not.toBeNull());
+      expect(document.body.querySelectorAll("textarea").length).toBe(before);
+    } finally {
+      if (clipDesc) Object.defineProperty(navigator, "clipboard", clipDesc);
+      else delete navigator.clipboard;
+      if (execDesc) Object.defineProperty(document, "execCommand", execDesc);
+      else delete document.execCommand;
+    }
   });
 });

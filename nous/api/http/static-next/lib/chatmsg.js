@@ -117,16 +117,16 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
 
   const badge = el("span", { class: "chip-state" }, STATE_LABEL[state] || state);
   const usage = el("span", { class: "chip-usage" });
-  // 名前・状態・使用量は .who に畳む（モックは名前だけ。増やすものは同じ行に置く）。
+  // 名前・状態は .who に畳む。使用量はメッセージ下の .msg-foot に置く。
   const head = el(
     "div",
     { class: "who" },
     el("span", { class: "chip-name" }, who),
     badge,
-    usage,
   );
+  const foot = el("div", { class: "msg-foot", hidden: true }, usage);
 
-  const body = el("div", { class: "body msg-body" }, head);
+  const body = el("div", { class: "body msg-body" }, head, foot);
   const root = el(
     "div",
     { class: `msg ${mine ? "me user" : "agent"} state-${state}`, "data-state": state },
@@ -139,6 +139,7 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
     body,
     /** 本文の差し込み位置は .who の直後（思考を先頭に挿しても名前の上に出ない）。 */
     head,
+    foot,
     setState(next) {
       root.className = `msg ${mine ? "me user" : "agent"} state-${next}`;
       root.setAttribute("data-state", next);
@@ -148,6 +149,8 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
       const text = usageText(u);
       usage.textContent = text;
       usage.title = text ? "このターンで消費したトークン" : "";
+      usage.hidden = !text;
+      foot.hidden = !text && !foot.querySelector(".msg-acts");
     },
     /** 承認待ちにする。`data-state` も動かす——以前はバッジの文字だけ
      *  差し替えていて、`.state-awaiting` の色が一度も当たらなかった（#213 A）。 */
@@ -163,15 +166,34 @@ export function node({ role = "assistant", persona = "", role_ = "", state = "do
  *  単価未設定のサーバーでは金額を出さない——0 と「分からない」を混ぜない。 */
 export function usageText(u) {
   if (!u || typeof u !== "object") return "";
-  const p = Number(u.prompt_tokens ?? u.input_tokens ?? 0);
-  const c = Number(u.completion_tokens ?? u.output_tokens ?? 0);
+  const p = Number(u.prompt_tokens ?? u.input_tokens ?? u.input ?? 0);
+  const c = Number(u.completion_tokens ?? u.output_tokens ?? u.output ?? 0);
   const t = Number(u.total_tokens ?? p + c);
+  const cacheRead = Number(u.cache_read_tokens ?? u.cached_tokens ?? u.cacheRead ?? 0);
+  const cacheWrite = Number(u.cache_write_tokens ?? u.cacheWrite ?? 0);
   const cost = Number(u.cost_usd);
-  const money = Number.isFinite(cost) && cost > 0 ? ` · $${cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3)}` : "";
-  if (!t) return money ? money.replace(" · ", "") : "";
-  const k = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-  return `↑${k(p)} ↓${k(c)} · ${k(t)} tok${money}`;
+  const parts = [];
+  if (p || c || t) parts.push(`↑${fmtTokens(p)} ↓${fmtTokens(c)}`);
+  if (cacheRead > 0) parts.push(`R${fmtTokens(cacheRead)}`);
+  if (cacheWrite > 0) parts.push(`W${fmtTokens(cacheWrite)}`);
+  if (Number.isFinite(cost) && cost > 0) {
+    if (cost < 0.0001) parts.push("<$0.0001");
+    else {
+      const money = cost < 0.01 ? cost.toFixed(4) : cost.toFixed(3);
+      parts.push(`$${money}`);
+    }
+  }
+  return parts.join(" ");
 }
+
+/** pi と同じ短縮表記（<1000 は素の数、1万未満は小数1桁 k、100万未満は整数 k、…）。 */
+const fmtTokens = (n) => {
+  if (n < 1000) return String(n);
+  if (n < 10000) return `${(n / 1000).toFixed(1)}k`;
+  if (n < 1e6) return `${Math.round(n / 1000)}k`;
+  if (n < 1e7) return `${(n / 1e6).toFixed(1)}M`;
+  return `${Math.round(n / 1e6)}M`;
+};
 
 // ---- セグメント ----
 
@@ -319,7 +341,9 @@ export function resultText(result) {
 export function imagesIn(result) {
   if (!result || typeof result !== "object") return [];
   const raw = result.images ?? result.image ?? null;
-  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  let list = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (raw) list = [raw];
   const out = [];
   for (const item of list) {
     const b64 = typeof item === "string" ? item : (item?.base64 ?? item?.data ?? "");

@@ -252,6 +252,12 @@ def _sum_usage(parts: list[dict]) -> dict | None:
         "completion_tokens": completion,
         "total_tokens": total,
     }
+    cache_read = int(_num("cache_read_tokens"))
+    cache_write = int(_num("cache_write_tokens"))
+    if cache_read > 0:
+        summed["cache_read_tokens"] = cache_read
+    if cache_write > 0:
+        summed["cache_write_tokens"] = cache_write
     if cost > 0:
         summed["cost_usd"] = round(cost, 6)
     return summed

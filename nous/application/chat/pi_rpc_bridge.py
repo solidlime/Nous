@@ -261,6 +261,19 @@ def _usage_from_pi(raw: object) -> dict[str, Any] | None:
         "completion_tokens": completion,
         "total_tokens": total,
     }
+
+    def _pick(*keys: str) -> int:
+        for key in keys:
+            if raw.get(key) is not None:
+                return _int(raw.get(key))
+        return 0
+
+    cache_read = _pick("cacheRead", "cache_read", "cache_read_tokens")
+    if cache_read > 0:
+        usage["cache_read_tokens"] = cache_read
+    cache_write = _pick("cacheWrite", "cache_write", "cache_write_tokens")
+    if cache_write > 0:
+        usage["cache_write_tokens"] = cache_write
     cost = raw.get("cost")
     if isinstance(cost, dict):
         total_cost = cost.get("total")
