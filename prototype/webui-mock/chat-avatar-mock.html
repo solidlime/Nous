@@ -211,14 +211,61 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 .avatar-gen{display:none}
 .avatar-toggle[aria-pressed="false"]{opacity:.55}
 .app-frame[data-avatar="0"] .avatar-stage{display:none}
-/* ペルソナの状態（感情 / 体調）。agents.js の状態表示に合わせた小さなチップ列 */
-.avatar-status{display:flex;flex-wrap:wrap;gap:4px;font-size:10.5px;line-height:1.3;color:var(--text-muted)}
-.avatar-status .status-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;
-  border:1px solid var(--glass-border);background:var(--glass-subtle);white-space:nowrap}
-.avatar-status .status-chip b{color:var(--text-secondary);font-weight:600}
-.avatar-status .status-bar{width:26px;height:4px;border-radius:2px;background:rgba(235,235,245,.16);overflow:hidden;flex:none}
-.avatar-status .status-bar>i{display:block;height:100%;background:var(--accent-teal)}
-.avatar-status .status-bar.warn>i{background:var(--accent-yellow)}
+/* ペルソナの状態 HUD（ゲーム風ステータス窓: 感情 + 疲労/心拍/体温/痛み） */
+.avatar-status{--hud-color:var(--accent-teal);position:relative;flex:none;display:flex;flex-direction:column;gap:5px;
+  padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);
+  background:linear-gradient(180deg,rgba(30,30,36,.94),rgba(12,12,16,.94));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.4);
+  font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.25;
+  color:var(--text-secondary);overflow:visible}
+.hud-row{display:flex;align-items:center;gap:5px;min-width:0;position:relative}
+.hud-ico{width:11px;height:11px;flex:none;color:var(--hud-color)}
+.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  font-size:10px;letter-spacing:.04em;color:var(--text-muted)}
+.hud-num{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:600}
+.hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal)}
+.hud-emotion[data-emotion="joy"]{--hud-color:var(--accent-yellow)}
+.hud-emotion[data-emotion="calm"]{--hud-color:var(--accent-green)}
+.hud-emotion[data-emotion="sad"]{--hud-color:var(--accent-blue)}
+.hud-emotion[data-emotion="angry"]{--hud-color:var(--accent-red)}
+.hud-emotion .hud-eval{color:var(--hud-color);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.hud-emotion .hud-gauge{flex:1;min-width:24px;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
+.hud-emotion .hud-gauge>i{display:block;height:100%;background:var(--hud-color);
+  box-shadow:0 0 6px var(--hud-color);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+
+.hud-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
+.hud-stat{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;
+  padding:1px 3px;margin:-1px -3px;border-radius:4px}
+.hud-stat[data-stat="fatigue"]{--hud-color:var(--accent-yellow)}
+.hud-stat[data-stat="heartRate"]{--hud-color:var(--accent-pink)}
+.hud-stat[data-stat="temp"]{--hud-color:var(--accent-orange)}
+.hud-stat[data-stat="pain"]{--hud-color:var(--accent-purple)}
+.hud-top{display:flex;align-items:center;gap:3px;min-width:0}
+.hud-top .hud-delta{margin-left:auto}
+.hud-top .hud-num{margin-left:4px}
+.hud-bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.hud-bar>i{display:block;height:100%;border-radius:2px;background:var(--hud-color);
+  transition:width .35s cubic-bezier(.2,.8,.2,1)}
+.hud-delta{display:inline-block;font-size:10px;font-weight:700;color:var(--hud-color);
+  opacity:0;pointer-events:none;white-space:nowrap;text-shadow:0 0 6px var(--hud-color)}
+.hud-emotion .hud-delta{margin-left:4px}
+.hud-delta.show{animation:hud-delta .9s ease-out forwards}
+@keyframes hud-delta{0%{opacity:0;transform:translateY(2px)}20%{opacity:1;transform:translateY(0)}
+  100%{opacity:0;transform:translateY(-4px)}}
+.hud-flash{animation:hud-flash .7s ease-out}
+@keyframes hud-flash{0%{background:color-mix(in srgb,var(--hud-color) 20%,transparent);
+  box-shadow:0 0 0 1px var(--hud-color),0 0 12px color-mix(in srgb,var(--hud-color) 45%,transparent)}
+  100%{background:transparent;box-shadow:0 0 0 1px transparent}}
+.hud-emotion.hud-flash .hud-eval{text-shadow:0 0 9px var(--hud-color)}
+/* スクショ用: ?hud=delta は差分演出を保持したまま止める */
+.app-frame[data-hud="delta"] .hud-delta.show{animation:none;opacity:1;transform:translateY(-2px)}
+.app-frame[data-hud="delta"] .hud-flash{animation:none;
+  background:color-mix(in srgb,var(--hud-color) 18%,transparent);
+  box-shadow:0 0 0 1px var(--hud-color),0 0 12px color-mix(in srgb,var(--hud-color) 45%,transparent)}
+@media (prefers-reduced-motion: reduce){
+  .avatar-status *{transition:none !important;animation:none !important}
+  .hud-delta{display:none !important}
+}
 /* 口パクのモック表現（実装は canvas の ParamMouthOpenY） */
 .mock-mouth{position:absolute;left:50%;top:35%;width:18px;height:5px;border-radius:50%;
   background:rgba(40,10,20,.9);box-shadow:0 0 0 1px rgba(255,255,255,.25);transform:translate(-50%,-50%) scaleY(.4);opacity:0;pointer-events:none;z-index:1}
@@ -346,10 +393,20 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   .avatar-stage-fallback{object-position:center 22%}
   /* 帯の中に重ねて1行。帯の高さは変えない */
   .avatar-stage-status{top:6px;bottom:auto;left:6px;font-size:10.5px;padding:1px 6px}
-  .avatar-status{position:absolute;left:6px;right:6px;bottom:6px;flex-wrap:nowrap;overflow:hidden;
-    font-size:10px;gap:3px;pointer-events:none}
-  .avatar-status .status-chip{padding:1px 5px;background:var(--glass-bg);backdrop-filter:blur(8px)}
-  .avatar-status .status-chip.extra,.avatar-status .status-bar{display:none}
+  .avatar-status{position:absolute;left:6px;right:6px;bottom:6px;flex-direction:row;align-items:center;gap:5px;
+    height:24px;padding:2px 6px;font-size:9.5px;border-radius:6px;background:rgba(12,12,16,.82);
+    backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);overflow:visible;pointer-events:none}
+  .avatar-status .hud-lbl{display:none}
+  .avatar-status .hud-ico{width:10px;height:10px}
+  .avatar-status .hud-emotion{flex:none;gap:3px}
+  .avatar-status .hud-emotion .hud-gauge{flex:none;width:24px;height:4px}
+  .avatar-status .hud-grid{display:flex;flex-direction:row;flex:1;min-width:0;gap:6px;justify-content:flex-end}
+  .avatar-status .hud-stat{flex-direction:row;align-items:center;gap:3px;flex:none;padding:0;margin:0}
+  .avatar-status .hud-top{gap:2px}
+  .avatar-status .hud-top .hud-num{margin-left:2px}
+  .avatar-status .hud-bar{width:16px;flex:none;height:3px}
+  .avatar-status .hud-delta{font-size:9px}
+  .avatar-status .hud-stat.extra{display:none}
   .app-frame[data-avatar="0"] .avatar-stage{display:none}
 }
 @media (max-width: 640px){
@@ -375,9 +432,12 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
     <button type="button" data-set-avatar="1" class="on">表示</button>
     <button type="button" data-set-avatar="0">非表示</button>
   </div>
+  <div class="grp"><span>ステータス</span>
+    <button type="button" data-hud-demo>ステータス変動</button>
+  </div>
   <div class="grp"><button type="button" data-open-drawer>承認キューを開く</button></div>
   <span class="spacer"></span>
-  <code>?state=idle|speaking&amp;mobile=0|1&amp;avatar=0&amp;drawer=1&amp;clean=1</code>
+  <code>?state=idle|speaking&amp;mobile=0|1&amp;avatar=0&amp;drawer=1&amp;hud=delta&amp;clean=1</code>
 </header>
 
 <div class="mock-frame-wrap">
@@ -486,11 +546,30 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                       <figcaption>
                         <button class="btn ghost tiny avatar-gen" type="button" title="アバター素材が利用可能なときだけ表示される">1枚絵から生成</button>
                       </figcaption>
-                      <div class="avatar-status" aria-label="ペルソナの状態">
-                        <span class="status-chip">感情: <b>neutral</b> 0.60</span>
-                        <span class="status-chip">体調: 疲労 52 / 心拍 50<span class="status-bar warn" aria-hidden="true"><i style="width:52%"></i></span></span>
-                        <span class="status-chip extra">体温 50</span>
-                        <span class="status-chip extra">痛み 0</span>
+                      <div class="avatar-status" id="avatar-status" aria-label="ペルソナの状態">
+                        <div class="hud-row hud-emotion" data-stat="emotion" data-emotion="neutral">
+                          <svg class="hud-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"/></svg><span class="hud-lbl">感情</span><b class="hud-eval">neutral</b>
+                          <span class="hud-gauge" aria-hidden="true"><i style="width:60%"></i></span>
+                          <span class="hud-delta" aria-hidden="true"></span><span class="hud-num hud-eval-num">0.60</span>
+                        </div>
+                        <div class="hud-grid">
+                          <div class="hud-stat" data-stat="fatigue">
+                            <div class="hud-top"><svg class="hud-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 3 4 4 4 8a4 4 0 0 1-8 0c0-1.5.6-2.4 1.4-3.4C10.2 9.3 11 6.5 12 3z"/></svg><span class="hud-lbl">疲労</span><span class="hud-delta" aria-hidden="true"></span><span class="hud-num">52</span></div>
+                            <span class="hud-bar" aria-hidden="true"><i style="width:52%"></i></span>
+                          </div>
+                          <div class="hud-stat" data-stat="heartRate">
+                            <div class="hud-top"><svg class="hud-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l2-5 4 10 2-5h8"/></svg><span class="hud-lbl">心拍</span><span class="hud-delta" aria-hidden="true"></span><span class="hud-num">50</span></div>
+                            <span class="hud-bar" aria-hidden="true"><i style="width:50%"></i></span>
+                          </div>
+                          <div class="hud-stat extra" data-stat="temp">
+                            <div class="hud-top"><svg class="hud-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-3 2-5 5-9z"/></svg><span class="hud-lbl">体温</span><span class="hud-delta" aria-hidden="true"></span><span class="hud-num">50</span></div>
+                            <span class="hud-bar" aria-hidden="true"><i style="width:50%"></i></span>
+                          </div>
+                          <div class="hud-stat extra" data-stat="pain">
+                            <div class="hud-top"><svg class="hud-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg><span class="hud-lbl">痛み</span><span class="hud-delta" aria-hidden="true"></span><span class="hud-num">0</span></div>
+                            <span class="hud-bar" aria-hidden="true"><i style="width:0%"></i></span>
+                          </div>
+                        </div>
                       </div>
                     </figure>
 
@@ -536,7 +615,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                         <img class="avatar-img chip-face" src="data:image/webp;base64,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" alt="">
                         <div class="body msg-body">
                           <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
-                          <div class="seg seg-text"><p>はい。デスクトップは左300pxのステージ列、その下に畳んだ群像パネル。モバイルではステージが上部の横帯に折り返します。アバターはヘッダの「アバター」ボタンで消せて、ステージ下に感情と体調のステータスを足しました。</p></div>
+                          <div class="seg seg-text"><p>はい。デスクトップは左300pxのステージ列、その下に畳んだ群像パネル。モバイルではステージが上部の横帯に折り返します。アバターはヘッダの「アバター」ボタンで消せて、ステージ下にゲーム風のステータスHUD（感情と体調）を足しました。値が動くとバーが伸びて数字が光り、差分が浮かびます。</p></div>
                         </div>
                       </div>
 
@@ -645,6 +724,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
     if (mobile) p.set("mobile", "1");
     if (!avatar) p.set("avatar", "0");
     if (!document.getElementById("approval-drawer").hidden) p.set("drawer", "1");
+    if (frame.dataset.hud === "delta") p.set("hud", "delta");
     if (bar.hidden) p.set("clean", "1");
     history.replaceState(null, "", "?" + p.toString());
   }
@@ -747,7 +827,87 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
     abs.closest(".absent-wrap").classList.toggle("is-absent", !on);
   });
 
+  // ---- ステータス HUD（ゲーム風・差分演出つき） ----
+  var HUD_BASE = { emotion: "neutral", intensity: 0.60, fatigue: 52, heartRate: 50, temp: 50, pain: 0 };
+  var HUD_ALT  = { emotion: "joy", intensity: 0.78, fatigue: 58, heartRate: 64, temp: 53, pain: 3 };
+  var HUD_STATS = ["fatigue", "heartRate", "temp", "pain"];
+  var hudEl = document.getElementById("avatar-status");
+  var hudState = { emotion: "neutral", intensity: 0.60, fatigue: 52, heartRate: 50, temp: 50, pain: 0 };
+  var HUD_DELTA = q.get("hud") === "delta";
+  if (HUD_DELTA) frame.dataset.hud = "delta";
+  var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function hudFlash(el) {
+    el.classList.remove("hud-flash");
+    void el.offsetWidth;
+    el.classList.add("hud-flash");
+    clearTimeout(el._hudFt);
+    if (!HUD_DELTA) el._hudFt = setTimeout(function () { el.classList.remove("hud-flash"); }, 760);
+  }
+  function hudFloat(el, text) {
+    var d = el.querySelector(".hud-delta");
+    if (!d) return;
+    d.textContent = text;
+    d.classList.remove("show");
+    void d.offsetWidth;
+    d.classList.add("show");
+    clearTimeout(d._hudT);
+    if (!HUD_DELTA) d._hudT = setTimeout(function () { d.classList.remove("show"); }, 950);
+  }
+  function hudCount(el, from, to, instant) {
+    if (el._hudRaf) cancelAnimationFrame(el._hudRaf);
+    el._hudRaf = 0;
+    if (instant || reduceMotion || from === to) { el.textContent = String(to); return; }
+    var t0 = performance.now(), dur = 320;
+    (function step(t) {
+      var k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = String(Math.round(from + (to - from) * e));
+      if (k < 1) el._hudRaf = requestAnimationFrame(step);
+      else { el.textContent = String(to); el._hudRaf = 0; }
+    })(t0);
+  }
+  function setHud(next, animate) {
+    var emoEl = hudEl.querySelector(".hud-emotion");
+    if (next.emotion !== hudState.emotion || next.intensity !== hudState.intensity) {
+      var did = next.intensity - hudState.intensity;
+      emoEl.dataset.emotion = next.emotion;
+      emoEl.querySelector(".hud-eval").textContent = next.emotion;
+      emoEl.querySelector(".hud-gauge > i").style.width = Math.round(next.intensity * 100) + "%";
+      emoEl.querySelector(".hud-eval-num").textContent = next.intensity.toFixed(2);
+      if (animate && !reduceMotion) {
+        hudFlash(emoEl);
+        hudFloat(emoEl, (did >= 0 ? "+" : "") + did.toFixed(2));
+      }
+    }
+    HUD_STATS.forEach(function (k) {
+      if (next[k] === hudState[k]) return;
+      var from = hudState[k], to = next[k];
+      var el = hudEl.querySelector('.hud-stat[data-stat="' + k + '"]');
+      el.querySelector(".hud-bar > i").style.width = to + "%";
+      if (animate) {
+        if (!reduceMotion) {
+          hudFlash(el);
+          hudFloat(el, (to - from > 0 ? "+" : "") + (to - from));
+        }
+        hudCount(el.querySelector(".hud-num"), from, to, false);
+      } else {
+        el.querySelector(".hud-num").textContent = String(to);
+      }
+    });
+    hudState = { emotion: next.emotion, intensity: next.intensity, fatigue: next.fatigue,
+      heartRate: next.heartRate, temp: next.temp, pain: next.pain };
+  }
+  var hudAlt = false;
+  document.querySelectorAll("[data-hud-demo]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      hudAlt = !hudAlt;
+      b.classList.toggle("on", hudAlt);
+      setHud(hudAlt ? HUD_ALT : HUD_BASE, true);
+    });
+  });
+
   apply();
+  if (HUD_DELTA) setHud(HUD_ALT, true);
   document.querySelectorAll(".msgs").forEach(function (m) { m.scrollTop = m.scrollHeight; });
   if (q.toString()) syncUrl();
 })();
