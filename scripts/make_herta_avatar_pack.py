@@ -29,32 +29,36 @@ CANVAS_W, CANVAS_H = 608, 752
 
 # キャンバス座標の目ポリゴン（切り出し兼消去マスク）。元絵の座標から x-72 している
 EYE_R_POLY = [
-    (248, 269),
-    (259, 259),
-    (269, 249),
-    (301, 244),
-    (311, 247),
-    (317, 257),
-    (319, 268),
-    (315, 281),
-    (309, 290),
-    (278, 294),
-    (264, 288),
-    (253, 279),
-]  # 画面左の目
+    (253, 275),
+    (261, 265),
+    (271, 258),
+    (284, 251),
+    (296, 247),
+    (305, 248),
+    (308, 255),
+    (309, 265),
+    (306, 274),
+    (298, 280),
+    (287, 283),
+    (276, 281),
+    (265, 278),
+]  # 画面左の目（髪を含めない）
 EYE_L_POLY = [
-    (340, 236),
-    (350, 222),
-    (372, 213),
-    (391, 210),
-    (398, 214),
-    (394, 224),
-    (391, 236),
-    (384, 247),
-    (368, 253),
-    (353, 250),
-    (344, 244),
-]  # 画面右の目
+    (341, 231),
+    (348, 223),
+    (360, 216),
+    (374, 212),
+    (384, 211),
+    (392, 214),
+    (393, 222),
+    (391, 232),
+    (387, 240),
+    (380, 245),
+    (370, 248),
+    (358, 248),
+    (348, 244),
+    (343, 238),
+]  # 画面右の目（髪を含めない）
 MOUTH_BOX = (318, 260, 360, 294)
 
 HEAD_PIVOT = (332, 250)
@@ -153,8 +157,18 @@ def _build(src_path: Path, out_dir: Path) -> None:
         ("eye_L", EYE_L_POLY, -24.6, (368, 233)),
     ):
         mask = _poly_mask((w, h), poly)
+        # 1px 広げて切り出す。境界の元絵ピクセルを目パーツ側に持たせ、
+        # 下地の肌塗りとの間に 1px の継ぎ目が出ないようにする。
+        mask = np.array(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(3))) > 0
         skin = _median_skin(arr, mask, SKIN)
-        base[mask] = (*skin, 255)
+        # 平坦な肌色で塗ると閉じ目のとき下地の陰影と段差が出るので、
+        # 周囲の肌をぼかした色で埋める（まつ毛・髪は混ぜない）。
+        ring = np.array(Image.fromarray((mask * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13))) > 0
+        fill_src = arr.copy()
+        fill_src[ring & ~_is_skin(arr)] = (*skin, 255)
+        fill_src[mask] = (*skin, 255)
+        soft = np.array(Image.fromarray(fill_src, "RGBA").filter(ImageFilter.GaussianBlur(5)))
+        base[mask] = soft[mask]
 
         ys, xs = np.nonzero(mask)
         x0, x1, y0, y1 = int(xs.min()), int(xs.max()) + 1, int(ys.min()), int(ys.max()) + 1
@@ -264,7 +278,10 @@ def _build(src_path: Path, out_dir: Path) -> None:
         "eyeLCenter": eye_l_center,
         "eyeRCenter": eye_r_center,
         "mouthCenter": list(MOUTH_CENTER),
-        "expressionAxes": {"openMouth": theta, "closedMouth": theta},
+        # mouth_cavity は画像座標で軸に沿って描いた楕円なので openMouth は 0。
+        # 顔の傾き（theta）はエンジンが mouthCenter まわりに回してくれる。
+        # mouth_closed は元絵の線画を切り出したもので、すでに theta 傾いている。
+        "expressionAxes": {"openMouth": 0, "closedMouth": theta},
         "bust": False,
         "parts": parts,
     }
