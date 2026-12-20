@@ -8,12 +8,11 @@
   "notes": "Browser-embedded Japanese TTS/reading runtime. Only the tts/yomi runtime closure is vendored (asr/llm and their wasm builds are excluded). Model weights are fetched from Hugging Face at the pinned revisions and served locally from models/ so Nous works without crypto.subtle / Cache Storage (http origins).",
   "models": [
     {
-      "file": "models/chibi-tts-int4.gguf",
-      "repository": "simulacra-inc/chibi-tts",
-      "revision": "dbf18c4be44f3f77beb3187d861aacb60336462f",
-      "url": "https://huggingface.co/simulacra-inc/chibi-tts/resolve/dbf18c4be44f3f77beb3187d861aacb60336462f/chibi-runtime/chibi-tts-int4.gguf",
-      "size": 3100096,
-      "sha256": "1679d028b8a70e3fe5838b1b96be94ec3f97dd375dfd7122b038b9cdd1004fe2"
+      "file": "models/herta.gguf",
+      "repository": "local",
+      "note": "chibi-tts-small + herta voice (custom voice trained with the chibi-tts voice kit; voices: yamato, mio, herta). Apache-2.0 derivative of simulacra-inc/chibi-tts.",
+      "size": 3101632,
+      "sha256": "5a4d621e7d8199db3ecd7a3f2a2100a581f29141ff693468e335807d19ab72d5"
     },
     {
       "file": "models/chibi-yomi-int4.gguf",
@@ -60,7 +59,7 @@
     "js/tts.mjs": "334e1c74490ae5cdc0c3a475917914fb8756895aa8bf2ef6a78bd1069fc4d754",
     "js/yomi.d.ts": "25457d416626ecf357ab8b5100043e760f2fc50bdcafe341c222d9fbf12940b0",
     "js/yomi.mjs": "ffc052c2c9fc9baf104e3e9e47283881f752c1e09b97bef19ba90698ebb44995",
-    "models/chibi-tts-int4.gguf": "1679d028b8a70e3fe5838b1b96be94ec3f97dd375dfd7122b038b9cdd1004fe2",
+    "models/herta.gguf": "5a4d621e7d8199db3ecd7a3f2a2100a581f29141ff693468e335807d19ab72d5",
     "models/chibi-yomi-int4.gguf": "a3257c28c7c8666c9918bcd59e9865098d94382af58bb515198816bade85a873",
     "models/words.tsv": "81fe65501b38d1428b8b23b721163d4cd80a2add9789f30fa1b66f799c0e5c3e"
   }

@@ -51,10 +51,12 @@ describe("toDataUrl", () => {
 
 describe("resolveVoiceName", () => {
   it("voices にあればそれを返す", () => {
-    expect(resolveVoiceName(["yamato", "mio"], "mio")).toBe("mio");
+    expect(resolveVoiceName(["yamato", "mio", "herta"], "mio")).toBe("mio");
   });
 
-  it("未知なら先頭に落とす", () => {
+  it("未知なら herta、herta が無ければ先頭に落とす", () => {
+    expect(resolveVoiceName(["yamato", "mio", "herta"], "nope")).toBe("herta");
+    expect(resolveVoiceName(["yamato", "mio", "herta"], undefined)).toBe("herta");
     expect(resolveVoiceName(["yamato", "mio"], "nope")).toBe("yamato");
     expect(resolveVoiceName(["yamato"], undefined)).toBe("yamato");
   });
@@ -84,7 +86,7 @@ describe("clampSpeed", () => {
   });
 });
 
-function fakeEnv({ voices = ["yamato", "mio"], speak, loadYomi, loadTts } = {}) {
+function fakeEnv({ voices = ["yamato", "mio", "herta"], speak, loadYomi, loadTts } = {}) {
   let fetches = 0;
   const fetchImpl = vi.fn(async (url) => {
     fetches += 1;
@@ -127,6 +129,7 @@ describe("createChibiTts", () => {
     expect(n).toBe(2);
     expect(env.importModules).toHaveBeenCalledTimes(1);
     expect(env.fetchImpl).toHaveBeenCalledTimes(3);
+    expect(env.fetchImpl.mock.calls.map((c) => String(c[0]))).toContain("http://x/vendor/chibi/models/herta.gguf");
     expect(env.yomi.load).toHaveBeenCalledTimes(1);
     expect(env.tts.load).toHaveBeenCalledTimes(1);
     expect(env.speaker.speak).toHaveBeenCalledWith("一文目。", { voice: "mio", speed: 2 });
@@ -140,7 +143,7 @@ describe("createChibiTts", () => {
 
     await chibi.speak("あ。", { voice: "nope" });
 
-    expect(env.speaker.speak).toHaveBeenCalledWith("あ。", { voice: "yamato", speed: 1 });
+    expect(env.speaker.speak).toHaveBeenCalledWith("あ。", { voice: "herta", speed: 1 });
   });
 
   it("文単位の throw を握りつぶして後続を読む", async () => {

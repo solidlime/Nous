@@ -32,5 +32,7 @@ Nous が vendor するのはブラウザ内日本語 TTS の実行に必要な�
 - Source: https://huggingface.co/simulacra-inc/chibi-tts （revision `dbf18c4be44f3f77beb3187d861aacb60336462f`）
 - Source: https://huggingface.co/simulacra-inc/chibi-yomi （revision `d76d99c3c193db5bdd3086cb1723e80fb70749fd`）
 
-`chibi-tts-int4.gguf` / `chibi-yomi-int4.gguf` / `words.tsv` を
-`nous/api/http/static-next/vendor/chibi/models/` に同梱しています。サイズと SHA-256 は同 `VENDOR.json` に記録しています。
+`herta.gguf` / `chibi-yomi-int4.gguf` / `words.tsv` を
+`nous/api/http/static-next/vendor/chibi/models/` に同梱しています。`herta.gguf` は
+chibi-tts-small（Apache-2.0）に chibi-tts のボイスキットで学習した herta 声を追加した派生モデルで、
+話者 yamato / mio / herta を含みます。サイズと SHA-256 は同 `VENDOR.json` に記録しています。

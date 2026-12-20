@@ -46,10 +46,11 @@ export function toDataUrl(wav) {
   return `data:audio/wav;base64,${btoa(binary)}`;
 }
 
-/** wanted が voices にあればそれ、無ければ voices[0]。 */
+/** wanted が voices にあればそれ、無ければ herta、それも無ければ voices[0]。 */
 export function resolveVoiceName(voices, wanted) {
   const list = Array.isArray(voices) ? voices : [];
-  return list.includes(wanted) ? wanted : list[0];
+  if (list.includes(wanted)) return wanted;
+  return list.includes("herta") ? "herta" : list[0];
 }
 
 /** 文分割。chibi の frontend と同じ規則（漢字・かなを含む文だけ残す）。 */
@@ -101,7 +102,7 @@ export function createChibiTts({
           const yomiBytes = new Uint8Array(await yomiRes.arrayBuffer());
           const wordsRes = await get("words.tsv");
           const words = await wordsRes.text();
-          const ttsRes = await get("chibi-tts-int4.gguf");
+          const ttsRes = await get("herta.gguf");
           const ttsBytes = new Uint8Array(await ttsRes.arrayBuffer());
           const reader = await yomi.load(yomiBytes, { words });
           speaker = await tts.load(ttsBytes, { reader });

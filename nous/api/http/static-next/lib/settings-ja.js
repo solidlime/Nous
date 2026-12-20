@@ -347,7 +347,7 @@ export const CHAT_JA = {
   // AIの感情を声に反映します。
   "voice_emotion_link": ["感情を声に反映", "AI の感情を声に反映する。"],
   // 使用する声質（話者名）。
-  "voice_model": ["声質", "使用する声質（話者名）。chibi では yamato / mio。"],
+  "voice_model": ["声質", "使用する声質（話者名）。chibi では herta（既定）/ yamato / mio。"],
   // TTSサーバーのURL。
   "voice_url": ["TTS サーバー URL", "外部 TTS サーバー（irodori）の接続先URL。"],
   // 音声合成エンジン（chibi / irodori）。
