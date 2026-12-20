@@ -167,7 +167,7 @@ describe("chunkSrc", () => {
 });
 
 /** ended を手で発火できる偽 Audio。`makeAudio` に差し込んで順序を見る。 */
-function fakeAudio() {
+function fakeAudio({ rejectPlay = false } = {}) {
   const made = [];
   const makeAudio = (src) => {
     const listeners = {};
@@ -181,7 +181,7 @@ function fakeAudio() {
       },
       play() {
         this.played = true;
-        return Promise.resolve();
+        return rejectPlay ? Promise.reject(new Error("blocked")) : Promise.resolve();
       },
       pause() {
         this.paused = true;
@@ -197,6 +197,7 @@ function fakeAudio() {
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+const settles = (p) => Promise.race([p.then(() => true), tick().then(() => false)]);
 
 describe("createPlayer", () => {
   it("push した順に1つずつ鳴らす（重ならない）", async () => {
@@ -252,6 +253,32 @@ describe("createPlayer", () => {
     await tick();
 
     expect(made[0].paused).toBe(true);
+    expect(made.map((a) => a.src)).toEqual(["a.wav"]);
+  });
+
+  it("play が reject したら黙って諦め、close 前でも finished が解決する", async () => {
+    const { makeAudio, made } = fakeAudio({ rejectPlay: true });
+    const player = createPlayer({ makeAudio });
+    player.push("a.wav");
+    player.push("b.wav");
+
+    expect(await settles(player.finished)).toBe(true);
+    expect(made.map((a) => a.src)).toEqual(["a.wav"]);
+
+    // 以後 push した chunk は鳴らない。
+    player.push("c.wav");
+    await tick();
+    expect(made.map((a) => a.src)).toEqual(["a.wav"]);
+  });
+
+  it("stop でも finished が解決する（ended が来ない）", async () => {
+    const { makeAudio, made } = fakeAudio();
+    const player = createPlayer({ makeAudio });
+    player.push("a.wav");
+    await tick();
+    player.stop();
+
+    expect(await settles(player.finished)).toBe(true);
     expect(made.map((a) => a.src)).toEqual(["a.wav"]);
   });
 

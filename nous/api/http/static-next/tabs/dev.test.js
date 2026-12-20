@@ -73,9 +73,13 @@ beforeEach(() => {
   );
 });
 
+let urlRestore = null;
+
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.innerHTML = "";
+  urlRestore?.();
+  urlRestore = null;
 });
 
 describe("sessionsPanel のエラー通知", () => {
@@ -1213,10 +1217,10 @@ describe("会話タブのアバター（#327）", () => {
 
 
 describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => {
-  const mountVoice = async (config, urls) => {
+  const mountVoice = async (config, urls, opts = {}) => {
     chibiLog.speak.mockReset();
-    chibiLog.speak.mockImplementation(async (_text, opts) => {
-      opts?.onChunk?.("data:audio/wav;base64,AAA");
+    chibiLog.speak.mockImplementation(async (_text, o) => {
+      o?.onChunk?.("data:audio/wav;base64,AAA");
       return 1;
     });
     const events = [];
@@ -1230,20 +1234,49 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
         close() {}
       },
     );
+    // ended を外から発火できる偽 Audio（再生完了のタイミングをテストで決める）。
+    const audios = [];
     vi.stubGlobal(
       "Audio",
       class {
         constructor(src) {
           this.src = src;
           this.volume = 1;
+          this.listeners = {};
+          audios.push(this);
         }
-        addEventListener() {}
+        addEventListener(type, fn) {
+          (this.listeners[type] ||= []).push(fn);
+        }
         play() {
-          return Promise.resolve();
+          return opts.rejectPlay ? Promise.reject(new Error("blocked")) : Promise.resolve();
         }
         pause() {}
+        end() {
+          for (const fn of this.listeners.ended || []) fn();
+        }
       },
     );
+    vi.stubGlobal("WebGL2RenderingContext", function WebGL2RenderingContext() {});
+    const rafQueue = [];
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((cb) => {
+        rafQueue.push(cb);
+        return rafQueue.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => "blob:part");
+    URL.revokeObjectURL = vi.fn();
+    urlRestore = () => {
+      if (origCreate === undefined) delete URL.createObjectURL;
+      else URL.createObjectURL = origCreate;
+      if (origRevoke === undefined) delete URL.revokeObjectURL;
+      else URL.revokeObjectURL = origRevoke;
+    };
     const base = stubFetch();
     vi.stubGlobal(
       "fetch",
@@ -1251,6 +1284,13 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
         const u = String(url);
         urls.push(u);
         if (u.endsWith("/config")) return json(config);
+        if (opts.onFetch) {
+          const res = await opts.onFetch(u, init);
+          if (res) return res;
+        }
+        if (u.includes("/avatar/manifest"))
+          return json({ rig: { schema: 2, parts: [{ src: "a.png" }] } });
+        if (u.includes("/avatar/files/")) return { ok: true, blob: async () => ({}) };
         if (u.startsWith("/api/tts/")) return json({ audio_base64: "AAA", format: "wav" });
         return base(url, init);
       }),
@@ -1259,13 +1299,22 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
     document.body.append(root);
     await loadDev(root, {});
     const es = events.at(-1);
-    for (const evt of [
-      { type: "turn_started" },
-      { type: "text_delta", content: "こんにちは。" },
-      { type: "done" },
-    ]) {
-      es.onmessage({ data: JSON.stringify(evt), lastEventId: "" });
+    const frame = root.querySelector(".chat-body .avatar-stage-frame");
+    const statusEl = root.querySelector(".chat-body .avatar-stage-status");
+    const emit = (data) => es.onmessage({ data: JSON.stringify(data), lastEventId: "" });
+    const flushRaf = (ts) => {
+      for (const cb of rafQueue.splice(0)) cb(ts);
+    };
+    if (opts.emit !== false) {
+      for (const evt of [
+        { type: "turn_started" },
+        { type: "text_delta", content: "こんにちは。" },
+        { type: "done" },
+      ]) {
+        emit(evt);
+      }
     }
+    return { root, es, frame, statusEl, audios, emit, flushRaf };
   };
 
   it("voice_engine 未設定なら chibi-tts で鳴らし、/api/tts は叩かない", async () => {
@@ -1320,6 +1369,328 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
     );
     await vi.waitFor(() => expect(urls.some((u) => u.startsWith("/api/tts/herta"))).toBe(true));
     expect(chibiLog.speak).not.toHaveBeenCalled();
+  });
+
+  const streamConfig = {
+    voice_enabled: true,
+    voice_auto_play: true,
+    voice_volume: 1,
+    voice_streaming: true,
+    voice_engine: "chibi",
+  };
+
+  const irodoriStreamConfig = {
+    voice_enabled: true,
+    voice_auto_play: true,
+    voice_volume: 1,
+    voice_streaming: true,
+    voice_engine: "irodori",
+  };
+
+  const emitTurn = (emit, content = "こんにちは。") => {
+    emit({ type: "turn_started" });
+    emit({ type: "text_delta", content });
+    emit({ type: "done" });
+  };
+
+  const sseBody = (lines = ['{"type":"tts_chunk","audio_base64":"AAA"}', '{"type":"tts_done"}']) => {
+    const enc = new TextEncoder();
+    const chunks = lines.map((line) => enc.encode(`data: ${line}
+`));
+    return {
+      getReader: () => ({
+        read: async () =>
+          chunks.length ? { value: chunks.shift(), done: false } : { value: undefined, done: true },
+      }),
+    };
+  };
+
+  it("音声再生中は sin 波フォールバックで口パクし、再生完了で止まる", async () => {
+    vi.useFakeTimers();
+    try {
+      engineLog.renders.length = 0;
+      const urls = [];
+      const { frame, statusEl, audios, flushRaf } = await mountVoice(streamConfig, urls);
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).toContain("発話中");
+
+      // テキスト口パクの減衰（400ms）と stopMouthSoon（450ms）を過ぎても、音声中は動く。
+      await vi.advanceTimersByTimeAsync(600);
+      expect(statusEl.textContent).toContain("発話中");
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.45);
+
+      audios[0].end();
+      await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("音声再生中の turn_started と done の 450ms タイマーで口パクが止まらない", async () => {
+    localStorage.removeItem("nous.tts.played");
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      const { frame, statusEl, audios, emit } = await mountVoice(streamConfig, urls, { emit: false });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "こんにちは。" });
+      emit({ type: "done", assistant_msg_id: "lip-1" });
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      await vi.waitFor(() =>
+        expect(JSON.parse(localStorage.getItem("nous.tts.played") || "[]")).toContain("lip-1"),
+      );
+
+      // 同じ発言の再 done（鳴らし直しなし）でテキスト口パクだけが走って終わっても、
+      // 音声再生中の口パクは続く。
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "あいう" });
+      emit({ type: "done", assistant_msg_id: "lip-1" });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(statusEl.textContent).toContain("発話中");
+
+      audios[0].end();
+      await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
+    } finally {
+      vi.useRealTimers();
+      localStorage.removeItem("nous.tts.played");
+    }
+  });
+
+  it("古い player の finished が新しい再生の speaking を消さない", async () => {
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      const { frame, statusEl, audios, emit } = await mountVoice(streamConfig, urls, { emit: false });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      const emitDone = () => {
+        emit({ type: "turn_started" });
+        emit({ type: "text_delta", content: "こんにちは。" });
+        emit({ type: "done" });
+      };
+      emitDone();
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(0);
+
+      emitDone();
+      await vi.waitFor(() => expect(audios).toHaveLength(2));
+      expect(statusEl.textContent).toContain("発話中");
+
+      // 古い player の finished が遅れて解決しても、新しい再生の口パクは続く。
+      audios[0].end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).toContain("発話中");
+
+      audios[1].end();
+      await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("音声なしのテキスト口パクは従来どおり done の 450ms 後に止まる", async () => {
+    vi.useFakeTimers();
+    try {
+      engineLog.renders.length = 0;
+      const urls = [];
+      const { frame, statusEl, audios, emit, flushRaf } = await mountVoice(
+        { voice_enabled: false, voice_auto_play: false, voice_streaming: true, voice_engine: "chibi" },
+        urls,
+        { emit: false },
+      );
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      emit({ type: "turn_started" });
+      emit({ type: "text_delta", content: "あいう" });
+      expect(statusEl.textContent).toContain("発話中");
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThan(0);
+
+      emit({ type: "done" });
+      await vi.advanceTimersByTimeAsync(450);
+      expect(statusEl.textContent).not.toContain("発話中");
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBe(0);
+      expect(audios).toHaveLength(0);
+      expect(chibiLog.speak).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("置き換えられた旧再生の遅延 chunk で口パクが開きっぱなしにならない", async () => {
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      const { frame, statusEl, audios, emit } = await mountVoice(streamConfig, urls, { emit: false });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+
+      // A: 合成が chunk を返すまで保留。
+      let releaseA;
+      chibiLog.speak.mockImplementationOnce(
+        (_text, o) =>
+          new Promise((resolve) => {
+            releaseA = () => {
+              o?.onChunk?.("data:audio/wav;base64,AAA");
+              resolve(1);
+            };
+          }),
+      );
+      emitTurn(emit);
+      await vi.waitFor(() => expect(releaseA).toBeTypeOf("function"));
+
+      // B: 0 chunk で終了し、再生は終わっている。
+      chibiLog.speak.mockImplementationOnce(async () => 0);
+      emitTurn(emit);
+      await vi.waitFor(() => expect(chibiLog.speak).toHaveBeenCalledTimes(2));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(statusEl.textContent).not.toContain("発話中");
+      expect(audios).toHaveLength(0);
+
+      // 遅れて A の chunk が届いても、口は開かない。
+      releaseA();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).not.toContain("発話中");
+      expect(audios).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("irodori 逐次再生でも再生中は口パクし、完了で止まる", async () => {
+    vi.useFakeTimers();
+    try {
+      engineLog.renders.length = 0;
+      const urls = [];
+      const { frame, statusEl, audios, emit, flushRaf } = await mountVoice(
+        irodoriStreamConfig,
+        urls,
+        {
+          emit: false,
+          onFetch: (u) => {
+            if (u.endsWith("/stream")) return { ok: true, status: 200, body: sseBody() };
+            return null;
+          },
+        },
+      );
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+      emitTurn(emit);
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      expect(urls.some((u) => u.endsWith("/stream"))).toBe(true);
+      expect(urls).not.toContain("/api/tts/herta");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(statusEl.textContent).toContain("発話中");
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBeGreaterThanOrEqual(0.45);
+
+      audios[0].end();
+      await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
+      flushRaf(performance.now());
+      expect(engineLog.renders.at(-1).ParamMouthOpenY).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("irodori 逐次再生の遅延解決が新しい再生を上書きしない", async () => {
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      let releaseA;
+      let streamCalls = 0;
+      const enc = new TextEncoder();
+      const { frame, statusEl, audios, emit } = await mountVoice(irodoriStreamConfig, urls, {
+        emit: false,
+        onFetch: (u) => {
+          if (!u.endsWith("/stream")) return null;
+          streamCalls += 1;
+          if (streamCalls === 1) {
+            // A: 最初の chunk の read() を保留。
+            return {
+              ok: true,
+              status: 200,
+              body: {
+                getReader: () => {
+                  let first = true;
+                  return {
+                    read: () =>
+                      new Promise((resolve) => {
+                        if (!first) return resolve({ value: undefined, done: true });
+                        first = false;
+                        releaseA = () =>
+                          resolve({
+                            value: enc.encode('data: {"type":"tts_chunk","audio_base64":"AAA"}\n'),
+                            done: false,
+                          });
+                      }),
+                  };
+                },
+              },
+            };
+          }
+          return { ok: true, status: 200, body: sseBody() };
+        },
+      });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+
+      emitTurn(emit); // A: stream の read が保留。
+      await vi.waitFor(() => expect(releaseA).toBeTypeOf("function"));
+      emitTurn(emit); // B: 即座に再生開始。
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+
+      releaseA();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(audios).toHaveLength(1); // A の音声は始まらない。
+      await vi.advanceTimersByTimeAsync(500);
+      expect(statusEl.textContent).toContain("発話中");
+
+      audios[0].end();
+      await vi.waitFor(() => expect(statusEl.textContent).not.toContain("発話中"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("自動再生がブロックされて play() が reject しても合成保留中に口パクが閉じる", async () => {
+    vi.useFakeTimers();
+    try {
+      const urls = [];
+      const { frame, statusEl, audios, emit } = await mountVoice(streamConfig, urls, {
+        emit: false,
+        rejectPlay: true,
+      });
+      await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
+
+      let release;
+      chibiLog.speak.mockImplementationOnce(
+        (_text, o) =>
+          new Promise((resolve) => {
+            o?.onChunk?.("data:audio/wav;base64,AAA");
+            release = () => {
+              o?.onChunk?.("data:audio/wav;base64,BBB");
+              resolve(1);
+            };
+          }),
+      );
+      emitTurn(emit);
+      await vi.waitFor(() => expect(audios).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(500);
+
+      // play() が reject した時点で再生は終わり、合成が保留中でも口は閉じる。
+      expect(statusEl.textContent).not.toContain("発話中");
+      expect(audios).toHaveLength(1);
+
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(statusEl.textContent).not.toContain("発話中");
+      expect(audios).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

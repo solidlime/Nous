@@ -315,14 +315,24 @@ export async function loadDev(root, ctx) {
   // ---- 読み上げ（#222）。応答が終わってから、設定が許すときだけ読む。 ----
   const voiceConfig = createVoiceConfig(get, persona);
   let playing = null; // 今の再生（createPlayer / playSequence）。次の読み上げで止める。
+  let speakSeq = 0; // 読み上げの世代。await をまたいだ古い呼び出しを門番で止める。
+  let left = false; // タブを離れた後は再生を始めない。
 
   const speakNow = async (text, config) => {
+    if (left) return false;
     const volume = clampVolume(config?.voice_volume);
+    const seq = ++speakSeq;
 
-    playing?.stop();
+    if (playing) {
+      // 古い再生を止めた時点で口パクも一度落とす（次の再生が始まれば付け直す）。
+      playing.stop();
+      playing = null;
+      audioSpeaking = false;
+      applySpeaking();
+    }
     const engine = config?.voice_engine === "irodori" ? "irodori" : "chibi";
-    if (engine === "chibi") return speakChibi(text, config, volume);
-    if (!shouldStream(config)) return speakWhole(text, volume);
+    if (engine === "chibi") return speakChibi(text, config, volume, seq);
+    if (!shouldStream(config)) return speakWhole(text, volume, seq);
 
     // 逐次再生。文ができた端から鳴らすので、長い応答でも待たされない。
     let player = null;
@@ -332,12 +342,21 @@ export async function loadDev(root, ctx) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
       });
-      if (!res.ok || !res.body) return speakWhole(text, volume);
+      if (seq !== speakSeq) return true;
+      if (!res.ok || !res.body) return speakWhole(text, volume, seq);
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buf = "";
       for (;;) {
         const { value, done } = await reader.read();
+        if (seq !== speakSeq) {
+          try {
+            await reader.cancel();
+          } catch {
+            // 破棄に失敗しても読み上げは本務ではないので無視。
+          }
+          return true;
+        }
         if (done) break;
         buf += decoder.decode(value, { stream: true });
         let nl;
@@ -350,6 +369,7 @@ export async function loadDev(root, ctx) {
           if (!player) {
             player = createPlayer({ volume });
             playing = player;
+            trackPlayback(player);
           }
           player.push(src);
         }
@@ -357,11 +377,12 @@ export async function loadDev(root, ctx) {
     } catch {
       // 途中で切れた。鳴っている分はそのまま終わらせる。
     }
+    if (seq !== speakSeq) return true;
     if (player) {
       player.close();
       return true;
     }
-    return speakWhole(text, volume);
+    return speakWhole(text, volume, seq);
   };
 
   const speakIfEnabled = async (rawText, msgId) => {
@@ -409,7 +430,7 @@ export async function loadDev(root, ctx) {
   };
 
   /** ブラウザ内 chibi-tts で鳴らす。文ごとに合成できた端から鳴らす。 */
-  const speakChibi = async (text, config, volume) => {
+  const speakChibi = async (text, config, volume, seq) => {
     const opts = {
       voice: config.voice_model,
       speed: clampSpeed(config.voice_speed),
@@ -419,8 +440,10 @@ export async function loadDev(root, ctx) {
       if (!shouldStream(config)) {
         const srcs = [];
         await chibiTts.speak(text, { ...opts, onChunk: (src) => srcs.push(src) });
+        if (seq !== speakSeq) return true;
         if (srcs.length) {
           playing = playSequence(srcs, { volume });
+          trackPlayback(playing);
           enqueued = true;
         }
         return enqueued;
@@ -432,6 +455,10 @@ export async function loadDev(root, ctx) {
           ...opts,
           onChunk: (src) => {
             if (!src) return;
+            // 置き換えられた古い再生の chunk は捨てる（口パクを開きっぱなしにしない）。
+            if (seq !== speakSeq || playing !== player) return;
+            // 最初の音声が届いてから口を動かす（合成待ちの間は閉じておく）。
+            if (!enqueued) trackPlayback(player);
             enqueued = true;
             player.push(src);
           },
@@ -439,21 +466,23 @@ export async function loadDev(root, ctx) {
       } finally {
         player.close();
       }
-      return enqueued;
+      return seq === speakSeq ? enqueued : true;
     } catch {
       // 読み上げは本務ではないので、失敗は黙って捨てる。
-      return enqueued;
+      return seq === speakSeq ? enqueued : false;
     }
   };
 
   /** 分割せず一括で合成して鳴らす（逐次が切られたときの後退先）。 */
-  const speakWhole = async (text, volume) => {
+  const speakWhole = async (text, volume, seq) => {
     try {
       const res = await post(`/api/tts/${encodeURIComponent(persona)}`, { text });
+      if (seq !== speakSeq) return true;
       if (!res.ok) return false; // 読み上げは本務ではないので、失敗は黙って捨てる。
       const src = audioSrc(res.data);
       if (!src) return false;
       playing = playSequence([src], { volume });
+      trackPlayback(playing);
       return true;
     } catch {
       return false;
@@ -1128,7 +1157,7 @@ export async function loadDev(root, ctx) {
     onDone: () => {
       mountStage();
       // 発話中に作り直したら、残りのターンでも口パクを続ける。
-      if (mouthOn) stage.setState({ speaking: true, mouth });
+      applySpeaking();
     },
   });
 
@@ -1185,12 +1214,32 @@ export async function loadDev(root, ctx) {
   let mouthTimer = null;
   const mouth = () => textMouth.levelAt(performance.now());
   let mouthOn = false;
+  let audioSpeaking = false;
+  // 口の状態はテキスト口パクと音声再生のどちらか一方だけから決める。
+  // 音声再生中は mouth リーダを外して stage の sin 波フォールバックに任せる。
+  const applySpeaking = () => {
+    if (audioSpeaking) stage.setState({ speaking: true, mouth: null });
+    else if (mouthOn) stage.setState({ speaking: true, mouth });
+    else stage.setState({ speaking: false });
+  };
+  const trackPlayback = (player) => {
+    if (playing !== player) return; // 置き換えられた古い再生では口パクを立てない。
+    audioSpeaking = true;
+    applySpeaking();
+    const done = () => {
+      if (playing !== player) return; // 古い再生の終了で新しい再生の口パクを消さない。
+      playing = null;
+      audioSpeaking = false;
+      applySpeaking();
+    };
+    Promise.resolve(player.finished).then(done, done);
+  };
   const beginMouth = () => {
     clearTimeout(mouthTimer);
     mouthTimer = null;
     if (!mouthOn) {
       mouthOn = true;
-      stage.setState({ speaking: true, mouth });
+      applySpeaking();
     }
   };
   const endMouth = () => {
@@ -1198,7 +1247,7 @@ export async function loadDev(root, ctx) {
     mouthTimer = null;
     if (!mouthOn) return;
     mouthOn = false;
-    stage.setState({ speaking: false });
+    applySpeaking();
   };
   const stopMouthSoon = () => {
     clearTimeout(mouthTimer);
@@ -1404,9 +1453,13 @@ export async function loadDev(root, ctx) {
   // タブを離れたら購読を止める（重複接続を防ぐ）。
   ctx?.onLeave?.(() => sub.close());
   ctx?.onLeave?.(() => {
+    left = true;
     playing?.stop();
+    playing = null;
+    speakSeq += 1;
     clearTimeout(mouthTimer);
     mouthOn = false;
+    audioSpeaking = false;
     document.removeEventListener("visibilitychange", onVisibility);
     gen.dispose();
     hud.dispose();

@@ -84,6 +84,7 @@ export function createPlayer({ volume = 1.0, makeAudio = (src) => new Audio(src)
   let closed = false;
   let stopped = false;
   let current = null;
+  let resolveCurrent = null; // stop() でも playOne を解決させるため。
   let wake = null;
   let finished = null;
 
@@ -98,11 +99,17 @@ export function createPlayer({ volume = 1.0, makeAudio = (src) => new Audio(src)
       const audio = makeAudio(src);
       audio.volume = volume;
       current = audio;
+      resolveCurrent = resolve;
       const done = () => resolve();
       audio.addEventListener("ended", done, { once: true });
       audio.addEventListener("error", done, { once: true });
-      // 自動再生はブラウザに止められる。止められたら諦めて次へ進む。
-      Promise.resolve(audio.play()).catch(done);
+      // 自動再生はブラウザに止められる。止められたら黙って諦めて再生を終える。
+      Promise.resolve(audio.play()).catch(() => {
+        stopped = true;
+        queue.length = 0;
+        notify();
+        done();
+      });
     });
 
   const run = async () => {
@@ -135,6 +142,7 @@ export function createPlayer({ volume = 1.0, makeAudio = (src) => new Audio(src)
       stopped = true;
       queue.length = 0;
       current?.pause();
+      resolveCurrent?.();
       notify();
     },
   };
