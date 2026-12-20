@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nous 会話タブ モック — キャラチャット風レイアウト A/B/C</title>
+<title>Nous 会話タブ モック — キャラチャット風レイアウト（採用案）</title>
 <style>
 /* ============================================================
- * モック: 会話タブ キャラチャット風レイアウト（#328）
+ * モック: 会話タブ キャラチャット風レイアウト（#328 採用案）
  * 既存デザイントークン / クラス名は nous/api/http/static-next/next.css から流用。
  * 外部CDN・外部フォント・外部画像なし。相対パスの実アセットのみ参照。
  * ============================================================ */
@@ -149,7 +149,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 .chat-pane .chat-head .status{flex:none}
 .approvals-badge{border-color:var(--accent-yellow) !important;color:var(--accent-yellow) !important;background:rgba(255,214,10,.08) !important}
 
-/* メッセージ列は3案で共有（.msgs / .msg / .body.msg-body / .who は実装クラスに合わせる） */
+/* メッセージ列（.msgs / .msg / .body.msg-body / .who は実装クラスに合わせる） */
 .chat-body{position:relative;flex:1;min-height:0;display:flex;gap:10px;min-width:0}
 .msgs{flex:1;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:6px}
 .msgs-end{flex:none;height:1px}
@@ -215,56 +215,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 .avatar-stage-frame[data-state="mock"] .avatar-stage-canvas{display:none}
 
 /* ============================================================
- * 案 A: 立ち絵ステージ（右に背の高いステージ列 + メッセージ列）
+ * 採用案: 立ち絵ステージ（左に背の高いステージ列 + 右にメッセージ列）
  * ============================================================ */
-.app-frame[data-variant="a"] .chat-body{display:flex}
-.app-frame[data-variant="a"] .avatar-stage{width:300px;height:100%}
-.app-frame[data-variant="a"] .avatar-stage-frame{flex:1;min-height:0}
-.app-frame[data-variant="a"] .avatar-gen{display:inline-flex}
-.app-frame[data-variant="a"] .avatar-stage-fallback{object-fit:cover;object-position:center top}
-
-/* ============================================================
- * 案 B: VN / ゲーム風（下部中央に立ち絵、上に吹き出し）
- * ============================================================ */
-.app-frame[data-variant="b"] .chat-body{
-  background:
-    radial-gradient(120% 80% at 50% 100%, rgba(0,122,255,.18), transparent 62%),
-    radial-gradient(circle at 18% 8%, rgba(191,90,242,.14), transparent 55%),
-    linear-gradient(180deg,#17181c,#0f1014);
-  border:1px solid var(--glass-border);border-radius:var(--radius-md);overflow:hidden}
-.app-frame[data-variant="b"] .msgs{position:relative;z-index:2;width:100%;max-width:640px;margin:0 auto;
-  padding:14px 16px 230px;gap:8px}
-.app-frame[data-variant="b"] .msg .avatar-img.chip-face{display:none}
-.app-frame[data-variant="b"] .msg .body.msg-body{background:rgba(28,28,30,.84);backdrop-filter:blur(14px);
-  border-color:rgba(255,255,255,.14);border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.38);max-width:100%}
-.app-frame[data-variant="b"] .msg.user .body.msg-body{background:rgba(0,122,255,.26);border-color:rgba(0,122,255,.45)}
-.app-frame[data-variant="b"] .msg.assistant.vn-latest .body.msg-body{position:relative;border-color:rgba(0,122,255,.6)}
-.app-frame[data-variant="b"] .msg.assistant.vn-latest .body.msg-body::after{content:"";position:absolute;
-  left:34px;bottom:-7px;width:14px;height:14px;background:rgba(28,28,30,.84);
-  border-right:1px solid rgba(0,122,255,.6);border-bottom:1px solid rgba(0,122,255,.6);transform:rotate(45deg)}
-.app-frame[data-variant="b"] .avatar-stage{position:absolute;left:0;right:0;bottom:0;margin:0 auto;
-  width:380px;max-width:72%;height:78%;align-items:center;pointer-events:none}
-.app-frame[data-variant="b"] .avatar-stage-frame{width:100%;height:100%;background:transparent;border:0;border-radius:0}
-.app-frame[data-variant="b"] .avatar-stage-fallback{object-fit:contain;object-position:bottom center;
-  mix-blend-mode:screen;
-  -webkit-mask-image:linear-gradient(to bottom, #000 80%, transparent 100%);
-  mask-image:linear-gradient(to bottom, #000 80%, transparent 100%)}
-.app-frame[data-variant="b"] .avatar-stage-status{left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap}
-.app-frame[data-variant="b"] .avatar-stage figcaption{display:none}
-.app-frame[data-variant="b"] .composer-bar{background:rgba(20,20,24,.86);border:1px solid var(--glass-border);
-  border-radius:var(--radius-md);padding:8px;backdrop-filter:blur(14px)}
-
-/* ============================================================
- * 案 C: 伴走アバター（通常のメッセージ列 + 右下に浮かぶ小型ステージ）
- * ============================================================ */
-.app-frame[data-variant="c"] .msgs{padding-right:210px}
-.app-frame[data-variant="c"] .avatar-stage{position:absolute;right:8px;bottom:8px;z-index:3;width:190px}
-.app-frame[data-variant="c"] .avatar-stage-frame{height:220px;border-radius:var(--radius-md);
-  background:radial-gradient(circle at 50% 28%, rgba(0,122,255,.18), var(--glass-subtle) 70%);
-  box-shadow:0 10px 28px rgba(0,0,0,.5)}
-.app-frame[data-variant="c"] .avatar-stage-status{left:6px;bottom:6px;font-size:11px;padding:1px 6px}
-.app-frame[data-variant="c"] .avatar-stage figcaption{display:none}
-.app-frame[data-variant="c"] .msg .body.msg-body{max-width:82%}
+.chat-body{display:flex}
+.avatar-stage{width:300px;height:100%}
+.avatar-stage-frame{flex:1;min-height:0}
+.avatar-gen{display:inline-flex}
+.avatar-stage-fallback{object-fit:cover;object-position:center top}
 
 /* ---- 承認キュー drawer（既存 #approval-drawer をそのまま流用） ---- */
 #approval-drawer{position:absolute;top:0;right:0;bottom:0;width:min(440px,94vw);z-index:60;
@@ -346,24 +303,12 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   .composer-tools .readstate{margin-left:0;width:100%;white-space:normal}
   .attach-name{max-width:120px}
 
-  /* 案 A: ステージ列は上部の横帯に折りたたむ（横幅300pxの縦列は残せない） */
-  .app-frame[data-variant="a"] .chat-body{flex-direction:column}
-  .app-frame[data-variant="a"] .avatar-stage{order:-1;width:100%;height:126px}
-  .app-frame[data-variant="a"] .avatar-stage figcaption{display:none}
-  .app-frame[data-variant="a"] .avatar-stage-frame{width:100%;height:100%}
-  .app-frame[data-variant="a"] .avatar-stage-fallback{object-position:center 22%}
-
-  /* 案 B: 吹き出しの下余白を詰め、立ち絵を縮める */
-  .app-frame[data-variant="b"] .msgs{padding:10px 10px 150px}
-  .app-frame[data-variant="b"] .avatar-stage{width:78%;max-width:300px;height:56%}
-  .app-frame[data-variant="b"] .composer-bar{padding:6px}
-
-  /* 案 C: 右下の小型ステージを縮め、本文の右余白を外して下に逃がす */
-  .app-frame[data-variant="c"] .msgs{padding-right:98px;padding-bottom:0}
-  .app-frame[data-variant="c"] .avatar-stage{width:90px;right:6px;bottom:6px}
-  .app-frame[data-variant="c"] .avatar-stage-frame{height:110px}
-  .app-frame[data-variant="c"] .avatar-stage-status{font-size:10px;left:4px;bottom:4px;padding:1px 4px}
-  .app-frame[data-variant="c"] .msg .body.msg-body{max-width:92%}
+  /* ステージは上部の横帯に折りたたむ（横幅300pxの縦列は残せない） */
+  .chat-body{flex-direction:column}
+  .avatar-stage{order:-1;width:100%;height:126px}
+  .avatar-stage figcaption{display:none}
+  .avatar-stage-frame{width:100%;height:100%}
+  .avatar-stage-fallback{object-position:center 22%}
 }
 @media (max-width: 640px){
   body{padding-bottom:0}
@@ -376,11 +321,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 <body>
 
 <header class="mock-bar" id="mock-bar">
-  <div class="grp"><span>案</span>
-    <button type="button" data-set-variant="a" class="on">A 立ち絵ステージ</button>
-    <button type="button" data-set-variant="b">B VN/ゲーム風</button>
-    <button type="button" data-set-variant="c">C 伴走アバター</button>
-  </div>
   <div class="grp"><span>アバター</span>
     <button type="button" data-set-state="idle" class="on">待機</button>
     <button type="button" data-set-state="speaking">発話中</button>
@@ -391,11 +331,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   </div>
   <div class="grp"><button type="button" data-open-drawer>承認キューを開く</button></div>
   <span class="spacer"></span>
-  <code>?variant=a|b|c&amp;state=idle|speaking&amp;mobile=0|1&amp;drawer=1&amp;clean=1</code>
+  <code>?state=idle|speaking&amp;mobile=0|1&amp;drawer=1&amp;clean=1</code>
 </header>
 
 <div class="mock-frame-wrap">
-<div class="app-frame" id="frame" data-variant="a" data-speaking="0">
+<div class="app-frame" id="frame" data-speaking="0">
   <div id="app" class="nous-shell">
 
     <!-- ============ topbar（ロゴ / ペルソナ切替 / 8タブ / 接続状態 / 在席） ============ -->
@@ -465,6 +405,10 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                 </div>
               </div>
             </section>
+            <section class="dpanel collapsed" id="dock-group">
+              <div class="dhead"><span class="t">群像</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">複数体の発話ログ</p></div>
+            </section>
           </div>
 
           <div class="col-resizer" aria-hidden="true"></div>
@@ -485,6 +429,19 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                   </header>
 
                   <div class="chat-body">
+                    <!-- アバターステージ（lib/avatar-stage.js の DOM 構造を踏襲） -->
+                    <figure class="avatar-stage" aria-label="アバターステージ">
+                      <div class="avatar-stage-frame" data-state="mock">
+                        <img class="avatar-stage-fallback" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="ヘルタ人形#001">
+                        <div class="mock-mouth" aria-hidden="true"></div>
+                        <p class="avatar-stage-status muted">表情: default・待機</p>
+                      </div>
+                      <figcaption>
+                        <button class="btn ghost tiny avatar-gen" type="button" title="アバター素材が利用可能なときだけ表示される">1枚絵から生成</button>
+                        <a href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
+                      </figcaption>
+                    </figure>
+
                     <div class="msgs" id="msgs">
                       <div class="sysmsg">セッション開始 — ヘルタ人形#001 / 汎用雑務</div>
 
@@ -492,7 +449,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                         <span class="avatar-img chip-face chip-me" aria-hidden="true">あ</span>
                         <div class="body msg-body">
                           <div class="who"><span class="chip-name">あなた</span><span class="chip-state">完了</span><span class="msg-time">22:30</span></div>
-                          <div class="seg seg-text"><p>会話タブをキャラチャットの対話画面風に作り替える。実装前のHTMLモックを3案、スクショ付きで見せて。</p></div>
+                          <div class="seg seg-text"><p>会話タブをキャラチャットの対話画面風に作り替える。アバターは右の常設ステージ案を採用で。</p></div>
                         </div>
                       </div>
 
@@ -500,7 +457,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                         <img class="avatar-img chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
                         <div class="body msg-body">
                           <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:30</span></div>
-                          <div class="seg seg-text"><p>了解しました、マダム。A/B/C の3案を1ページで切り替えられるようにしておきます。既存の .msgs / .composer-input / .dock のクラスはそのまま踏襲するので、そのまま移植できます。</p></div>
+                          <div class="seg seg-text"><p>了解しました、マダム。採用案の1本に絞り、デスクトップはアバターを左に、群像は左カラムの一番下に移しておきます。既存の .msgs / .composer-input / .dock のクラスはそのまま踏襲します。</p></div>
                         </div>
                       </div>
 
@@ -519,7 +476,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                         <span class="avatar-img chip-face chip-me" aria-hidden="true">あ</span>
                         <div class="body msg-body">
                           <div class="who"><span class="chip-name">あなた</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
-                          <div class="seg seg-text"><p>モバイル 390×844 の見え方も各案で確認できるようにしてちょうだい。あと AGPL のリンクは常設で。</p></div>
+                          <div class="seg seg-text"><p>モバイル 390×844 の見え方も確認できるようにしてちょうだい。AGPL のリンクは常設で。</p></div>
                         </div>
                       </div>
 
@@ -527,25 +484,13 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
                         <img class="avatar-img chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
                         <div class="body msg-body">
                           <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
-                          <div class="seg seg-text"><p>はい。上部のトグルで Mobile 枠と発話中（口パク）に切り替えられます。アバター生成の入口は案Aのステージ下に、利用可能なときだけ出る小さなボタンとして置いておきました。</p></div>
+                          <div class="seg seg-text"><p>はい。デスクトップは左300pxのステージ列、その下に畳んだ群像パネル。モバイルではステージが上部の横帯に折り返します。生成の入口はステージ下の小さなボタンに残しました。</p></div>
                         </div>
                       </div>
 
                       <div class="msgs-end" aria-hidden="true"></div>
                     </div>
 
-                    <!-- アバターステージ（lib/avatar-stage.js の DOM 構造を踏襲） -->
-                    <figure class="avatar-stage" aria-label="アバターステージ">
-                      <div class="avatar-stage-frame" data-state="mock">
-                        <img class="avatar-stage-fallback" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="ヘルタ人形#001">
-                        <div class="mock-mouth" aria-hidden="true"></div>
-                        <p class="avatar-stage-status muted">表情: default・待機</p>
-                      </div>
-                      <figcaption>
-                        <button class="btn ghost tiny avatar-gen" type="button" title="アバター素材が利用可能なときだけ表示される">1枚絵から生成</button>
-                        <a href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
-                      </figcaption>
-                    </figure>
                   </div>
 
                   <!-- コンポーザ（既存 .composer-bar / .composer-input / .attach-strip） -->
@@ -581,15 +526,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
 
           <div class="col-resizer" aria-hidden="true"></div>
 
-          <!-- 右ドック: ファイル / 群像 / カンバン / 端末 / ウィジェット（既定は畳み） -->
+          <!-- 右ドック: ファイル / カンバン / 端末 / ウィジェット（既定は畳み） -->
           <div class="dcol" data-col="right">
             <section class="dpanel collapsed" id="dock-ftree">
               <div class="dhead"><span class="t">ファイル</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
               <div class="dbody" style="display:none"><p class="muted">nous/api/http/static-next/…</p></div>
-            </section>
-            <section class="dpanel collapsed" id="dock-group">
-              <div class="dhead"><span class="t">群像</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
-              <div class="dbody" style="display:none"><p class="muted">複数体の発話ログ</p></div>
             </section>
             <section class="dpanel collapsed" id="dock-kanban">
               <div class="dhead"><span class="t">カンバン</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
@@ -620,7 +561,7 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
           <div class="dhead"><span class="t">#328 会話タブ モック</span><span class="badge y">人の番</span></div>
           <p class="muted">base 5b51e95 / diff 906e8db — 対象: prototype/webui-mock/chat-avatar-mock.html</p>
           <pre class="diffbox"><span class="add">+ prototype/webui-mock/chat-avatar-mock.html</span>
-<span class="add">+ </span>案A/B/C 切替 + mobile 390x844 枠</pre>
+<span class="add">+ </span>採用案1本（左ステージ・群像は左下）+ mobile 390x844 枠</pre>
           <div class="actions">
             <button class="btn small" type="button">許可</button>
             <button class="btn ghost small" type="button">拒否</button>
@@ -640,14 +581,11 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   var bar = document.getElementById("mock-bar");
   if (q.get("clean") === "1") bar.hidden = true;
 
-  var variant = (q.get("variant") || "a").toLowerCase();
-  if (variant !== "a" && variant !== "b" && variant !== "c") variant = "a";
   var speaking = q.get("state") === "speaking" || q.get("speaking") === "1";
   var mobile = q.get("mobile") === "1";
 
   function syncUrl() {
     var p = new URLSearchParams();
-    p.set("variant", variant);
     p.set("state", speaking ? "speaking" : "idle");
     if (mobile) p.set("mobile", "1");
     if (!document.getElementById("approval-drawer").hidden) p.set("drawer", "1");
@@ -656,12 +594,8 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
   }
 
   function apply() {
-    frame.dataset.variant = variant;
     frame.dataset.speaking = speaking ? "1" : "0";
     frame.classList.toggle("mobile", mobile);
-    document.querySelectorAll("[data-set-variant]").forEach(function (b) {
-      b.classList.toggle("on", b.dataset.setVariant === variant);
-    });
     document.querySelectorAll("[data-set-state]").forEach(function (b) {
       b.classList.toggle("on", (b.dataset.setState === "speaking") === speaking);
     });
@@ -686,9 +620,6 @@ main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14
     });
   }
 
-  document.querySelectorAll("[data-set-variant]").forEach(function (b) {
-    b.addEventListener("click", function () { variant = b.dataset.setVariant; apply(); syncUrl(); });
-  });
   document.querySelectorAll("[data-set-state]").forEach(function (b) {
     b.addEventListener("click", function () { speaking = b.dataset.setState === "speaking"; apply(); syncUrl(); });
   });
