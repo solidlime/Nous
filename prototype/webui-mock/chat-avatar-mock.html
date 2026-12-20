@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nous 会話タブ モック — キャラチャット風レイアウト A/B/C</title>
+<style>
+/* ============================================================
+ * モック: 会話タブ キャラチャット風レイアウト（#328）
+ * 既存デザイントークン / クラス名は nous/api/http/static-next/next.css から流用。
+ * 外部CDN・外部フォント・外部画像なし。相対パスの実アセットのみ参照。
+ * ============================================================ */
+:root{
+  --bg-page: var(--bg-primary); --fg: var(--text-primary); --muted: var(--text-muted);
+  --line: var(--glass-border); --accent: var(--accent-blue); --glass: var(--bg-secondary);
+  --ok: var(--accent-green); --warn: var(--accent-yellow); --bad: var(--accent-red);
+  --bg-primary:#1c1c1e; --bg-secondary:#2c2c2e; --bg-tertiary:#3a3a3c;
+  --glass-bg:rgba(28,28,30,.72); --glass-border:rgba(255,255,255,.09);
+  --glass-hover:rgba(56,56,58,.6); --glass-subtle:rgba(44,44,46,.5);
+  --text-primary:#fff; --text-secondary:rgba(235,235,245,.72); --text-muted:rgba(235,235,245,.55);
+  --accent-blue:#007aff; --accent-green:#30d158; --accent-yellow:#ffd60a;
+  --accent-orange:#ff9f0a; --accent-red:#ff453a; --accent-teal:#64d2ff;
+  --accent-purple:#bf5af2; --accent-pink:#ff375f;
+  --radius-md:14px; --radius-sm:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{color-scheme:dark}
+html,body{max-width:100%;overflow-x:hidden}
+body{background:#101012;color:var(--text-primary);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  font-size:14px;line-height:1.6;-webkit-font-smoothing:antialiased;padding-bottom:24px}
+img{max-width:100%}
+button{font:inherit}
+[hidden]{display:none !important}
+
+/* ---- モック用ツールバー（アプリ外） ---- */
+.mock-bar{position:sticky;top:0;z-index:200;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;
+  padding:8px 14px;background:#0c0c0e;border-bottom:1px solid var(--glass-border);font-size:12px}
+.mock-bar .grp{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.mock-bar .grp>span{color:var(--text-muted);font-size:11px;margin-right:2px}
+.mock-bar button{background:transparent;border:1px solid var(--glass-border);border-radius:6px;
+  color:var(--text-secondary);padding:4px 9px;cursor:pointer;font-size:12px;white-space:nowrap}
+.mock-bar button:hover{background:var(--glass-hover);color:var(--text-primary)}
+.mock-bar button.on{background:rgba(0,122,255,.26);border-color:rgba(0,122,255,.6);color:#fff}
+.mock-bar .spacer{flex:1}
+.mock-bar code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--text-muted)}
+.mock-frame-wrap{display:flex;justify-content:center;padding:14px 10px 0}
+
+/* ---- アプリ枠（desktop 1440x900 / mobile 390x844） ---- */
+.app-frame{width:1440px;max-width:100%;height:900px;position:relative;overflow:hidden;border-radius:14px;
+  border:1px solid var(--glass-border);background:var(--bg-primary);box-shadow:0 18px 50px rgba(0,0,0,.5);
+  container-type:inline-size;container-name:frame;transform:translateZ(0)}
+.app-frame.mobile{width:390px;height:844px;border-radius:22px}
+.app-frame.mobile::after{content:"390 x 844";position:absolute;right:8px;bottom:6px;z-index:150;
+  font-size:10px;color:var(--text-muted);background:rgba(0,0,0,.5);padding:1px 6px;border-radius:5px;pointer-events:none}
+
+/* ---- 既存シェル（next.css から流用） ---- */
+#app.nous-shell{height:100%;display:flex;flex-direction:column}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  padding:10px 18px;background:rgba(20,20,22,.85);backdrop-filter:blur(20px) saturate(180%);
+  border-bottom:1px solid var(--glass-border)}
+.logo{font-weight:700;font-size:16px;letter-spacing:.5px;white-space:nowrap}
+.logo small{color:var(--text-muted);font-weight:400;margin-left:6px}
+.persona-switch{position:relative;display:inline-flex;flex:none}
+.persona-btn{display:inline-flex;align-items:center;gap:8px;padding:4px 10px 4px 4px;background:var(--glass-subtle);
+  border:1px solid var(--glass-border);border-radius:999px;color:var(--text-primary);font-size:12.5px;
+  cursor:pointer;max-width:240px}
+.persona-btn .avatar-sm{width:26px;height:26px;border-radius:50%;object-fit:cover;background:rgba(255,255,255,.06);flex:none}
+.persona-btn .pinfo{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}
+.pinfo .pname{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.pinfo .prole{font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px}
+.persona-btn .caret{color:var(--text-muted);font-size:10px;margin-left:2px}
+.tab-bar{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0}
+.tab-btn{background:transparent;border:0;border-radius:var(--radius-sm);color:var(--text-secondary);
+  padding:6px 11px;cursor:pointer;font-size:13px;transition:background .15s,color .15s;white-space:nowrap}
+.tab-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
+.tab-btn.active{background:rgba(0,122,255,.22);color:#fff}
+.topstatus{display:flex;gap:10px;align-items:center;color:var(--text-muted);font-size:12px;
+  white-space:nowrap;flex-wrap:wrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:4px;vertical-align:0}
+.dot.on{background:var(--accent-green)}
+.dot.warn{background:var(--accent-yellow)}
+.sec{color:var(--text-secondary)}
+.muted{color:var(--text-muted)}
+.topbar-badge{padding:3px 9px;border-radius:999px;border:1px solid rgba(255,159,10,.5);
+  background:rgba(255,159,10,.14);color:var(--accent-orange);font-size:11.5px;cursor:pointer;white-space:nowrap}
+.topbar-badge:hover{background:rgba(255,159,10,.24)}
+.agpl-link{color:var(--text-muted);font-size:11px;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.agpl-link:hover{color:var(--text-primary)}
+.absent-wrap{display:inline-flex;align-items:center;gap:7px}
+.absent-wrap .lbl{font-size:11.5px;color:var(--text-secondary)}
+.absent-toggle{position:relative;width:38px;height:21px;padding:0;border-radius:999px;flex:none;
+  border:1px solid rgba(235,235,245,.25);background:rgba(235,235,245,.18);cursor:pointer;
+  transition:background-color .18s ease,border-color .18s ease}
+.absent-toggle::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+  background:var(--text-primary);box-shadow:0 1px 3px rgba(0,0,0,.45);transition:transform .18s ease}
+.absent-toggle[aria-checked="true"]{background:var(--accent-green);border-color:var(--accent-green)}
+.absent-toggle[aria-checked="true"]::after{transform:translateX(17px)}
+
+main{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 14px 14px;min-width:0;overflow:hidden}
+.panel{flex:1;min-height:0;display:flex;flex-direction:column;min-width:0}
+.dock{display:flex;gap:8px;align-items:stretch;flex:1;min-height:0}
+.dcol{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:8px;background:transparent}
+.chat-dock .dcol[data-col="left"]{flex:0 0 272px}
+.chat-dock .dcol[data-col="right"]{flex:0 0 240px}
+.chat-dock .dcol[data-col="center"]{flex:1 1 0}
+.dpanel{background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
+  backdrop-filter:blur(20px) saturate(180%);display:flex;flex-direction:column;min-height:120px;overflow:hidden}
+.dpanel.collapsed{min-height:0}
+.dhead{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;
+  border-bottom:1px solid var(--glass-border);background:rgba(0,0,0,.22);cursor:grab;user-select:none;
+  font-size:12.5px;font-weight:600;color:var(--text-secondary)}
+.dhead .ops{display:flex;gap:4px}
+.dhead .ops button{background:transparent;border:1px solid transparent;border-radius:6px;color:var(--text-muted);
+  cursor:pointer;font-size:11px;padding:2px 7px}
+.dhead .ops button:hover{background:var(--glass-hover);color:var(--text-primary)}
+.dbody{padding:10px 12px;overflow:auto;min-height:60px}
+.col-resizer{flex:0 0 8px;cursor:col-resize;border-radius:6px;background:transparent;
+  border:1px dashed transparent;align-self:stretch}
+.col-resizer:hover{background:rgba(0,122,255,.25);border-color:rgba(0,122,255,.4)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:4px;border-radius:var(--radius-sm);
+  background:rgba(0,122,255,.18);border:1px solid rgba(0,122,255,.4);color:var(--text-primary);
+  padding:5px 12px;cursor:pointer;font-size:12.5px;white-space:nowrap}
+.btn:hover{background:rgba(0,122,255,.3)}
+.btn.ghost{background:var(--glass-subtle);border-color:var(--glass-border);color:var(--text-secondary)}
+.btn.small{padding:3px 9px;font-size:12px}
+.btn.tiny{padding:2px 7px;font-size:11px}
+.badge{display:inline-block;font-size:11px;padding:2px 8px;border-radius:8px;
+  background:rgba(0,122,255,.16);color:var(--accent-teal);white-space:nowrap}
+.badge.y{background:rgba(255,214,10,.13);color:var(--accent-yellow)}
+.chip-role{font-size:10px;color:var(--text-muted);border:1px solid var(--glass-border);border-radius:999px;padding:0 5px;white-space:nowrap}
+
+/* ---- 左レール（会話一覧） ---- */
+.sess-list{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.sess-mini{display:flex;gap:4px;align-items:center}
+.sess-mini .sess-go{flex:1;min-width:0;justify-content:flex-start;text-align:left;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap;border-color:transparent;background:transparent;color:var(--text-secondary);padding:5px 7px}
+.sess-mini .sess-go:hover{background:var(--glass-hover);color:var(--text-primary)}
+.sess-mini.active .sess-go{background:rgba(0,122,255,.16);border-color:rgba(0,122,255,.35);color:#fff;font-weight:600}
+.sess-meta{display:block;font-size:10px;color:var(--text-muted);font-weight:400}
+.rail-toggle{display:none}
+
+/* ---- 会話ペイン（既存 #dock-chat / .chat-pane） ---- */
+#dock-chat{flex:1 1 0;min-height:0;backdrop-filter:none}
+#dock-chat .dbody{flex:1;min-height:0;overflow:hidden;display:flex;padding:10px 12px}
+.chat-pane{position:relative;flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.chat-pane .chat-head{display:flex;align-items:center;gap:8px;padding:0 0 6px;font-size:12.5px}
+.chat-pane .chat-head .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-pane .chat-head .status{flex:none}
+.approvals-badge{border-color:var(--accent-yellow) !important;color:var(--accent-yellow) !important;background:rgba(255,214,10,.08) !important}
+
+/* メッセージ列は3案で共有（.msgs / .msg / .body.msg-body / .who は実装クラスに合わせる） */
+.chat-body{position:relative;flex:1;min-height:0;display:flex;gap:10px;min-width:0}
+.msgs{flex:1;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding-right:6px}
+.msgs-end{flex:none;height:1px}
+.msg{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.msg.user{flex-direction:row-reverse}
+.msg .avatar-img.chip-face{width:32px;height:32px;border-radius:10px;object-fit:cover;background:var(--bg-tertiary);flex:none;border:1px solid var(--glass-border)}
+.msg .chip-me{display:grid;place-items:center;font-size:11px;line-height:1;color:var(--text-primary);background:var(--bg-tertiary)}
+.msg .body.msg-body{word-break:break-word;padding:8px 12px;border-radius:12px;background:var(--glass-subtle);
+  border:1px solid var(--glass-border);display:flex;flex-direction:column;gap:6px;max-width:88%;min-width:0}
+.msg.user .body.msg-body{background:rgba(0,122,255,.16)}
+.msg .who{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);margin-bottom:0}
+.chip-name{color:var(--text-primary);font-weight:600}
+.chip-state{padding:0 6px;border-radius:999px;border:1px solid var(--glass-border);font-size:10px}
+.msg.state-streaming .chip-state{border-color:var(--accent);color:var(--accent)}
+.msg-time{font-size:10px;color:var(--text-muted);margin-left:auto;font-variant-numeric:tabular-nums}
+.seg{min-width:0;font-size:13.5px}
+.seg-text p{margin:0;overflow-wrap:anywhere}
+.seg-tool{border:1px solid var(--glass-border);border-radius:8px;padding:4px 8px;background:var(--bg-secondary);font-size:12px}
+.seg-tool.ok{border-color:rgba(48,209,88,.4)}
+.tool-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tool-name{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent)}
+.tool-args{color:var(--text-muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool-took{color:var(--text-muted);font-size:11px}
+.sysmsg{align-self:center;font-size:11px;color:var(--text-muted);padding:2px 8px;border-left:2px solid rgba(0,122,255,.5)}
+.msg.assistant .body.msg-body{transition:border-color .15s, box-shadow .15s}
+.msg.vn-latest .body.msg-body{border-color:rgba(0,122,255,.55);box-shadow:0 0 0 1px rgba(0,122,255,.25)}
+
+/* ---- コンポーザ（既存 .composer-bar / .composer-input / .attach-strip） ---- */
+.composer-bar{margin-top:10px;display:flex;flex-direction:column;gap:6px;flex:none}
+.composer-bar .chat-input{margin-top:0;display:flex;gap:8px;align-items:flex-end}
+.chat-to{display:inline-flex;align-items:center;gap:6px;flex:none;padding-right:8px;border-right:1px solid var(--line)}
+.chat-to .chip-face{width:22px;height:22px;border-radius:6px;object-fit:cover}
+.chat-to .chip-name{font-size:12px;color:var(--text-secondary);white-space:nowrap}
+.composer-input{flex:1;min-width:0;resize:none;padding:8px 10px;border-radius:8px;border:1px solid var(--line);
+  background:var(--bg-secondary);color:var(--fg);font:inherit;max-height:160px;overflow:auto;line-height:1.45}
+.composer-input:focus{outline:none;border-color:var(--accent-blue)}
+.composer-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.composer-tools .readstate{margin-left:auto;font-size:11px;color:var(--text-muted);white-space:nowrap}
+.attach-strip{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:6px;
+  border:1px dashed var(--glass-border);border-radius:8px}
+.attach-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 6px;border-radius:6px;
+  background:rgba(235,235,245,.06);font-size:11.5px}
+.attach-thumb{width:34px;height:34px;object-fit:cover;border-radius:4px}
+.attach-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---- アバターステージ（既存 .avatar-stage の DOM を踏襲） ---- */
+.avatar-stage{margin:0;display:flex;flex-direction:column;gap:6px;flex:none;min-height:0;min-width:0}
+.avatar-stage-frame{position:relative;width:100%;border-radius:var(--radius-md);background:var(--glass-subtle);
+  border:1px solid var(--glass-border);overflow:hidden;transition:border-color .15s, box-shadow .15s}
+.avatar-stage-fallback{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center top}
+.avatar-stage-status{position:absolute;left:8px;bottom:8px;margin:0;padding:2px 8px;border-radius:6px;
+  background:var(--glass-bg);border:1px solid var(--glass-border);font-size:12px;backdrop-filter:blur(8px);z-index:2}
+.avatar-stage figcaption{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:11.5px}
+.avatar-stage figcaption a{color:var(--accent-teal);text-decoration:none}
+.avatar-stage figcaption a:hover{text-decoration:underline}
+.avatar-gen{display:none}
+/* 口パクのモック表現（実装は canvas の ParamMouthOpenY） */
+.mock-mouth{position:absolute;left:50%;top:35%;width:18px;height:5px;border-radius:50%;
+  background:rgba(40,10,20,.9);box-shadow:0 0 0 1px rgba(255,255,255,.25);transform:translate(-50%,-50%) scaleY(.4);opacity:0;pointer-events:none;z-index:1}
+.app-frame[data-speaking="1"] .mock-mouth{opacity:.78;animation:mock-mouth .26s ease-in-out infinite alternate}
+.app-frame[data-speaking="1"] .avatar-stage-frame{border-color:rgba(0,122,255,.6);box-shadow:0 0 0 1px rgba(0,122,255,.32),0 0 24px rgba(0,122,255,.18)}
+@keyframes mock-mouth{from{transform:translate(-50%,-50%) scaleY(.4) scaleX(.85)}to{transform:translate(-50%,-50%) scaleY(1.9) scaleX(1.05)}}
+.avatar-stage-frame[data-state="mock"] .avatar-stage-canvas{display:none}
+
+/* ============================================================
+ * 案 A: 立ち絵ステージ（右に背の高いステージ列 + メッセージ列）
+ * ============================================================ */
+.app-frame[data-variant="a"] .chat-body{display:flex}
+.app-frame[data-variant="a"] .avatar-stage{width:300px;height:100%}
+.app-frame[data-variant="a"] .avatar-stage-frame{flex:1;min-height:0}
+.app-frame[data-variant="a"] .avatar-gen{display:inline-flex}
+.app-frame[data-variant="a"] .avatar-stage-fallback{object-fit:cover;object-position:center top}
+
+/* ============================================================
+ * 案 B: VN / ゲーム風（下部中央に立ち絵、上に吹き出し）
+ * ============================================================ */
+.app-frame[data-variant="b"] .chat-body{
+  background:
+    radial-gradient(120% 80% at 50% 100%, rgba(0,122,255,.18), transparent 62%),
+    radial-gradient(circle at 18% 8%, rgba(191,90,242,.14), transparent 55%),
+    linear-gradient(180deg,#17181c,#0f1014);
+  border:1px solid var(--glass-border);border-radius:var(--radius-md);overflow:hidden}
+.app-frame[data-variant="b"] .msgs{position:relative;z-index:2;width:100%;max-width:640px;margin:0 auto;
+  padding:14px 16px 230px;gap:8px}
+.app-frame[data-variant="b"] .msg .avatar-img.chip-face{display:none}
+.app-frame[data-variant="b"] .msg .body.msg-body{background:rgba(28,28,30,.84);backdrop-filter:blur(14px);
+  border-color:rgba(255,255,255,.14);border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.38);max-width:100%}
+.app-frame[data-variant="b"] .msg.user .body.msg-body{background:rgba(0,122,255,.26);border-color:rgba(0,122,255,.45)}
+.app-frame[data-variant="b"] .msg.assistant.vn-latest .body.msg-body{position:relative;border-color:rgba(0,122,255,.6)}
+.app-frame[data-variant="b"] .msg.assistant.vn-latest .body.msg-body::after{content:"";position:absolute;
+  left:34px;bottom:-7px;width:14px;height:14px;background:rgba(28,28,30,.84);
+  border-right:1px solid rgba(0,122,255,.6);border-bottom:1px solid rgba(0,122,255,.6);transform:rotate(45deg)}
+.app-frame[data-variant="b"] .avatar-stage{position:absolute;left:0;right:0;bottom:0;margin:0 auto;
+  width:380px;max-width:72%;height:78%;align-items:center;pointer-events:none}
+.app-frame[data-variant="b"] .avatar-stage-frame{width:100%;height:100%;background:transparent;border:0;border-radius:0}
+.app-frame[data-variant="b"] .avatar-stage-fallback{object-fit:contain;object-position:bottom center;
+  mix-blend-mode:screen;
+  -webkit-mask-image:linear-gradient(to bottom, #000 80%, transparent 100%);
+  mask-image:linear-gradient(to bottom, #000 80%, transparent 100%)}
+.app-frame[data-variant="b"] .avatar-stage-status{left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap}
+.app-frame[data-variant="b"] .avatar-stage figcaption{display:none}
+.app-frame[data-variant="b"] .composer-bar{background:rgba(20,20,24,.86);border:1px solid var(--glass-border);
+  border-radius:var(--radius-md);padding:8px;backdrop-filter:blur(14px)}
+
+/* ============================================================
+ * 案 C: 伴走アバター（通常のメッセージ列 + 右下に浮かぶ小型ステージ）
+ * ============================================================ */
+.app-frame[data-variant="c"] .msgs{padding-right:210px}
+.app-frame[data-variant="c"] .avatar-stage{position:absolute;right:8px;bottom:8px;z-index:3;width:190px}
+.app-frame[data-variant="c"] .avatar-stage-frame{height:220px;border-radius:var(--radius-md);
+  background:radial-gradient(circle at 50% 28%, rgba(0,122,255,.18), var(--glass-subtle) 70%);
+  box-shadow:0 10px 28px rgba(0,0,0,.5)}
+.app-frame[data-variant="c"] .avatar-stage-status{left:6px;bottom:6px;font-size:11px;padding:1px 6px}
+.app-frame[data-variant="c"] .avatar-stage figcaption{display:none}
+.app-frame[data-variant="c"] .msg .body.msg-body{max-width:82%}
+
+/* ---- 承認キュー drawer（既存 #approval-drawer をそのまま流用） ---- */
+#approval-drawer{position:absolute;top:0;right:0;bottom:0;width:min(440px,94vw);z-index:60;
+  display:flex;flex-direction:column;background:rgba(16,16,18,.97);backdrop-filter:blur(20px) saturate(180%);
+  border-left:1px solid var(--glass-border);box-shadow:-12px 0 32px rgba(0,0,0,.5)}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:10px 14px;border-bottom:1px solid var(--glass-border)}
+.drawer-body{flex:1;min-height:0;overflow:auto;padding:12px}
+.card{background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);
+  backdrop-filter:blur(20px) saturate(180%);padding:12px 14px;min-width:0}
+.approval{border-left:3px solid var(--accent-yellow)}
+.approval .dhead{background:transparent;border-bottom:0;padding:0 0 4px;cursor:default}
+.diffbox{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:rgba(0,0,0,.35);
+  border-radius:8px;padding:8px 10px;margin:8px 0;color:var(--text-secondary);overflow-x:auto;
+  white-space:pre-wrap;word-break:break-word}
+.diffbox .add{color:var(--accent-green)}
+.diffbox .del{color:var(--accent-red)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+
+/* ============================================================
+ * 狭い幅（mobile 390x844 枠 / 実機 640px 以下）は container query で判定。
+ * 規則は next.css の @media (max-width: 900px / 640px) を枠内に移植したもの。
+ * ============================================================ */
+@container frame (max-width: 1100px){
+  .dock{flex-direction:column}
+  .dcol[data-col]{flex:1 1 auto}
+  .col-resizer{display:none}
+}
+@container frame (max-width: 900px){
+  .chat-dock .dcol[data-col="left"]{position:absolute;top:0;bottom:0;left:0;z-index:55;width:min(300px,86vw);
+    padding:8px;overflow:auto;background:rgba(16,16,18,.97);border-right:1px solid var(--glass-border);
+    transform:translateX(-102%);transition:transform .18s ease}
+  .chat-dock.rail-open .dcol[data-col="left"]{transform:none}
+  .chat-dock .dcol[data-col="right"]{flex:1 1 auto}
+  .rail-toggle{display:inline-flex}
+}
+@container frame (max-width: 640px){
+  #app.nous-shell{height:100%}
+  .topbar{padding:8px 10px;gap:8px}
+  .logo small{display:none}
+  .absent-wrap{gap:4px}
+  .absent-wrap .lbl{font-size:10.5px;white-space:nowrap}
+  .persona-btn{max-width:44vw}
+  .pinfo .pname,.pinfo .prole{max-width:26vw}
+  .topstatus{gap:5px;font-size:10.5px;margin-left:auto}
+  .topbar-badge{padding:2px 6px;font-size:10.5px}
+  .agpl-link{font-size:10px}
+  .topbar .tab-bar{padding:0;border-bottom:0;order:1;flex:1 0 100%;flex-wrap:nowrap;
+    overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-width:none;padding-bottom:2px}
+  .tab-bar::-webkit-scrollbar{display:none;height:0}
+  .tab-btn{flex:none;min-height:40px;padding:0 13px;font-size:13.5px}
+  .btn{min-height:36px;padding:7px 11px}
+  .btn.small,.btn.tiny{min-height:30px}
+  .absent-toggle{width:42px;height:25px}
+  .absent-toggle::after{width:19px;height:19px}
+  .absent-toggle[aria-checked="true"]::after{transform:translateX(17px)}
+  main{padding:8px 10px 10px}
+  .dock{flex-direction:column}
+  .chat-dock .dcol[data-col="center"]{flex:1 1 0;min-height:0;width:100%}
+  .chat-dock .dcol[data-col="right"]{flex:0 0 auto;min-height:0;max-height:none;overflow-x:auto;overflow-y:hidden;
+    gap:4px;width:100%;flex-direction:row;flex-wrap:nowrap;padding-bottom:2px}
+  .chat-dock .dcol[data-col="right"] .dpanel{flex:0 0 auto;min-height:0}
+  .chat-dock .dcol[data-col="right"] .dhead{padding:5px 8px;font-size:11.5px;border-bottom:0;cursor:pointer}
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed){flex:0 0 240px;flex-direction:column}
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) .dhead{border-bottom:1px solid var(--glass-border)}
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) .dbody{max-height:120px;overflow:auto}
+  #dock-chat .dbody{padding:8px}
+  .chat-pane .msgs{padding-right:0}
+  .chat-pane .rail-toggle{min-width:38px;min-height:38px}
+  .chat-pane .chat-head{gap:6px;font-size:12px}
+  .chat-pane .chat-head .chip-role{display:none}
+
+  /* コンポーザ: 入力は1行使い切る */
+  .composer-bar,.composer-bar .chat-input{gap:6px}
+  .composer-bar .chat-input{flex-wrap:wrap}
+  .composer-bar .composer-input{flex:1 1 60%;min-width:0;height:44px}
+  .composer-bar .chat-input>.btn{flex:none}
+  .composer-tools .btn{min-height:30px;padding:4px 9px}
+  .composer-tools .readstate{margin-left:0;width:100%;white-space:normal}
+  .attach-name{max-width:120px}
+
+  /* 案 A: ステージ列は上部の横帯に折りたたむ（横幅300pxの縦列は残せない） */
+  .app-frame[data-variant="a"] .chat-body{flex-direction:column}
+  .app-frame[data-variant="a"] .avatar-stage{order:-1;width:100%;height:126px}
+  .app-frame[data-variant="a"] .avatar-stage figcaption{display:none}
+  .app-frame[data-variant="a"] .avatar-stage-frame{width:100%;height:100%}
+  .app-frame[data-variant="a"] .avatar-stage-fallback{object-position:center 22%}
+
+  /* 案 B: 吹き出しの下余白を詰め、立ち絵を縮める */
+  .app-frame[data-variant="b"] .msgs{padding:10px 10px 150px}
+  .app-frame[data-variant="b"] .avatar-stage{width:78%;max-width:300px;height:56%}
+  .app-frame[data-variant="b"] .composer-bar{padding:6px}
+
+  /* 案 C: 右下の小型ステージを縮め、本文の右余白を外して下に逃がす */
+  .app-frame[data-variant="c"] .msgs{padding-right:98px;padding-bottom:0}
+  .app-frame[data-variant="c"] .avatar-stage{width:90px;right:6px;bottom:6px}
+  .app-frame[data-variant="c"] .avatar-stage-frame{height:110px}
+  .app-frame[data-variant="c"] .avatar-stage-status{font-size:10px;left:4px;bottom:4px;padding:1px 4px}
+  .app-frame[data-variant="c"] .msg .body.msg-body{max-width:92%}
+}
+@media (max-width: 640px){
+  body{padding-bottom:0}
+  .mock-frame-wrap{padding:0}
+  .app-frame{width:100%;height:calc(100dvh - 44px);min-height:600px;border-radius:0;border-left:0;border-right:0}
+  .app-frame.mobile{width:390px;max-width:100%;height:844px;border-radius:0}
+}
+</style>
+</head>
+<body>
+
+<header class="mock-bar" id="mock-bar">
+  <div class="grp"><span>案</span>
+    <button type="button" data-set-variant="a" class="on">A 立ち絵ステージ</button>
+    <button type="button" data-set-variant="b">B VN/ゲーム風</button>
+    <button type="button" data-set-variant="c">C 伴走アバター</button>
+  </div>
+  <div class="grp"><span>アバター</span>
+    <button type="button" data-set-state="idle" class="on">待機</button>
+    <button type="button" data-set-state="speaking">発話中</button>
+  </div>
+  <div class="grp"><span>表示</span>
+    <button type="button" data-set-mobile="0" class="on">Desktop 1440×900</button>
+    <button type="button" data-set-mobile="1">Mobile 390×844</button>
+  </div>
+  <div class="grp"><button type="button" data-open-drawer>承認キューを開く</button></div>
+  <span class="spacer"></span>
+  <code>?variant=a|b|c&amp;state=idle|speaking&amp;mobile=0|1&amp;drawer=1&amp;clean=1</code>
+</header>
+
+<div class="mock-frame-wrap">
+<div class="app-frame" id="frame" data-variant="a" data-speaking="0">
+  <div id="app" class="nous-shell">
+
+    <!-- ============ topbar（ロゴ / ペルソナ切替 / 8タブ / 接続状態 / 在席） ============ -->
+    <header class="topbar">
+      <div class="logo">Nous<small>v5</small></div>
+      <div class="persona-switch" id="persona-switch">
+        <button class="persona-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="相手を切り替える">
+          <img class="avatar-sm" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
+          <span class="pinfo">
+            <span class="pname">ヘルタ人形#001</span>
+            <span class="prole">汎用雑務</span>
+          </span>
+          <span class="caret">▾</span>
+        </button>
+      </div>
+      <nav class="tab-bar" role="tablist" aria-label="タブ">
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">エージェント</button>
+        <button class="tab-btn active" type="button" role="tab" aria-selected="true">会話</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">住居</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">記憶</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">装備</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">タイムライン</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">Wiki</button>
+        <button class="tab-btn" type="button" role="tab" aria-selected="false">設定</button>
+      </nav>
+      <div class="topstatus">
+        <span><span class="dot on"></span>SSE</span>
+        <span class="sec" id="hdr-status">待機</span>
+        <button class="topbar-badge approvals-badge" type="button" data-open-drawer title="承認待ちを開く">人の番 1</button>
+        <a class="agpl-link" href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
+        <span class="absent-wrap">
+          <span class="lbl" id="absent-label">在席</span>
+          <button class="absent-toggle" id="absent-toggle" type="button" role="switch"
+                  aria-checked="true" aria-label="在席/不在の切り替え"
+                  title="不在にすると、応答を待っている質問を取り消します"></button>
+        </span>
+      </div>
+    </header>
+
+    <main>
+      <section class="panel active" data-panel="dev">
+
+        <!-- ============ 3列ドック（既存 .dock .chat-dock / .dcol / .dpanel） ============ -->
+        <div class="dock chat-dock" id="dev-dock">
+
+          <!-- 左レール: 会話一覧 -->
+          <div class="dcol" data-col="left">
+            <section class="dpanel" id="dock-sessions">
+              <div class="dhead"><span class="t">会話</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">-</button></span></div>
+              <div class="dbody">
+                <div class="sess-list">
+                  <div class="sess-mini active"><button class="btn ghost tiny sess-go" type="button">モック制作の依頼<span class="sess-meta">22:31 ・ 進行中</span></button></div>
+                  <div class="sess-mini"><button class="btn ghost tiny sess-go" type="button">M3 口パク実機確認<span class="sess-meta">21:04 ・ 完了</span></button></div>
+                  <div class="sess-mini"><button class="btn ghost tiny sess-go" type="button">メディアタブ削除の段取り<span class="sess-meta">19:48</span></button></div>
+                  <div class="sess-mini"><button class="btn ghost tiny sess-go" type="button">承認キューの失効確認<span class="sess-meta">18:12</span></button></div>
+                  <div class="sess-mini"><button class="btn ghost tiny sess-go" type="button">会話タブの作り直し（#294）<span class="sess-meta">昨日</span></button></div>
+                </div>
+              </div>
+            </section>
+            <section class="dpanel collapsed" id="dock-agents">
+              <div class="dhead"><span class="t">エージェント</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">+</button></span></div>
+              <div class="dbody" style="display:none">
+                <div class="sess-list">
+                  <button class="btn ghost tiny sess-go" type="button">ヘルタ</button>
+                  <button class="btn ghost tiny sess-go" type="button">ルアン・メェイ</button>
+                  <button class="btn ghost tiny sess-go" type="button">ヘルタ人形#001</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="col-resizer" aria-hidden="true"></div>
+
+          <!-- 中央: 会話ペイン -->
+          <div class="dcol" data-col="center">
+            <section class="dpanel" id="dock-chat">
+              <div class="dhead"><span class="t">チャット</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">─</button></span></div>
+              <div class="dbody">
+                <div class="chat-pane">
+
+                  <header class="chat-head">
+                    <button class="btn ghost tiny rail-toggle" type="button" data-rail-toggle aria-label="会話の一覧を開閉する"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+                    <strong class="grow">ヘルタ人形#001</strong>
+                    <span class="chip-role">汎用雑務</span>
+                    <button class="btn ghost tiny approvals-badge" type="button" data-open-drawer title="承認待ちを開く">人の番 1</button>
+                    <span class="status">待機</span>
+                  </header>
+
+                  <div class="chat-body">
+                    <div class="msgs" id="msgs">
+                      <div class="sysmsg">セッション開始 — ヘルタ人形#001 / 汎用雑務</div>
+
+                      <div class="msg user">
+                        <span class="avatar-img chip-face chip-me" aria-hidden="true">あ</span>
+                        <div class="body msg-body">
+                          <div class="who"><span class="chip-name">あなた</span><span class="chip-state">完了</span><span class="msg-time">22:30</span></div>
+                          <div class="seg seg-text"><p>会話タブをキャラチャットの対話画面風に作り替える。実装前のHTMLモックを3案、スクショ付きで見せて。</p></div>
+                        </div>
+                      </div>
+
+                      <div class="msg assistant">
+                        <img class="avatar-img chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
+                        <div class="body msg-body">
+                          <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:30</span></div>
+                          <div class="seg seg-text"><p>了解しました、マダム。A/B/C の3案を1ページで切り替えられるようにしておきます。既存の .msgs / .composer-input / .dock のクラスはそのまま踏襲するので、そのまま移植できます。</p></div>
+                        </div>
+                      </div>
+
+                      <div class="msg assistant">
+                        <img class="avatar-img chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
+                        <div class="body msg-body">
+                          <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
+                          <div class="seg seg-tool ok">
+                            <div class="tool-head"><span class="state">✓</span><span class="tool-name">bash</span><span class="tool-args">ls prototype/webui-mock/</span><span class="tool-took">0.1s</span></div>
+                          </div>
+                          <div class="seg seg-text"><p>既存のモック置き場を確認。新しいファイルだけ足します。</p></div>
+                        </div>
+                      </div>
+
+                      <div class="msg user">
+                        <span class="avatar-img chip-face chip-me" aria-hidden="true">あ</span>
+                        <div class="body msg-body">
+                          <div class="who"><span class="chip-name">あなた</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
+                          <div class="seg seg-text"><p>モバイル 390×844 の見え方も各案で確認できるようにしてちょうだい。あと AGPL のリンクは常設で。</p></div>
+                        </div>
+                      </div>
+
+                      <div class="msg assistant vn-latest">
+                        <img class="avatar-img chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
+                        <div class="body msg-body">
+                          <div class="who"><span class="chip-name">ヘルタ人形#001</span><span class="chip-state">完了</span><span class="msg-time">22:31</span></div>
+                          <div class="seg seg-text"><p>はい。上部のトグルで Mobile 枠と発話中（口パク）に切り替えられます。アバター生成の入口は案Aのステージ下に、利用可能なときだけ出る小さなボタンとして置いておきました。</p></div>
+                        </div>
+                      </div>
+
+                      <div class="msgs-end" aria-hidden="true"></div>
+                    </div>
+
+                    <!-- アバターステージ（lib/avatar-stage.js の DOM 構造を踏襲） -->
+                    <figure class="avatar-stage" aria-label="アバターステージ">
+                      <div class="avatar-stage-frame" data-state="mock">
+                        <img class="avatar-stage-fallback" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="ヘルタ人形#001">
+                        <div class="mock-mouth" aria-hidden="true"></div>
+                        <p class="avatar-stage-status muted">表情: default・待機</p>
+                      </div>
+                      <figcaption>
+                        <button class="btn ghost tiny avatar-gen" type="button" title="アバター素材が利用可能なときだけ表示される">1枚絵から生成</button>
+                        <a href="https://github.com/solidlime/Nous" target="_blank" rel="noopener">ソースコード (AGPL-3.0)</a>
+                      </figcaption>
+                    </figure>
+                  </div>
+
+                  <!-- コンポーザ（既存 .composer-bar / .composer-input / .attach-strip） -->
+                  <div class="composer-bar">
+                    <div class="attach-strip" id="attach-strip">
+                      <span class="attach-chip">
+                        <img class="attach-thumb" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="添付画像のサムネイル">
+                        <span class="attach-name">mock-shot.png</span>
+                        <button class="btn ghost tiny" type="button" aria-label="外す">✕</button>
+                      </span>
+                    </div>
+                    <div class="chat-input">
+                      <span class="chat-to">
+                        <img class="chip-face" src="../../nous/api/http/static-next/assets/char-doll-001.webp" alt="">
+                        <span class="chip-name">#001</span>
+                      </span>
+                      <textarea class="composer-input" rows="2" aria-label="メッセージ">発話中も確認したい。</textarea>
+                      <button class="btn" type="button">送信</button>
+                      <button class="btn ghost" type="button">停止</button>
+                    </div>
+                    <div class="composer-tools">
+                      <button class="btn ghost small" type="button">添付</button>
+                      <button class="btn ghost small" type="button">追従</button>
+                      <button class="btn ghost small" type="button">steer</button>
+                      <span class="readstate" id="readstate">読み上げ: 待機（テキスト口パク・TTSなし）</span>
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="col-resizer" aria-hidden="true"></div>
+
+          <!-- 右ドック: ファイル / 群像 / カンバン / 端末 / ウィジェット（既定は畳み） -->
+          <div class="dcol" data-col="right">
+            <section class="dpanel collapsed" id="dock-ftree">
+              <div class="dhead"><span class="t">ファイル</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">nous/api/http/static-next/…</p></div>
+            </section>
+            <section class="dpanel collapsed" id="dock-group">
+              <div class="dhead"><span class="t">群像</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">複数体の発話ログ</p></div>
+            </section>
+            <section class="dpanel collapsed" id="dock-kanban">
+              <div class="dhead"><span class="t">カンバン</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">TODO 1 / DOING 1 / DONE 320</p></div>
+            </section>
+            <section class="dpanel collapsed" id="dock-term">
+              <div class="dhead"><span class="t">端末</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">端末は畳んでいます。</p></div>
+            </section>
+            <section class="dpanel collapsed" id="dock-widget">
+              <div class="dhead"><span class="t">ウィジェット</span><span class="ops"><button type="button" data-collapse="1" aria-label="折りたたみ">＋</button></span></div>
+              <div class="dbody" style="display:none"><p class="muted">pi の setWidget 待ち</p></div>
+            </section>
+          </div>
+
+        </div>
+      </section>
+    </main>
+
+    <!-- ============ 承認キュー drawer（人の番バッジから開く） ============ -->
+    <aside id="approval-drawer" class="drawer" hidden aria-label="承認キュー">
+      <div class="drawer-head">
+        <strong>承認キュー</strong>
+        <button class="btn ghost tiny" type="button" data-close-drawer aria-label="閉じる"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <div class="drawer-body">
+        <div class="card approval">
+          <div class="dhead"><span class="t">#328 会話タブ モック</span><span class="badge y">人の番</span></div>
+          <p class="muted">base 5b51e95 / diff 906e8db — 対象: prototype/webui-mock/chat-avatar-mock.html</p>
+          <pre class="diffbox"><span class="add">+ prototype/webui-mock/chat-avatar-mock.html</span>
+<span class="add">+ </span>案A/B/C 切替 + mobile 390x844 枠</pre>
+          <div class="actions">
+            <button class="btn small" type="button">許可</button>
+            <button class="btn ghost small" type="button">拒否</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+</div>
+
+<script>
+(function () {
+  var q = new URLSearchParams(location.search);
+  var frame = document.getElementById("frame");
+  var bar = document.getElementById("mock-bar");
+  if (q.get("clean") === "1") bar.hidden = true;
+
+  var variant = (q.get("variant") || "a").toLowerCase();
+  if (variant !== "a" && variant !== "b" && variant !== "c") variant = "a";
+  var speaking = q.get("state") === "speaking" || q.get("speaking") === "1";
+  var mobile = q.get("mobile") === "1";
+
+  function syncUrl() {
+    var p = new URLSearchParams();
+    p.set("variant", variant);
+    p.set("state", speaking ? "speaking" : "idle");
+    if (mobile) p.set("mobile", "1");
+    if (!document.getElementById("approval-drawer").hidden) p.set("drawer", "1");
+    if (bar.hidden) p.set("clean", "1");
+    history.replaceState(null, "", "?" + p.toString());
+  }
+
+  function apply() {
+    frame.dataset.variant = variant;
+    frame.dataset.speaking = speaking ? "1" : "0";
+    frame.classList.toggle("mobile", mobile);
+    document.querySelectorAll("[data-set-variant]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.setVariant === variant);
+    });
+    document.querySelectorAll("[data-set-state]").forEach(function (b) {
+      b.classList.toggle("on", (b.dataset.setState === "speaking") === speaking);
+    });
+    document.querySelectorAll("[data-set-mobile]").forEach(function (b) {
+      b.classList.toggle("on", (b.dataset.setMobile === "1") === mobile);
+    });
+    document.querySelectorAll(".avatar-stage-status").forEach(function (el) {
+      el.textContent = speaking ? "表情: default・発話中" : "表情: default・待機";
+    });
+    document.querySelectorAll(".chat-head .status").forEach(function (el) {
+      el.textContent = speaking ? "発話中" : "待機";
+    });
+    var hdr = document.getElementById("hdr-status");
+    if (hdr) hdr.textContent = speaking ? "発話中" : "待機";
+    var rs = document.getElementById("readstate");
+    if (rs) rs.textContent = speaking
+      ? "読み上げ: 発話中（テキスト口パク・TTSなし）"
+      : "読み上げ: 待機（テキスト口パク・TTSなし）";
+    var msgs = document.querySelectorAll(".msgs .msg.assistant");
+    msgs.forEach(function (m, i) {
+      m.classList.toggle("vn-latest", i === msgs.length - 1);
+    });
+  }
+
+  document.querySelectorAll("[data-set-variant]").forEach(function (b) {
+    b.addEventListener("click", function () { variant = b.dataset.setVariant; apply(); syncUrl(); });
+  });
+  document.querySelectorAll("[data-set-state]").forEach(function (b) {
+    b.addEventListener("click", function () { speaking = b.dataset.setState === "speaking"; apply(); syncUrl(); });
+  });
+  document.querySelectorAll("[data-set-mobile]").forEach(function (b) {
+    b.addEventListener("click", function () { mobile = b.dataset.setMobile === "1"; apply(); syncUrl(); });
+  });
+
+  var drawer = document.getElementById("approval-drawer");
+  document.querySelectorAll("[data-open-drawer]").forEach(function (b) {
+    b.addEventListener("click", function () { drawer.hidden = false; syncUrl(); });
+  });
+  document.querySelectorAll("[data-close-drawer]").forEach(function (b) {
+    b.addEventListener("click", function () { drawer.hidden = true; syncUrl(); });
+  });
+  if (q.get("drawer") === "1") drawer.hidden = false;
+
+  document.querySelectorAll("[data-rail-toggle]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelector(".dock").classList.toggle("rail-open");
+    });
+  });
+
+  // dock.js と同じ開閉（.collapsed クラス + .dbody の表示 + 記号）
+  document.querySelectorAll(".dpanel .dhead [data-collapse]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var p = btn.closest(".dpanel");
+      var body = p.querySelector(".dbody");
+      var hid = body.style.display !== "none";
+      p.classList.toggle("collapsed", hid);
+      body.style.display = hid ? "none" : "";
+      btn.textContent = hid ? "+" : "-";
+    });
+  });
+
+  // 会話一覧の選択
+  document.querySelectorAll(".sess-mini .sess-go").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll(".sess-mini").forEach(function (s) { s.classList.remove("active"); });
+      b.closest(".sess-mini").classList.add("active");
+    });
+  });
+
+  // 在席トグル
+  var abs = document.getElementById("absent-toggle");
+  abs.addEventListener("click", function () {
+    var on = abs.getAttribute("aria-checked") !== "true";
+    abs.setAttribute("aria-checked", String(on));
+    document.getElementById("absent-label").textContent = on ? "在席" : "不在";
+    abs.closest(".absent-wrap").classList.toggle("is-absent", !on);
+  });
+
+  apply();
+  document.querySelectorAll(".msgs").forEach(function (m) { m.scrollTop = m.scrollHeight; });
+  if (q.toString()) syncUrl();
+})();
+</script>
+</body>
+</html>
