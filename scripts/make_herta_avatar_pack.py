@@ -95,16 +95,20 @@ PARTS = (
 
 # 素材はキャンバス中央に大きめに描かれている。bbox 切り出し後に縮小・配置・反転する。
 # (scale, 置き位置 x, y, 左右反転)
-# hat は +28 右へ: 左ツバ裏と横髪の間の隙間を閉じる（hat の穴の切れ目が髪の縁と合わないため）
+# hat は 横方向のみ 0.94 倍: 帽子の穴（髪が通る切れ目）が髪の輪郭より広く、
+# 等倍のままだと左を詰めると右、右を詰めると左に隙間が出る。横縮小＋位置で両側を閉じる。
 PLACEMENT = {
     "face_anger": (0.45, 591, 187, False),
     "face_sweat": (0.45, 645, 255, False),
     "blush_lines_L": (0.5, 527, 356, False),
     "blush_lines_R": (0.5, 408, 410, True),
-    "hat": (2.10, 43, 13, False),
+    "hat": (2.10, 61, 13, False),
 }
+# 横方向だけの倍率（scale に乗算）。
+XSCALE = {"hat": 0.94}
 # 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
-ROTATE = {"blush_lines_L": 5, "blush_lines_R": 5}
+# flip は回転の後に適用するので、R は L の回転結果の鏡像になる。
+ROTATE = {"blush_lines_L": 10, "blush_lines_R": 10}
 
 DEFAULT_HIDDEN = {
     "brow_L_raised",
@@ -203,16 +207,17 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         if part_id in PLACEMENT:
             scale, left, top, flip = PLACEMENT[part_id]
             im = Image.fromarray(crop, "RGBA")
-            nw, nh = max(1, round(im.width * scale)), max(1, round(im.height * scale))
+            nw = max(1, round(im.width * scale * XSCALE.get(part_id, 1.0)))
+            nh = max(1, round(im.height * scale))
             im = im.resize((nw, nh), Image.Resampling.LANCZOS)
-            if flip:
-                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             angle = ROTATE.get(part_id, 0)
             if angle:
                 im = im.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
                 left = round(left + nw / 2 - im.width / 2)
                 top = round(top + nh / 2 - im.height / 2)
                 nw, nh = im.size
+            if flip:
+                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             crop = np.array(im)
             x0, y0, x1, y1 = left, top, left + nw, top + nh
         rel = f"parts/{part_id}.png"

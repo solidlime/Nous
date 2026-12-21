@@ -317,9 +317,9 @@
       "src": "parts/blush_lines_L.png",
       "bounds": {
         "x": 525,
-        "y": 353,
+        "y": 350,
         "w": 64,
-        "h": 32
+        "h": 38
       },
       "visible": true,
       "opacity": 1.0
@@ -338,9 +338,9 @@
       "src": "parts/blush_lines_R.png",
       "bounds": {
         "x": 406,
-        "y": 407,
+        "y": 404,
         "w": 64,
-        "h": 32
+        "h": 38
       },
       "visible": true,
       "opacity": 1.0
@@ -792,16 +792,16 @@
       "group": "face",
       "zIndex": 44,
       "pivot": [
-        429,
+        424,
         207
       ],
       "meshCols": 8,
       "meshRows": 4,
       "src": "parts/hat.png",
       "bounds": {
-        "x": 43,
+        "x": 61,
         "y": 13,
-        "w": 773,
+        "w": 726,
         "h": 388
       },
       "visible": true,

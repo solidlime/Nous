@@ -121,7 +121,7 @@ def test_new_parts_tight_bounds_and_brow_zindex():
     hat = parts["hat"]
     assert hat["zIndex"] == 44 and hat["visible"] is True
     assert parts["hair_bangs"]["zIndex"] < hat["zIndex"] < parts["brow_L"]["zIndex"]
-    assert (hat["bounds"]["x"], hat["bounds"]["y"]) == (43, 13)
+    assert (hat["bounds"]["x"], hat["bounds"]["y"]) == (61, 13)
 
 
 def test_remaining_parts_zorder():
