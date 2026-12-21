@@ -1,4 +1,5 @@
 import { gestureParams } from "./gesture.js";
+import { idleMotion } from "./idle-motion.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -457,6 +458,192 @@ describe("createAvatarStage", () => {
     expect(params.ParamArmL).not.toBe(0);
     expect(params.ParamMouthForm).toBe(1);
     stage.dispose();
+  });
+
+  function makeEventTarget() {
+    const active = new Map();
+    return {
+      addEventListener: vi.fn((type, fn) => {
+        if (!active.has(type)) active.set(type, new Set());
+        active.get(type).add(fn);
+      }),
+      removeEventListener: vi.fn((type, fn) => {
+        active.get(type)?.delete(fn);
+      }),
+      fire(type, event) {
+        for (const fn of [...(active.get(type) ?? [])]) fn(event);
+      },
+      activeCount: () => [...active.values()].reduce((n, set) => n + set.size, 0),
+      activeTypes: () => [...active.entries()].filter(([, set]) => set.size > 0).map(([t]) => t).sort(),
+    };
+  }
+
+  function makePointerStage(matchMediaMatches) {
+    const root = makeContainer();
+    let rafCb = null;
+    const winTarget = makeEventTarget();
+    const docTarget = makeEventTarget();
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: matchMediaMatches }),
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+      addEventListener: winTarget.addEventListener,
+      removeEventListener: winTarget.removeEventListener,
+    };
+    const doc = {
+      createElement: (tag) => document.createElement(tag),
+      addEventListener: docTarget.addEventListener,
+      removeEventListener: docTarget.removeEventListener,
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({
+        ParamEyeLOpen: 1,
+        ParamEyeROpen: 1,
+        ParamBodyPosY: 0,
+        ParamAngleX: 0,
+        ParamAngleY: 0,
+      }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc,
+    });
+    const canvas = root.querySelector("canvas.avatar-stage-canvas");
+    canvas.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      width: 200,
+      height: 200,
+      right: 200,
+      bottom: 200,
+    });
+    return {
+      stage,
+      win,
+      winTarget,
+      docTarget,
+      rendered,
+      raf: (ts) => rafCb(ts),
+      canvas,
+    };
+  }
+
+  it("pointermove で視線と頭が指数補間で追従し、dt は 0.1s に clamp される", async () => {
+    const { stage, rendered, raf, winTarget, docTarget } = makePointerStage(false);
+    await stage.ready;
+
+    // 画面右かつ下（canvas 中心 100,100 から +80, +80）
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    raf(1000);
+    const first = rendered.at(-1);
+    const alphaFirst = 1 - Math.exp(-(1 / 60) / 0.12);
+    expect(first.ParamEyeBallX).toBeCloseTo(0.8 * 0.85 * alphaFirst, 4);
+    // 下を見る = 画面座標 Y 正、ParamEyeBallY は上が正なので負
+    expect(first.ParamEyeBallY).toBeCloseTo(-0.8 * 0.55 * alphaFirst, 4);
+    const idleBase = idleMotion(1).params.ParamAngleX;
+    expect(first.ParamAngleX - idleBase).toBeCloseTo(0.8 * 3.2 * alphaFirst, 3);
+
+    // 4秒空けたフレーム: dt は 0.1s に clamp
+    raf(5000);
+    const alphaClamped = 1 - Math.exp(-0.1 / 0.12);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(
+      first.ParamEyeBallX + (0.8 * 0.85 - first.ParamEyeBallX) * alphaClamped,
+      4,
+    );
+
+    for (let i = 0; i < 60; i++) raf(5000 + i * 16 + 16);
+    const settled = rendered.at(-1);
+    expect(settled.ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+    expect(settled.ParamEyeBallY).toBeCloseTo(-0.55 * 0.8, 2);
+    const idleSettled = idleMotion(5.96).params;
+    expect(settled.ParamAngleX).toBeCloseTo(idleSettled.ParamAngleX + 3.2 * 0.8, 1);
+    expect(settled.ParamAngleY).toBeCloseTo(idleSettled.ParamAngleY - 2.0 * 0.8, 1);
+
+    // pen の pointerleave（doc に張る）で目標が原点に戻る
+    docTarget.fire("pointerleave", { pointerType: "pen" });
+    for (let i = 0; i < 60; i++) raf(6000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+    stage.dispose();
+  });
+
+  it("doc の mouseleave でも原点に戻り、touch の pointerleave は無視する", async () => {
+    const { stage, rendered, raf, winTarget, docTarget } = makePointerStage(false);
+    await stage.ready;
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    docTarget.fire("pointerleave", { pointerType: "touch" });
+    for (let i = 0; i < 30; i++) raf(2000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    docTarget.fire("mouseleave", {});
+    for (let i = 0; i < 60; i++) raf(3000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+    stage.dispose();
+  });
+
+  it("touch の pointermove と非数値座標は無視する", async () => {
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+    winTarget.fire("pointermove", { pointerType: "touch", clientX: 180, clientY: 180 });
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: Number.NaN, clientY: 180 });
+    raf(1000);
+    expect(rendered.at(-1).ParamEyeBallX).toBe(0);
+    stage.dispose();
+  });
+
+  it("reduce-motion では追従せずリスナも張らない", async () => {
+    const { stage, win, rendered, winTarget, docTarget } = makePointerStage(true);
+    await stage.ready;
+    expect(winTarget.activeCount()).toBe(0);
+    expect(docTarget.activeCount()).toBe(0);
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    stage.setState({ speaking: false });
+    expect(rendered.at(-1).ParamEyeBallX).toBe(0);
+    // idle の揺れ（数度）だけに留まり、追従の +3.2 は乗らない
+    expect(Math.abs(rendered.at(-1).ParamAngleX)).toBeLessThan(4);
+    expect(win.requestAnimationFrame).not.toHaveBeenCalled();
+    stage.dispose();
+  });
+
+  it("dispose でホスト別・type 別のリスナが全て外れる", async () => {
+    const { stage, rendered, raf, winTarget, docTarget } = makePointerStage(false);
+    await stage.ready;
+    expect(winTarget.activeTypes()).toEqual(["pointermove"]);
+    expect(docTarget.activeTypes()).toEqual(["mouseleave", "pointerleave"]);
+
+    stage.dispose();
+    expect(winTarget.activeCount()).toBe(0);
+    expect(docTarget.activeCount()).toBe(0);
+    expect(winTarget.activeTypes()).toEqual([]);
+    expect(docTarget.activeTypes()).toEqual([]);
+
+    // dispose 後は pointermove もフレームも描画に届かない
+    const count = rendered.length;
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    raf(1000);
+    expect(rendered.length).toBe(count);
   });
 
   it("half 目を使う表情は preset の開眼値を 1 に上書きする", async () => {

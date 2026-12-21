@@ -157,6 +157,7 @@ export function createAvatarStage(container, opts = {}) {
   container.replaceChildren(fig);
 
   const state = { emotion: null, speaking: false, mouth: null };
+  // reduced は生成時の判定。OS 設定の動的切替には追従しない（再生成で反映）。
   const reduced = prefersReducedMotion(win);
   const objectUrls = [];
   const urlApi = win?.URL || globalThis.URL;
@@ -169,6 +170,37 @@ export function createAvatarStage(container, opts = {}) {
   let cancelFrame = null;
   let baseParams = {};
   let presetById = new Map();
+
+  // ポインタ追従（視線・頭）。canvas 中心からの正規化ベクトル (-1..1)、画面座標は下が正。
+  const GAZE_TAU = 0.12;
+  const pointerTarget = { x: 0, y: 0 };
+  const pointerSmooth = { x: 0, y: 0 };
+  let lastFrameMs = null;
+  const pointerHost = win || doc;
+  const onPointerMove = (event) => {
+    if (event?.pointerType === "touch") return;
+    const rect = canvas.getBoundingClientRect?.();
+    if (!rect || !rect.width || !rect.height) return;
+    const nx = (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+    const ny = (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    pointerTarget.x = Math.max(-1, Math.min(1, nx));
+    pointerTarget.y = Math.max(-1, Math.min(1, ny));
+  };
+  const onPointerLeave = (event) => {
+    if (event?.pointerType === "touch") return;
+    pointerTarget.x = 0;
+    pointerTarget.y = 0;
+  };
+  const listenPointer = (on) => {
+    const method = on ? "addEventListener" : "removeEventListener";
+    pointerHost?.[method]?.("pointermove", onPointerMove);
+    // pointerleave は bubble しないので doc に張る。mouseleave は pen を拾えないため併用。
+    const leaveHost = doc || pointerHost;
+    leaveHost?.[method]?.("pointerleave", onPointerLeave);
+    leaveHost?.[method]?.("mouseleave", onPointerLeave);
+  };
+  if (!reduced) listenPointer(true);
 
   const paintStatus = () => {
     if (mode === "fallback") {
@@ -251,6 +283,21 @@ export function createAvatarStage(container, opts = {}) {
     };
     params.ParamEyeLOpen = (params.ParamEyeLOpen ?? 1) * idle.eyeOpen;
     params.ParamEyeROpen = (params.ParamEyeROpen ?? 1) * idle.eyeOpen;
+    if (!reduced) {
+      const dt = lastFrameMs === null ? 1 / 60 : Math.max(0, Math.min(0.1, (ms - lastFrameMs) / 1000));
+      lastFrameMs = ms;
+      const alpha = 1 - Math.exp(-dt / GAZE_TAU);
+      pointerSmooth.x += (pointerTarget.x - pointerSmooth.x) * alpha;
+      pointerSmooth.y += (pointerTarget.y - pointerSmooth.y) * alpha;
+    }
+    // engine は eyeBallY 正で上を見るので画面座標（下が正）は符号反転
+    params.ParamEyeBallX = pointerSmooth.x * 0.85;
+    params.ParamEyeBallY = -pointerSmooth.y * 0.55;
+    if (!reduced) {
+      // ParamAngleX 正 = 右向き。ParamAngleY は上が正
+      params.ParamAngleX = (params.ParamAngleX ?? 0) + pointerSmooth.x * 3.2;
+      params.ParamAngleY = (params.ParamAngleY ?? 0) - pointerSmooth.y * 2.0;
+    }
     if (state.speaking) {
       // mouth リーダがあれば実音声の開き具合、無ければ sin 波フォールバック
       let level = NaN;
@@ -387,6 +434,7 @@ export function createAvatarStage(container, opts = {}) {
       disposed = true;
       cancelFrame?.();
       cancelFrame = null;
+      if (!reduced) listenPointer(false);
       revokeAll();
       disposeRenderer();
       fig.remove();
