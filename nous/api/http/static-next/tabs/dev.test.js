@@ -583,7 +583,11 @@ describe("会話タブの作り直し（#294）", () => {
     return root;
   };
   const ids = (root, col) =>
-    [...root.querySelectorAll(`.dcol[data-col="${col}"] > .dpanel`)].map((p) => p.id);
+    [
+      ...root.querySelectorAll(
+        `.dcol[data-col="${col}"] > .dpanel, .dcol[data-col="${col}"] > .dcol-body > .dpanel`,
+      ),
+    ].map((p) => p.id);
 
   it("チャットは中央、会話一覧は左、補助の棚は右。承認キューはドックの外（drawer）", async () => {
     const root = await mount();
@@ -999,6 +1003,84 @@ describe("会話タブのアバター（#327）", () => {
     expect(css).toContain('.chat-pane[data-avatar="0"] .avatar-stage{display:none}');
     expect(css).toContain('.chat-icon-btn[aria-pressed="false"]');
     expect(css).toContain('.chat-pane .chat-icon-btn { width: 30px; height: 30px; }');
+  });
+
+  it("ヘッダの右サイドバートグルで開閉し、Escape は左レールも一緒に閉じる（#356）", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const btn = root.querySelector(".chat-head .tools-toggle");
+    expect(btn).not.toBeNull();
+    expect(btn.getAttribute("aria-label")).toBe("ファイル・カンバン・端末を開閉する");
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(btn.getAttribute("aria-controls")).toBe("dev-dock-right");
+    expect(btn.querySelector("svg.icon").dataset.icon).toBe("panelRight");
+    const dock = root.querySelector(".dock");
+    const right = dock.querySelector('.dcol[data-col="right"]');
+    const close = right.querySelector(".right-close");
+    expect(close.parentElement).toBe(right);
+    expect(dock.id).toBe("dev-dock");
+    expect(dock.classList.contains("right-open")).toBe(false);
+
+    // 開くと先頭の ✕ へフォーカスし、Tab は ✕ と右列の中を巡回する。
+    btn.click();
+    expect(dock.classList.contains("right-open")).toBe(true);
+    expect(btn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(close);
+    const focusable = (n) =>
+      !n.disabled && !n.hidden && !n.closest("[hidden]") && !n.closest("[inert]");
+    const items = [...right.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(focusable);
+    const last = items[items.length - 1];
+    expect(items[0]).toBe(close);
+    last.focus();
+    const tab = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    last.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(close);
+    close.focus();
+    const backTab = new KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true, cancelable: true });
+    close.dispatchEvent(backTab);
+    expect(backTab.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+
+    // ✕ で閉じると aria-expanded を戻し、トグルへフォーカスが返る。
+    close.click();
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(btn);
+
+    // 左レールを開くときは右を閉じて aria-expanded も戻す。
+    const railBtn = root.querySelector(".rail-toggle");
+    btn.click();
+    railBtn.click();
+    expect(dock.classList.contains("rail-open")).toBe(true);
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(railBtn);
+    root.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dock.classList.contains("rail-open")).toBe(false);
+
+    // 左レールが開いていても右を開くと左を閉じる。
+    railBtn.click();
+    expect(dock.classList.contains("rail-open")).toBe(true);
+    btn.click();
+    expect(dock.classList.contains("right-open")).toBe(true);
+    expect(dock.classList.contains("rail-open")).toBe(false);
+
+    // Escape は trapFocus が受け、右と左を閉じてトグルへフォーカスを返す。
+    close.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dock.classList.contains("rail-open")).toBe(false);
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(btn);
+
+    // 幕クリックでも閉じてフォーカスがトグルへ戻る。
+    btn.click();
+    expect(document.activeElement).toBe(close);
+    dock.querySelector(".rail-backdrop").click();
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(btn);
   });
 
   it("アバター生成が未対応なら生成 UI は何も出さない", async () => {

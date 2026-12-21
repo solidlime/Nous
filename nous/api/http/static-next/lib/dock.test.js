@@ -57,6 +57,35 @@ describe("mountDock の器", () => {
     expect(dock.classList.contains("rail-open")).toBe(false);
   });
 
+  it("右サイドバーは ✕ と幕の両方で閉じ、左レールも一緒に閉じる（#356）", () => {
+    const { root, dock } = mount();
+    const toggle = document.createElement("button");
+    toggle.className = "tools-toggle";
+    toggle.setAttribute("aria-expanded", "true");
+    root.append(toggle);
+    const close = dock.querySelector(".right-close");
+    const right = dock.querySelector('.dcol[data-col="right"]');
+    expect(close).not.toBeNull();
+    expect(close.parentElement).toBe(right);
+    expect(right.firstElementChild).toBe(close);
+    expect(dock.querySelector('#dev-dock-right')).toBe(right);
+    expect(right.querySelectorAll(".dcol-body .dpanel").length).toBeGreaterThan(0);
+    expect(close.getAttribute("aria-label")).toBe("サイドバーを閉じる");
+    dock.classList.add("right-open", "rail-open");
+    close.click();
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(dock.classList.contains("rail-open")).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+    toggle.setAttribute("aria-expanded", "true");
+    dock.classList.add("right-open", "rail-open");
+    dock.querySelector(".rail-backdrop").click();
+    expect(dock.classList.contains("right-open")).toBe(false);
+    expect(dock.classList.contains("rail-open")).toBe(false);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it("既定は左3・中1・右1のパネルで、中身は差し込んだもの", () => {
     const body = document.createElement("p");
     body.textContent = "中身";

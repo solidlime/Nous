@@ -6,6 +6,7 @@
  */
 
 import { el, render } from "./core.js";
+import { trapFocus } from "./focus-trap.js";
 import { icon } from "./icons.js";
 
 const DOCK_KEY = "nous.dock";
@@ -33,7 +34,9 @@ const panels = new Map();
  *  クラスが無いと畳んだ棚が120pxの空箱として残る。 */
 function setCollapsed(p, hid) {
   p.classList.toggle("collapsed", hid);
-  p.querySelector(".dbody").style.display = hid ? "none" : "";
+  const body = p.querySelector(".dbody");
+  body.style.display = hid ? "none" : "";
+  body.hidden = hid;
   const cb = p.querySelector("[data-collapse]");
   if (cb) cb.textContent = hid ? "＋" : "─";
 }
@@ -87,10 +90,11 @@ function dpanel(id, title, body) {
 function saveDock() {
   const out = { cols: [], panels: {} };
   for (const [name, col] of Object.entries(cols)) {
+    const holder = col.querySelector(".dcol-body") || col;
     out.cols.push({
       col: name,
       flex: col.style.flex || "",
-      panels: [...col.children]
+      panels: [...holder.children]
         .filter((p) => p.classList.contains("dpanel"))
         .map((p) => p.id),
     });
@@ -123,9 +127,10 @@ function loadDock() {
     const col = cols[c.col];
     if (!col) continue;
     if (c.flex) col.style.flex = c.flex;
+    const holder = col.querySelector(".dcol-body") || col;
     for (const id of c.panels || []) {
       const p = panels.get(id);
-      if (p) col.append(p); // 保存順に並べ直す
+      if (p) holder.append(p); // 保存順に並べ直す
     }
   }
   for (const [id, st] of Object.entries(saved.panels || {})) {
@@ -199,7 +204,21 @@ export function mountDock(root, bodies = {}, custom = null) {
   };
 
   const dock = el("div", { class: "dock", id: "dev-dock" });
-  const closeRail = () => dock.classList.remove("rail-open");
+  let rightTrap = null;
+  const releaseRight = () => {
+    rightTrap?.release();
+    rightTrap = null;
+  };
+  const closeRail = () => {
+    const hadRight = dock.classList.contains("right-open");
+    releaseRight();
+    dock.classList.remove("rail-open", "right-open");
+    const toggle = root.querySelector(".tools-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", "false");
+      if (hadRight && toggle.focus) toggle.focus();
+    }
+  };
   // 900px 未満で左レールを閉じる口（レール内の ✕ / 背後の幕 / Esc）。
   const backdrop = el("div", { class: "rail-backdrop", "aria-hidden": "true" });
   backdrop.addEventListener("click", closeRail);
@@ -209,6 +228,12 @@ export function mountDock(root, bodies = {}, custom = null) {
   );
   const center = name("center");
   const right = name("right");
+  right.id = "dev-dock-right";
+  // 右サイドバー（ファイル・カンバン・端末）は 640px 以下でオフキャンバスになる。
+  // 閉じる口はスクロールする中身の外（右列の先頭）に置き、最後に Tab で中身へ入る順序にする。
+  const rightClose = el("button", { class: "btn ghost tiny right-close", type: "button", "aria-label": "サイドバーを閉じる", onclick: closeRail }, icon("x", 14));
+  const rightBody = el("div", { class: "dcol-body" });
+  right.append(rightClose, rightBody);
 
   for (const [where, spec] of Object.entries(layout || LAYOUT)) {
     for (const p of spec) {
@@ -221,7 +246,7 @@ export function mountDock(root, bodies = {}, custom = null) {
         // spec 既定の折りたたみ。保存（loadDock）があればそちらが優先される。
         setCollapsed(n, true);
       }
-      cols[where].append(n);
+      (where === "right" ? rightBody : cols[where]).append(n);
     }
   }
 
@@ -233,6 +258,37 @@ export function mountDock(root, bodies = {}, custom = null) {
 
   dock.append(backdrop, left, colResizer(), center, colResizer(), right);
   render(root, dock);
+
+  // 右サイドバーと左レールの開閉はドックが持つ（フォーカス封じ込めもここで管理）。
+  root.addEventListener("click", (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    const toggle = target?.closest(".tools-toggle");
+    if (toggle) {
+      if (dock.classList.contains("right-open")) {
+        closeRail();
+        return;
+      }
+      dock.classList.remove("rail-open");
+      dock.classList.add("right-open");
+      toggle.setAttribute("aria-expanded", "true");
+      releaseRight();
+      rightTrap = trapFocus(right, { onEscape: closeRail, initial: rightClose });
+      return;
+    }
+    const railBtn = target?.closest(".rail-toggle");
+    if (!railBtn) return;
+    if (dock.classList.contains("rail-open")) {
+      dock.classList.remove("rail-open");
+      return;
+    }
+    if (dock.classList.contains("right-open")) {
+      releaseRight();
+      dock.classList.remove("right-open");
+      root.querySelector(".tools-toggle")?.setAttribute("aria-expanded", "false");
+    }
+    dock.classList.add("rail-open");
+    railBtn.focus?.();
+  });
 
   loadDock();
 }

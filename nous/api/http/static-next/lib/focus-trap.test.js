@@ -60,6 +60,22 @@ describe("trapFocus", () => {
     expect(tabKey(b1).defaultPrevented).toBe(false);
   });
 
+  it("hidden や inert の下のフォーカス可能要素は巡回対象にしない", () => {
+    const { box } = setup();
+    const hiddenWrap = document.createElement("div");
+    hiddenWrap.hidden = true;
+    hiddenWrap.append(el("button", { type: "button" }, "hidden"));
+    const inertWrap = document.createElement("div");
+    inertWrap.setAttribute("inert", "");
+    inertWrap.append(el("button", { type: "button" }, "inert"));
+    box.append(hiddenWrap, inertWrap);
+    const [b1, b2] = box.querySelectorAll(":scope > button");
+    trap(box);
+    b2.focus();
+    expect(tabKey(b2).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(b1);
+  });
+
   it("Escape は渡した閉じる処理を呼ぶ", () => {
     const { box } = setup();
     const onEscape = vi.fn();

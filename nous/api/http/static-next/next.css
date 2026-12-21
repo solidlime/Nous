@@ -1711,3 +1711,38 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-pane .avatar-status .hud-bar { width: 12px; height: 2px; }
   .chat-pane .avatar-status .hud-delta { font-size: 8px; }
 }
+
+/* #356 モバイル: アバターを画面半分の背景ヒーローにし、ログをその上に重ねる。
+ * ファイル・カンバン・端末の右列は右から出るオフキャンバスへ移す。
+ * backdrop-filter は使わない（スクロール性能が落ちるため色味で視認性を作る）。 */
+.dcol-body { display: contents; }
+.right-close { display: none; }
+.tools-toggle { display: none; }
+@media (max-width: 640px) {
+  .chat-pane { --chat-avatar-h: calc(var(--vvh, 100dvh) * .5); }
+  .chat-pane .chat-body { isolation: isolate; }
+  .chat-pane .avatar-stage { position: absolute; top: 0; left: 0; right: 0; width: 100%; height: var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .5)); z-index: auto; pointer-events: none; order: 0; }
+  .chat-pane .avatar-stage-frame { border: 0; border-radius: 0; background: radial-gradient(ellipse at 50% 32%, rgba(86, 66, 140, .34), rgba(18, 18, 24, .9) 70%), var(--glass-subtle); }
+  .chat-pane .avatar-stage-frame::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(16, 16, 20, 0) 0%, rgba(16, 16, 20, .10) 42%, rgba(16, 16, 20, .62) 78%, var(--bg-primary) 100%); }
+  .chat-pane .avatar-stage-fallback { object-position: center 18%; }
+  .chat-pane .chat-main { position: relative; z-index: 1; padding-top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .5)) * 0.42); }
+  .chat-pane[data-avatar="0"] .chat-main { padding-top: 0; }
+  .chat-pane .msg-body { background: rgba(24, 24, 30, .84); border: 1px solid rgba(255, 255, 255, .10); box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
+  .chat-pane .msg.user .msg-body { background: rgba(18, 62, 108, .82); border-color: rgba(110, 175, 255, .24); }
+  .chat-pane .msg.state-error .msg-body { background: rgba(120, 28, 24, .86); }
+  .chat-pane .seg-tool { background: rgba(18, 18, 24, .82); }
+  .chat-pane .sysmsg, .chat-pane .msg.sys { background: rgba(16, 16, 22, .68); border-radius: 6px; }
+  .chat-pane .avatar-status { z-index: 3; top: 6px; bottom: auto; height: 18px; }
+  .chat-pane .avatar-stage-status { z-index: 3; top: 28px; }
+
+  .chat-pane .tools-toggle { display: inline-flex; }
+  .chat-dock .dcol[data-col="right"] { position: fixed; top: 0; right: 0; bottom: 0; left: auto; z-index: 55; width: min(320px, 88vw); max-height: none; flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 42px 6px 8px; overflow: hidden; background: rgba(16, 16, 18, .97); border-left: 1px solid var(--glass-border); box-shadow: -12px 0 32px rgba(0, 0, 0, .5); transform: translateX(102%); visibility: hidden; pointer-events: none; transition: transform .18s ease, visibility 0s linear .18s; }
+  .chat-dock.right-open .dcol[data-col="right"] { transform: none; visibility: visible; pointer-events: auto; transition: transform .18s ease; }
+  .chat-dock .dcol[data-col="right"] .dcol-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; }
+  .chat-dock.right-open .rail-backdrop { display: block; position: fixed; inset: 0; z-index: 54; background: rgba(0, 0, 0, .5); }
+  .chat-dock .dcol[data-col="right"] .dpanel { flex: none; min-width: 0; min-height: 0; }
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) { position: static; left: auto; right: auto; bottom: auto; max-height: none; box-shadow: none; }
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) .dbody { max-height: calc(var(--vvh, 100dvh) * .46); overflow: auto; }
+  .chat-dock.right-open .right-close { display: inline-flex; position: absolute; top: 6px; right: 6px; z-index: 2; align-items: center; justify-content: center; }
+  .chat-dock .dcol[data-col="right"] > button.right-close { min-width: 30px; min-height: 30px; padding: 0; }
+}

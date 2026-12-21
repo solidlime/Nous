@@ -1124,7 +1124,11 @@ export async function loadDev(root, ctx) {
 
   // 左レールは 900px 未満で drawer に畳む（細部は #293。ここは開閉の口だけ）。
   root.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") root.querySelector(".dock")?.classList.remove("rail-open");
+    if (e.key !== "Escape") return;
+    const dock = root.querySelector(".dock");
+    // 右サイドバーは trapFocus 側が Escape を扱う（二重に閉じない）。
+    if (!dock || dock.classList.contains("right-open")) return;
+    dock.classList.remove("rail-open");
   });
   const railToggle = el(
     "button",
@@ -1132,7 +1136,6 @@ export async function loadDev(root, ctx) {
       class: "btn ghost tiny rail-toggle",
       type: "button",
       "aria-label": "会話の一覧を開閉する",
-      onclick: () => root.querySelector(".dock")?.classList.toggle("rail-open"),
     },
     icon("menu", 18),
   );
@@ -1289,6 +1292,11 @@ export async function loadDev(root, ctx) {
     avatarToggle.setAttribute("aria-pressed", String(next));
     saveFlag("nous.avatar", next);
   });
+  const toolsToggle = el(
+    "button",
+    { class: "chat-icon-btn tools-toggle", type: "button", "aria-label": "ファイル・カンバン・端末を開閉する", "aria-expanded": "false", "aria-controls": "dev-dock-right", title: "ファイル・カンバン・端末" },
+    icon("panelRight", 16),
+  );
   const voiceToggle = iconToggle("voice-toggle", "volume", "ボイス ON/OFF", voiceOn);
   voiceToggle.addEventListener("click", () => {
     voiceOn = !voiceOn;
@@ -1361,6 +1369,7 @@ export async function loadDev(root, ctx) {
       // 見出しは表示名（#297）。生IDは宛先の内部値でしか使わない。
       el("strong", { class: "grow" }, mainName(persona)),
       badge,
+      toolsToggle,
       avatarToggle,
       voiceToggle,
       status,

@@ -6,7 +6,10 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 
 export function trapFocus(box, { onEscape, initial } = {}) {
   const opener = document.activeElement;
-  const items = () => [...box.querySelectorAll(FOCUSABLE)].filter((n) => !n.disabled && !n.hidden);
+  const items = () =>
+    [...box.querySelectorAll(FOCUSABLE)].filter(
+      (n) => !n.disabled && !n.hidden && !n.closest("[hidden]") && !n.closest("[inert]"),
+    );
   const onKey = (e) => {
     if (e.key === "Escape") {
       if (onEscape) {
