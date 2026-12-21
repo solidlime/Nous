@@ -43,7 +43,13 @@ const EMOTION_IDS = {
 const EXPRESSIONS = {
   default: { preset: "default", parts: ["brow_L", "brow_R"] },
   happy: { preset: "happy", parts: ["brow_L", "brow_R"] },
-  amused: { preset: "amused", parts: ["brow_L", "brow_R", "mouth_closed_smirk"] },
+  // eye_*_half は目全体の差し替え絵。engine の EYE_GENERIC は開眼値で不透明度・縦縮みが
+  // かかるので、half 目を使う表情は開眼値を 1 に固定する（preset の wink / 半眼値を打ち消す）。
+  amused: {
+    preset: "amused",
+    parts: ["brow_L", "brow_R", "eye_L_half", "eye_R_half"],
+    params: { ParamEyeLOpen: 1, ParamEyeROpen: 1 },
+  },
   focused: { preset: "focused", parts: ["brow_L", "brow_R"] },
   angry: {
     preset: "focused",
@@ -61,7 +67,14 @@ const EXPRESSIONS = {
   },
   smug: {
     preset: "smug",
-    parts: ["brow_L_raised", "brow_R_raised", "mouth_closed_smirk"],
+    parts: [
+      "brow_L_raised",
+      "brow_R_raised",
+      "mouth_closed_smirk",
+      "eye_L_half",
+      "eye_R_half",
+    ],
+    params: { ParamEyeLOpen: 1, ParamEyeROpen: 1 },
   },
 };
 
@@ -76,8 +89,9 @@ const VARIANT_GROUPS = [
     "brow_L_worried",
     "brow_R_worried",
   ],
-  ["mouth_closed", "mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"],
+  ["mouth_closed_smirk", "mouth_closed_frown", "mouth_closed_o"],
   ["face_sweat", "face_anger"],
+  ["eye_L_half", "eye_R_half"],
 ];
 
 const MOUTH_VARIANTS = ["mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"];
@@ -208,7 +222,7 @@ export function createAvatarStage(container, opts = {}) {
     const states = {};
     for (const group of VARIANT_GROUPS) {
       for (const id of group) {
-        const visible = id === "mouth_closed" ? !mouthVariant : parts.includes(id);
+        const visible = parts.includes(id) || (id === "mouth_closed_smirk" && !mouthVariant);
         states[id] = { visible, opacity: 1 };
       }
     }
@@ -228,7 +242,13 @@ export function createAvatarStage(container, opts = {}) {
           speaking: state.speaking,
           expression: emotionExpression(state.emotion),
         });
-    const params = { ...baseParams, ...(preset || {}), ...idle.params, ...gesture };
+    const params = {
+      ...baseParams,
+      ...(preset || {}),
+      ...(EXPRESSIONS[expr]?.params || {}),
+      ...idle.params,
+      ...gesture,
+    };
     params.ParamEyeLOpen = (params.ParamEyeLOpen ?? 1) * idle.eyeOpen;
     params.ParamEyeROpen = (params.ParamEyeROpen ?? 1) * idle.eyeOpen;
     if (state.speaking) {

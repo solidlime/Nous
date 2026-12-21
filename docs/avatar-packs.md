@@ -81,6 +81,6 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 
 ## ヘルタのパック（見本）
 
-`tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/char-herta.png` から作った見本パック（608x752、7 パーツ）。
-目は楕円ではなく輪郭ポリゴンで切り出すので、元絵の線がそのまま残る。瞬き用の `eye_*_closed` と口パク用の `mouth_cavity` は描き起こし。
+`tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/herta_fullset_v2/`（フルセットの透過PNG 52枚、895x1108）から作った見本パック（51 パーツ）。
+パーツは alpha の bbox で切り出し、bounds はキャンバス座標で記録する。`eye_sclera_both.png` は x>=470 / x<470 で左右に分割する。
 再生成は `uv run python scripts/make_herta_avatar_pack.py`、本番へは `{data_root}/persona/herta/media/avatar/` に `rig.json` と `parts/` を置く。

@@ -12,15 +12,15 @@ img.ref{width:440px;border-radius:8px;border:1px solid #3a3550}
 </style>
 <div class="panel">
   <canvas id="cv" width="704" height="576"></canvas>
-  <div style="font-size:12px;color:#9b93b3">左 = 表示上で左の頬（blush_lines_R）/ 右 = 表示上で右の頬（blush_lines_L）<br>決まったら下のテキストをコピーしてチャットに貼ってちょうだい</div>
+  <div style="font-size:12px;color:#9b93b3">左 = 表示上で左の頬（blush_R）/ 右 = 表示上で右の頬（blush_L）<br>決まったら下のテキストをコピーしてチャットに貼ってちょうだい</div>
 </div>
 <div class="panel">
-  <h3>左の頬（blush_lines_R）</h3>
+  <h3>左の頬（blush_R）</h3>
   <label>角度 <input type="range" id="angR" min="-90" max="90" step="0.5" value="-26"><span id="angRv">-26</span></label>
   <label>dx <input type="range" id="dxR" min="-60" max="60" step="1" value="0"><span id="dxRv">0</span></label>
   <label>dy <input type="range" id="dyR" min="-60" max="60" step="1" value="0"><span id="dyRv">0</span></label>
   <label style="grid-template-columns:70px 1fr"><span>左右反転</span><input type="checkbox" id="flipR"></label>
-  <h3>右の頬（blush_lines_L）</h3>
+  <h3>右の頬（blush_L）</h3>
   <label>角度 <input type="range" id="angL" min="-90" max="90" step="0.5" value="-26"><span id="angLv">-26</span></label>
   <label>dx <input type="range" id="dxL" min="-60" max="60" step="1" value="0"><span id="dxLv">0</span></label>
   <label>dy <input type="range" id="dyL" min="-60" max="60" step="1" value="0"><span id="dyLv">0</span></label>
@@ -59,10 +59,10 @@ function draw(){
     return {angle:a, dx:dx, dy:dy, flip:f, left:Math.round(cx+dx-D.w/2), top:Math.round(cy+dy-D.h/2)};};
   const R=P('R',D.cR[0],D.cR[1]), L=P('L',D.cL[0],D.cL[1]);
   document.getElementById('out').value =
-    'ROTATE = {"blush_lines_L": '+L.angle+', "blush_lines_R": '+R.angle+'}\n'+
+    'ROTATE = {"blush_L": '+L.angle+', "blush_R": '+R.angle+'}\n'+
     'PLACEMENT:\n'+
-    '  blush_lines_L: (0.5, '+L.left+', '+L.top+', '+L.flip+')\n'+
-    '  blush_lines_R: (0.5, '+R.left+', '+R.top+', '+R.flip+')\n';
+    '  blush_L: (0.5, '+L.left+', '+L.top+', '+L.flip+')\n'+
+    '  blush_R: (0.5, '+R.left+', '+R.top+', '+R.flip+')\n';
 }
 </script>
 </html>

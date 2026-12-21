@@ -198,7 +198,16 @@ describe("createAvatarStage", () => {
     expect(lastStates().brow_L.visible).toBe(true);
     expect(lastStates().brow_R.visible).toBe(true);
     expect(lastStates().brow_L_angry.visible).toBe(false);
-    expect(lastStates().mouth_closed.visible).toBe(true);
+    expect(lastStates().mouth_closed_smirk.visible).toBe(true);
+
+    expect(lastStates().eye_L_half.visible).toBe(false);
+    expect(lastStates().eye_R_half.visible).toBe(false);
+
+    stage.setState({ emotion: "smug" });
+    expect(lastStates().eye_L_half.visible).toBe(true);
+    expect(lastStates().eye_R_half.visible).toBe(true);
+    // smug は smirk を parts に明示しているので口が消えない
+    expect(lastStates().mouth_closed_smirk.visible).toBe(true);
 
     stage.setState({ emotion: "angry" });
     expect(lastStates().brow_L_angry.visible).toBe(true);
@@ -206,12 +215,12 @@ describe("createAvatarStage", () => {
     expect(lastStates().mouth_closed_frown.visible).toBe(true);
     expect(lastStates().face_anger.visible).toBe(true);
     expect(lastStates().brow_L.visible).toBe(false);
-    expect(lastStates().mouth_closed.visible).toBe(false);
+    expect(lastStates().mouth_closed_smirk.visible).toBe(false);
 
     stage.setState({ emotion: "neutral" });
     expect(lastStates().brow_L.visible).toBe(true);
     expect(lastStates().brow_R.visible).toBe(true);
-    expect(lastStates().mouth_closed.visible).toBe(true);
+    expect(lastStates().mouth_closed_smirk.visible).toBe(true);
     expect(lastStates().brow_L_angry.visible).toBe(false);
     expect(lastStates().mouth_closed_frown.visible).toBe(false);
     expect(lastStates().face_anger.visible).toBe(false);
@@ -447,6 +456,56 @@ describe("createAvatarStage", () => {
     expect(params.ParamArmR).toBe(expected.ParamArmR);
     expect(params.ParamArmL).not.toBe(0);
     expect(params.ParamMouthForm).toBe(1);
+    stage.dispose();
+  });
+
+  it("half 目を使う表情は preset の開眼値を 1 に上書きする", async () => {
+    const root = makeContainer();
+    let rafCb = null;
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [
+        { id: "amused", params: { ParamEyeLOpen: 0, ParamEyeROpen: 1.02 } },
+        { id: "smug", params: { ParamEyeLOpen: 0.72, ParamEyeROpen: 0.66 } },
+      ],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { schema: 2, parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    for (const emotion of ["amused", "smug"]) {
+      stage.setState({ emotion });
+      rafCb(0);
+      const params = rendered.at(-1);
+      expect(params.ParamEyeLOpen, emotion).toBe(1);
+      expect(params.ParamEyeROpen, emotion).toBe(1);
+    }
     stage.dispose();
   });
 });
