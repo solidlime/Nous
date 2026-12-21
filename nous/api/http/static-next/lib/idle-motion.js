@@ -1,6 +1,6 @@
 /* 待機モーション（live2d-motion-vocabulary の 21 アイドリング / 13 まばたき / 49 呼吸）。
  * 経過秒数から決まる純関数。乱数は使わず、まばたきの間隔は添字から決定的に作る。
- * 振幅はヘルタの 1 枚絵パック（rig 608x752）で目視確認した控えめな値。
+ * 振幅はヘルタの現行パック（rig 895x1108）向けの控えめな値。脚は engine の LOWER_BODY が ParamSkirtSway を読まない（vendor 無改造方針）ので体揺れ（ParamBodyAngleZ）のみ。
  */
 
 const BREATH_PERIOD = 3.6;
@@ -80,6 +80,14 @@ export function idleMotion(sec) {
       ParamAngleX: 2.2 * Math.sin(turn * 0.75 + 0.9),
       ParamAngleY: 0.8 * Math.sin(turn * 1.2 + 2.1),
       ParamBodyAngleZ: 0.35 * Math.sin(turn * 0.8 + 0.4),
+      // 揺れ物（engine の readOnlyPhysics パラメータ）。呼吸・首揺れと位相をずらして控えめに。
+      ParamHairFront: 0.3 * Math.sin(turn * 1.3 + 0.6),
+      ParamHairSide1: 0.4 * Math.sin(turn * 1.05 + 1.3),
+      ParamHairSide2: 0.3 * Math.sin(turn * 1.7 + 2.5),
+      ParamHairBack1: 0.28 * Math.sin(turn * 0.9 + 2.0),
+      ParamHairBack2: 0.22 * Math.sin(turn * 1.45 + 0.9),
+      ParamSkirtSway: 0.3 * Math.sin(turn + 0.2),
+      ParamRibbonSway: 0.35 * Math.sin(turn * 1.6 + 1.7),
     },
   };
 }

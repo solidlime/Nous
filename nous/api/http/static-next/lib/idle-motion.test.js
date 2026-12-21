@@ -56,6 +56,32 @@ describe("idle-motion", () => {
     expect(maxs.ParamBodyAngleZ - mins.ParamBodyAngleZ).toBeLessThan(0.8);
   });
 
+  it("揺れ物（前髪・横髪・後ろ髪・スカート・リボン）のパラメータが非ゼロで ±0.5 以内", () => {
+    const keys = [
+      "ParamHairFront",
+      "ParamHairSide1",
+      "ParamHairSide2",
+      "ParamHairBack1",
+      "ParamHairBack2",
+      "ParamSkirtSway",
+      "ParamRibbonSway",
+    ];
+    const range = {};
+    for (let s = 0; s < 30; s += 0.05) {
+      const { params } = idleMotion(s);
+      for (const k of keys) {
+        expect(Number.isFinite(params[k])).toBe(true);
+        const r = (range[k] ??= { min: Infinity, max: -Infinity });
+        r.min = Math.min(r.min, params[k]);
+        r.max = Math.max(r.max, params[k]);
+      }
+    }
+    for (const k of keys) {
+      expect(range[k].max - range[k].min).toBeGreaterThan(0.3);
+      expect(Math.max(Math.abs(range[k].min), Math.abs(range[k].max))).toBeLessThanOrEqual(0.5);
+    }
+  });
+
   it("大きな時刻でも NaN にならない", () => {
     for (const s of [3600, 86400, 1e7, NaN, undefined]) {
       const { eyeOpen, params } = idleMotion(s);
