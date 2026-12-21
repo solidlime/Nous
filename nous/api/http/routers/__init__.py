@@ -5,7 +5,6 @@ from nous.api.http.routers.chat.project_context import register_project_context_
 from nous.api.http.routers.chat.session_events import register_session_events_routes
 from nous.api.http.routers.dev import register_dev_routes
 from nous.api.http.routers.dev_files import register_dev_files_routes
-from nous.api.http.routers.dev_possess import register_dev_possess_routes
 from nous.api.http.routers.inbox import register_inbox_routes
 from nous.api.http.routers.kanban import register_kanban_routes
 from nous.api.http.routers.mcp_servers import register_mcp_server_routes
@@ -27,7 +26,6 @@ __all__ = [
     "register_agent_settings_routes",
     "register_chat_routes",
     "register_dev_files_routes",
-    "register_dev_possess_routes",
     "register_dev_routes",
     "register_events_routes",
     "register_image_gen_routes",

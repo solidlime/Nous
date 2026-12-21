@@ -109,7 +109,11 @@ export async function loadDev(root, ctx) {
     rows: "2",
     placeholder: "入力（Ctrl+Enterで送信）",
   });
-  const sendBtn = el("button", { class: "btn", type: "button" }, "送信");
+  const sendBtn = el(
+    "button",
+    { class: "btn icon-btn send-btn", type: "button", "aria-label": "送信", title: "送信" },
+    icon("send", 15),
+  );
 
   // 添付（#213 B）。画像は vision に渡るので base64 で本文と一緒に送る。
   // PDF / テキストは本文に載せる口が無いので、workspace に上げてパスを本文に足す。
@@ -191,12 +195,13 @@ export async function loadDev(root, ctx) {
   const attachBtn = el(
     "button",
     {
-      class: "btn ghost attach-btn",
+      class: "btn ghost attach-btn icon-btn",
       type: "button",
+      "aria-label": "添付",
       title: "ファイルを添付（画像は本文と一緒に渡る）",
       onclick: () => filePick.click(),
     },
-    "添付",
+    icon("attach", 15),
   );
   // 起動中プロセスへの割込み。走っているターンが無ければ 409 で断られる。
   const steerBtn = el(
@@ -208,47 +213,7 @@ export async function loadDev(root, ctx) {
     },
     "steer",
   );
-  // 憑依（S6-3/S6-4、#253）。idle → requested → active → idle。状態は SSE でも届く。
-  let possess = { state: "idle" };
-  const possessBtn = el(
-    "button",
-    { class: "btn ghost possess-btn", type: "button", title: "次の発話をエージェントとして履歴に差し込む" },
-    "憑依",
-  );
   const dlgHost = el("div", { class: "dlg-host" });
-  const banner = el("div", { class: "possess-banner", hidden: true });
-
-  // 状態の描画と遷移。押した結果を信じず、サーバーが返した state を正にする。
-  const renderPossess = (next) => {
-    if (next && next.state) possess = { ...possess, ...next };
-    const state = possess.state || "idle";
-    banner.hidden = state === "idle";
-    banner.dataset.state = state;
-    possessBtn.textContent = { idle: "憑依", requested: "依頼中", active: "解除" }[state] || "憑依";
-    possessBtn.classList.toggle("on", state !== "idle");
-    if (state === "requested") {
-      banner.replaceChildren(
-        el("span", {}, "凭依の依頼中（承認待ち）"),
-        el("button", { class: "btn ghost tiny", type: "button", onclick: () => possessAct("approve") }, "承認"),
-        el("button", { class: "btn ghost tiny", type: "button", onclick: () => possessAct("release") }, "取り下げ"),
-      );
-    } else if (state === "active") {
-      banner.replaceChildren(
-        el("span", {}, "凭依中 — ここに入れた文は彼女の発話として履歴に入る"),
-        el("button", { class: "btn ghost tiny", type: "button", onclick: () => possessAct("release") }, "解除"),
-      );
-    } else {
-      banner.replaceChildren();
-    }
-  };
-  const possessAct = async (action) => {
-    const res = await post(`/api/dev/possess/${encodeURIComponent(persona)}/${action}`, {});
-    if (res.ok) renderPossess(res.data);
-    else sysmsg(`凭依: ${res.error}`);
-  };
-  void get(`/api/dev/possess/${encodeURIComponent(persona)}`).then((res) => {
-    if (res.ok) renderPossess(res.data);
-  });
 
   const answered = new Set(); // 応答済みダイアログ id（epoch 全量再生で蘇るのを弾く）
 
@@ -649,18 +614,6 @@ export async function loadDev(root, ctx) {
         // setStatus（応答不要）。ANSI を剥がして出すだけ。
         status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
         break;
-      case "possess":
-        renderPossess(evt);
-        break;
-      case "possess_said":
-        // 注入した発話は、サーバーが履歴に書いたものが返ってくる（楽観描画しない）。
-        log.append(
-          decorateRow(
-            messageNode({ role: "assistant", content: evt.content }, { persona }),
-            nowLabel(),
-          ),
-        );
-        break;
       case "ui_event":
         // モックの uiEvent と同じ受け口（notify / setStatus / setWidget）。
         uiEvent(evt.method, evt.params);
@@ -900,21 +853,6 @@ export async function loadDev(root, ctx) {
   const send = async () => {
     const message = input.value.trim();
     if (!message && !pending.length) return;
-    if (possess.state === "active" && !pending.length) {
-      // 凭依中は「彼女として喋る」。画像は載せられないので、添付がある時だけ通常送信に落とす。
-      const res = await post(`/api/dev/possess/${encodeURIComponent(persona)}/say`, {
-        text: message,
-        session_id: sessionId(),
-      });
-      if (res.ok) {
-        input.value = "";
-        remember(message);
-        sysmsg(`凭依として差し込んだ: ${message}`);
-      } else {
-        sysmsg(`差し込めなかった: ${res.error}`);
-      }
-      return;
-    }
     const images = await readPendingImages();
     const text = message || "（添付を送る）";
     input.value = "";
@@ -967,8 +905,13 @@ export async function loadDev(root, ctx) {
   // 途中までの本文は履歴に残る（done は止めた後で普通に届く）。
   const stopBtn = el(
     "button",
-    { class: "btn ghost stop-btn", type: "button", title: "走っているターンを止める（途中までの本文は残る）" },
-    "停止",
+    {
+      class: "btn ghost stop-btn icon-btn",
+      type: "button",
+      "aria-label": "停止",
+      title: "走っているターンを止める（途中までの本文は残る）",
+    },
+    icon("stop", 14),
   );
   stopBtn.onclick = async () => {
     const res = await post(`/api/chat/${encodeURIComponent(persona)}/turn/current/cancel`, {});
@@ -1040,9 +983,6 @@ export async function loadDev(root, ctx) {
       );
     }
   };
-
-  // 依頼 → 承認 → 解除。requested のまま押されたら取り下げる（行き止まりを作らない）。
-  possessBtn.onclick = () => void possessAct(possess.state === "idle" ? "request" : "release");
 
   // 最新へ追従。ユーザーが上に遡って読んでいる間は掴まない（#210 A のスクロール追従）。
   // 「底に居るか」はセンチネルの可視性で見る。scrollHeight をスクロール毎に読むと
@@ -1191,13 +1131,13 @@ export async function loadDev(root, ctx) {
 
   // 入力を広く取るため、主の列は「入力・送信・停止」だけにする。添付は道具の列へ（#304）。
   // ペルソナ切り替えはページヘッダー側に置く（入力欄からは外した）。
-  // steer / follow-up / 凭依 は副の列へ逃がす（機能は据え置き）。
+  // steer / follow-up は副の列へ逃がす（機能は据え置き）。
   const composer = el(
     "div",
     { class: "composer-bar" },
     pendingBox,
     el("div", { class: "chat-input" }, filePick, input, sendBtn, stopBtn),
-    el("div", { class: "composer-tools" }, attachBtn, followBtn, steerBtn, possessBtn),
+    el("div", { class: "composer-tools" }, attachBtn, followBtn, steerBtn),
   );
   // 入力欄は中身に合わせて伸ばす（上限は CSS の max-height:160px）。
   input.addEventListener("input", () => {
@@ -1294,7 +1234,7 @@ export async function loadDev(root, ctx) {
   });
   const toolsToggle = el(
     "button",
-    { class: "chat-icon-btn tools-toggle", type: "button", "aria-label": "ファイル・カンバン・端末を開閉する", "aria-expanded": "false", "aria-controls": "dev-dock-right", title: "ファイル・カンバン・端末" },
+    { class: "chat-icon-btn tools-toggle", type: "button", "aria-label": "サイドバーを開閉する", "aria-expanded": "false", "aria-controls": "dev-dock-right", title: "パネル一覧" },
     icon("panelRight", 16),
   );
   const voiceToggle = iconToggle("voice-toggle", "volume", "ボイス ON/OFF", voiceOn);
@@ -1375,7 +1315,6 @@ export async function loadDev(root, ctx) {
       status,
     ),
     chatBody,
-    banner,
     dlgHost,
     composer,
   );
@@ -1464,7 +1403,7 @@ export async function loadDev(root, ctx) {
     } catch {}
   };
   normalizeDockStorage();
-  mountDock(
+  const disposeDock = mountDock(
     root,
     {
       "dock-agents": agentsPanel(persona),
@@ -1478,6 +1417,7 @@ export async function loadDev(root, ctx) {
     },
     DOCK,
   );
+  ctx?.onLeave?.(disposeDock);
   drawerBody.append(approvalsPanel(persona));
   root.append(drawer);
   root.querySelector(".dock")?.classList.add("chat-dock");

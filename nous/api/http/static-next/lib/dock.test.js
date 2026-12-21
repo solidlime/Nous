@@ -19,9 +19,39 @@ const rect = (w, h) => () => ({ width: w, height: h, top: 0, left: 0, right: w, 
 
 function mount(bodies = {}, custom = null) {
   const root = document.createElement("div");
-  mountDock(root, bodies, custom);
+  const dispose = mountDock(root, bodies, custom);
   document.body.append(root);
-  return { root, dock: root.querySelector(".dock") };
+  return { root, dock: root.querySelector(".dock"), dispose };
+}
+
+// モバイル境界（640px）を跨ぐ matchMedia 変更を起こせるスタブ。
+function stubMobile(initial) {
+  const original = window.matchMedia;
+  const listeners = [];
+  let mobile = initial;
+  window.matchMedia = (q) => ({
+    get matches() {
+      return String(q).includes("640px") ? mobile : false;
+    },
+    media: q,
+    addEventListener: (type, fn) => {
+      if (type === "change") listeners.push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const i = listeners.indexOf(fn);
+      if (type === "change" && i >= 0) listeners.splice(i, 1);
+    },
+  });
+  return {
+    listeners,
+    set(next) {
+      mobile = next;
+      for (const fn of [...listeners]) fn();
+    },
+    restore() {
+      window.matchMedia = original;
+    },
+  };
 }
 
 const drag = (target, from, to) => {
@@ -266,6 +296,108 @@ describe("保存と復元", () => {
     localStorage.setItem(DOCK_KEY, "{oops");
     const { dock } = mount();
     expect(dock.querySelectorAll(".dpanel")).toHaveLength(5);
+  });
+});
+
+describe("モバイル配置の保存と画面幅変更（#362/#364）", () => {
+  const desktopSaved = {
+    cols: [
+      { col: "left", flex: "0 0 260px", panels: ["dock-ftree", "dock-agents", "dock-sessions"] },
+      { col: "center", panels: ["dock-chat"] },
+      { col: "right", panels: ["dock-kanban"] },
+    ],
+    panels: {
+      "dock-chat": { flex: "0 0 500px" },
+      "dock-agents": { hidden: true, glyph: "＋" },
+    },
+  };
+
+  it("モバイルでの折りたたみ保存はデスクトップの列構成を保ち、復帰時に並びとflexを戻す", () => {
+    const mm = stubMobile(true);
+    try {
+      localStorage.setItem(DOCK_KEY, JSON.stringify(desktopSaved));
+      const { dock, dispose } = mount();
+      const col = (name) => dock.querySelector(`.dcol[data-col="${name}"]`);
+      // モバイルでは保存されたデスクトップの列幅・パネル高を適用しない。
+      expect(col("left").style.flex).toBe("");
+      expect(dock.querySelector("#dock-chat").style.flex).toBe("");
+      expect(col("left").querySelectorAll(".dpanel")).toHaveLength(0);
+
+      dock.querySelector("#dock-agents [data-collapse]").click();
+      const saved = JSON.parse(localStorage.getItem(DOCK_KEY));
+      expect(saved.cols.find((c) => c.col === "left").panels).toEqual(["dock-ftree", "dock-agents", "dock-sessions"]);
+      expect(saved.cols.find((c) => c.col === "left").flex).toBe("0 0 260px");
+      expect(saved.panels["dock-chat"].flex).toBe("0 0 500px");
+      expect(saved.panels["dock-agents"].hidden).toBe(false);
+
+      mm.set(false);
+      expect([...col("left").querySelectorAll(".dpanel")].map((p) => p.id)).toEqual([
+        "dock-ftree",
+        "dock-agents",
+        "dock-sessions",
+      ]);
+      expect(col("left").style.flex).toBe("0 0 260px");
+      expect(dock.querySelector("#dock-chat").style.flex).toBe("0 0 500px");
+      dispose();
+    } finally {
+      mm.restore();
+    }
+  });
+
+  it("画面幅を跨ぐと開いていたドロワーを閉じ、フォーカスとaria-expandedを戻す", () => {
+    const mm = stubMobile(true);
+    try {
+      const { root, dock, dispose } = mount();
+      const toggle = document.createElement("button");
+      toggle.className = "tools-toggle";
+      toggle.setAttribute("aria-expanded", "false");
+      root.append(toggle);
+      toggle.click();
+      expect(dock.classList.contains("right-open")).toBe(true);
+      expect(toggle.getAttribute("aria-expanded")).toBe("true");
+      expect(document.activeElement).toBe(dock.querySelector(".right-close"));
+
+      mm.set(false);
+      expect(dock.classList.contains("right-open")).toBe(false);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(document.activeElement).toBe(toggle);
+
+      const railBtn = document.createElement("button");
+      railBtn.className = "rail-toggle";
+      root.append(railBtn);
+      railBtn.click();
+      expect(dock.classList.contains("rail-open")).toBe(true);
+      mm.set(true);
+      expect(dock.classList.contains("rail-open")).toBe(false);
+      dispose();
+    } finally {
+      mm.restore();
+    }
+  });
+
+  it("dispose はルートのクリックリスナと matchMedia リスナを外す", () => {
+    const mm = stubMobile(true);
+    const root = document.createElement("div");
+    document.body.append(root);
+    const added = [];
+    const removed = [];
+    const add = root.addEventListener.bind(root);
+    const remove = root.removeEventListener.bind(root);
+    root.addEventListener = (type, fn, opts) => {
+      if (type === "click") added.push(fn);
+      return add(type, fn, opts);
+    };
+    root.removeEventListener = (type, fn, opts) => {
+      if (type === "click") removed.push(fn);
+      return remove(type, fn, opts);
+    };
+    const dispose = mountDock(root, {}, { left: [{ id: "a", title: "A" }] });
+    expect(added).toHaveLength(1);
+    expect(mm.listeners).toHaveLength(1);
+    dispose();
+    expect(removed).toEqual(added);
+    expect(mm.listeners).toHaveLength(0);
+    mm.restore();
   });
 });
 

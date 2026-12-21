@@ -14,7 +14,6 @@ const KIND_LABEL = {
   task: "依頼",
   steer: "割込み",
   "follow-up": "継続",
-  possess: "憑依",
   chat: "雑談",
 };
 

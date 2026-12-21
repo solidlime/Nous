@@ -600,11 +600,6 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .absent-toggle[aria-checked="true"]::before{background:var(--accent-green); border-color:var(--accent-green);}
 .absent-toggle[aria-checked="false"]::before{background:rgba(235, 235, 245, 0.16); border-color:rgba(235, 235, 245, 0.22);}
 .absent-toggle[aria-checked="true"]::after{transform:translateX(20px);}
-.possess-banner{display:flex; gap:8px; align-items:center; margin-bottom:10px; padding:8px 12px; border-radius:8px; font-size:12.5px; background:rgba(255, 69, 58, 0.14); border:1px solid rgba(255, 69, 58, 0.4);}
-.possess-banner[hidden]{display:none;}
-.possess-banner[data-state="active"]{background:rgba(120, 200, 255, 0.14); border-color:rgba(120, 200, 255, 0.45);}
-.possess-banner .btn.tiny{margin-left:auto;}
-.possess-btn.on{background:rgba(120, 200, 255, 0.18);}
 .steer-btn{display:inline-flex; align-items:center; gap:4px;}
 .steer-btn[aria-disabled="true"], .steer-btn:disabled{opacity:0.4; cursor:not-allowed; filter:none;}
 .badge.y{background:rgba(255, 214, 10, 0.13); color:var(--accent-yellow);}
@@ -1410,7 +1405,15 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
 @media (max-width: 640px) {
   /* アドレスバーや仮想キーボードで変わるのは visualViewport 側（dvh は動かない）。
    * app.js が実測値を --vvh に入れる。取れない環境は 100dvh に落とす。 */
-  #app.nous-shell { height: 100vh; height: var(--vvh, 100dvh); }
+  /* 仮想キーボード表示時は visualViewport 自体を器にする（#365）。 */
+  #app.nous-shell {
+    position: fixed;
+    top: var(--vvtop, 0px);
+    left: 0;
+    right: 0;
+    height: var(--vvh, 100dvh);
+    overflow: hidden;
+  }
 
   /* topbar は2段。タブ列は1行の横スクロール（折り返すと topbar が画面を食う）。 */
   .topbar { padding: 4px 6px; gap: 4px; }
@@ -1547,6 +1550,8 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .avatar-generate .btn.small{min-height:24px;padding:2px 8px;align-self:flex-start}
 .avatar-generate p{margin:0;font-size:10.5px}
 .chat-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;flex:none;border:1px solid var(--glass-border);border-radius:var(--radius-sm);background:var(--glass-subtle);color:var(--text-secondary);cursor:pointer;transition:background .15s,color .15s,opacity .15s}
+/* 送信・停止・添付はアイコンのみ（#363）。読み上げ名は aria-label / title が持つ。 */
+.btn.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;flex:none}
 .chat-icon-btn:hover{background:var(--glass-hover);color:var(--text-primary)}
 .chat-icon-btn:focus-visible{outline:2px solid var(--accent-blue);outline-offset:2px}
 .chat-icon-btn[aria-pressed="false"]{opacity:.45}
@@ -1719,23 +1724,37 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .right-close { display: none; }
 .tools-toggle { display: none; }
 @media (max-width: 640px) {
-  .chat-pane { --chat-avatar-h: calc(var(--vvh, 100dvh) * .5); }
-  .chat-pane .chat-body { isolation: isolate; }
-  .chat-pane .avatar-stage { position: absolute; top: 0; left: 0; right: 0; width: 100%; height: var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .5)); z-index: auto; pointer-events: none; order: 0; }
+  .chat-pane { --chat-avatar-h: calc(var(--vvh, 100dvh) * .52); display: flex; flex-direction: column; min-height: 0; }
+  /* 左レールは廃止し、全パネルを右ドロワーへ統合する（#362）。 */
+  .chat-dock .dcol[data-col="left"] { display: none; }
+  /* 640px 以下は左レールが無いので、幅変更で rail-open が残っても幕を出さない。 */
+  .chat-dock.rail-open .rail-backdrop { display: none; }
+  .chat-pane .rail-toggle { display: none; }
+  /* アバターをチャットヘッダ上端まで延ばし、ヘッダはその上に重ねる。 */
+  .chat-pane .chat-head { position: absolute; top: 0; left: 0; right: 0; z-index: 4; min-height: 32px; margin: 0; padding: 2px 4px; background: linear-gradient(180deg, rgba(10, 10, 14, .6), rgba(10, 10, 14, 0)); }
+  /* アバターOFF時はヘッダを通常フローに戻し、ログの先頭がヘッダ下に潜らないようにする。 */
+  .chat-pane[data-avatar="0"] .chat-head { position: relative; margin-bottom: 3px; padding: 0 0 4px; background: none; }
+  .chat-pane .chat-body { isolation: isolate; flex: 1; min-height: 0; }
+  .chat-pane .chat-main { min-height: 0; }
+  .chat-pane .msgs { flex: 1; min-height: 0; overflow-y: auto; }
+  .chat-pane .composer-bar { flex: none; }
+  .chat-pane .avatar-stage { position: absolute; top: 0; left: 0; right: 0; width: 100%; height: var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .52)); z-index: auto; pointer-events: none; order: 0; }
   .chat-pane .avatar-stage-frame { border: 0; border-radius: 0; background: radial-gradient(ellipse at 50% 32%, rgba(86, 66, 140, .34), rgba(18, 18, 24, .9) 70%), var(--glass-subtle); }
   .chat-pane .avatar-stage-frame::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(16, 16, 20, 0) 0%, rgba(16, 16, 20, .10) 42%, rgba(16, 16, 20, .62) 78%, var(--bg-primary) 100%); }
   .chat-pane .avatar-stage-fallback { object-position: center 18%; }
-  .chat-pane .chat-main { position: relative; z-index: 1; padding-top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .5)) * 0.42); }
+  .chat-pane .chat-main { position: relative; z-index: 1; padding-top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .52)) * 0.62); }
   .chat-pane[data-avatar="0"] .chat-main { padding-top: 0; }
   .chat-pane .msg-body { background: rgba(24, 24, 30, .84); border: 1px solid rgba(255, 255, 255, .10); box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
   .chat-pane .msg.user .msg-body { background: rgba(18, 62, 108, .82); border-color: rgba(110, 175, 255, .24); }
   .chat-pane .msg.state-error .msg-body { background: rgba(120, 28, 24, .86); }
   .chat-pane .seg-tool { background: rgba(18, 18, 24, .82); }
   .chat-pane .sysmsg, .chat-pane .msg.sys { background: rgba(16, 16, 22, .68); border-radius: 6px; }
-  .chat-pane .avatar-status { z-index: 3; top: 6px; bottom: auto; height: 18px; }
-  .chat-pane .avatar-stage-status { z-index: 3; top: 28px; }
+  .chat-pane .avatar-status { z-index: 3; top: 38px; bottom: auto; height: 18px; }
+  .chat-pane .avatar-stage-status { z-index: 3; top: 60px; }
 
   .chat-pane .tools-toggle { display: inline-flex; }
+  .composer-bar .chat-input > .btn.icon-btn { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; }
+  .composer-tools .btn.icon-btn { width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; }
   .chat-dock .dcol[data-col="right"] { position: fixed; top: 0; right: 0; bottom: 0; left: auto; z-index: 55; width: min(320px, 88vw); max-height: none; flex-direction: column; flex-wrap: nowrap; gap: 0; padding: 42px 6px 8px; overflow: hidden; background: rgba(16, 16, 18, .97); border-left: 1px solid var(--glass-border); box-shadow: -12px 0 32px rgba(0, 0, 0, .5); transform: translateX(102%); visibility: hidden; pointer-events: none; transition: transform .18s ease, visibility 0s linear .18s; }
   .chat-dock.right-open .dcol[data-col="right"] { transform: none; visibility: visible; pointer-events: auto; transition: transform .18s ease; }
   .chat-dock .dcol[data-col="right"] .dcol-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; }

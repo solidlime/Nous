@@ -256,8 +256,11 @@ function revealTab(btn) {
 function trackViewportHeight() {
   const vv = window.visualViewport;
   if (!vv) return;
-  const apply = () =>
-    document.documentElement.style.setProperty("--vvh", Math.round(vv.height) + "px");
+  const apply = () => {
+    const style = document.documentElement.style;
+    style.setProperty("--vvh", Math.round(vv.height) + "px");
+    style.setProperty("--vvtop", Math.round(vv.offsetTop || 0) + "px");
+  };
   vv.addEventListener("resize", apply);
   vv.addEventListener("scroll", apply);
   apply();

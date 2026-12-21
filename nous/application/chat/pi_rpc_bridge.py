@@ -393,10 +393,7 @@ class PiRpcBridge:
         return await self._interrupt(persona, message, "steer")
 
     async def follow_up(self, persona: str, message: str) -> dict[str, Any]:
-        """セッションへ follow-up メッセージを注入する(憑依の注入口)。
-
-        憑依の状態機械(誰が誰を憑依中か・二重憑依の拒否)は未実装(S6-3/S6-4)。
-        """
+        """セッションへ follow-up メッセージを注入する。"""
         return await self._interrupt(persona, message, "follow_up")
 
     async def _interrupt(self, persona: str, message: str, command: str) -> dict[str, Any]:

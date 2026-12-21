@@ -191,15 +191,6 @@ const widget = await page.$eval("#dock-widget", (el) => el.style.display !== "no
 const widgetTxt = await page.textContent("#widget-body");
 check("setWidget がパネルを出す", widget && (widgetTxt || "").includes("トークン"));
 
-// --- 15. 憑依バナーと解除
-await page.click('.tab-btn[data-tab="agents"]');
-await page.click('#tab-agents .possess-btn');
-const banner = await page.$eval("#possess-banner", (el) => el.style.display !== "none");
-check("憑依でバナーが出る", banner);
-await page.click("#possess-end");
-const bannerGone = await page.$eval("#possess-banner", (el) => el.style.display === "none");
-check("憑依解除でバナーが消える", bannerGone);
-
 // --- 16. 住居の雑談差し込み
 await page.click('.tab-btn[data-tab="housing"]');
 await page.fill("#loungebox", "差し込みテスト");

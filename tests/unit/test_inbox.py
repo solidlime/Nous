@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from nous.services.inbox import InboxRejected, InboxService
+from nous.services.inbox import KINDS, InboxRejected, InboxService
 from nous.services.orchestrator import OrchestratorLedger
 
 JST = ZoneInfo("Asia/Tokyo")
@@ -510,3 +510,8 @@ def test_chat_counts_against_the_wakeup_budget(inbox, ledger):
 
     with pytest.raises(InboxRejected):
         inbox.send("a", ["z"], "consult", {"q": "21件目"}, now=T0)
+
+
+def test_possess_kind_was_removed() -> None:
+    """凭依は廃止（#364）。inbox の種別語彙に possess を残さない。"""
+    assert "possess" not in KINDS

@@ -142,6 +142,31 @@ describe("コンポーザの配置（#304）", () => {
     expect(root.querySelector(".composer-bar .chat-input > .attach-btn")).toBeNull();
   });
 
+  it("送信・停止・添付はアイコンのみで、読み上げ名を aria-label と title に持つ（#363）", async () => {
+    const root = await mount();
+    const check = (sel, iconName, label) => {
+      const b = root.querySelector(sel);
+      expect(b).not.toBeNull();
+      expect(b.textContent).toBe("");
+      expect(b.querySelector("svg.icon").dataset.icon).toBe(iconName);
+      expect(b.getAttribute("aria-label")).toBe(label);
+      expect(b.getAttribute("title")).toBeTruthy();
+      expect(b.classList.contains("icon-btn")).toBe(true);
+    };
+    check(".composer-bar .chat-input .send-btn", "send", "送信");
+    check(".composer-bar .chat-input .stop-btn", "stop", "停止");
+    check(".composer-tools .attach-btn", "attach", "添付");
+  });
+
+  it("憑依のボタン・バナーを持たず、状態 API も叩かない（#364）", async () => {
+    const root = await mount();
+    expect(root.querySelector(".possess-btn")).toBeNull();
+    expect(root.querySelector(".possess-banner")).toBeNull();
+    expect(root.querySelector(".composer-tools .steer-btn")).not.toBeNull();
+    expect(root.querySelector(".composer-tools .follow-btn")).not.toBeNull();
+    expect(fetch.mock.calls.some(([u]) => String(u).includes("/api/dev/possess"))).toBe(false);
+  });
+
   it("「最新へ」はメッセージ列の外（流れの中）に置く", async () => {
     const root = await mount();
     const btn = root.querySelector(".jump-latest");
@@ -1011,7 +1036,7 @@ describe("会話タブのアバター（#327）", () => {
     await loadDev(root, {});
     const btn = root.querySelector(".chat-head .tools-toggle");
     expect(btn).not.toBeNull();
-    expect(btn.getAttribute("aria-label")).toBe("ファイル・カンバン・端末を開閉する");
+    expect(btn.getAttribute("aria-label")).toBe("サイドバーを開閉する");
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(btn.getAttribute("aria-controls")).toBe("dev-dock-right");
     expect(btn.querySelector("svg.icon").dataset.icon).toBe("panelRight");
@@ -1081,6 +1106,43 @@ describe("会話タブのアバター（#327）", () => {
     expect(dock.classList.contains("right-open")).toBe(false);
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement).toBe(btn);
+  });
+
+  it("モバイルでは左列のパネルも右ドロワーへ統合する（#362）", async () => {
+    const original = window.matchMedia;
+    window.matchMedia = (q) => ({
+      matches: String(q).includes("640px"),
+      media: q,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    try {
+      localStorage.clear();
+      const root = document.createElement("div");
+      document.body.append(root);
+      await loadDev(root, {});
+      const dock = root.querySelector(".dock");
+      const left = dock.querySelector('.dcol[data-col="left"]');
+      const right = dock.querySelector('.dcol[data-col="right"] .dcol-body');
+      expect(left.querySelectorAll(".dpanel")).toHaveLength(0);
+      const rightPanels = [...right.children].filter((p) => p.classList.contains("dpanel"));
+      expect(rightPanels.map((p) => p.id)).toEqual([
+        "dock-sessions",
+        "dock-agents",
+        "dock-group",
+        "dock-ftree",
+        "dock-kanban",
+        "dock-term",
+        "dock-widget",
+      ]);
+      const toggle = root.querySelector(".chat-head .tools-toggle");
+      toggle.click();
+      expect(dock.classList.contains("right-open")).toBe(true);
+      dock.querySelector(".right-close").click();
+      expect(dock.classList.contains("right-open")).toBe(false);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it("アバター生成が未対応なら生成 UI は何も出さない", async () => {
@@ -1323,7 +1385,7 @@ describe("会話タブのアバター（#327）", () => {
       await loadDev(root, { onLeave: (fn) => hooks.push(fn) });
       const frame = root.querySelector(".chat-body .avatar-stage-frame");
       await vi.waitFor(() => expect(frame.dataset.state).toBe("live"));
-      expect(hooks).toHaveLength(4);
+      expect(hooks).toHaveLength(5);
 
       for (const fn of hooks) fn();
       expect(clearSpy).toHaveBeenCalled();

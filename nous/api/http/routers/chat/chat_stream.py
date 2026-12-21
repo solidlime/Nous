@@ -332,8 +332,5 @@ async def chat_turn_cancel(request: Request) -> JSONResponse:
 
 
 async def chat_follow_up(request: Request) -> JSONResponse:
-    """POST /api/chat/{persona}/follow_up — follow-up 注入の口。
-
-    凭依(possess)の状態機械は未実装(S6-3/S6-4)。ここは注入経路だけ。
-    """
+    """POST /api/chat/{persona}/follow_up — follow-up 注入の口。"""
     return await _interrupt(request, "follow_up")

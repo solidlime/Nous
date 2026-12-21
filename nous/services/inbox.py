@@ -55,7 +55,7 @@ STATUS_PENDING, STATUS_ACKED, STATUS_EXPIRED, STATUS_FAILED = "pending", "acked"
 #: 送れる種別の語彙（16.3）。同格から出せるのは consult / reply / report だけ。
 #: ``follow-up`` は語彙には残すが send() は**誰からも**受け取らない（queue_continuations
 #: が SQL で直に積む内部種別）。
-KINDS = frozenset({"task", "consult", "reply", "report", "steer", "follow-up", "possess", "chat"})
+KINDS = frozenset({"task", "consult", "reply", "report", "steer", "follow-up", "chat"})
 
 #: 依頼元の継続行の種別（既存の語彙）。返信を起床対象にしない代わりの「合図」。
 FOLLOWUP_KIND = "follow-up"

@@ -127,8 +127,17 @@ describe("next.css のモバイル節（#293）", () => {
     expect(base.get("button.btn, label.btn") || "").toMatch(/padding:\s*5px 12px/);
   });
 
-  it("シェルの高さは動的ビューポート（キーボードで潰れない）", () => {
-    expect(mobile).toMatch(/height:\s*var\(--vvh,\s*100dvh\)/);
+  it("シェルは visualViewport に固定され、キーボード表示時も入力欄が画面内に残る（#365）", () => {
+    const shell = at("#app.nous-shell");
+    expect(shell).toMatch(/position:\s*fixed/);
+    expect(shell).toMatch(/top:\s*var\(--vvtop,\s*0px\)/);
+    expect(shell).toMatch(/height:\s*var\(--vvh,\s*100dvh\)/);
+    expect(shell).toMatch(/overflow:\s*hidden/);
+    expect(at(".chat-pane")).toMatch(/display:\s*flex/);
+    expect(at(".chat-pane")).toMatch(/flex-direction:\s*column/);
+    expect(at(".chat-pane .msgs")).toMatch(/flex:\s*1/);
+    expect(at(".chat-pane .msgs")).toMatch(/min-height:\s*0/);
+    expect(at(".chat-pane .composer-bar")).toMatch(/flex:\s*none/);
   });
 
   it("HUDはアバター枠内の下端、ステータスは上端に重ねる", () => {
@@ -138,8 +147,11 @@ describe("next.css のモバイル節（#293）", () => {
     expect(base.get(".avatar-stage-status")).toMatch(/top:\s*8px/);
   });
 
-  it("会話の中央列が残りの高さを取り、右の棚は右から出るオフキャンバスになる（#356）", () => {
+  it("会話の中央列が残りの高さを取り、右の棚は右から出るオフキャンバスになる（#356/#362）", () => {
     expect(at('.chat-dock .dcol[data-col="center"]')).toMatch(/flex:\s*1 1 0/);
+    // モバイルは左レールを廃止し、全パネルを右ドロワーへ統合する。
+    expect(at('.chat-dock .dcol[data-col="left"]')).toMatch(/display:\s*none/);
+    expect(at(".chat-pane .rail-toggle")).toMatch(/display:\s*none/);
     const right = at('.chat-dock .dcol[data-col="right"]');
     expect(right).toMatch(/position:\s*fixed/);
     expect(right).toMatch(/top:\s*0/);
@@ -157,6 +169,8 @@ describe("next.css のモバイル節（#293）", () => {
     expect(backdrop).toMatch(/display:\s*block/);
     expect(backdrop).toMatch(/position:\s*fixed/);
     expect(backdrop).toMatch(/z-index:\s*54/);
+    // モバイルに左レールは無いので、rail-open が残っても幕を出さない。
+    expect(at(".chat-dock.rail-open .rail-backdrop")).toMatch(/display:\s*none/);
     const panel = at('.chat-dock .dcol[data-col="right"] .dpanel');
     expect(panel).toMatch(/flex:\s*none/);
     expect(panel).toMatch(/min-width:\s*0/);
@@ -186,14 +200,18 @@ describe("next.css のモバイル節（#293）", () => {
     expect(baseDecls.get(".dcol-body") || "").toMatch(/display:\s*contents/);
   });
 
-  it("会話のアバターは画面半分の背景になり、ログがその上に重なる（#356）", () => {
+  it("会話のアバターはヘッダ上端から画面半分超の背景になり、ログは下側だけを覆う（#356/#362）", () => {
     // 仮想キーボード表示時は --vvh が縮むので、vh ではなく --vvh 基準にする。
-    expect(at(".chat-pane")).toMatch(/--chat-avatar-h:\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.5\)/);
+    expect(at(".chat-pane")).toMatch(/--chat-avatar-h:\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.52\)/);
+    const head = at(".chat-pane .chat-head");
+    expect(head).toMatch(/position:\s*absolute/);
+    expect(head).toMatch(/top:\s*0/);
+    expect(head).toMatch(/z-index:\s*4/);
     expect(at(".chat-pane .chat-body")).toMatch(/isolation:\s*isolate/);
     const stage = at(".chat-pane .avatar-stage");
     expect(stage).toMatch(/position:\s*absolute/);
     expect(stage).toMatch(/top:\s*0/);
-    expect(stage).toMatch(/height:\s*var\(--chat-avatar-h,\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.5\)\)/);
+    expect(stage).toMatch(/height:\s*var\(--chat-avatar-h,\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.52\)\)/);
     expect(stage).toMatch(/pointer-events:\s*none/);
     const frame = at(".chat-pane .avatar-stage-frame");
     expect(frame).toMatch(/border:\s*0/);
@@ -205,8 +223,9 @@ describe("next.css のモバイル節（#293）", () => {
     expect(at(".chat-pane .avatar-stage-fallback")).toMatch(/object-position:\s*center 18%/);
     const main = at(".chat-pane .chat-main");
     expect(main).toMatch(/z-index:\s*1/);
-    expect(main).toMatch(/padding-top:\s*calc\(var\(--chat-avatar-h,\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.5\)\) \* 0\.42\)/);
+    expect(main).toMatch(/padding-top:\s*calc\(var\(--chat-avatar-h,\s*calc\(var\(--vvh,\s*100dvh\)\s*\*\s*\.52\)\) \* 0\.62\)/);
     expect(at('.chat-pane[data-avatar="0"] .chat-main')).toMatch(/padding-top:\s*0/);
+    expect(at('.chat-pane[data-avatar="0"] .chat-head')).toMatch(/position:\s*relative/);
     // 視認性は色味で作る（吹き出しは半透明の地）。
     expect(at(".chat-pane .msg-body")).toMatch(/background:\s*rgba\(24,\s*24,\s*30,\s*\.84\)/);
     expect(at(".chat-pane .msg.user .msg-body")).toMatch(/background:\s*rgba\(18,\s*62,\s*108,\s*\.82\)/);
@@ -214,17 +233,26 @@ describe("next.css のモバイル節（#293）", () => {
     expect(at(".chat-pane .seg-tool")).toMatch(/background:\s*rgba\(18,\s*18,\s*24,\s*\.82\)/);
     expect(at(".chat-pane .sysmsg, .chat-pane .msg.sys")).toMatch(/background:\s*rgba\(16,\s*16,\s*22,\s*\.68\)/);
     expect(at(".chat-pane .avatar-status")).toMatch(/z-index:\s*3/);
-    expect(at(".chat-pane .avatar-status")).toMatch(/top:\s*6px/);
+    expect(at(".chat-pane .avatar-status")).toMatch(/top:\s*38px/);
     expect(at(".chat-pane .avatar-status")).toMatch(/bottom:\s*auto/);
     const status = at(".chat-pane .avatar-stage-status");
     expect(status).toMatch(/z-index:\s*3/);
-    expect(status).toMatch(/top:\s*28px/);
+    expect(status).toMatch(/top:\s*60px/);
     // ローディング/fallback のステータスが HUD の下に隠れない。
     const hud = at(".chat-pane .avatar-status");
     const hudTop = Number(hud.match(/top:\s*([\d.]+)px/)[1]);
     const hudHeight = Number(hud.match(/height:\s*([\d.]+)px/)[1]);
     const statusTop = Number(status.match(/top:\s*([\d.]+)px/)[1]);
     expect(statusTop).toBeGreaterThanOrEqual(hudTop + hudHeight + 4);
+  });
+
+  it("送信・停止・添付はアイコンのみで、読み上げ名を aria-label で持つ（#363）", () => {
+    const base = declsOf(withoutMedia(css));
+    expect(base.get(".btn.icon-btn") || "").toMatch(/width:\s*32px/);
+    expect(base.get(".btn.icon-btn") || "").toMatch(/height:\s*32px/);
+    expect(base.get(".btn.icon-btn") || "").toMatch(/padding:\s*0/);
+    expect(at(".composer-bar .chat-input > .btn.icon-btn")).toMatch(/width:\s*30px/);
+    expect(at(".composer-tools .btn.icon-btn")).toMatch(/width:\s*28px/);
   });
 
   it("オーバーレイする吹き出しに backdrop-filter を使わない（スクロール性能）", () => {
@@ -243,7 +271,8 @@ describe("next.css のモバイル節（#293）", () => {
     expect(at("#dock-chat > .dhead")).toMatch(/display:\s*none/);
     expect(at("#dock-chat > .row-resizer")).toMatch(/display:\s*none/);
     expect(at("#dock-chat > .dbody")).toMatch(/padding:\s*4px/);
-    expect(at(".chat-pane .chat-head")).toMatch(/margin-bottom:\s*3px/);
+    expect(at(".chat-pane .chat-head")).toMatch(/position:\s*absolute/);
+    expect(at(".chat-pane .chat-head")).toMatch(/margin:\s*0/);
     expect(at(".chat-pane .chat-head .status")).toMatch(/display:\s*none/);
 
     expect(at(".composer-bar")).toMatch(/margin-top:\s*3px/);

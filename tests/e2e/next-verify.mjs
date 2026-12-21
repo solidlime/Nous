@@ -228,22 +228,6 @@ const lbl2 = await page.$eval("#absent-label", (n) => n.textContent);
 check("不在が再読込でも残る", lbl2 === lbl1, `${lbl1} → ${lbl2}`);
 await page.click("#absent-toggle"); // 戻す
 
-// --- 9. 憑依ボタン（未実装を黙って飲まない）
-await page.click('.tab-btn[data-tab="dev"]');
-await page.waitForTimeout(400);
-// aria-disabled は Playwright の actionability 判定に引っかかるが、実ブラウザでは押せる。
-// 「押せない」ではなく「押したら理由が出る」が要件なので force で踏む。
-await page.click(".possess-btn", { force: true });
-await page.waitForTimeout(150);
-const sys2 = await page.$$eval(".msg.sys", (ns) =>
-  ns.map((n) => n.textContent),
-);
-check(
-  "憑依ボタンが未実装を明示する",
-  sys2.some((t) => t.includes("憑依")),
-  sys2.join(" | "),
-);
-
 // --- 10. 他タブが生きている
 for (const tab of ["agents", "housing", "memory", "equipment", "media", "timeline", "wiki", "config"]) {
   await page.click(`.tab-btn[data-tab="${tab}"]`);

@@ -20,13 +20,16 @@ const REQUIRED = [
   "col-resizer",
   "row-resizer",
   "steer-btn",
-  "possess-banner",
   "absent-toggle",
   "agent-mini",
 ];
 
 test.each(REQUIRED)("モックの操作要件 %s が CSS に有る", (cls) => {
   expect(nextCss).toMatch(new RegExp(`\\.${cls}\\s*\\{`));
+});
+
+test("憑依の面影を残さない（#364）", () => {
+  expect(nextCss).not.toMatch(/\.possess-/);
 });
 
 test("CSS は外部フォント/CDN に依存しない（オフラインでも崩れない）", () => {

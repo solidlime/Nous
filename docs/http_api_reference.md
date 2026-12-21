@@ -805,32 +805,6 @@ MCP 面には公開しない（ダッシュボード経由でしか連携が取�
 
 ファイル本文。`?path=` 必須、上限 1MB。`{ "path": str, "content": str, "truncated": bool }`。
 
-### `GET /api/dev/possess/{persona}`
-
-凭依(possess)の現在状態。`{ "persona": str, "state": "idle"|"requested"|"active", "since": str, "note": str }`。
-状態はプロセス内のみ（再起動で idle に戻る）。
-
-### `POST /api/dev/possess/{persona}/request`
-
-憑依の依頼。body `{ note?: str }`。202。既に requested/active なら 409。
-
-### `POST /api/dev/possess/{persona}/approve`
-
-依頼を承認して `active` へ。requested 以外からは 409。
-
-### `POST /api/dev/possess/{persona}/release`
-
-解除して `idle` へ（requested からの取り下げも兼ねる）。状態に関わらず 200。
-
-### `POST /api/dev/possess/{persona}/say`
-
-凭依中の注入。body `{ text: str, session_id?: str }`（`session_id` 既定 `"main"`）。
-そのペルソナの assistant 発話として履歴に差し込み、SSE へ `possess_said` を流す。
-`active` 以外は 409、本文が空なら 400、8000 文字超は 413。
-
-状態遷移は `nous/services/possess.py`、口は `nous/api/http/routers/dev_possess.py`。
-状態変化は SSE の `{"type": "possess", ...}` で流す（画面はポーリングしない）。
-
 ### `POST /api/chat/{persona}/turn/{turn_id}/cancel`
 
 走っているターンを止める（kanban #254）。`turn_id` は送信時の 202 が返した id、

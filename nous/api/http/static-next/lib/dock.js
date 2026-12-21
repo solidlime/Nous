@@ -10,9 +10,25 @@ import { trapFocus } from "./focus-trap.js";
 import { icon } from "./icons.js";
 
 const DOCK_KEY = "nous.dock";
+const MOBILE_QUERY = "(max-width: 640px)";
+
+// モバイル（<=640px）は左レールを廃止し、全パネルを右ドロワーへ統合する。
+function isMobile() {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return !!window.matchMedia(MOBILE_QUERY).matches;
+}
 
 // 2行目以降も描けるよう、列の並びを差し替え可能にする。今は dev タブだけが使う。
 let layout = null;
+let savedDockState = null;
+
+function readDock() {
+  try {
+    return JSON.parse(localStorage.getItem(DOCK_KEY) || "null");
+  } catch {
+    return null;
+  }
+}
 
 // 3列の並び。モックの静的 HTML と同じ初期構成。
 // 中身は呼び出し側（タブ）が差し込む。ここは器だけで、データを作らない。
@@ -41,7 +57,7 @@ function setCollapsed(p, hid) {
   if (cb) cb.textContent = hid ? "＋" : "─";
 }
 
-function dpanel(id, title, body) {
+function dpanel(id, title, body, signal) {
   const head = el(
     "div",
     { class: "dhead" },
@@ -63,7 +79,7 @@ function dpanel(id, title, body) {
     el("div", { class: "dbody" }, body),
     rowRz,
   );
-  bindRowResizer(rowRz);
+  bindRowResizer(rowRz, signal);
   const bodyEl = n.querySelector(".dbody");
   const toggle = () => {
     // body だけ隠す。パネルごと消すと行リサイザが残って隙間が空く。
@@ -88,26 +104,46 @@ function dpanel(id, title, body) {
 
 // ---- 保存・復元。モックの saveDock/loadDock と同じ形（cols[].panels は id の配列）。
 function saveDock() {
+  const mobile = isMobile();
+  const prev = mobile ? savedDockState || readDock() : null;
   const out = { cols: [], panels: {} };
-  for (const [name, col] of Object.entries(cols)) {
-    const holder = col.querySelector(".dcol-body") || col;
-    out.cols.push({
-      col: name,
-      flex: col.style.flex || "",
-      panels: [...holder.children]
-        .filter((p) => p.classList.contains("dpanel"))
-        .map((p) => p.id),
-    });
+  if (mobile) {
+    // モバイルの物理配置は右ドロワーへ寄せた結果なので、デスクトップの列構成は
+    // 保存済みの論理レイアウトを保つ（初回だけ仕様どおりの列で作る）。
+    if (prev && Array.isArray(prev.cols) && prev.cols.length) {
+      out.cols = prev.cols;
+    } else {
+      const spec = layout || LAYOUT;
+      for (const name of Object.keys(cols)) {
+        out.cols.push({
+          col: name,
+          flex: "",
+          panels: (spec[name] || []).map((p) => p.id).filter((id) => panels.has(id)),
+        });
+      }
+    }
+  } else {
+    for (const [name, col] of Object.entries(cols)) {
+      const holder = col.querySelector(".dcol-body") || col;
+      out.cols.push({
+        col: name,
+        flex: col.style.flex || "",
+        panels: [...holder.children]
+          .filter((p) => p.classList.contains("dpanel"))
+          .map((p) => p.id),
+      });
+    }
   }
   for (const [id, p] of panels) {
     const body = p.querySelector(".dbody");
     const cb = p.querySelector("[data-collapse]");
     out.panels[id] = {
-      flex: p.style.flex || "",
+      flex: mobile ? prev?.panels?.[id]?.flex || "" : p.style.flex || "",
       hidden: !!body && body.style.display === "none",
       glyph: cb ? cb.textContent : "─",
     };
   }
+  savedDockState = out;
   try {
     localStorage.setItem(DOCK_KEY, JSON.stringify(out));
   } catch {
@@ -115,13 +151,7 @@ function saveDock() {
   }
 }
 
-function loadDock() {
-  let saved = null;
-  try {
-    saved = JSON.parse(localStorage.getItem(DOCK_KEY) || "null");
-  } catch {
-    saved = null;
-  }
+function applySavedLayout(saved) {
   if (!saved) return;
   for (const c of saved.cols || []) {
     const col = cols[c.col];
@@ -135,8 +165,14 @@ function loadDock() {
   }
   for (const [id, st] of Object.entries(saved.panels || {})) {
     const p = panels.get(id);
+    if (p && st.flex) p.style.flex = st.flex;
+  }
+}
+
+function applySavedCollapse(saved) {
+  for (const [id, st] of Object.entries(saved.panels || {})) {
+    const p = panels.get(id);
     if (!p) continue;
-    if (st.flex) p.style.flex = st.flex;
     // 保存された開閉を既定より優先する（開いていたなら開き直す）。
     // 旧保存データ（collapsed クラス導入前）も hidden だけで同じ結果になる。
     setCollapsed(p, !!st.hidden);
@@ -145,9 +181,17 @@ function loadDock() {
   }
 }
 
+function loadDock() {
+  savedDockState = readDock();
+  if (!savedDockState) return;
+  // デスクトップの列幅と並びはモバイルでは適用しない（リサイズ時に再適用する）。
+  if (!isMobile()) applySavedLayout(savedDockState);
+  applySavedCollapse(savedDockState);
+}
+
 // ---- 列リサイザ。最小幅は「差」に当てる（モック 1227-1233行のクランプ）。
 // 両側を個別に clamp すると合計が増えて3列目が画面外へ押し出される。
-function bindColResizer(r) {
+function bindColResizer(r, signal) {
   r.addEventListener("mousedown", (e) => {
     e.preventDefault();
     const left = r.previousElementSibling;
@@ -166,12 +210,12 @@ function bindColResizer(r) {
       document.removeEventListener("mouseup", mu);
       saveDock();
     };
-    document.addEventListener("mousemove", mm);
-    document.addEventListener("mouseup", mu);
-  });
+    document.addEventListener("mousemove", mm, { signal });
+    document.addEventListener("mouseup", mu, { signal });
+  }, { signal });
 }
 
-function bindRowResizer(r) {
+function bindRowResizer(r, signal) {
   r.addEventListener("mousedown", (e) => {
     e.preventDefault();
     const p = r.closest(".dpanel");
@@ -186,14 +230,15 @@ function bindRowResizer(r) {
       document.removeEventListener("mouseup", mu);
       saveDock();
     };
-    document.addEventListener("mousemove", mm);
-    document.addEventListener("mouseup", mu);
-  });
+    document.addEventListener("mousemove", mm, { signal });
+    document.addEventListener("mouseup", mu, { signal });
+  }, { signal });
 }
 
 /** ドックを組む。`custom` を渡すと LAYOUT の代わりにそれを使う（id は自由）。 */
 export function mountDock(root, bodies = {}, custom = null) {
   layout = custom;
+  const dragAbort = new AbortController();
   // 再マウントで前回の DOM を掴み続けないよう、器の参照は毎回捨てる。
   for (const k of Object.keys(cols)) delete cols[k];
   panels.clear();
@@ -235,9 +280,15 @@ export function mountDock(root, bodies = {}, custom = null) {
   const rightBody = el("div", { class: "dcol-body" });
   right.append(rightClose, rightBody);
 
-  for (const [where, spec] of Object.entries(layout || LAYOUT)) {
+  const layoutSpec = layout || LAYOUT;
+  const placePanel = (p, where) => {
+    if (where === "center") cols.center.append(p);
+    else if (where === "right" || isMobile()) rightBody.append(p);
+    else cols[where].append(p);
+  };
+  for (const [where, spec] of Object.entries(layoutSpec)) {
     for (const p of spec) {
-      const n = dpanel(p.id, p.title, bodies[p.id] || el("p", { class: "muted" }, "…"));
+      const n = dpanel(p.id, p.title, bodies[p.id] || el("p", { class: "muted" }, "…"), dragAbort.signal);
       // `.dpanel` は display:flex なので hidden 属性だけでは隠れない（next.css:561）。
       if (p.hidden) {
         n.hidden = true;
@@ -246,21 +297,44 @@ export function mountDock(root, bodies = {}, custom = null) {
         // spec 既定の折りたたみ。保存（loadDock）があればそちらが優先される。
         setCollapsed(n, true);
       }
-      (where === "right" ? rightBody : cols[where]).append(n);
+      placePanel(n, where);
     }
   }
 
   const colResizer = () => {
     const r = el("div", { class: "col-resizer", "aria-hidden": "true" });
-    bindColResizer(r);
+    bindColResizer(r, dragAbort.signal);
     return r;
   };
 
   dock.append(backdrop, left, colResizer(), center, colResizer(), right);
   render(root, dock);
 
+  // 画面幅を跨いだら、左列パネルを右ドロワーへ移し替える（逆も）。
+  let mobileNow = isMobile();
+  const reflow = () => {
+    const next = isMobile();
+    if (next === mobileNow) return;
+    closeRail();
+    mobileNow = next;
+    if (next) {
+      // デスクトップの列幅・行高をモバイルのドロワーへ持ち込まない。
+      for (const col of Object.values(cols)) col.style.flex = "";
+      for (const p of panels.values()) p.style.flex = "";
+    }
+    for (const [where, spec] of Object.entries(layoutSpec)) {
+      for (const p of spec) {
+        const n = panels.get(p.id);
+        if (n) placePanel(n, where);
+      }
+    }
+    if (!next) applySavedLayout(savedDockState);
+  };
+  const mq = typeof window.matchMedia === "function" ? window.matchMedia(MOBILE_QUERY) : null;
+  if (mq && typeof mq.addEventListener === "function") mq.addEventListener("change", reflow);
+
   // 右サイドバーと左レールの開閉はドックが持つ（フォーカス封じ込めもここで管理）。
-  root.addEventListener("click", (e) => {
+  const onRootClick = (e) => {
     const target = e.target instanceof Element ? e.target : null;
     const toggle = target?.closest(".tools-toggle");
     if (toggle) {
@@ -288,7 +362,17 @@ export function mountDock(root, bodies = {}, custom = null) {
     }
     dock.classList.add("rail-open");
     railBtn.focus?.();
-  });
+  };
+  root.addEventListener("click", onRootClick);
 
   loadDock();
+  return () => {
+    dragAbort.abort();
+    releaseRight();
+    dock.classList.remove("rail-open", "right-open");
+    const toggle = root.querySelector(".tools-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
+    root.removeEventListener("click", onRootClick);
+    mq?.removeEventListener?.("change", reflow);
+  };
 }
