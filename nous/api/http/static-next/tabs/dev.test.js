@@ -280,7 +280,7 @@ describe("カンバン（実データ）", () => {
     expect(meta).toContain("経理");
     expect(meta).toContain("!2");
     // 移動と編集のアイコンも線画（#302）。文字（← → ✎）はフォント依存で化ける。
-    const moves = ["prev", "next"].map((d) => card.querySelector('[data-move="' + d + '"] svg'));
+    const moves = ["prev", "next"].map((d) => card.querySelector(`[data-move="${d}"] svg`));
     expect(moves.map((sv) => sv && sv.dataset.icon)).toEqual(["arrowLeft", "arrowRight"]);
     expect(card.querySelector('[data-act="edit"] svg').dataset.icon).toBe("pencil");
     // 空の DOING は「空」、DONE には次の列が無いので → を押させない。
@@ -583,7 +583,7 @@ describe("会話タブの作り直し（#294）", () => {
     return root;
   };
   const ids = (root, col) =>
-    [...root.querySelectorAll('.dcol[data-col="' + col + '"] > .dpanel')].map((p) => p.id);
+    [...root.querySelectorAll(`.dcol[data-col="${col}"] > .dpanel`)].map((p) => p.id);
 
   it("チャットは中央、会話一覧は左、補助の棚は右。承認キューはドックの外（drawer）", async () => {
     const root = await mount();
@@ -998,7 +998,7 @@ describe("会話タブのアバター（#327）", () => {
     expect(css).toContain('.chat-pane[data-avatar="1"] .msgs .who{display:none}');
     expect(css).toContain('.chat-pane[data-avatar="0"] .avatar-stage{display:none}');
     expect(css).toContain('.chat-icon-btn[aria-pressed="false"]');
-    expect(css).toContain('.chat-pane .chat-icon-btn { width: 44px; height: 44px; }');
+    expect(css).toContain('.chat-pane .chat-icon-btn { width: 30px; height: 30px; }');
   });
 
   it("アバター生成が未対応なら生成 UI は何も出さない", async () => {
@@ -1291,7 +1291,8 @@ describe("読み上げエンジンの選択（chibi 既定 / irodori）", () => 
           audios.push(this);
         }
         addEventListener(type, fn) {
-          (this.listeners[type] ||= []).push(fn);
+          this.listeners[type] ||= [];
+          this.listeners[type].push(fn);
         }
         play() {
           return opts.rejectPlay ? Promise.reject(new Error("blocked")) : Promise.resolve();

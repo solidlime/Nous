@@ -78,6 +78,28 @@ function declsOf(body) {
   return out;
 }
 
+/* @media ブロックを全部落としたデスクトップ素の CSS。
+ * #354 のモバイル高密度化で上書きされた値を、デスクトップ側の基準として見るため。 */
+function withoutMedia(css) {
+  let out = "";
+  let i = 0;
+  while (i < css.length) {
+    const idx = css.indexOf("@media", i);
+    if (idx < 0) { out += css.slice(i); break; }
+    out += css.slice(i, idx);
+    const start = css.indexOf("{", idx);
+    if (start < 0) break;
+    let depth = 0, end = -1;
+    for (let j = start; j < css.length; j++) {
+      if (css[j] === "{") depth++;
+      else if (css[j] === "}" && --depth === 0) { end = j; break; }
+    }
+    if (end < 0) break;
+    i = end + 1;
+  }
+  return out;
+}
+
 describe("next.css のモバイル節（#293）", () => {
   const css = readFileSync(cssPath, "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const mobile = mediaBlocks(css, "@media (max-width: 640px)").join("\n");
@@ -95,9 +117,14 @@ describe("next.css のモバイル節（#293）", () => {
     expect(bar).toMatch(/flex:\s*1 0 100%/);
   });
 
-  it("タブと主要ボタンは 44px 級のタップ高さ", () => {
-    expect(at(".tab-btn")).toMatch(/min-height:\s*(4[4-9]|[5-9]\d)px/);
-    expect(at(".btn")).toMatch(/min-height:\s*(3[6-9]|4\d)px/);
+  it("モバイルはタブ・主要ボタン30px、デスクトップは従来の高さ/余白のまま（#354）", () => {
+    expect(at(".tab-btn")).toMatch(/min-height:\s*30px/);
+    expect(at(".btn")).toMatch(/min-height:\s*30px/);
+    const baseCss = withoutMedia(css);
+    const base = declsOf(baseCss);
+    expect(base.get(".tab-btn") || "").toMatch(/padding:\s*6px 11px/);
+    expect(baseCss).toMatch(/\.btn\s*\{[^}]*padding:\s*6px 12px/);
+    expect(base.get("button.btn, label.btn") || "").toMatch(/padding:\s*5px 12px/);
   });
 
   it("シェルの高さは動的ビューポート（キーボードで潰れない）", () => {
@@ -124,32 +151,33 @@ describe("next.css のモバイル節（#293）", () => {
     expect(open).toMatch(/position:\s*fixed/);
     expect(open).not.toMatch(/flex:/);
     expect(open).not.toMatch(/100%/);
-    expect(open).toMatch(/left:\s*8px/);
-    expect(open).toMatch(/right:\s*8px/);
-    expect(open).toMatch(/bottom:\s*8px/);
+    expect(open).toMatch(/left:\s*4px/);
+    expect(open).toMatch(/right:\s*4px/);
+    expect(open).toMatch(/bottom:\s*4px/);
     expect(open).toMatch(/z-index:\s*50/);
-    expect(open).toMatch(/max-height:\s*min\(60vh,\s*420px\)/);
+    expect(open).toMatch(/max-height:\s*min\(55vh,\s*380px\)/);
   });
 
   it("ユーザー発話: モバイルは重複ヘッダと行リサイザを落とし、右棚とコンポーザを1行に収める（#353）", () => {
     expect(at("#dock-chat > .dhead")).toMatch(/display:\s*none/);
     expect(at("#dock-chat > .row-resizer")).toMatch(/display:\s*none/);
-    expect(at("#dock-chat > .dbody")).toMatch(/padding:\s*8px/);
-    expect(at(".chat-pane .chat-head")).toMatch(/margin-bottom:\s*6px/);
+    expect(at("#dock-chat > .dbody")).toMatch(/padding:\s*4px/);
+    expect(at(".chat-pane .chat-head")).toMatch(/margin-bottom:\s*3px/);
     expect(at(".chat-pane .chat-head .status")).toMatch(/display:\s*none/);
 
-    expect(at(".composer-bar")).toMatch(/margin-top:\s*6px/);
+    expect(at(".composer-bar")).toMatch(/margin-top:\s*3px/);
     expect(at(".composer-bar .chat-input")).toMatch(/flex-wrap:\s*nowrap/);
     expect(at(".composer-bar .chat-input")).toMatch(/align-items:\s*flex-end/);
     expect(at(".composer-bar .composer-input")).toMatch(/order:\s*0/);
     expect(at(".composer-bar .composer-input")).toMatch(/flex:\s*1 1 auto/);
-    expect(at(".composer-bar .composer-input")).toMatch(/height:\s*44px/);
-    expect(at(".composer-bar .composer-input")).toMatch(/min-height:\s*44px/);
+    expect(at(".composer-bar .composer-input")).toMatch(/height:\s*30px/);
+    expect(at(".composer-bar .composer-input")).toMatch(/min-height:\s*30px/);
     expect(at(".composer-bar .chat-input > .btn")).toMatch(/order:\s*0/);
 
     const dhead = at('.chat-dock .dcol[data-col="right"] .dhead');
-    expect(dhead).toMatch(/padding:\s*6px/);
+    expect(dhead).toMatch(/padding:\s*3px 4px/);
     expect(dhead).toMatch(/gap:\s*2px/);
+    expect(dhead).toMatch(/font-size:\s*9\.5px/);
     const title = at('.chat-dock .dcol[data-col="right"] .dhead .t');
     expect(title).toMatch(/text-overflow:\s*ellipsis/);
     expect(title).toMatch(/white-space:\s*nowrap/);
@@ -218,12 +246,15 @@ describe("next.css のレイアウト修正（#345）", () => {
   const d1080 = declsOf(mediaBlocks(css, "@media (max-width:1080px)").join("\n"));
   const at1080 = (sel) => d1080.get(sel) || "";
   const m1100 = mediaBlocks(css, "@media(max-width:1100px)").join("\n");
+  const baseDecls = declsOf(withoutMedia(css));
+  const atBase = (sel) => baseDecls.get(sel) || "";
 
   it("main は縦スクロールし、フッターを押し出さない", () => {
     expect(at("#app.nous-shell > main")).toMatch(/overflow-y:\s*auto/);
     expect(at("#app.nous-shell > main")).toMatch(/overscroll-behavior:\s*contain/);
     expect(css).toMatch(/main\{[^}]*overflow-x:clip/);
-    expect(at(".app-footer")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".app-footer")).toMatch(/font-size:\s*12px/);
+    expect(mat(".app-footer")).toMatch(/font-size:\s*9\.5px/);
   });
 
   it("1100pxのドック縦積みは .chat-dock を巻き込まない", () => {
@@ -244,7 +275,8 @@ describe("next.css のレイアウト修正（#345）", () => {
   it("モバイルのタブ列もスクロールバーを隠さない", () => {
     expect(mobile).not.toMatch(/scrollbar-width:\s*none/);
     expect(mobile).not.toMatch(/\.tab-bar::-webkit-scrollbar\s*\{[^}]*display:\s*none/);
-    expect(mat(".topbar .tab-btn")).toMatch(/min-height:\s*44px/);
+    expect(mat(".topbar .tab-btn")).toMatch(/min-height:\s*30px/);
+    expect(atBase(".tab-btn")).not.toMatch(/min-height:\s*30px/);
   });
 
   it("901–1100pxの狭い中央列でもコンポーザの入力欄を潰さない", () => {
@@ -281,48 +313,58 @@ describe("next.css のレイアウト修正（#345）", () => {
     expect(at(".actors-unplaced")).toMatch(/display:\s*flex/);
     expect(at(".actors-unplaced")).toMatch(/flex-wrap:\s*wrap/);
     expect(at(".actors-unplaced .tok")).toMatch(/position:\s*relative/);
-    expect(at(".hplate")).toMatch(/font-size:\s*12px/);
-    expect(mat(".hplate")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".hplate")).toMatch(/font-size:\s*12px/);
+    expect(mat(".hplate")).toMatch(/font-size:\s*9\.5px/);
   });
 
-  it("12px未満の主要ラベルを12pxに揃える", () => {
-    expect(at(".pinfo .prole")).toMatch(/font-size:\s*12px/);
-    expect(at(".sysmsg, .msg.sys")).toMatch(/font-size:\s*12px/);
-    expect(at(".sysmsg")).toMatch(/font-size:\s*12px/);
-    expect(at(".absent-wrap .lbl")).toMatch(/font-size:\s*12px/);
-    expect(mat(".absent-wrap .lbl")).toMatch(/font-size:\s*12px/);
-    expect(at(".hud-lbl")).toMatch(/font-size:\s*12px/);
-    expect(mat(".topstatus")).toMatch(/font-size:\s*12px/);
+  it("主要ラベルはデスクトップ12px、モバイルは8.5〜10pxに詰める（#354）", () => {
+    expect(atBase(".pinfo .prole")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".sysmsg, .msg.sys")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".sysmsg")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".absent-wrap .lbl")).toMatch(/font-size:\s*12px/);
+    expect(atBase(".hud-lbl")).toMatch(/font-size:\s*12px/);
+    expect(mat(".absent-wrap .lbl")).toMatch(/font-size:\s*10px/);
+    expect(mat(".topstatus")).toMatch(/font-size:\s*10px/);
+    expect(mat(".persona-btn .pinfo .prole")).toMatch(/font-size:\s*9\.5px/);
+    expect(mat(".sysmsg, .msg.sys")).toMatch(/font-size:\s*10px/);
+    expect(mat(".msg-foot")).toMatch(/font-size:\s*8\.5px/);
     expect(css).not.toMatch(/\.badge\s*\{[^{}]*font-size:\s*11px/);
   });
 
-  it("タップ領域とチェックボックスを広げる", () => {
-    expect(at(".absent-toggle")).toMatch(/width:\s*44px/);
-    expect(at(".absent-toggle")).toMatch(/height:\s*44px/);
-    expect(at(".absent-toggle::before")).toMatch(/height:\s*26px/);
-    expect(at(".absent-toggle::after")).toMatch(/width:\s*20px/);
-    expect(at(".absent-toggle::after")).toMatch(/height:\s*20px/);
+  it("タップ領域はデスクトップ44px基準、モバイルは28〜32pxの高密度（#354）", () => {
+    expect(atBase(".absent-toggle")).toMatch(/width:\s*44px/);
+    expect(atBase(".absent-toggle")).toMatch(/height:\s*44px/);
+    expect(atBase(".absent-toggle::before")).toMatch(/height:\s*26px/);
+    expect(atBase(".absent-toggle::after")).toMatch(/width:\s*20px/);
+    expect(atBase(".absent-toggle::after")).toMatch(/height:\s*20px/);
     expect(css).toMatch(/\.absent-toggle\[aria-checked="true"\]::after\s*\{[^}]*translateX\(20px\)/);
+    expect(mat(".absent-toggle")).toMatch(/width:\s*32px/);
+    expect(mat(".absent-toggle")).toMatch(/height:\s*28px/);
+    expect(mat(".absent-toggle::before")).toMatch(/height:\s*18px/);
+    expect(mat(".absent-toggle::after")).toMatch(/width:\s*14px/);
+    expect(css).toMatch(/\.absent-toggle\[aria-checked="true"\]::after\s*\{[^}]*translateX\(14px\)/);
     expect(css).toMatch(/\.dhead \.ops button\{[^}]*min-width:36px/);
     expect(css).toMatch(/\.dhead \.ops button\{[^}]*min-height:36px/);
-    expect(mat(".dhead .ops button")).toMatch(/min-width:\s*44px/);
-    expect(mat(".dhead .ops button")).toMatch(/min-height:\s*44px/);
+    expect(mat(".dhead .ops button")).toMatch(/min-width:\s*28px/);
+    expect(mat(".dhead .ops button")).toMatch(/min-height:\s*28px/);
     expect(css).not.toMatch(/\.chat-to/);
-    expect(at('.ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"]')).toMatch(/width:\s*20px/);
+    expect(atBase('.ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"]')).toMatch(/width:\s*20px/);
+    expect(mdecls.get('.ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"]') || "").toMatch(/width:\s*16px/);
     expect(css).toMatch(/\.tl-filter-check\{[^}]*min-height:32px/);
-    expect(mat(".tl-filter-check")).toMatch(/min-height:\s*44px/);
-    expect(at("input.journal-toggle")).toMatch(/width:\s*20px/);
-    expect(mat(".composer-tools .btn")).toMatch(/min-height:\s*44px/);
+    expect(mat(".tl-filter-check")).toMatch(/min-height:\s*24px/);
+    expect(atBase("input.journal-toggle")).toMatch(/width:\s*20px/);
+    expect(mat(".composer-tools .btn")).toMatch(/min-height:\s*28px/);
   });
 
-  it("モバイルのコンポーザは44px基準、設定サブナビは2列", () => {
+  it("モバイルのコンポーザは30px・設定サブナビは2列（#354）", () => {
     const input = mat(".composer-bar .composer-input");
-    expect(input).toMatch(/height:\s*44px/);
-    expect(input).toMatch(/min-height:\s*44px/);
+    expect(input).toMatch(/height:\s*30px/);
+    expect(input).toMatch(/min-height:\s*30px/);
     expect(input).toMatch(/overflow:\s*auto/);
+    expect(atBase(".composer-input")).toMatch(/padding:\s*8px 10px/);
     expect(mat(".settings-layout .setnav")).toMatch(/display:\s*grid/);
     expect(mat(".settings-layout .setnav")).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-    expect(mat(".settings-layout .setnav button")).toMatch(/min-height:\s*40px/);
+    expect(mat(".settings-layout .setnav button")).toMatch(/min-height:\s*28px/);
   });
 
   it("ペルソナボタンの情報は1行に並べる", () => {

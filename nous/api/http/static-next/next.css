@@ -1413,17 +1413,17 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   #app.nous-shell { height: 100vh; height: var(--vvh, 100dvh); }
 
   /* topbar は2段。タブ列は1行の横スクロール（折り返すと topbar が画面を食う）。 */
-  .topbar { padding: 8px 10px; gap: 8px; }
+  .topbar { padding: 4px 6px; gap: 4px; }
   .logo small { display: none; }
-  .absent-wrap { gap: 4px; }
-  .absent-wrap .lbl { font-size: 12px; white-space: nowrap; }
+  .absent-wrap { gap: 2px; }
+  .absent-wrap .lbl { font-size: 10px; white-space: nowrap; }
   /* 390px でエリア名とネームプレートが隣の区画へはみ出すため、非編集中のラベルは隠す。 */
   .area:not(.editing) i { display: none; }
-  .hplate { font-size: 12px; padding: 1px 6px; max-width: 150px; }
+  .hplate { font-size: 9.5px; padding: 0 4px; max-width: 120px; }
   .persona-btn { max-width: 48vw; }
   .pinfo .pname, .pinfo .prole { max-width: 30vw; }
-  .topstatus { gap: 4px; font-size: 12px; margin-left: auto; }
-  .topbar-badge { padding: 4px 6px; font-size: 12px; }
+  .topstatus { gap: 4px; font-size: 10px; margin-left: auto; }
+  .topbar-badge { min-height: 22px; padding: 2px 5px; font-size: 9.5px; }
   /* nav[role="tablist"]（0,1,1）の 10px 上下パディングと罫線を落とす。
    * セレクタを .topbar .tab-bar にしないと負ける。 */
   .topbar .tab-bar {
@@ -1437,26 +1437,29 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
-    padding-bottom: 2px;
+    padding-bottom: 0;
   }
-  .tab-btn { flex: none; min-height: 44px; padding: 0 14px; font-size: 14px; }
-  .topbar .tab-btn { min-height: 44px; }
+  .tab-btn { flex: none; min-height: 30px; padding: 0 8px; font-size: 11px; }
+  .topbar .tab-btn { min-height: 30px; padding: 0 8px; font-size: 11px; }
 
   /* 指で押すものの下限。 */
-  .btn { min-height: 40px; padding: 8px 12px; }
-  .btn.small, .btn.tiny { min-height: 32px; }
-  .absent-toggle { width: 44px; height: 44px; }
-  .absent-toggle::after { width: 20px; height: 20px; }
-  .absent-toggle[aria-checked="true"]::after { transform: translateX(20px); }
+  .btn { min-height: 30px; padding: 3px 7px; font-size: 10.5px; border-radius: 6px; }
+  button.btn, label.btn { min-height: 30px; padding: 3px 7px; font-size: 10.5px; border-radius: 6px; }
+  .btn.small, .btn.tiny { min-height: 24px; padding: 2px 6px; font-size: 9.5px; }
+  button.btn.small, label.btn.small, button.btn.tiny, label.btn.tiny { min-height: 24px; padding: 2px 6px; font-size: 9.5px; }
+  .absent-toggle { width: 32px; height: 28px; }
+  .absent-toggle::before { top: 4px; height: 18px; }
+  .absent-toggle::after { width: 14px; height: 14px; top: 6px; left: 2px; }
+  .absent-toggle[aria-checked="true"]::after { transform: translateX(14px); }
   .setnav button, .wiki-item, .sess, .tab-btn { touch-action: manipulation; }
-  .dhead .ops button { min-width: 44px; min-height: 44px; }
-  .tl-filter-check { min-height: 44px; }
-  .settings-layout .setnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .settings-layout .setnav button { text-align: center; min-height: 40px; padding: 6px 8px; }
+  .dhead .ops button { min-width: 28px; min-height: 28px; padding: 1px 3px; font-size: 8.5px; }
+  .tl-filter-check { min-height: 24px; }
+  .settings-layout .setnav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
+  .settings-layout .setnav button { text-align: center; min-height: 28px; padding: 4px 6px; font-size: 10.5px; }
 
-  main { padding: 10px 12px 24px; }
-  .panel h2 { font-size: 16px; margin: 4px 0 10px; }
-  .card { padding: 12px; }
+  main { padding: 5px 6px 10px; }
+  .panel h2 { font-size: 12px; margin: 2px 0 5px; gap: 4px; }
+  .card { padding: 7px 8px; border-radius: 10px; }
 
   /* パネルは1列に積む（.cards は auto-fill のままだと 390px で2列に割れる）。 */
   .cards, .cards.tight, .grid.agents,
@@ -1467,34 +1470,34 @@ select{background:var(--glass-subtle);color:var(--text-primary);border:1px solid
   .chat-dock .dcol[data-col="center"] { flex: 1 1 0; min-height: 0; }
   #dock-chat > .dhead { display: none; }
   #dock-chat > .row-resizer { display: none; }
-  #dock-chat > .dbody { padding: 8px; }
+  #dock-chat > .dbody { padding: 4px; }
   /* #353: 畳んだ棚は横1行。縦積みだと列の高さ上限で各棚が潰れてヘッダが切れる。 */
   .chat-dock .dcol[data-col="right"] { flex-direction: row; flex-wrap: wrap; gap: 4px; max-height: none; overflow: visible; }
   .chat-dock .dcol[data-col="right"] .dpanel { flex: 1 1 0; min-width: 0; min-height: 0; }
   /* #353: 展開パネルは flow から外して画面下部のオーバーレイシートにする。
    * 100% 幅で右列に積むと、中央のチャットが潰れてコンポーザが切れる。 */
-  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; max-height: min(60vh, 420px); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55); }
-  .chat-dock .dcol[data-col="right"] .dhead { padding: 6px; gap: 2px; }
+  .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) { position: fixed; left: 4px; right: 4px; bottom: 4px; z-index: 50; max-height: min(55vh, 380px); box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.55); }
+  .chat-dock .dcol[data-col="right"] .dhead { padding: 3px 4px; gap: 2px; font-size: 9.5px; }
   .chat-dock .dcol[data-col="right"] .dhead .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat-pane, .chat-pane .msgs { min-width: 0; }
-  .chat-pane { --chat-avatar-h: 96px; }
+  .chat-pane { --chat-avatar-h: 64px; }
   .chat-pane .msgs { padding-right: 0; }
   /* #353: SSE の待機は topbar にあるので重複を落とし、名前・承認バッジに幅を譲る。 */
-  .chat-pane .chat-head { margin-bottom: 6px; }
+  .chat-pane .chat-head { margin-bottom: 3px; gap: 4px; }
   .chat-pane .chat-head .status { display: none; }
-  .chat-pane .rail-toggle { min-width: 44px; min-height: 44px; }
-  .chat-pane .chat-icon-btn { width: 44px; height: 44px; }
-  .msg-act { width: 34px; height: 34px; }
+  .chat-pane .rail-toggle { min-width: 30px; min-height: 30px; }
+  .chat-pane .chat-icon-btn { width: 30px; height: 30px; }
+  .msg-act { width: 22px; height: 22px; }
 
   /* #353: 入力欄＋送信＋停止を1行に並べる。折り返すとボタン行が上に載って高さを食う。 */
-  .composer-bar { margin-top: 6px; }
-  .composer-bar, .composer-bar .chat-input { gap: 6px; }
+  .composer-bar { margin-top: 3px; }
+  .composer-bar, .composer-bar .chat-input { gap: 3px; }
   .composer-bar .chat-input { flex-wrap: nowrap; align-items: flex-end; }
   /* rows=2 の自然高で 59px にならないよう 44px に固定。入力時は dev.js が
    * inline height を書くので、そのまま伸びる。 */
-  .composer-bar .composer-input { order: 0; flex: 1 1 auto; min-width: 0; height: 44px; min-height: 44px; overflow: auto; }
-  .composer-bar .chat-input > .btn { order: 0; flex: none; }
-  .composer-tools .btn { min-height: 44px; padding: 4px 10px; }
+  .composer-bar .composer-input { order: 0; flex: 1 1 auto; min-width: 0; height: 30px; min-height: 30px; padding: 4px 6px; font-size: 11px; border-radius: 6px; overflow: auto; }
+  .composer-bar .chat-input > .btn { order: 0; flex: none; min-height: 30px; padding: 3px 8px; font-size: 10.5px; }
+  .composer-tools .btn { min-height: 28px; padding: 2px 6px; font-size: 10.5px; }
 }
 
 /* ---- アイコン（#302）。フォント依存の字形（☰ / ▾ / × 等）は豆腐（⊠）になる環境が
@@ -1616,3 +1619,95 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-pane .avatar-status .hud-stat.extra{display:none}
 }
 
+/* #354 モバイル高密度: 640px以下だけ文字・ブロック・余白を約半分に詰める。
+ * デスクトップ幅の規則には触れない。 */
+@media (max-width: 640px) {
+  body { font-size: 11px; line-height: 1.45; }
+  .logo { font-size: 12px; }
+  .persona-btn { gap: 4px; padding: 2px 6px 2px 2px; max-width: 48vw; }
+  .persona-btn .avatar-img, .persona-btn .avatar-sm { width: 20px; height: 20px; }
+  .persona-btn .pinfo { flex-direction: row; align-items: baseline; gap: 3px; line-height: 1.25; min-width: 0; }
+  .persona-btn .pinfo .pname { font-size: 11px; }
+  .persona-btn .pinfo .prole { font-size: 9.5px; }
+  .persona-btn .caret { font-size: 8px; }
+  .panel h3 { font-size: 10.5px; }
+  .card h3, .card strong { font-size: 11.5px; }
+  .card p { margin: 3px 0 0; }
+  .grid, .grid2 { gap: 6px; }
+  .actions { gap: 3px; margin-top: 6px; }
+  .actions.sub .btn { padding: 2px 6px; font-size: 9.5px; }
+  .badge { font-size: 9.5px; padding: 0 5px; }
+  .setnav { gap: 2px; }
+  .setnav button { min-height: 28px; padding: 4px 6px; font-size: 10.5px; }
+  .setbody { padding: 8px; gap: 5px; }
+  .frow { gap: 4px; margin-bottom: 5px; }
+  .frow label { font-size: 10px; }
+  .ctl { gap: 3px; }
+  .ctl input[type="text"], .ctl input[type="number"], .ctl textarea, .ctl select { padding: 3px 5px; font-size: 10.5px; border-radius: 6px; }
+  .frow .ctl > :is(input, select, textarea) { padding: 3px 5px; font-size: 10.5px; border-radius: 6px; }
+  .ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"] { width: 16px; height: 16px; }
+  .wiki-item { padding: 4px 6px; font-size: 10.5px; }
+  .wiki-body { font-size: 11px; }
+  .wiki-body h4 { font-size: 12px; margin: 6px 0 3px; }
+  .wiki-body p { margin: 3px 0; }
+  .wiki-body ul { margin: 3px 0 3px 14px; }
+  .wiki-body li { margin: 1px 0; }
+  .wiki-body code { font-size: 9.5px; }
+  .ftree { font-size: 10.5px; }
+  .ftree ul { padding-left: 10px; margin-left: 3px; }
+  .ftnode { padding: 1px 4px; }
+  .app-footer { padding: 1px 6px 2px; font-size: 9.5px; line-height: 1.3; }
+  table { font-size: 10px; }
+  th, td { padding: 2px 4px; }
+  pre.code { font-size: 10px; padding: 5px 6px; }
+  .sysmsg, .msg.sys { font-size: 10px; padding: 1px 5px; }
+  .toolmsg { font-size: 10px; padding: 2px 6px; }
+  .chat-dock > .dbody { padding: 4px; }
+  .chat-dock .dcol { gap: 2px; }
+  .chat-dock .dpanel { border-radius: 8px; }
+  .chat-dock .dcol[data-col="right"] .dbody { padding: 4px 5px; min-height: 28px; }
+  .chat-pane .msgs { gap: 5px; }
+  .chat-pane .msg { gap: 4px; }
+  .msg .avatar, .msg .avatar-img { width: 22px; height: 22px; }
+  .msg-body { padding: 4px 7px; border-radius: 8px; gap: 4px; }
+  .msg-chip { gap: 3px; font-size: 9.5px; }
+  .chip-face { width: 16px; height: 16px; }
+  .chip-state { font-size: 8.5px; padding: 0 4px; }
+  .msg-time { font-size: 8.5px; margin-left: 3px; }
+  .chip-role { font-size: 8.5px; padding: 0 4px; }
+  .msg-foot { gap: 3px; margin-top: 1px; font-size: 8.5px; }
+  .chip-usage { font-size: 8.5px; }
+  .md-p { margin: 3px 0; }
+  .md-h { font-size: 12px; margin: 5px 0 3px; }
+  .md-list { margin: 3px 0; padding-left: 16px; }
+  .md-list li { margin: 1px 0; }
+  .md-code, .md-pre code { font-size: 9.5px; }
+  .md-pre { margin: 4px 0; padding: 4px 6px; }
+  .md-table { font-size: 10px; }
+  .md-table th, .md-table td { padding: 2px 4px; }
+  .md-quote { margin: 4px 0; padding-left: 6px; }
+  .md-hr { margin: 5px 0; }
+  .seg-tool { padding: 2px 5px; border-radius: 6px; font-size: 10px; }
+  .tool-head { gap: 4px; }
+  .tool-took { font-size: 9px; }
+  .tool-out { font-size: 9.5px; max-height: 140px; margin: 3px 0 0; }
+  .tool-images { gap: 4px; margin-top: 3px; }
+  .seg-think { padding-left: 5px; }
+  .seg-think > summary { font-size: 9.5px; }
+  .think-body { font-size: 10px; margin-top: 2px; }
+  .composer-tools { gap: 3px; }
+  .attach-strip { padding: 3px; gap: 3px; }
+  .attach-chip { font-size: 9.5px; padding: 2px 4px; gap: 3px; }
+  .attach-thumb { width: 22px; height: 22px; }
+  .chat-pane .avatar-stage-frame { border-radius: 8px; }
+  .chat-pane .avatar-stage-status { top: 3px; left: 3px; font-size: 8px; padding: 0 4px; border-radius: 4px; }
+  .chat-pane .avatar-status { left: 3px; right: 3px; bottom: 3px; height: 18px; padding: 1px 4px; gap: 3px; font-size: 8px; border-radius: 4px; }
+  .chat-pane .avatar-status .hud-ico { width: 8px; height: 8px; }
+  .chat-pane .avatar-status .hud-emotion { gap: 2px; }
+  .chat-pane .avatar-status .hud-emotion .hud-gauge { width: 16px; height: 3px; }
+  .chat-pane .avatar-status .hud-grid { gap: 4px; }
+  .chat-pane .avatar-status .hud-top { gap: 1px; }
+  .chat-pane .avatar-status .hud-top .hud-num { margin-left: 1px; }
+  .chat-pane .avatar-status .hud-bar { width: 12px; height: 2px; }
+  .chat-pane .avatar-status .hud-delta { font-size: 8px; }
+}
