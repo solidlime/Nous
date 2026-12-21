@@ -101,14 +101,14 @@ PLACEMENT = {
     "face_anger": (0.45, 591, 187, False),
     "face_sweat": (0.45, 645, 255, False),
     "blush_lines_L": (0.5, 527, 356, False),
-    "blush_lines_R": (0.5, 408, 410, True),
+    "blush_lines_R": (0.5, 408, 410, False),
     "hat": (2.10, 61, 13, False),
 }
 # 横方向だけの倍率（scale に乗算）。
 XSCALE = {"hat": 0.94}
 # 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
-# flip は回転の後に適用するので、R は L の回転結果の鏡像になる。
-ROTATE = {"blush_lines_L": -10, "blush_lines_R": -10}
+# 左右とも同じ向き（"/"・約 -30°）。鏡像にはしない。
+ROTATE = {"blush_lines_L": -26, "blush_lines_R": -26}
 
 DEFAULT_HIDDEN = {
     "brow_L_raised",

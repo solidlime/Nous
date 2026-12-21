@@ -316,10 +316,10 @@
       "meshRows": 2,
       "src": "parts/blush_lines_L.png",
       "bounds": {
-        "x": 525,
-        "y": 350,
-        "w": 64,
-        "h": 38
+        "x": 524,
+        "y": 344,
+        "w": 66,
+        "h": 50
       },
       "visible": true,
       "opacity": 1.0
@@ -337,10 +337,10 @@
       "meshRows": 2,
       "src": "parts/blush_lines_R.png",
       "bounds": {
-        "x": 406,
-        "y": 404,
-        "w": 64,
-        "h": 38
+        "x": 405,
+        "y": 398,
+        "w": 66,
+        "h": 50
       },
       "visible": true,
       "opacity": 1.0
