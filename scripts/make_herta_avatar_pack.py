@@ -108,7 +108,7 @@ PLACEMENT = {
 XSCALE = {"hat": 0.94}
 # 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
 # flip は回転の後に適用するので、R は L の回転結果の鏡像になる。
-ROTATE = {"blush_lines_L": 10, "blush_lines_R": 10}
+ROTATE = {"blush_lines_L": -10, "blush_lines_R": -10}
 
 DEFAULT_HIDDEN = {
     "brow_L_raised",
