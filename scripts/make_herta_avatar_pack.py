@@ -23,6 +23,7 @@ from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_PARTS = ROOT / "prototype/webui-mock/assets/herta_parts"
+CHAR_HERTA = ROOT / "prototype/webui-mock/assets/char-herta.png"
 DEFAULT_OUT = ROOT / "tests/fixtures/herta-avatar-pack"
 
 CANVAS_W, CANVAS_H = 895, 1108
@@ -53,9 +54,22 @@ PARTS = (
     ("head", "head_blank", "head", 10, 8, 12),
     ("blush_L", "blush_L", "face", 14, 4, 2),
     ("blush_R", "blush_R", "face", 14, 4, 2),
+    ("blush_lines_L", "prop_blush_lines", "face", 15, 2, 2),
+    ("blush_lines_R", "prop_blush_lines", "face", 15, 2, 2),
     ("mouth_cavity", "mouth_cavity", "face", 20, 4, 2),
     ("mouth_closed", "mouth_closed", "face", 21, 4, 2),
+    ("mouth_closed_frown", "mouth_frown", "face", 21, 4, 2),
+    ("mouth_closed_smirk", "mouth_smirk", "face", 21, 4, 2),
     ("mouth_pout", "mouth_pout", "face", 22, 4, 2),
+    ("mouth_closed_o", "mouth_o", "face", 23, 4, 2),
+    ("brow_L", "brow_L", "face", 45, 4, 2),
+    ("brow_R", "brow_R", "face", 45, 4, 2),
+    ("brow_L_raised", "brow_L_raised", "face", 45, 4, 2),
+    ("brow_R_raised", "brow_R_raised", "face", 45, 4, 2),
+    ("brow_L_angry", "brow_L_angry", "face", 45, 4, 2),
+    ("brow_R_angry", "brow_R_angry", "face", 45, 4, 2),
+    ("brow_L_worried", "brow_L_worried", "face", 45, 4, 2),
+    ("brow_R_worried", "brow_R_worried", "face", 45, 4, 2),
     ("eye_R_closed", "eye_R_closed", "face", 30, 4, 2),
     ("eye_L_closed", "eye_L_closed", "face", 30, 4, 2),
     ("eye_R_sclera", "eye_R_sclera", "face", 32, 4, 2),
@@ -63,11 +77,57 @@ PARTS = (
     ("eye_R_starry", "eye_R_starry", "face", 34, 4, 2),
     ("eye_L_starry", "eye_L_starry", "face", 34, 4, 2),
     ("hair_bangs", "hair_bangs", "hair", 40, 8, 8),
+    ("face_anger", "prop_anger", "face", 50, 4, 4),
+    ("face_sweat", "prop_sweat", "face", 50, 4, 4),
 )
+
+# 素材はキャンバス中央に大きめに描かれている。bbox 切り出し後に縮小・配置・反転する。
+# (scale, 置き位置 x, y, 左右反転)
+PLACEMENT = {
+    "face_anger": (0.45, 591, 187, False),
+    "face_sweat": (0.45, 645, 255, False),
+    "blush_lines_L": (0.5, 527, 356, False),
+    "blush_lines_R": (0.5, 408, 410, True),
+}
+
+DEFAULT_HIDDEN = {
+    "brow_L_raised",
+    "brow_R_raised",
+    "brow_L_angry",
+    "brow_R_angry",
+    "brow_L_worried",
+    "brow_R_worried",
+    "mouth_closed_frown",
+    "mouth_closed_smirk",
+    "mouth_closed_o",
+    "face_sweat",
+    "face_anger",
+}
 
 
 def _load(path: Path) -> np.ndarray:
-    return np.array(Image.open(path).convert("RGBA"))
+    arr = np.array(Image.open(path).convert("RGBA"))
+    # nanobanana 由来パーツの全面 alpha<16 ノイズを落として bbox 切り出しを効かせる
+    arr[arr[..., 3] < 16] = 0
+    return _trim_fringe(arr)
+
+
+def _trim_fringe(arr: np.ndarray) -> np.ndarray:
+    """外周 1〜2px のマゼンタ残り（背景抜きのゴミ）だけを削る。
+
+    シルエット全体を侵食しないよう、透過に接する（2px 以内の）マゼンタ系画素だけを落とす。
+    """
+    solid = arr[..., 3] > 0
+    r = arr[..., 0].astype(np.int32)
+    g = arr[..., 1].astype(np.int32)
+    b = arr[..., 2].astype(np.int32)
+    magenta = (r > 140) & (b > 130) & (g < 150) & ((r + b) > 2 * g + 80)
+    bg = Image.fromarray(((~solid) * 255).astype(np.uint8))
+    for _ in range(2):
+        bg = bg.filter(ImageFilter.MaxFilter(3))
+    out = arr.copy()
+    out[solid & magenta & (np.array(bg) > 0), 3] = 0
+    return out
 
 
 def _over(dst: np.ndarray, src: np.ndarray) -> None:
@@ -104,9 +164,9 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
     assert (w, h) == (CANVAS_W, CANVAS_H), f"unexpected canvas size {w}x{h}"
 
     full = np.zeros_like(src["body"])
-    for name in ("body", "arm_R", "arm_L", "head"):
+    for name in ("body", "arm_R", "arm_L", "head_browless"):
         _over(full, src[name])
-    src["head_blank"] = _make_head_blank(src["head"], src["body_base"], full, [src[i] for i in OVERLAY_IDS])
+    src["head_blank"] = _make_head_blank(src["head_browless"], src["body_base"], full, [src[i] for i in OVERLAY_IDS])
 
     centers = {}
     for pid in OVERLAY_IDS:
@@ -124,6 +184,15 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         arr = src[src_id]
         x0, y0, x1, y1 = _bbox(arr)
         crop = arr[y0:y1, x0:x1]
+        if part_id in PLACEMENT:
+            scale, left, top, flip = PLACEMENT[part_id]
+            im = Image.fromarray(crop, "RGBA")
+            nw, nh = max(1, round(im.width * scale)), max(1, round(im.height * scale))
+            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
+            if flip:
+                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            crop = np.array(im)
+            x0, y0, x1, y1 = left, top, left + nw, top + nh
         rel = f"parts/{part_id}.png"
         Image.fromarray(crop, "RGBA").save(out_dir / rel)
         if part_id in ("head",):
@@ -147,7 +216,7 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
                 "meshRows": rows,
                 "src": rel,
                 "bounds": {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0},
-                "visible": True,
+                "visible": part_id not in DEFAULT_HIDDEN,
                 "opacity": 1.0,
             }
         )
@@ -172,6 +241,13 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
     }
     (out_dir / "rig.json").write_text(json.dumps(rig, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {out_dir} ({len(parts)} parts)")
+
+    # WebUI のモック用参照画像も同じパーツから合成して揃える。
+    comp = np.zeros_like(src["body"])
+    for name in ("body", "arm_R", "arm_L", "head"):
+        _over(comp, src[name])
+    Image.fromarray(comp, "RGBA").save(CHAR_HERTA)
+    print(f"wrote {CHAR_HERTA}")
 
 
 def main() -> None:

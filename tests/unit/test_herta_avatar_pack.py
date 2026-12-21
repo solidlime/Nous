@@ -38,17 +38,38 @@ def test_rig_schema():
         "eye_R_starry",
         "eye_L_starry",
         "mouth_closed",
+        "mouth_closed_frown",
+        "mouth_closed_smirk",
+        "mouth_closed_o",
         "mouth_cavity",
         "mouth_pout",
         "blush_L",
         "blush_R",
+        "blush_lines_L",
+        "blush_lines_R",
+        "brow_L",
+        "brow_R",
+        "brow_L_raised",
+        "brow_R_raised",
+        "brow_L_angry",
+        "brow_R_angry",
+        "brow_L_worried",
+        "brow_R_worried",
+        "face_anger",
+        "face_sweat",
     }
     assert expected == ids
+    visible = {p["id"]: p["visible"] for p in rig["parts"]}
+    assert visible["brow_L"] is True
+    assert visible["brow_L_angry"] is False
+    assert visible["face_anger"] is False
+    assert visible["blush_lines_L"] is True
     for part in rig["parts"]:
         assert (PACK / part["src"]).is_file(), part["src"]
         b = part["bounds"]
         assert b["x"] >= 0 and b["y"] >= 0
         assert b["x"] + b["w"] <= rig["canvasWidth"] and b["y"] + b["h"] <= rig["canvasHeight"]
+        assert b["w"] < rig["canvasWidth"] and b["h"] < rig["canvasHeight"], part["id"]
 
 
 def test_regeneration_is_deterministic(tmp_path):
@@ -59,3 +80,31 @@ def test_regeneration_is_deterministic(tmp_path):
             continue
         rel = f.relative_to(PACK)
         assert (tmp_path / rel).read_bytes() == f.read_bytes(), rel
+
+
+def test_new_parts_tight_bounds_and_brow_zindex():
+    rig = json.loads((PACK / "rig.json").read_text(encoding="utf-8"))
+    parts = {p["id"]: p for p in rig["parts"]}
+    brows = (
+        "brow_L",
+        "brow_R",
+        "brow_L_raised",
+        "brow_R_raised",
+        "brow_L_angry",
+        "brow_R_angry",
+        "brow_L_worried",
+        "brow_R_worried",
+    )
+    for pid in brows:
+        assert parts[pid]["zIndex"] == 45, pid
+        b = parts[pid]["bounds"]
+        assert b["w"] <= 90 and b["h"] <= 60, (pid, b)
+    for pid in ("mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"):
+        b = parts[pid]["bounds"]
+        assert b["w"] <= 50 and b["h"] <= 50, (pid, b)
+    for pid in ("face_anger", "face_sweat"):
+        b = parts[pid]["bounds"]
+        assert b["w"] <= 100 and b["h"] <= 100, (pid, b)
+    for pid in ("blush_lines_L", "blush_lines_R"):
+        b = parts[pid]["bounds"]
+        assert b["w"] <= 80 and b["h"] <= 40, (pid, b)

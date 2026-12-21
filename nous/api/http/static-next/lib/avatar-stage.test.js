@@ -42,8 +42,8 @@ describe("emotionExpression", () => {
   it("既知の感情をプリセット id にする", () => {
     expect(emotionExpression("neutral")).toBe("default");
     expect(emotionExpression("joy")).toBe("happy");
-    expect(emotionExpression("angry")).toBe("focused");
-    expect(emotionExpression("sad")).toBe("sleepy");
+    expect(emotionExpression("angry")).toBe("angry");
+    expect(emotionExpression("sad")).toBe("sad");
     expect(emotionExpression("love")).toBe("shy");
     expect(emotionExpression("amused")).toBe("amused");
   });
@@ -135,7 +135,7 @@ describe("createAvatarStage", () => {
       ok: true,
       blob: async () => ({ id: ++blobId }),
     }));
-    const calls = { loadRig: 0, render: 0, dispose: 0 };
+    const calls = { loadRig: 0, render: 0, dispose: 0, partStates: [] };
     let parsedRig = null;
     const engine = {
       parseRigManifest: vi.fn((rig, packId) => {
@@ -147,6 +147,9 @@ describe("createAvatarStage", () => {
           calls.loadRig++;
           calls.config = config;
           calls.parsed = parsed;
+        }
+        updatePartState(states) {
+          calls.partStates.push(states);
         }
         render() {
           calls.render++;
@@ -189,6 +192,29 @@ describe("createAvatarStage", () => {
     expect(calls.config).toEqual({ bangsShadow: { alpha: 0, offsetY: 0 } });
     expect(root.querySelector(".avatar-stage-frame").dataset.state).toBe("live");
     expect(win.requestAnimationFrame).toHaveBeenCalled();
+
+    const lastStates = () => calls.partStates.at(-1);
+    expect(calls.partStates.length).toBeGreaterThanOrEqual(1);
+    expect(lastStates().brow_L.visible).toBe(true);
+    expect(lastStates().brow_R.visible).toBe(true);
+    expect(lastStates().brow_L_angry.visible).toBe(false);
+    expect(lastStates().mouth_closed.visible).toBe(true);
+
+    stage.setState({ emotion: "angry" });
+    expect(lastStates().brow_L_angry.visible).toBe(true);
+    expect(lastStates().brow_R_angry.visible).toBe(true);
+    expect(lastStates().mouth_closed_frown.visible).toBe(true);
+    expect(lastStates().face_anger.visible).toBe(true);
+    expect(lastStates().brow_L.visible).toBe(false);
+    expect(lastStates().mouth_closed.visible).toBe(false);
+
+    stage.setState({ emotion: "neutral" });
+    expect(lastStates().brow_L.visible).toBe(true);
+    expect(lastStates().brow_R.visible).toBe(true);
+    expect(lastStates().mouth_closed.visible).toBe(true);
+    expect(lastStates().brow_L_angry.visible).toBe(false);
+    expect(lastStates().mouth_closed_frown.visible).toBe(false);
+    expect(lastStates().face_anger.visible).toBe(false);
 
     stage.setState({ emotion: "happy", speaking: true });
     const status = root.querySelector(".avatar-stage-status");

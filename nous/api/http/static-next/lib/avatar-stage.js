@@ -31,14 +31,56 @@ const EMOTION_IDS = {
   glad: "happy",
   amused: "amused",
   focused: "focused",
-  angry: "focused",
+  angry: "angry",
   sleepy: "sleepy",
-  sad: "sleepy",
+  sad: "sad",
   shy: "shy",
   love: "shy",
   surprised: "surprised",
   smug: "smug",
 };
+
+const EXPRESSIONS = {
+  default: { preset: "default", parts: ["brow_L", "brow_R"] },
+  happy: { preset: "happy", parts: ["brow_L", "brow_R"] },
+  amused: { preset: "amused", parts: ["brow_L", "brow_R", "mouth_closed_smirk"] },
+  focused: { preset: "focused", parts: ["brow_L", "brow_R"] },
+  angry: {
+    preset: "focused",
+    parts: ["brow_L_angry", "brow_R_angry", "mouth_closed_frown", "face_anger"],
+  },
+  sleepy: { preset: "sleepy", parts: ["brow_L", "brow_R"] },
+  sad: {
+    preset: "sleepy",
+    parts: ["brow_L_worried", "brow_R_worried", "mouth_closed_frown"],
+  },
+  shy: { preset: "shy", parts: ["brow_L_worried", "brow_R_worried"] },
+  surprised: {
+    preset: "surprised",
+    parts: ["brow_L_raised", "brow_R_raised", "mouth_closed_o"],
+  },
+  smug: {
+    preset: "smug",
+    parts: ["brow_L_raised", "brow_R_raised", "mouth_closed_smirk"],
+  },
+};
+
+const VARIANT_GROUPS = [
+  [
+    "brow_L",
+    "brow_R",
+    "brow_L_raised",
+    "brow_R_raised",
+    "brow_L_angry",
+    "brow_R_angry",
+    "brow_L_worried",
+    "brow_R_worried",
+  ],
+  ["mouth_closed", "mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"],
+  ["face_sweat", "face_anger"],
+];
+
+const MOUTH_VARIANTS = ["mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"];
 
 export function emotionExpression(emotion) {
   const key = String(emotion ?? "").trim().toLowerCase();
@@ -160,9 +202,23 @@ export function createAvatarStage(container, opts = {}) {
     }
   };
 
+  const applyExpression = (expression) => {
+    const parts = EXPRESSIONS[expression]?.parts ?? [];
+    const mouthVariant = MOUTH_VARIANTS.some((id) => parts.includes(id));
+    const states = {};
+    for (const group of VARIANT_GROUPS) {
+      for (const id of group) {
+        const visible = id === "mouth_closed" ? !mouthVariant : parts.includes(id);
+        states[id] = { visible, opacity: 1 };
+      }
+    }
+    renderer?.updatePartState?.(states);
+  };
+
   const renderFrame = (ts) => {
     if (disposed || !renderer) return;
-    const preset = presetById.get(emotionExpression(state.emotion));
+    const expr = emotionExpression(state.emotion);
+    const preset = presetById.get(EXPRESSIONS[expr]?.preset ?? expr);
     const ms = Number.isFinite(Number(ts)) ? Number(ts) : nowMs();
     const sec = ms / 1000;
     const idle = idleMotion(sec);
@@ -271,6 +327,7 @@ export function createAvatarStage(container, opts = {}) {
       presetById = new Map((engine.EXPRESSION_PRESETS || []).map((p) => [p.id, p.params]));
       await renderer.loadRig(parsed, RENDER_CONFIG);
       if (disposed) return;
+      applyExpression(emotionExpression(state.emotion));
 
       mode = "live";
       frame.dataset.state = "live";
@@ -294,7 +351,10 @@ export function createAvatarStage(container, opts = {}) {
     ready,
     setState(patch) {
       if (disposed || !patch || typeof patch !== "object") return;
-      if ("emotion" in patch) state.emotion = patch.emotion;
+      if ("emotion" in patch) {
+        state.emotion = patch.emotion;
+        applyExpression(emotionExpression(state.emotion));
+      }
       if ("speaking" in patch) state.speaking = Boolean(patch.speaking);
       if ("mouth" in patch) state.mouth = typeof patch.mouth === "function" ? patch.mouth : null;
       if (mode === "live") {
