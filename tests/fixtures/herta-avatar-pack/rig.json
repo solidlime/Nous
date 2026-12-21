@@ -31,6 +31,27 @@
   "bust": false,
   "parts": [
     {
+      "id": "hair_back_core",
+      "name": "hair_back_core",
+      "group": "hair",
+      "zIndex": -1,
+      "pivot": [
+        448,
+        558
+      ],
+      "meshCols": 8,
+      "meshRows": 8,
+      "src": "parts/hair_back_core.png",
+      "bounds": {
+        "x": 5,
+        "y": 147,
+        "w": 887,
+        "h": 822
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
       "id": "body_base",
       "name": "body_base",
       "group": "body",
@@ -47,6 +68,48 @@
         "y": 440,
         "w": 876,
         "h": 665
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "leg_L",
+      "name": "leg_L",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        471,
+        913
+      ],
+      "meshCols": 4,
+      "meshRows": 6,
+      "src": "parts/leg_L.png",
+      "bounds": {
+        "x": 383,
+        "y": 722,
+        "w": 177,
+        "h": 383
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "leg_R",
+      "name": "leg_R",
+      "group": "body",
+      "zIndex": 2,
+      "pivot": [
+        327,
+        826
+      ],
+      "meshCols": 4,
+      "meshRows": 6,
+      "src": "parts/leg_R.png",
+      "bounds": {
+        "x": 145,
+        "y": 632,
+        "w": 364,
+        "h": 389
       },
       "visible": true,
       "opacity": 1.0
@@ -110,6 +173,90 @@
         "y": 138,
         "w": 535,
         "h": 449
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "skirt_pleated",
+      "name": "skirt_pleated",
+      "group": "body",
+      "zIndex": 11,
+      "pivot": [
+        451,
+        847
+      ],
+      "meshCols": 8,
+      "meshRows": 6,
+      "src": "parts/skirt_pleated.png",
+      "bounds": {
+        "x": 13,
+        "y": 597,
+        "w": 877,
+        "h": 501
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "hair_side_L",
+      "name": "hair_side_L",
+      "group": "hair",
+      "zIndex": 12,
+      "pivot": [
+        686,
+        147
+      ],
+      "meshCols": 6,
+      "meshRows": 12,
+      "src": "parts/hair_side_L.png",
+      "bounds": {
+        "x": 481,
+        "y": 147,
+        "w": 411,
+        "h": 830
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "hair_side_R",
+      "name": "hair_side_R",
+      "group": "hair",
+      "zIndex": 12,
+      "pivot": [
+        213,
+        291
+      ],
+      "meshCols": 6,
+      "meshRows": 12,
+      "src": "parts/hair_side_R.png",
+      "bounds": {
+        "x": 5,
+        "y": 291,
+        "w": 417,
+        "h": 584
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "waist_ribbon",
+      "name": "waist_ribbon",
+      "group": "body",
+      "zIndex": 13,
+      "pivot": [
+        634,
+        579
+      ],
+      "meshCols": 4,
+      "meshRows": 8,
+      "src": "parts/waist_ribbon.png",
+      "bounds": {
+        "x": 524,
+        "y": 579,
+        "w": 221,
+        "h": 505
       },
       "visible": true,
       "opacity": 1.0
@@ -656,6 +803,48 @@
         "y": 13,
         "w": 773,
         "h": 388
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "hair_side_L_ribbon",
+      "name": "hair_side_L_ribbon",
+      "group": "hair",
+      "zIndex": 46,
+      "pivot": [
+        732,
+        230
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "parts/hair_side_L_ribbon.png",
+      "bounds": {
+        "x": 676,
+        "y": 230,
+        "w": 112,
+        "h": 203
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
+      "id": "hair_side_R_ribbon",
+      "name": "hair_side_R_ribbon",
+      "group": "hair",
+      "zIndex": 46,
+      "pivot": [
+        181,
+        359
+      ],
+      "meshCols": 4,
+      "meshRows": 4,
+      "src": "parts/hair_side_R_ribbon.png",
+      "bounds": {
+        "x": 108,
+        "y": 359,
+        "w": 147,
+        "h": 234
       },
       "visible": true,
       "opacity": 1.0

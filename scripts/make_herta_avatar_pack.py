@@ -48,10 +48,18 @@ OVERLAY_IDS = (
 
 # (パーツID, 素材ID, group, zIndex, meshCols, meshRows)
 PARTS = (
+    # エンジンの partRole は id 前方一致で役割を決める（hair_back_core=後ろ髪, skirt_pleated=スカート, leg_*=脚）
+    ("hair_back_core", "hair_back", "hair", -1, 8, 8),
     ("body_base", "body", "body", 0, 8, 12),
+    ("leg_L", "leg_L", "body", 2, 4, 6),
+    ("leg_R", "leg_R", "body", 2, 4, 6),
     ("arm_R", "arm_R", "body", 4, 4, 4),
     ("arm_L", "arm_L", "body", 6, 4, 4),
     ("head", "head_blank", "head", 10, 8, 12),
+    ("skirt_pleated", "skirt", "body", 11, 8, 6),
+    ("hair_side_L", "hair_side_L", "hair", 12, 6, 12),
+    ("hair_side_R", "hair_side_R", "hair", 12, 6, 12),
+    ("waist_ribbon", "waist_ribbon", "body", 13, 4, 8),
     ("blush_L", "blush_L", "face", 14, 4, 2),
     ("blush_R", "blush_R", "face", 14, 4, 2),
     ("blush_lines_L", "prop_blush_lines", "face", 15, 2, 2),
@@ -78,6 +86,9 @@ PARTS = (
     ("eye_L_starry", "eye_L_starry", "face", 34, 4, 2),
     ("hair_bangs", "hair_bangs", "hair", 40, 8, 8),
     ("hat", "hat", "face", 44, 8, 4),
+    # ribbon_* だと RIBBON role（体所属・非追従）なので HAIR_SIDE になる id にする
+    ("hair_side_L_ribbon", "ribbon_L", "hair", 46, 4, 4),
+    ("hair_side_R_ribbon", "ribbon_R", "hair", 46, 4, 4),
     ("face_anger", "prop_anger", "face", 50, 4, 4),
     ("face_sweat", "prop_sweat", "face", 50, 4, 4),
 )
@@ -204,6 +215,9 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         elif part_id == "hair_bangs":
             pivot = HEAD_PIVOT
         elif part_id.startswith("arm_"):
+            pivot = ((x0 + x1) // 2, y0)
+        elif part_id == "waist_ribbon" or part_id.startswith("hair_side_"):
+            # HAIR_SIDE の回転根（sideParentRootY）と WAIST_RIBBON の根は上端。中心だと上端が浮く
             pivot = ((x0 + x1) // 2, y0)
         else:
             pivot = ((x0 + x1) // 2, (y0 + y1) // 2)

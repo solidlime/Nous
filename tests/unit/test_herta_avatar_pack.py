@@ -58,6 +58,15 @@ def test_rig_schema():
         "brow_R_worried",
         "face_anger",
         "face_sweat",
+        "hair_back_core",
+        "hair_side_L",
+        "hair_side_R",
+        "hair_side_L_ribbon",
+        "hair_side_R_ribbon",
+        "leg_L",
+        "leg_R",
+        "skirt_pleated",
+        "waist_ribbon",
     }
     assert expected == ids
     visible = {p["id"]: p["visible"] for p in rig["parts"]}
@@ -113,3 +122,20 @@ def test_new_parts_tight_bounds_and_brow_zindex():
     assert hat["zIndex"] == 44 and hat["visible"] is True
     assert parts["hair_bangs"]["zIndex"] < hat["zIndex"] < parts["brow_L"]["zIndex"]
     assert (hat["bounds"]["x"], hat["bounds"]["y"]) == (15, 13)
+
+
+def test_remaining_parts_zorder():
+    rig = json.loads((PACK / "rig.json").read_text(encoding="utf-8"))
+    parts = {p["id"]: p for p in rig["parts"]}
+    z = {pid: parts[pid]["zIndex"] for pid in parts}
+    # 体の後ろ→脚→頭→スカート→横髪→腰リボン→前髪→帽子→リボン
+    assert z["hair_back_core"] < z["body_base"] < z["leg_L"] == z["leg_R"]
+    assert z["body_base"] < z["skirt_pleated"] < z["hair_side_L"] == z["hair_side_R"]
+    assert z["hair_side_L"] < z["waist_ribbon"] < z["hair_bangs"]
+    assert z["hat"] < z["hair_side_L_ribbon"] == z["hair_side_R_ribbon"]
+    for pid in ("hair_back_core", "hair_side_L", "hair_side_R", "leg_L", "leg_R", "skirt_pleated", "waist_ribbon", "hair_side_L_ribbon", "hair_side_R_ribbon"):
+        assert parts[pid]["visible"] is True, pid
+    # HAIR_SIDE / WAIST_RIBBON は回転根が上端（bbox 中心だと揺れで上端が浮く）
+    for pid in ("hair_side_L", "hair_side_R", "hair_side_L_ribbon", "hair_side_R_ribbon", "waist_ribbon"):
+        b = parts[pid]["bounds"]
+        assert parts[pid]["pivot"] == [b["x"] + b["w"] // 2, b["y"]], pid
