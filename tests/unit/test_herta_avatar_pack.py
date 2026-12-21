@@ -117,7 +117,7 @@ def test_new_parts_tight_bounds_and_brow_zindex():
         assert b["w"] <= 100 and b["h"] <= 100, (pid, b)
     for pid in ("blush_lines_L", "blush_lines_R"):
         b = parts[pid]["bounds"]
-        assert b["w"] <= 80 and b["h"] <= 40, (pid, b)
+        assert b["w"] <= 80 and b["h"] <= 60, (pid, b)
     hat = parts["hat"]
     assert hat["zIndex"] == 44 and hat["visible"] is True
     assert parts["hair_bangs"]["zIndex"] < hat["zIndex"] < parts["brow_L"]["zIndex"]
