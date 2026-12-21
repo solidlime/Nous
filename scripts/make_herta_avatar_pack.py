@@ -77,6 +77,7 @@ PARTS = (
     ("eye_R_starry", "eye_R_starry", "face", 34, 4, 2),
     ("eye_L_starry", "eye_L_starry", "face", 34, 4, 2),
     ("hair_bangs", "hair_bangs", "hair", 40, 8, 8),
+    ("hat", "hat", "face", 44, 8, 4),
     ("face_anger", "prop_anger", "face", 50, 4, 4),
     ("face_sweat", "prop_sweat", "face", 50, 4, 4),
 )
@@ -88,6 +89,7 @@ PLACEMENT = {
     "face_sweat": (0.45, 645, 255, False),
     "blush_lines_L": (0.5, 527, 356, False),
     "blush_lines_R": (0.5, 408, 410, True),
+    "hat": (2.10, 15, 13, False),
 }
 
 DEFAULT_HIDDEN = {

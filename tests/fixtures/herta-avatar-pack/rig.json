@@ -640,6 +640,27 @@
       "opacity": 1.0
     },
     {
+      "id": "hat",
+      "name": "hat",
+      "group": "face",
+      "zIndex": 44,
+      "pivot": [
+        401,
+        207
+      ],
+      "meshCols": 8,
+      "meshRows": 4,
+      "src": "parts/hat.png",
+      "bounds": {
+        "x": 15,
+        "y": 13,
+        "w": 773,
+        "h": 388
+      },
+      "visible": true,
+      "opacity": 1.0
+    },
+    {
       "id": "face_anger",
       "name": "face_anger",
       "group": "face",
