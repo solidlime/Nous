@@ -95,13 +95,16 @@ PARTS = (
 
 # 素材はキャンバス中央に大きめに描かれている。bbox 切り出し後に縮小・配置・反転する。
 # (scale, 置き位置 x, y, 左右反転)
+# hat は +28 右へ: 左ツバ裏と横髪の間の隙間を閉じる（hat の穴の切れ目が髪の縁と合わないため）
 PLACEMENT = {
     "face_anger": (0.45, 591, 187, False),
     "face_sweat": (0.45, 645, 255, False),
     "blush_lines_L": (0.5, 527, 356, False),
     "blush_lines_R": (0.5, 408, 410, True),
-    "hat": (2.10, 15, 13, False),
+    "hat": (2.10, 43, 13, False),
 }
+# 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
+ROTATE = {"blush_lines_L": 5, "blush_lines_R": 5}
 
 DEFAULT_HIDDEN = {
     "brow_L_raised",
@@ -204,6 +207,12 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
             im = im.resize((nw, nh), Image.Resampling.LANCZOS)
             if flip:
                 im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+            angle = ROTATE.get(part_id, 0)
+            if angle:
+                im = im.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
+                left = round(left + nw / 2 - im.width / 2)
+                top = round(top + nh / 2 - im.height / 2)
+                nw, nh = im.size
             crop = np.array(im)
             x0, y0, x1, y1 = left, top, left + nw, top + nh
         rel = f"parts/{part_id}.png"

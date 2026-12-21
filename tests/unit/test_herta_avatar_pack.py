@@ -121,7 +121,7 @@ def test_new_parts_tight_bounds_and_brow_zindex():
     hat = parts["hat"]
     assert hat["zIndex"] == 44 and hat["visible"] is True
     assert parts["hair_bangs"]["zIndex"] < hat["zIndex"] < parts["brow_L"]["zIndex"]
-    assert (hat["bounds"]["x"], hat["bounds"]["y"]) == (15, 13)
+    assert (hat["bounds"]["x"], hat["bounds"]["y"]) == (43, 13)
 
 
 def test_remaining_parts_zorder():
@@ -133,7 +133,17 @@ def test_remaining_parts_zorder():
     assert z["body_base"] < z["skirt_pleated"] < z["hair_side_L"] == z["hair_side_R"]
     assert z["hair_side_L"] < z["waist_ribbon"] < z["hair_bangs"]
     assert z["hat"] < z["hair_side_L_ribbon"] == z["hair_side_R_ribbon"]
-    for pid in ("hair_back_core", "hair_side_L", "hair_side_R", "leg_L", "leg_R", "skirt_pleated", "waist_ribbon", "hair_side_L_ribbon", "hair_side_R_ribbon"):
+    for pid in (
+        "hair_back_core",
+        "hair_side_L",
+        "hair_side_R",
+        "leg_L",
+        "leg_R",
+        "skirt_pleated",
+        "waist_ribbon",
+        "hair_side_L_ribbon",
+        "hair_side_R_ribbon",
+    ):
         assert parts[pid]["visible"] is True, pid
     # HAIR_SIDE / WAIST_RIBBON は回転根が上端（bbox 中心だと揺れで上端が浮く）
     for pid in ("hair_side_L", "hair_side_R", "hair_side_L_ribbon", "hair_side_R_ribbon", "waist_ribbon"):
