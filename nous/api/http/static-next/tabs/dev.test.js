@@ -1007,6 +1007,51 @@ describe("会話タブのアバター（#327）", () => {
     );
   });
 
+  it("hud_updated で overview を再取得して HUD を更新する（#383）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    let overview = {
+      context: { emotion: "calm", emotion_intensity: 0.4 },
+      stats: { fatigue: 0.3, warmth: 0.5, heart_rate: 0.6, pain: 0.1 },
+    };
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/api/v2/overview/")) return json(overview);
+        if (u.includes("/avatar/generate")) return json({ available: false });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const hud = root.querySelector(".avatar-status");
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("calm"));
+
+    overview = {
+      context: { emotion: "happy", emotion_intensity: 0.8 },
+      stats: { fatigue: 0.6, warmth: 0.5, heart_rate: 0.7, pain: 0.1 },
+    };
+    es.onmessage({ data: JSON.stringify({ type: "hud_updated" }) });
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("happy"));
+    expect(hud.querySelector(".hud-eval-num").textContent).toBe("0.80");
+    await vi.waitFor(
+      () => expect(hud.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("60"),
+      { timeout: 2000 },
+    );
+  });
+
   it("初回ロードと感情不変ではモーションを再生しない（done の nod だけ）（#378）", async () => {
     state.persona = "herta";
     state.personas = ["herta"];

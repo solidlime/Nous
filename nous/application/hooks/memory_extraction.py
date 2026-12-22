@@ -132,6 +132,7 @@ async def run_hook_extraction(ctx: AppContext, persona: str, event: dict[str, An
         tool_calls_log = detail.get("tool_calls_log") or []
         if result.get("context_update"):
             _apply_context_update(ctx, persona, result["context_update"], tool_calls_log)
+            _publish_hud_updated(persona)
         # inventory_update は context とは別の LLM 呼び出し（mode="item"）でしか得られない。
         # 旧 pipeline の run_memory_llm は両方回していたが、この経路は context だけ
         # 呼んでいたので、会話由来の装備変更が静かに落ちていた（カード#203）。
@@ -296,6 +297,16 @@ def _apply_context_update(ctx: AppContext, persona: str, ctx_update: dict, tool_
     context_note = ctx_update.get("context_note")
     if context_note:
         ctx.persona_service.update_persona_info(persona, {"context_note": context_note})
+
+
+def _publish_hud_updated(persona: str) -> None:
+    """hook 抽出で感情・身体状態が変わったことを Web チャットへ知らせる（HUD 再取得用）。"""
+    try:
+        from nous.application.chat.service import get_turn_hub
+
+        get_turn_hub().publish_synthetic(persona, {"type": "hud_updated"})
+    except Exception as e:  # 通知失敗は抽出結果に影響させない
+        logger.debug("hook_extraction: hud_updated publish failed: %s", e)
 
 
 def _clamp_emotion_intensity(val: object) -> float:

@@ -619,6 +619,10 @@ export async function loadDev(root, ctx) {
         // setStatus（応答不要）。ANSI を剥がして出すだけ。
         status.textContent = stripAnsi(evt.status ?? evt.text ?? "") || "待機";
         break;
+      case "hud_updated":
+        // hook 抽出（非同期）で感情・身体状態が変わった。HUD を取り直す。
+        void refreshHud(true);
+        break;
       case "ui_event":
         // モックの uiEvent と同じ受け口（notify / setStatus / setWidget）。
         uiEvent(evt.method, evt.params);
