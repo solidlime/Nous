@@ -25,6 +25,25 @@ vi.mock("../vendor/langcore/engine.js", () => ({
   EXPRESSION_PRESETS: [{ id: "default", params: {} }],
 }));
 
+// アバターのモーション再生を観測する（#378）。実体はそのまま使う。
+const stageLog = vi.hoisted(() => ({ motions: [] }));
+vi.mock("../lib/avatar-stage.js", async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    createAvatarStage: (...args) => {
+      const s = actual.createAvatarStage(...args);
+      return {
+        ...s,
+        playMotion: (name) => {
+          stageLog.motions.push(name);
+          return s.playMotion(name);
+        },
+      };
+    },
+  };
+});
+
 // 読み上げ（chibi-tts）を差し替えて、どちらの経路に入ったかだけを見る。
 const chibiLog = vi.hoisted(() => ({ speak: vi.fn() }));
 vi.mock("../lib/chibi-tts.js", async (importOriginal) => {
@@ -57,6 +76,7 @@ beforeEach(() => {
   state.personaNames = {};
   state.session = "main";
   vi.stubGlobal("fetch", stubFetch());
+  stageLog.motions.length = 0;
   // dev.js は購読と追従に実物を使う。jsdom には無いので最低限だけ差す。
   vi.stubGlobal(
     "EventSource",
@@ -985,6 +1005,130 @@ describe("会話タブのアバター（#327）", () => {
       () => expect(hud.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("60"),
       { timeout: 2000 },
     );
+  });
+
+  it("初回ロードと感情不変ではモーションを再生しない（done の nod だけ）（#378）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    const overview = {
+      context: { emotion: "neutral", emotion_intensity: 0.4 },
+      stats: { fatigue: 0.3, warmth: 0.5, heart_rate: 0.6, pain: 0.1 },
+    };
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/api/v2/overview/")) return json(overview);
+        if (u.includes("/avatar/generate")) return json({ available: false });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const hud = root.querySelector(".avatar-status");
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("neutral"));
+    expect(stageLog.motions).toEqual([]);
+
+    es.onmessage({ data: JSON.stringify({ type: "done" }) });
+    await vi.waitFor(() => expect(stageLog.motions).toContain("nod"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stageLog.motions).toEqual(["nod"]);
+  });
+
+  it("turn_cancelled の後の done では nod を鳴らさない（#378）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    const overview = {
+      context: { emotion: "neutral", emotion_intensity: 0.4 },
+      stats: { fatigue: 0.3, warmth: 0.5, heart_rate: 0.6, pain: 0.1 },
+    };
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/api/v2/overview/")) return json(overview);
+        if (u.includes("/avatar/generate")) return json({ available: false });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const hud = root.querySelector(".avatar-status");
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("neutral"));
+
+    es.onmessage({ data: JSON.stringify({ type: "turn_cancelled" }) });
+    es.onmessage({ data: JSON.stringify({ type: "done" }) });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(stageLog.motions).toEqual([]);
+
+    // 次のターンでは通常どおり鳴る
+    es.onmessage({ data: JSON.stringify({ type: "turn_started" }) });
+    es.onmessage({ data: JSON.stringify({ type: "done" }) });
+    await vi.waitFor(() => expect(stageLog.motions).toEqual(["nod"]));
+  });
+
+  it("感情が変わったときだけ対応するモーションを再生する（#378）", async () => {
+    state.persona = "herta";
+    state.personas = ["herta"];
+    let overview = {
+      context: { emotion: "neutral", emotion_intensity: 0.4 },
+      stats: { fatigue: 0.3, warmth: 0.5, heart_rate: 0.6, pain: 0.1 },
+    };
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        if (u.includes("/api/v2/overview/")) return json(overview);
+        if (u.includes("/avatar/generate")) return json({ available: false });
+        return stubFetch()(url);
+      }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    const hud = root.querySelector(".avatar-status");
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("neutral"));
+
+    overview = {
+      ...overview,
+      context: { emotion: "happy", emotion_intensity: 0.8 },
+    };
+    es.onmessage({ data: JSON.stringify({ type: "done" }) });
+    await vi.waitFor(() => expect(stageLog.motions).toContain("wave"));
+    await vi.waitFor(() => expect(hud.querySelector(".hud-eval").textContent).toBe("happy"));
+    expect(stageLog.motions).toEqual(["nod", "wave"]);
   });
 
   it("HUD の名前プレートは選択中のペルソナ名を出す（#374）", async () => {

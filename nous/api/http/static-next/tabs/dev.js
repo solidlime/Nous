@@ -28,6 +28,7 @@ import { clampSpeed, createChibiTts } from "../lib/chibi-tts.js";
 import { subscribeEvents } from "../lib/events.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { createStatusHud, hudStateFromOverview } from "../lib/status-hud.js";
+import { motionForEmotion } from "../lib/motion.js";
 import { createTextMouth } from "../lib/textlipsync.js";
 import { icon } from "../lib/icons.js";
 import { isAbsent, setHeaderStatus, setSseState, uiEvent } from "../lib/shell.js";
@@ -227,6 +228,7 @@ export async function loadDev(root, ctx) {
   // ターンの中身（本文・思考・ツール）は「ターン枠」に積む。枠を毎回作り直さないので
   // スクロールは飛ばず、ツール結果は id で呼び出し側に戻せる。
   let turn = null;
+  let turnCancelled = false;
   let turnText = "";
   let textSeg = null;
   let thinkSeg = null;
@@ -512,6 +514,7 @@ export async function loadDev(root, ctx) {
   const onEvent = (evt) => {
     switch (evt.type) {
       case "turn_started":
+        turnCancelled = false;
         closeTurn("done");
         endMouth();
         void refreshVoiceAuto();
@@ -608,6 +611,7 @@ export async function loadDev(root, ctx) {
         stopMouthSoon();
         status.textContent = "待機";
         setHeaderStatus("待機");
+        if (!turnCancelled) stage?.playMotion("nod");
         void refreshHud(true);
         break;
       }
@@ -620,6 +624,7 @@ export async function loadDev(root, ctx) {
         uiEvent(evt.method, evt.params);
         break;
       case "turn_cancelled":
+        turnCancelled = true;
         // 止めた。バブルは done で閉じる（サーバーが「（中断）」と done を続けて流す）。
         // ここで閉じると、後続の text_delta が新しいバブルを開いてしまう。
         // turn が無い（done が先に来た）ときに書くと「中断」のまま固まるので触らない。
@@ -1184,11 +1189,16 @@ export async function loadDev(root, ctx) {
     try {
       const res = await get(`/api/v2/overview/${encodeURIComponent(persona)}`);
       if (!res.ok || seq !== hudSeq) return;
+      const prevEmotion = hudState?.emotion;
       const next = hudStateFromOverview(res.data);
       hud.update(next, { animate: animate && hudLoaded });
       hudLoaded = true;
       hudState = next;
       stage?.setState({ emotion: next.emotion });
+      if (prevEmotion && prevEmotion !== next.emotion) {
+        const m = motionForEmotion(next.emotion);
+        if (m) stage?.playMotion(m);
+      }
     } catch {
       // overview が落ちていても画面は壊さない（前回の表示を残す）。
     }

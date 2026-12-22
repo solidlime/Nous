@@ -824,4 +824,140 @@ describe("createAvatarStage", () => {
     }
     stage.dispose();
   });
+
+  it("playMotion('nod') で ParamAngleY が idle より下がる（加算）、未知名は false", async () => {
+    const root = makeContainer();
+    let rafCb = null;
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      performance: { now: () => 1000 },
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(stage.playMotion("nope")).toBe(false);
+    expect(stage.playMotion("nod")).toBe(true);
+    // t = (1212.5 - 1000) / 1000 / 0.85 = 0.25（頷きの谷）
+    rafCb(1212.5);
+    const params = rendered.at(-1);
+    const idleY = idleMotion(1.2125).params.ParamAngleY;
+    expect(params.ParamAngleY).toBeLessThan(idleY - 1);
+    stage.dispose();
+  });
+
+  it("happy + wave でも ParamArmR は 1 を超えず、1 近くまで上がる", async () => {
+    const root = makeContainer();
+    let rafCb = null;
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      performance: { now: () => 1000 },
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    stage.setState({ emotion: "happy" });
+    expect(stage.playMotion("wave")).toBe(true);
+    // t = (1583.3 - 1000) / 1000 / 1.4 ≈ 0.417（振りの山、happy の 0.28 と合わせて 1 超）
+    rafCb(1583.3);
+    const params = rendered.at(-1);
+    expect(params.ParamArmR).toBeLessThanOrEqual(1);
+    expect(params.ParamArmR).toBeGreaterThanOrEqual(0.9);
+    stage.dispose();
+  });
+
+  it("reduce-motion では playMotion が false でパラメータが変わらない", async () => {
+    const root = makeContainer();
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: true }),
+      performance: { now: () => 2000 },
+      requestAnimationFrame: vi.fn(),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params) {
+          rendered.push(params);
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(stage.playMotion("nod")).toBe(false);
+    stage.setState({ speaking: false });
+    expect(rendered.at(-1).ParamAngleY).toBeCloseTo(idleMotion(2).params.ParamAngleY, 6);
+    stage.dispose();
+  });
 });

@@ -8,6 +8,7 @@ import { faceSrc as defaultFaceSrc } from "./chatmsg.js";
 import { apiToken, get as coreGet } from "./core.js";
 import { gestureParams } from "./gesture.js";
 import { idleMotion } from "./idle-motion.js";
+import { createMotionPlayer } from "./motion.js";
 
 const RENDER_OPTIONS = {
   showMeshWireframe: false,
@@ -22,7 +23,7 @@ const RENDER_OPTIONS = {
 
 const RENDER_CONFIG = { bangsShadow: { alpha: 0, offsetY: 0 } };
 
-const EMOTION_IDS = {
+export const EMOTION_IDS = {
   neutral: "default",
   default: "default",
   calm: "default",
@@ -170,6 +171,7 @@ export function createAvatarStage(container, opts = {}) {
   let cancelFrame = null;
   let baseParams = {};
   let presetById = new Map();
+  const motion = createMotionPlayer();
 
   // ポインタ追従（視線・頭）。canvas 中心からの正規化ベクトル (-1..1)、画面座標は下が正。
   const GAZE_TAU = 0.12;
@@ -321,6 +323,14 @@ export function createAvatarStage(container, opts = {}) {
       ...idle.params,
       ...gesture,
     };
+    if (!reduced) {
+      const m = motion.update(sec);
+      for (const [k, v] of Object.entries(m)) params[k] = (params[k] ?? 0) + v;
+      // engine 宣言の範囲 -1..1 に収める（happy + wave 等で 1 を超えるため）
+      for (const k of ["ParamArmL", "ParamArmR"]) {
+        if (k in params) params[k] = Math.max(-1, Math.min(1, params[k]));
+      }
+    }
     params.ParamEyeLOpen = (params.ParamEyeLOpen ?? 1) * idle.eyeOpen;
     params.ParamEyeROpen = (params.ParamEyeROpen ?? 1) * idle.eyeOpen;
     if (!reduced) {
@@ -469,9 +479,14 @@ export function createAvatarStage(container, opts = {}) {
         if (reduced) renderFrame(nowMs());
       }
     },
+    playMotion(name) {
+      if (disposed || reduced) return false;
+      return motion.play(name, nowMs() / 1000);
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
+      motion.cancel();
       cancelFrame?.();
       cancelFrame = null;
       clearTouchRelease();
