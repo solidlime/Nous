@@ -1152,7 +1152,7 @@ export async function loadDev(root, ctx) {
   });
 
   // 会話タブのアバター（#327 / #331）。左ステージ + 右メッセージ列。
-  const chatMain = el("div", { class: "chat-main" }, log, jumpBtn);
+  const chatMain = el("div", { class: "chat-main" }, log, jumpBtn, dlgHost);
   const chatBody = el("div", { class: "chat-body" }, chatMain);
   const genHost = el("div", { class: "avatar-gen-host" });
   const hud = createStatusHud(undefined, { name: mainName(persona) });
@@ -1326,7 +1326,6 @@ export async function loadDev(root, ctx) {
       status,
     ),
     chatBody,
-    dlgHost,
     composer,
   );
   const chatLayout = mountChatLayout(chatBody, { head: chatPanel.querySelector(".chat-head") });

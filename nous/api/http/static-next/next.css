@@ -965,6 +965,8 @@ tr:hover td{background:rgba(235,235,245,.03)}
 .absent-toggle[aria-checked="true"]::after{transform:translateX(20px)}
 .absent-toggle:focus-visible{outline:2px solid var(--accent-blue);outline-offset:2px}
 /* 拡張UIダイアログ: ターンを止めている間だけ出す */
+.dlg-host{flex:none;min-height:0;max-height:55%;overflow-y:auto}
+.dlg-host:empty{display:none}
 .dlg{margin:10px 0;border:1px solid rgba(100,210,255,.45);border-radius:12px;
   background:rgba(16,22,30,.92);padding:10px 12px}
 .dlg.wait{border-color:rgba(255,214,10,.5);background:rgba(28,24,12,.92)}

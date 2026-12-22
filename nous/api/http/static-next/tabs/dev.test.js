@@ -2736,3 +2736,37 @@ describe("会話レイアウト調整", () => {
     expect(root.querySelector(".chat-width-range")).toBeNull();
   });
 });
+
+/* #380: 承認確認ダイアログは .chat-main の子に置く（.chat-body の枠に追従させる）。 */
+describe("承認ダイアログのホスト（#380）", () => {
+  it("dialog_request の .dlg-host は .chat-main の中にあり、.chat-pane 直下ではない", async () => {
+    let es = null;
+    vi.stubGlobal(
+      "EventSource",
+      class {
+        constructor() {
+          es = this;
+        }
+        close() {}
+      },
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+
+    const host = root.querySelector(".dlg-host");
+    expect(host).not.toBeNull();
+    expect(host.parentElement.classList.contains("chat-main")).toBe(true);
+    expect(root.querySelector(".chat-pane > .dlg-host")).toBeNull();
+
+    es.onmessage({
+      data: JSON.stringify({
+        type: "dialog_request",
+        id: "d1",
+        method: "confirm",
+        title: "確認",
+      }),
+    });
+    await vi.waitFor(() => expect(host.querySelector(".dlg")).not.toBeNull());
+  });
+});
