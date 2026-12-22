@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EMOTION_IDS } from "./avatar-stage.js";
-import { MOTIONS, createMotionPlayer, motionForEmotion } from "./motion.js";
+import { EMOTION_MOTIONS, MOTIONS, createMotionPlayer, motionForEmotion } from "./motion.js";
 
 const sample = (name, n = 40) => {
   const out = [];
@@ -233,6 +233,42 @@ describe("motion", () => {
     expect(p.update(0.35).ParamAngleY ?? 0).toBe(0);
   });
 
+  it("正準25感情すべてが既知モーション名か null を返す", () => {
+    const expected = {
+      anger: "shake",
+      anticipation: null,
+      anxiety: "nod",
+      awe: "surprise",
+      contempt: "tilt",
+      contentment: "nod",
+      curiosity: "tilt",
+      disgust: "shake",
+      envy: null,
+      excitement: "wave",
+      fear: "shake",
+      frustration: "shake",
+      gratitude: "nod",
+      guilt: "nod",
+      joy: "wave",
+      loneliness: null,
+      love: "tilt",
+      neutral: null,
+      nostalgia: "nod",
+      pride: "tilt",
+      relief: "nod",
+      sadness: "nod",
+      shame: "tilt",
+      surprise: "surprise",
+      trust: "nod",
+    };
+    expect(Object.keys(expected)).toHaveLength(25);
+    for (const [emotion, motion] of Object.entries(expected)) {
+      const actual = motionForEmotion(emotion);
+      expect(actual, emotion).toBe(motion);
+      expect(actual === null || Object.hasOwn(MOTIONS, actual), emotion).toBe(true);
+    }
+  });
+
   it("motionForEmotion は EMOTION_IDS のキーを網羅する", () => {
     for (const key of Object.keys(EMOTION_IDS)) {
       const m = motionForEmotion(key);
@@ -252,5 +288,6 @@ describe("motion", () => {
     expect(motionForEmotion("neutral")).toBeNull();
     expect(motionForEmotion("unknown")).toBeNull();
     expect(motionForEmotion(null)).toBeNull();
+    expect(Object.keys(EMOTION_MOTIONS).sort()).toEqual(Object.keys(EMOTION_IDS).sort());
   });
 });

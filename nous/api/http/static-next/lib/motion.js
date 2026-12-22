@@ -199,7 +199,7 @@ export function createMotionPlayer() {
   };
 }
 
-const EMOTION_MOTIONS = {
+export const EMOTION_MOTIONS = {
   neutral: null,
   default: null,
   calm: null,
@@ -215,6 +215,28 @@ const EMOTION_MOTIONS = {
   love: "tilt",
   surprised: "surprise",
   smug: "tilt",
+  anger: "shake",
+  anticipation: null,
+  anxiety: "nod",
+  awe: "surprise",
+  contempt: "tilt",
+  contentment: "nod",
+  curiosity: "tilt",
+  disgust: "shake",
+  envy: null,
+  excitement: "wave",
+  fear: "shake",
+  frustration: "shake",
+  gratitude: "nod",
+  guilt: "nod",
+  loneliness: null,
+  nostalgia: "nod",
+  pride: "tilt",
+  relief: "nod",
+  sadness: "nod",
+  shame: "tilt",
+  surprise: "surprise",
+  trust: "nod",
 };
 
 /** 感情文字列 → モーション名 or null（#378 のイベント連携で使う）。 */

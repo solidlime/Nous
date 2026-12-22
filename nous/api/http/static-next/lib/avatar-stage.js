@@ -39,9 +39,31 @@ export const EMOTION_IDS = {
   love: "shy",
   surprised: "surprised",
   smug: "smug",
+  anger: "angry",
+  anticipation: "happy",
+  anxiety: "sweat",
+  awe: "surprised",
+  contempt: "smug",
+  contentment: "smile_closed",
+  curiosity: "focused",
+  disgust: "disgust",
+  envy: "smug",
+  excitement: "happy",
+  fear: "sweat",
+  frustration: "angry",
+  gratitude: "smile_closed",
+  guilt: "sweat",
+  loneliness: "cry",
+  nostalgia: "smile_closed",
+  pride: "smug",
+  relief: "smile_closed",
+  sadness: "cry",
+  shame: "shy",
+  surprise: "surprised",
+  trust: "happy",
 };
 
-const EXPRESSIONS = {
+export const EXPRESSIONS = {
   default: { preset: "default", parts: ["brow_L", "brow_R"] },
   happy: { preset: "happy", parts: ["brow_L", "brow_R"] },
   // eye_*_half は目全体の差し替え絵。engine の EYE_GENERIC は開眼値で不透明度・縦縮みが
@@ -85,6 +107,30 @@ const EXPRESSIONS = {
       "eye_R_half",
     ],
     params: { ParamEyeLOpen: 1, ParamEyeROpen: 1 },
+  },
+  sweat: {
+    preset: "surprised",
+    parts: ["brow_L_worried", "brow_R_worried", "face_sweat"],
+  },
+  cry: {
+    preset: "sleepy",
+    parts: ["brow_L_worried", "brow_R_worried", "mouth_closed_frown", "face_tears"],
+  },
+  // eye_*_closed_smile は engine の閉眼オーバーレイ。開眼値を 0 に固定して閉眼係数 1 を保つ。
+  smile_closed: {
+    preset: "happy",
+    parts: ["brow_L", "brow_R", "eye_L_closed_smile", "eye_R_closed_smile"],
+    params: { ParamEyeLOpen: 0, ParamEyeROpen: 0 },
+  },
+  disgust: {
+    preset: "focused",
+    parts: ["brow_L_angry", "brow_R_angry", "mouth_closed_frown", "face_sweat"],
+  },
+  // mouth_tongue_out は ParamMouthTongueOut が 0 だと engine が描画しない。
+  tongue: {
+    preset: "happy",
+    parts: ["brow_L_raised", "brow_R_raised", "mouth_tongue_out"],
+    params: { ParamMouthTongueOut: 1 },
   },
 };
 
@@ -130,6 +176,20 @@ const MOUTH_VARIANTS = [
 ];
 
 const PART_OPACITY = { face_blush_lines: 0.92, face_tears: 0.95 };
+
+export function expressionPartStates(expression) {
+  const parts = EXPRESSIONS[expression]?.parts ?? [];
+  const mouthVariant = MOUTH_VARIANTS.some((id) => parts.includes(id));
+  const states = {};
+  for (const group of VARIANT_GROUPS) {
+    for (const id of group) {
+      const visible = parts.includes(id) || (id === "mouth_closed" && !mouthVariant);
+      const opacity = id.startsWith("brow_") ? 0.82 : (PART_OPACITY[id] ?? 1);
+      states[id] = { visible, opacity };
+    }
+  }
+  return states;
+}
 
 export function emotionExpression(emotion) {
   const key = String(emotion ?? "").trim().toLowerCase();
@@ -325,17 +385,7 @@ export function createAvatarStage(container, opts = {}) {
   };
 
   const applyExpression = (expression) => {
-    const parts = EXPRESSIONS[expression]?.parts ?? [];
-    const mouthVariant = MOUTH_VARIANTS.some((id) => parts.includes(id));
-    const states = {};
-    for (const group of VARIANT_GROUPS) {
-      for (const id of group) {
-        const visible = parts.includes(id) || (id === "mouth_closed" && !mouthVariant);
-        const opacity = id.startsWith("brow_") ? 0.82 : (PART_OPACITY[id] ?? 1);
-        states[id] = { visible, opacity };
-      }
-    }
-    renderer?.updatePartState?.(states);
+    renderer?.updatePartState?.(expressionPartStates(expression));
   };
 
   const renderFrame = (ts) => {

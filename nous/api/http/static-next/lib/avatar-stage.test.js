@@ -3,8 +3,10 @@ import { idleMotion } from "./idle-motion.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  EXPRESSIONS,
   createAvatarStage,
   emotionExpression,
+  expressionPartStates,
   prefersReducedMotion,
   resolvePartUrl,
 } from "./avatar-stage.js";
@@ -53,6 +55,79 @@ describe("emotionExpression", () => {
     expect(emotionExpression("unknown-emo")).toBe("default");
     expect(emotionExpression(null)).toBe("default");
     expect(emotionExpression(undefined)).toBe("default");
+  });
+});
+
+const CANONICAL_EMOTIONS = {
+  anger: "angry",
+  anticipation: "happy",
+  anxiety: "sweat",
+  awe: "surprised",
+  contempt: "smug",
+  contentment: "smile_closed",
+  curiosity: "focused",
+  disgust: "disgust",
+  envy: "smug",
+  excitement: "happy",
+  fear: "sweat",
+  frustration: "angry",
+  gratitude: "smile_closed",
+  guilt: "sweat",
+  joy: "happy",
+  loneliness: "cry",
+  love: "shy",
+  neutral: "default",
+  nostalgia: "smile_closed",
+  pride: "smug",
+  relief: "smile_closed",
+  sadness: "cry",
+  shame: "shy",
+  surprise: "surprised",
+  trust: "happy",
+};
+
+describe("expressions", () => {
+  const visibleIds = (expr) =>
+    Object.entries(expressionPartStates(expr))
+      .filter(([, state]) => state.visible)
+      .map(([id]) => id)
+      .sort();
+
+  it("新表情は該当パーツのみ表示し他を隠す", () => {
+    expect(visibleIds("sweat")).toEqual(
+      ["brow_L_worried", "brow_R_worried", "face_sweat", "mouth_closed"].sort(),
+    );
+    expect(visibleIds("cry")).toEqual(
+      ["brow_L_worried", "brow_R_worried", "face_tears", "mouth_closed_frown"].sort(),
+    );
+    expect(visibleIds("smile_closed")).toEqual(
+      [
+        "brow_L",
+        "brow_R",
+        "eye_L_closed_smile",
+        "eye_R_closed_smile",
+        "mouth_closed",
+      ].sort(),
+    );
+    expect(visibleIds("disgust")).toEqual(
+      ["brow_L_angry", "brow_R_angry", "face_sweat", "mouth_closed_frown"].sort(),
+    );
+    expect(visibleIds("tongue")).toEqual(
+      ["brow_L_raised", "brow_R_raised", "mouth_tongue_out"].sort(),
+    );
+  });
+
+  it("smile_closed は閉眼、tongue は ParamMouthTongueOut を params に持つ", () => {
+    expect(EXPRESSIONS.smile_closed.params).toEqual({ ParamEyeLOpen: 0, ParamEyeROpen: 0 });
+    expect(EXPRESSIONS.tongue.params).toEqual({ ParamMouthTongueOut: 1 });
+  });
+
+  it("正準25感情すべてを解決する", () => {
+    expect(Object.keys(CANONICAL_EMOTIONS)).toHaveLength(25);
+    for (const [emotion, expr] of Object.entries(CANONICAL_EMOTIONS)) {
+      expect(emotionExpression(emotion), emotion).toBe(expr);
+      expect(Object.values(expressionPartStates(expr)).some((s) => s.visible), emotion).toBe(true);
+    }
   });
 });
 
