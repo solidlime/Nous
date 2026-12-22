@@ -71,6 +71,7 @@ function makeContainer() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -496,6 +497,7 @@ describe("createAvatarStage", () => {
       removeEventListener: winTarget.removeEventListener,
     };
     const doc = {
+      visibilityState: "visible",
       createElement: (tag) => document.createElement(tag),
       addEventListener: docTarget.addEventListener,
       removeEventListener: docTarget.removeEventListener,
@@ -542,6 +544,7 @@ describe("createAvatarStage", () => {
       win,
       winTarget,
       docTarget,
+      doc,
       rendered,
       raf: (ts) => rafCb(ts),
       canvas,
@@ -612,7 +615,8 @@ describe("createAvatarStage", () => {
     stage.dispose();
   });
 
-  it("touch の pointermove でも追従し、touch の pointerup / pointercancel で原点に戻る", async () => {
+  it("touch の pointermove でも追従し、touch の pointerup / pointercancel は 700ms 後に原点へ戻る", async () => {
+    vi.useFakeTimers();
     const { stage, rendered, raf, winTarget } = makePointerStage(false);
     await stage.ready;
 
@@ -624,7 +628,11 @@ describe("createAvatarStage", () => {
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
 
     winTarget.fire("pointerup", { pointerType: "touch" });
-    for (let i = 0; i < 60; i++) raf(3000 + i * 16 + 16);
+    // 直後は注視点が残る
+    for (let i = 0; i < 30; i++) raf(3000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+    vi.advanceTimersByTime(700);
+    for (let i = 0; i < 60; i++) raf(4000 + i * 16 + 16);
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
 
     winTarget.fire("pointermove", { pointerType: "touch", clientX: 180, clientY: 180 });
@@ -632,6 +640,7 @@ describe("createAvatarStage", () => {
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
 
     winTarget.fire("pointercancel", { pointerType: "touch" });
+    vi.advanceTimersByTime(700);
     for (let i = 0; i < 60; i++) raf(7000 + i * 16 + 16);
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
 
@@ -640,8 +649,96 @@ describe("createAvatarStage", () => {
     for (let i = 0; i < 60; i++) raf(9000 + i * 16 + 16);
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
     winTarget.fire("pointerup", { pointerType: "mouse" });
+    vi.advanceTimersByTime(2000);
     for (let i = 0; i < 30; i++) raf(11000 + i * 16 + 16);
     expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+    stage.dispose();
+  });
+
+  it("touch の pointerdown でタップ直後に注視点がセットされる", async () => {
+    vi.useFakeTimers();
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointerdown", { pointerType: "touch", clientX: 180, clientY: 20 });
+    raf(1000);
+    const alphaFirst = 1 - Math.exp(-(1 / 60) / 0.12);
+    // 右かつ上（中心 100,100 から +80, -80）
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.8 * 0.85 * alphaFirst, 4);
+    expect(rendered.at(-1).ParamEyeBallY).toBeCloseTo(0.8 * 0.55 * alphaFirst, 4);
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+    stage.dispose();
+  });
+
+  it("待機中の touch pointerdown はタイマーをキャンセルして新しい注視点を残す", async () => {
+    vi.useFakeTimers();
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointerdown", { pointerType: "touch", clientX: 180, clientY: 100 });
+    winTarget.fire("pointerup", { pointerType: "touch" });
+    vi.advanceTimersByTime(400);
+    // 待機中に左半分をタップ
+    winTarget.fire("pointerdown", { pointerType: "touch", clientX: 20, clientY: 100 });
+    // 元のタイマー経過点を越えても新しい点が残る
+    vi.advanceTimersByTime(400);
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(-0.85 * 0.8, 2);
+    // 指を離すと新しいタップから 700ms 後に原点に戻る
+    winTarget.fire("pointerup", { pointerType: "touch" });
+    vi.advanceTimersByTime(700);
+    for (let i = 0; i < 60; i++) raf(3000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+    stage.dispose();
+  });
+
+  it("touch の pointerId が一致する pointerup だけで原点へ戻す", async () => {
+    vi.useFakeTimers();
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointerdown", { pointerType: "touch", pointerId: 1, clientX: 180, clientY: 100 });
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    winTarget.fire("pointerup", { pointerType: "touch", pointerId: 2 });
+    vi.advanceTimersByTime(1000);
+    for (let i = 0; i < 30; i++) raf(3000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    winTarget.fire("pointerup", { pointerType: "touch", pointerId: 1 });
+    vi.advanceTimersByTime(700);
+    for (let i = 0; i < 60; i++) raf(4000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+    stage.dispose();
+  });
+
+  it("visibilitychange が hidden なら原点へ戻る", async () => {
+    vi.useFakeTimers();
+    const { stage, rendered, raf, winTarget, docTarget, doc } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointerdown", { pointerType: "touch", pointerId: 1, clientX: 180, clientY: 100 });
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    doc.visibilityState = "hidden";
+    docTarget.fire("visibilitychange", {});
+    for (let i = 0; i < 60; i++) raf(2000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+    stage.dispose();
+  });
+
+  it("mouse / pen の pointerdown は無視する", async () => {
+    vi.useFakeTimers();
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointerdown", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    winTarget.fire("pointerdown", { pointerType: "pen", clientX: 180, clientY: 180 });
+    raf(1000);
+    expect(rendered.at(-1).ParamEyeBallX).toBe(0);
     stage.dispose();
   });
 
@@ -662,8 +759,8 @@ describe("createAvatarStage", () => {
   it("dispose でホスト別・type 別のリスナが全て外れる", async () => {
     const { stage, rendered, raf, winTarget, docTarget } = makePointerStage(false);
     await stage.ready;
-    expect(winTarget.activeTypes()).toEqual(["pointercancel", "pointermove", "pointerup"]);
-    expect(docTarget.activeTypes()).toEqual(["mouseleave", "pointerleave"]);
+    expect(winTarget.activeTypes()).toEqual(["pointercancel", "pointerdown", "pointermove", "pointerup"]);
+    expect(docTarget.activeTypes()).toEqual(["mouseleave", "pointerleave", "visibilitychange"]);
 
     stage.dispose();
     expect(winTarget.activeCount()).toBe(0);

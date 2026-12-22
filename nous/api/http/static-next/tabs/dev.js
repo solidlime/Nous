@@ -22,6 +22,7 @@ import {
 } from "../lib/chatmsg.js";
 import { createAvatarGenerator } from "../lib/avatar-generate.js";
 import { createAvatarStage } from "../lib/avatar-stage.js";
+import { mountChatLayout } from "../lib/chat-layout.js";
 import { mountDock } from "../lib/dock.js";
 import { clampSpeed, createChibiTts } from "../lib/chibi-tts.js";
 import { subscribeEvents } from "../lib/events.js";
@@ -1149,7 +1150,7 @@ export async function loadDev(root, ctx) {
   const chatMain = el("div", { class: "chat-main" }, log, jumpBtn);
   const chatBody = el("div", { class: "chat-body" }, chatMain);
   const genHost = el("div", { class: "avatar-gen-host" });
-  const hud = createStatusHud();
+  const hud = createStatusHud(undefined, { name: mainName(persona) });
   let hudState = null;
   let hudLoaded = false;
   let stage = null;
@@ -1318,6 +1319,7 @@ export async function loadDev(root, ctx) {
     dlgHost,
     composer,
   );
+  const chatLayout = mountChatLayout(chatBody, { head: chatPanel.querySelector(".chat-head") });
 
   // ドラッグ&ドロップとペースト（#213 B）。添付ボタンと同じ経路に流す。
   const dropZone = el("div", { class: "drop-veil", hidden: true }, "ここに落とす");
@@ -1555,6 +1557,7 @@ export async function loadDev(root, ctx) {
     document.removeEventListener("visibilitychange", onVisibility);
     gen.dispose();
     hud.dispose();
+    chatLayout.dispose();
     stage.dispose();
   });
 }

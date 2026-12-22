@@ -987,6 +987,16 @@ describe("会話タブのアバター（#327）", () => {
     );
   });
 
+  it("HUD の名前プレートは選択中のペルソナ名を出す（#374）", async () => {
+    state.persona = "ruan-mei";
+    state.personas = ["ruan-mei"];
+    state.personaNames = { "ruan-mei": "ルアン・メェイ" };
+    const root = document.createElement("div");
+    document.body.append(root);
+    await loadDev(root, {});
+    expect(root.querySelector(".hud-plate-name").textContent).toBe("ルアン・メェイ");
+  });
+
   it("ヘッダのアイコントグルは既定 ON、押すと data-avatar と localStorage を切り替える", async () => {
     const root = document.createElement("div");
     document.body.append(root);
@@ -2552,5 +2562,33 @@ describe("メッセージ下の操作アイコンと消費トークン", () => {
       if (execDesc) Object.defineProperty(document, "execCommand", execDesc);
       else delete document.execCommand;
     }
+  });
+});
+
+/* #374: 会話レイアウト調整の組み込み。 */
+describe("会話レイアウト調整", () => {
+  it("ハンドルとスライダーを組み込み、保存値を CSS 変数に復元し、離脱で外す", async () => {
+    localStorage.setItem(
+      "nous.chatLayout",
+      JSON.stringify({ avatarWidth: 360, logTop: 0.65, logMax: 720 }),
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    const hooks = [];
+    await loadDev(root, { onLeave: (fn) => hooks.push(fn) });
+    const body = root.querySelector(".chat-pane > .chat-body");
+    expect(body.querySelector(".chat-resizer-x")).not.toBeNull();
+    expect(body.querySelector(".chat-resizer-y")).not.toBeNull();
+    expect(body.style.getPropertyValue("--chat-avatar-w")).toBe("360px");
+    expect(body.style.getPropertyValue("--chat-log-top")).toBe("0.65");
+    expect(body.style.getPropertyValue("--chat-log-max")).toBe("720px");
+    const range = root.querySelector(".chat-head .chat-width-range");
+    expect(range).not.toBeNull();
+    expect(range.value).toBe("720");
+
+    for (const fn of hooks) fn();
+    expect(root.querySelector(".chat-resizer-x")).toBeNull();
+    expect(root.querySelector(".chat-resizer-y")).toBeNull();
+    expect(root.querySelector(".chat-width-range")).toBeNull();
   });
 });

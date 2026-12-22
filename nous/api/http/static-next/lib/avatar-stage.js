@@ -173,11 +173,14 @@ export function createAvatarStage(container, opts = {}) {
 
   // ポインタ追従（視線・頭）。canvas 中心からの正規化ベクトル (-1..1)、画面座標は下が正。
   const GAZE_TAU = 0.12;
+  const TOUCH_RELEASE_MS = 700;
   const pointerTarget = { x: 0, y: 0 };
   const pointerSmooth = { x: 0, y: 0 };
   let lastFrameMs = null;
+  let touchReleaseTimer = null;
+  let activeTouchId = null;
   const pointerHost = win || doc;
-  const onPointerMove = (event) => {
+  const setPointerTarget = (event) => {
     const rect = canvas.getBoundingClientRect?.();
     if (!rect || !rect.width || !rect.height) return;
     const nx = (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
@@ -186,19 +189,48 @@ export function createAvatarStage(container, opts = {}) {
     pointerTarget.x = Math.max(-1, Math.min(1, nx));
     pointerTarget.y = Math.max(-1, Math.min(1, ny));
   };
+  const clearTouchRelease = () => {
+    if (touchReleaseTimer === null) return;
+    clearTimeout(touchReleaseTimer);
+    touchReleaseTimer = null;
+  };
+  const onPointerMove = (event) => setPointerTarget(event);
+  // タップは pointermove が来ないので pointerdown でも注視点をセットする（touch のみ）。
+  const onPointerDown = (event) => {
+    if (event?.pointerType !== "touch") return;
+    clearTouchRelease();
+    activeTouchId = event.pointerId ?? null;
+    setPointerTarget(event);
+  };
   const onPointerLeave = (event) => {
     if (event?.pointerType === "touch") return;
     pointerTarget.x = 0;
     pointerTarget.y = 0;
   };
-  // touch の pointerup / pointercancel で指を離したら原点に戻す。
+  // touch の pointerup / pointercancel は少し置いてから原点に戻す。
   const onPointerEnd = (event) => {
     if (event?.pointerType !== "touch") return;
+    if (activeTouchId !== null && event.pointerId !== undefined && event.pointerId !== activeTouchId) {
+      return;
+    }
+    activeTouchId = null;
+    clearTouchRelease();
+    touchReleaseTimer = setTimeout(() => {
+      touchReleaseTimer = null;
+      pointerTarget.x = 0;
+      pointerTarget.y = 0;
+    }, TOUCH_RELEASE_MS);
+  };
+  const onVisibilityChange = () => {
+    if (doc?.visibilityState !== "hidden" && doc?.hidden !== true) return;
+    clearTouchRelease();
+    activeTouchId = null;
     pointerTarget.x = 0;
     pointerTarget.y = 0;
   };
   const listenPointer = (on) => {
     const method = on ? "addEventListener" : "removeEventListener";
+    pointerHost?.[method]?.("pointerdown", onPointerDown);
     pointerHost?.[method]?.("pointermove", onPointerMove);
     pointerHost?.[method]?.("pointerup", onPointerEnd);
     pointerHost?.[method]?.("pointercancel", onPointerEnd);
@@ -206,6 +238,7 @@ export function createAvatarStage(container, opts = {}) {
     const leaveHost = doc || pointerHost;
     leaveHost?.[method]?.("pointerleave", onPointerLeave);
     leaveHost?.[method]?.("mouseleave", onPointerLeave);
+    doc?.[method]?.("visibilitychange", onVisibilityChange);
   };
   if (!reduced) listenPointer(true);
 
@@ -441,6 +474,7 @@ export function createAvatarStage(container, opts = {}) {
       disposed = true;
       cancelFrame?.();
       cancelFrame = null;
+      clearTouchRelease();
       if (!reduced) listenPointer(false);
       revokeAll();
       disposeRenderer();

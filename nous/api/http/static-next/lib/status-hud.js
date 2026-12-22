@@ -1,6 +1,10 @@
-/* ペルソナの状態 HUD（ゲーム風ステータス窓）。
+/* ペルソナの状態 HUD（ギャルゲー風ステータス窓）。
  * 表示は overview の context/stats を hudStateFromOverview で正規化した値だけ。
  * 値の取得やタイミングは呼び出し側（dev.js）が持ち、ここは DOM と演出だけ。 */
+
+const NS = "http://www.w3.org/2000/svg";
+const HEART_PATH =
+  "M16 27C16 27 3 19.5 3 10.5A7 7 0 0 1 16 6.2 7 7 0 0 1 29 10.5C29 19.5 16 27 16 27Z";
 
 const STATS = [
   {
@@ -26,8 +30,6 @@ const STATS = [
     extra: true,
   },
 ];
-
-const EMOTION_PATH = "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z";
 
 const numOrNull = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -61,10 +63,15 @@ export function hudStateFromOverview(data) {
   };
 }
 
-function icon(doc, path) {
-  const svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
-  for (const [k, v] of Object.entries({
-    class: "hud-ico",
+function svgEl(doc, tag, attrs = {}) {
+  const el = doc.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+function icon(doc, path, cls = "hud-ico") {
+  const svg = svgEl(doc, "svg", {
+    class: cls,
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",
@@ -72,13 +79,66 @@ function icon(doc, path) {
     "stroke-linecap": "round",
     "stroke-linejoin": "round",
     "aria-hidden": "true",
-  })) {
-    svg.setAttribute(k, v);
-  }
-  const p = doc.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", path);
-  svg.append(p);
+  });
+  svg.append(svgEl(doc, "path", { d: path }));
   return svg;
+}
+
+function starIcon(doc) {
+  const svg = svgEl(doc, "svg", {
+    class: "hud-plate-star",
+    viewBox: "0 0 24 24",
+    fill: "currentColor",
+    stroke: "none",
+    "aria-hidden": "true",
+  });
+  svg.append(svgEl(doc, "path", { d: "M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z" }));
+  return svg;
+}
+
+function heartSvg(doc) {
+  const wrap = doc.createElement("span");
+  wrap.className = "hud-heart";
+  wrap.setAttribute("aria-hidden", "true");
+  const svg = svgEl(doc, "svg", { viewBox: "0 0 32 30" });
+  const pulse = svgEl(doc, "path", { class: "heart-pulse", d: HEART_PATH });
+  const base = svgEl(doc, "path", { class: "heart-base", d: HEART_PATH });
+  const fill = svgEl(doc, "path", { class: "heart-fill", d: HEART_PATH });
+  const shine = svgEl(doc, "path", {
+    class: "heart-shine",
+    d: "M9.4 9.6c1.2-1.6 3.2-1.8 4.2-.9-1.8.3-3 1.3-3.5 2.7-.3.7-1.2.2-.7-1.8Z",
+  });
+  svg.append(pulse, base, fill, shine);
+  wrap.append(svg);
+  return { wrap, fill };
+}
+
+function ensureHeartGradient(doc) {
+  if (doc.getElementById("hudHeartGrad")) return;
+  const svg = svgEl(doc, "svg", {
+    width: "0",
+    height: "0",
+    "aria-hidden": "true",
+  });
+  svg.style.position = "absolute";
+  const defs = svgEl(doc, "defs");
+  const grad = svgEl(doc, "linearGradient", {
+    id: "hudHeartGrad",
+    x1: "0",
+    y1: "0",
+    x2: "1",
+    y2: "1",
+  });
+  for (const [offset, color] of [
+    ["0", "#fff0f8"],
+    [".45", "#ffb3d9"],
+    ["1", "#c9b6ff"],
+  ]) {
+    grad.append(svgEl(doc, "stop", { offset, "stop-color": color }));
+  }
+  defs.append(grad);
+  svg.append(defs);
+  (doc.body || doc.documentElement).append(svg);
 }
 
 const span = (doc, cls, text) => {
@@ -97,39 +157,71 @@ const normalize = (s) => ({
   pain: numOrNull(s?.pain),
 });
 
+const intensityPct = (v) => (v === null ? 0 : Math.round(clamp(v, 0, 1) * 100));
+const heartClip = (v) => {
+  if (v === null) return "inset(100% 0 0 0)";
+  const pct = Math.round((1 - clamp(v, 0, 1)) * 1000) / 10;
+  return `inset(${pct}% 0 0 0)`;
+};
+
 export function createStatusHud(container, opts = {}) {
   const {
     doc = typeof document === "undefined" ? undefined : document,
     win = typeof window === "undefined" ? undefined : window,
+    name,
   } = opts;
   if (!doc) throw new Error("createStatusHud requires document");
+  const displayName = typeof name === "string" && name.trim() ? name : "ヘルタ";
+
+  ensureHeartGradient(doc);
 
   const root = doc.createElement("div");
-  root.className = "avatar-status";
+  root.className = "avatar-status hud-galgame";
+  if (win?.matchMedia?.("(max-width: 640px)")?.matches) root.classList.add("hud-mobile");
   root.setAttribute("aria-label", "ペルソナの状態");
 
+  const plate = doc.createElement("div");
+  plate.className = "hud-plate";
+  plate.append(
+    starIcon(doc),
+    span(doc, "hud-plate-name", displayName),
+    span(doc, "hud-plate-sub", "Persona Status"),
+  );
+
   const emoEl = doc.createElement("div");
-  emoEl.className = "hud-row hud-emotion";
+  emoEl.className = "hud-emotion";
   emoEl.dataset.stat = "emotion";
   emoEl.dataset.emotion = "neutral";
+  emoEl.setAttribute("role", "meter");
+  emoEl.setAttribute("aria-label", "感情 neutral");
+  emoEl.setAttribute("aria-valuemin", "0");
+  emoEl.setAttribute("aria-valuemax", "100");
+  emoEl.setAttribute("aria-valuenow", "0");
+
+  const heart = heartSvg(doc);
+  heart.fill.style.clipPath = heartClip(null);
+
   const evalEl = doc.createElement("b");
   evalEl.className = "hud-eval";
   evalEl.textContent = "neutral";
+  const evalNum = span(doc, "hud-num hud-eval-num", "—");
+  const emoLine = doc.createElement("div");
+  emoLine.className = "hud-emo-line";
+  emoLine.append(evalEl, evalNum);
+
   const gauge = span(doc, "hud-gauge");
   gauge.setAttribute("aria-hidden", "true");
   const gaugeFill = doc.createElement("i");
+  gaugeFill.style.width = "0%";
   gauge.append(gaugeFill);
+
+  const emoMain = doc.createElement("div");
+  emoMain.className = "hud-emo-main";
+  emoMain.append(emoLine, gauge);
+
   const emoDelta = span(doc, "hud-delta");
   emoDelta.setAttribute("aria-hidden", "true");
-  const evalNum = span(doc, "hud-num hud-eval-num", "—");
-  emoEl.append(
-    icon(doc, EMOTION_PATH),
-    span(doc, "hud-lbl", "感情"),
-    evalEl,
-    gauge,
-    emoDelta,
-    evalNum,
-  );
+  emoEl.append(heart.wrap, emoMain, emoDelta);
 
   const grid = doc.createElement("div");
   grid.className = "hud-grid";
@@ -138,6 +230,11 @@ export function createStatusHud(container, opts = {}) {
     const el = doc.createElement("div");
     el.className = st.extra ? "hud-stat extra" : "hud-stat";
     el.dataset.stat = st.key;
+    el.setAttribute("role", "meter");
+    el.setAttribute("aria-label", st.label);
+    el.setAttribute("aria-valuemin", "0");
+    el.setAttribute("aria-valuemax", "100");
+    el.setAttribute("aria-valuenow", "0");
     const top = doc.createElement("div");
     top.className = "hud-top";
     const delta = span(doc, "hud-delta");
@@ -153,7 +250,7 @@ export function createStatusHud(container, opts = {}) {
     grid.append(el);
     statEls[st.key] = { el, delta, num, fill };
   }
-  root.append(emoEl, grid);
+  root.append(plate, emoEl, grid);
   container?.append(root);
 
   const rafIds = new Map();
@@ -236,10 +333,12 @@ export function createStatusHud(container, opts = {}) {
 
     if (next.emotion !== prev.emotion || next.intensity !== prev.intensity) {
       emoEl.dataset.emotion = next.emotion;
+      emoEl.setAttribute("aria-label", `感情 ${next.emotion}`);
       evalEl.textContent = next.emotion;
-      gaugeFill.style.width = `${
-        next.intensity === null ? 0 : Math.round(clamp(next.intensity, 0, 1) * 100)
-      }%`;
+      const pct = intensityPct(next.intensity);
+      gaugeFill.style.width = `${pct}%`;
+      heart.fill.style.clipPath = heartClip(next.intensity);
+      emoEl.setAttribute("aria-valuenow", String(pct));
       evalNum.textContent = next.intensity === null ? "—" : next.intensity.toFixed(2);
       if (change) {
         flash(emoEl);
@@ -256,6 +355,7 @@ export function createStatusHud(container, opts = {}) {
       const to = next[key];
       const from = prev[key];
       fill.style.width = `${to === null ? 0 : clamp(to, 0, 100)}%`;
+      el.setAttribute("aria-valuenow", String(to === null ? 0 : clamp(to, 0, 100)));
       if (change && from !== null && to !== null) {
         flash(el);
         float(delta, (to - from > 0 ? "+" : "") + (to - from));

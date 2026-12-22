@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ヘルタ ステータス HUD — ギャルゲー風モック</title>
+<style>
+  /* ===== Design system (mock)
+   * 色: 既存トークンのダーク地 + パステル (lavender #c9b6ff / pink #ffb3d9 / mint #a8f0d8 / butter #ffe9a8 / sky #a8dcff)
+   * 型: 名前 13px/700, ラベル 11px/600, 数値 11px tabular-nums, sub 9px/700 tracking .12em
+   * 余白: 4px グリッド。角丸 14px (外枠) / 8px (プレート) / 3px (バー)
+   * 枠: 1px パステル外枠 + 内側 3px に 1px 白ハイライトの二重枠 + 外側グロー
+   */
+  :root{
+    --bg-primary:#1c1c1e; --bg-secondary:#2c2c2e;
+    --text-primary:#fff; --text-secondary:rgba(235,235,245,.72); --text-muted:rgba(235,235,245,.55);
+    --glass-border:rgba(255,255,255,.09);
+    --accent-teal:#64d2ff; --accent-yellow:#ffd60a; --accent-orange:#ff9f0a;
+    --accent-red:#ff453a; --accent-purple:#bf5af2; --accent-pink:#ff375f;
+    --pastel-lav:#c9b6ff; --pastel-pink:#ffb3d9; --pastel-mint:#a8f0d8;
+    --pastel-butter:#ffe9a8; --pastel-sky:#a8dcff; --pastel-peach:#ffc7a8;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:28px 24px 48px; min-height:100vh;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(201,182,255,.10), transparent 60%),
+      radial-gradient(800px 500px at 95% 10%, rgba(255,179,217,.08), transparent 55%),
+      #121016;
+    color:var(--text-secondary);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;
+  }
+  h1{font-size:15px;font-weight:700;letter-spacing:.06em;color:#f2ecff;margin:0 0 4px}
+  .lead{font-size:11px;color:var(--text-muted);margin:0 0 22px}
+  section{margin:0 0 34px}
+  section > h2{
+    font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:#a99ac9;margin:0 0 12px;display:flex;align-items:center;gap:8px;
+  }
+  section > h2::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,rgba(201,182,255,.28),transparent)}
+  .row{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
+  .cap{font-size:10px;color:var(--text-muted);margin:8px 0 0;letter-spacing:.04em}
+  .cap b{color:#d9cff5;font-weight:600}
+
+  /* ===== Avatar stage placeholder (desktop) ===== */
+  .stage-desk{
+    position:relative;width:300px;height:380px;border-radius:18px;overflow:hidden;
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(201,182,255,.22), transparent 65%),
+      linear-gradient(170deg,#2a2238 0%,#1a1526 55%,#120f1b 100%);
+    border:1px solid var(--glass-border);
+    box-shadow:0 18px 40px rgba(0,0,0,.45);
+  }
+  .stage-desk::before{
+    content:"";position:absolute;inset:0;
+    background:
+      repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0 1px,transparent 1px 44px),
+      repeating-linear-gradient(90deg,rgba(255,255,255,.025) 0 1px,transparent 1px 44px);
+    mask-image:linear-gradient(180deg,#000 0%,transparent 70%);
+  }
+  .stage-ph{
+    position:absolute;inset:18px 18px 128px;border-radius:14px;
+    border:1px dashed rgba(201,182,255,.28);
+    display:flex;align-items:center;justify-content:center;
+    font-size:10px;letter-spacing:.16em;color:rgba(201,182,255,.5);text-transform:uppercase;
+  }
+  .stage-tag{
+    position:absolute;top:8px;left:8px;margin:0;padding:2px 8px;border-radius:6px;
+    background:rgba(28,28,30,.72);border:1px solid var(--glass-border);
+    font-size:11px;color:var(--text-secondary);backdrop-filter:blur(8px);
+  }
+
+  /* ===== Avatar stage placeholder (mobile) ===== */
+  .stage-mob{
+    position:relative;width:390px;height:300px;border-radius:16px;overflow:hidden;
+    background:
+      radial-gradient(110% 80% at 50% 20%, rgba(255,179,217,.20), transparent 65%),
+      linear-gradient(180deg,#2b2036 0%,#1b1428 60%,#120f1b 100%);
+    border:1px solid var(--glass-border);
+    box-shadow:0 14px 34px rgba(0,0,0,.4);
+  }
+  .stage-mob .stage-ph{inset:14px 14px 54px}
+  .stage-mob .stage-tag{top:6px;left:6px;font-size:10.5px;padding:1px 6px}
+  .stage-mob.hud-tall .stage-ph{inset:14px 14px 68px}
+
+  /* =========================================================
+   * HUD — ギャルゲー風ステータスウィンドウ
+   * 既存クラス: .avatar-status / .hud-emotion / .hud-eval / .hud-gauge
+   *             .hud-num / .hud-grid / .hud-stat / .hud-top / .hud-bar / .hud-lbl / .hud-ico
+   * 新規クラス: .hud-galgame / .hud-plate / .hud-plate-name / .hud-plate-sub
+   *             .hud-heart / .hud-heart-fill / .hud-emo-main / .hud-emo-line
+   * ========================================================= */
+  .avatar-status.hud-galgame{
+    --hud-color:var(--accent-teal);
+    --hud-pastel:var(--pastel-lav);
+    position:absolute;left:8px;right:8px;bottom:8px;z-index:2;
+    display:flex;flex-direction:column;gap:6px;
+    padding:9px 10px 10px;border-radius:14px;
+    background:
+      linear-gradient(160deg,rgba(58,46,86,.92) 0%,rgba(30,23,48,.94) 48%,rgba(20,15,33,.95) 100%);
+    border:1px solid rgba(214,198,255,.58);
+    box-shadow:
+      0 0 0 1px rgba(255,255,255,.06),
+      0 0 18px rgba(201,182,255,.28),
+      0 6px 18px rgba(0,0,0,.5),
+      inset 0 1px 0 rgba(255,255,255,.22),
+      inset 0 0 22px rgba(201,182,255,.10);
+    backdrop-filter:blur(10px);
+    color:var(--text-secondary);
+    font-size:11px;line-height:1.25;
+    overflow:visible;
+  }
+  /* 二重枠の内側ライン + 上端ハイライト */
+  .avatar-status.hud-galgame::before{
+    content:"";position:absolute;inset:3px;border-radius:11px;
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.16);
+    pointer-events:none;
+  }
+  /* 左上のきらめき（装飾） */
+  .avatar-status.hud-galgame::after{
+    content:"";position:absolute;top:-4px;right:12px;width:38px;height:7px;border-radius:50%;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);
+    filter:blur(1.5px);opacity:.8;pointer-events:none;
+  }
+
+  /* --- 名前プレート --- */
+  .hud-plate{
+    display:inline-flex;align-items:center;gap:7px;align-self:flex-start;
+    margin:-16px 0 0 -2px;padding:3px 14px 3px 10px;
+    clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);
+    background:linear-gradient(100deg,#ffe0f0 0%,#d9c6ff 45%,#b8d9ff 100%);
+    color:#2a1d44;
+    box-shadow:0 2px 10px rgba(201,182,255,.45);
+    position:relative;z-index:1;
+  }
+  .hud-plate-name{
+    font-size:13px;font-weight:800;letter-spacing:.08em;line-height:1.3;
+    text-shadow:0 1px 0 rgba(255,255,255,.6);
+  }
+  .hud-plate-sub{
+    font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+    color:rgba(42,29,68,.66);
+  }
+  .hud-plate-star{width:10px;height:10px;flex:none;color:#7c5fd6}
+
+  /* --- 感情ハートゲージ --- */
+  .hud-emotion{
+    display:flex;align-items:center;gap:9px;min-width:0;position:relative;
+    padding:6px 8px;border-radius:10px;
+    background:linear-gradient(120deg,rgba(255,179,217,.10),rgba(201,182,255,.06) 60%,transparent);
+    border:1px solid rgba(255,255,255,.09);
+  }
+  .hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal);--hud-pastel:var(--pastel-lav)}
+  .hud-emotion[data-emotion="happy"],.hud-emotion[data-emotion="joy"]{--hud-color:#ff8fc4;--hud-pastel:var(--pastel-pink)}
+  .hud-emotion[data-emotion="calm"]{--hud-color:#7fe6c0;--hud-pastel:var(--pastel-mint)}
+  .hud-emotion[data-emotion="sad"]{--hud-color:#7fb4ff;--hud-pastel:var(--pastel-sky)}
+  .hud-emotion[data-emotion="angry"]{--hud-color:#ff6b7a;--hud-pastel:var(--pastel-peach)}
+
+  .hud-heart{position:relative;width:32px;height:30px;flex:none;display:block;filter:drop-shadow(0 0 6px rgba(255,143,196,.45))}
+  .hud-heart svg{display:block;width:100%;height:100%;overflow:visible}
+  .hud-heart .heart-base{fill:rgba(255,255,255,.08);stroke:rgba(255,255,255,.55);stroke-width:1.6}
+  .hud-heart .heart-fill{
+    fill:url(#hudHeartGrad);stroke:none;
+    transition:clip-path .45s cubic-bezier(.2,.8,.2,1);
+  }
+  .hud-heart .heart-shine{fill:rgba(255,255,255,.65);opacity:.75}
+  .hud-heart .heart-pulse{
+    fill:var(--hud-color);opacity:.35;filter:blur(3px);transform-box:fill-box;transform-origin:center;
+    animation:hud-heart-beat 1.8s ease-in-out infinite;
+  }
+  @keyframes hud-heart-beat{0%,100%{opacity:.18;transform:scale(1)}18%{opacity:.5;transform:scale(1.12)}36%{opacity:.22;transform:scale(1)}}
+
+  .hud-emo-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+  .hud-emo-line{display:flex;align-items:baseline;gap:6px;min-width:0}
+  .hud-emotion .hud-eval{
+    font-size:11.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--hud-pastel);
+    text-shadow:0 0 8px color-mix(in srgb,var(--hud-color) 55%,transparent);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .hud-emo-line .hud-num{margin-left:auto}
+  .hud-emotion .hud-gauge{
+    display:block;height:6px;border-radius:4px;overflow:hidden;
+    background:rgba(10,8,18,.55);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+  }
+  .hud-emotion .hud-gauge>i{
+    display:block;height:100%;border-radius:4px;
+    background:linear-gradient(90deg,var(--hud-pastel),var(--hud-color) 70%,#fff 130%);
+    box-shadow:0 0 8px color-mix(in srgb,var(--hud-color) 60%,transparent);
+    transition:width .45s cubic-bezier(.2,.8,.2,1);
+  }
+  .hud-emotion .hud-delta{margin-left:2px}
+
+  /* --- バイタル --- */
+  .hud-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}
+  .hud-stat{
+    --hud-color:var(--accent-yellow);
+    position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;
+    padding:4px 6px;border-radius:8px;
+    background:rgba(255,255,255,.045);
+    border:1px solid rgba(255,255,255,.07);
+  }
+  .hud-stat[data-stat="fatigue"]{--hud-color:var(--pastel-butter)}
+  .hud-stat[data-stat="heartRate"]{--hud-color:var(--pastel-pink)}
+  .hud-stat[data-stat="temp"]{--hud-color:var(--pastel-peach)}
+  .hud-stat[data-stat="pain"]{--hud-color:var(--pastel-lav)}
+  .hud-top{display:flex;align-items:center;gap:4px;min-width:0}
+  .hud-ico{width:12px;height:12px;flex:none;color:var(--hud-color);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--hud-color) 55%,transparent))}
+  .hud-lbl{
+    font-size:10.5px;font-weight:600;letter-spacing:.06em;color:rgba(240,234,255,.78);white-space:nowrap;
+  }
+  .hud-num{
+    font-variant-numeric:tabular-nums;color:#fff;font-weight:700;font-size:11px;
+    margin-left:auto;
+  }
+  .hud-bar{
+    display:block;height:6px;border-radius:4px;overflow:hidden;
+    background:rgba(10,8,18,.55);
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+  }
+  .hud-bar>i{
+    display:block;height:100%;border-radius:4px;
+    background:linear-gradient(90deg,color-mix(in srgb,var(--hud-color) 70%,#fff),var(--hud-color));
+    box-shadow:0 0 7px color-mix(in srgb,var(--hud-color) 55%,transparent);
+    transition:width .45s cubic-bezier(.2,.8,.2,1);
+  }
+  .hud-delta{
+    display:inline-block;font-size:10px;font-weight:700;color:var(--hud-color);
+    opacity:0;pointer-events:none;white-space:nowrap;
+    text-shadow:0 0 6px var(--hud-color);
+  }
+  .hud-delta.show{animation:hud-delta .9s ease-out forwards}
+  @keyframes hud-delta{0%{opacity:0;transform:translateY(2px)}20%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-4px)}}
+  .hud-flash{animation:hud-flash .7s ease-out}
+  @keyframes hud-flash{0%{box-shadow:0 0 0 1px var(--hud-color),0 0 14px color-mix(in srgb,var(--hud-color) 50%,transparent)}100%{box-shadow:0 0 0 1px transparent}}
+
+  /* ===== モバイル: 横一列のコンパクト HUD ===== */
+  /* 36px 版（標準） */
+  .avatar-status.hud-galgame.hud-mobile{
+    left:6px;right:6px;bottom:6px;
+    flex-direction:row;align-items:center;gap:7px;
+    height:36px;padding:0 9px 0 7px;border-radius:11px;
+    font-size:10px;
+  }
+  .hud-mobile::before{inset:2px;border-radius:9px}
+  .hud-mobile::after{top:-3px;right:10px;width:28px;height:5px}
+  .hud-mobile .hud-plate{
+    margin:0;padding:2px 10px 2px 8px;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%);
+    gap:4px;
+  }
+  .hud-mobile .hud-plate-name{font-size:11.5px;letter-spacing:.06em}
+  .hud-mobile .hud-plate-sub,.hud-mobile .hud-plate-star{display:none}
+  .hud-mobile .hud-emotion{
+    flex:none;padding:0;border:0;background:none;gap:4px;
+  }
+  .hud-mobile .hud-heart{width:22px;height:21px}
+  .hud-mobile .hud-emo-main{flex-direction:row;align-items:center;gap:4px}
+  .hud-mobile .hud-emo-line{gap:3px}
+  .hud-mobile .hud-emotion .hud-eval{font-size:9px;letter-spacing:.03em;max-width:none}
+  .hud-mobile .hud-emotion .hud-gauge{display:none}
+  .hud-mobile .hud-emotion .hud-num{margin-left:0;font-size:10px}
+  .hud-mobile .hud-grid{
+    display:flex;flex:1;min-width:0;gap:7px;justify-content:flex-end;
+  }
+  .hud-mobile .hud-stat{
+    flex-direction:row;align-items:center;gap:4px;flex:none;
+    padding:0;border:0;background:none;
+  }
+  .hud-mobile .hud-top{gap:3px}
+  .hud-mobile .hud-ico{width:10px;height:10px}
+  .hud-mobile .hud-lbl{font-size:9.5px;letter-spacing:.02em}
+  .hud-mobile .hud-num{font-size:10px;margin-left:0}
+  .hud-mobile .hud-bar{width:22px;height:5px;flex:none}
+  .hud-mobile .hud-stat.extra{display:none}
+  .hud-mobile .hud-delta{display:none}
+
+  /* 20px 版（極小・超コンパクト） */
+  .hud-mobile.hud-compact{height:22px;padding:0 7px 0 5px;gap:6px;border-radius:8px;border-color:rgba(214,198,255,.45)}
+  .hud-compact::before{inset:1.5px;border-radius:6.5px}
+  .hud-compact::after{display:none}
+  .hud-compact .hud-plate{padding:1px 7px 1px 6px;margin:0;line-height:1.2}
+  .hud-compact .hud-plate-name{font-size:9.5px}
+  .hud-compact .hud-heart{width:13px;height:12px;filter:drop-shadow(0 0 4px rgba(255,143,196,.4))}
+  .hud-compact .hud-emotion .hud-eval{display:none}
+  .hud-compact .hud-emotion .hud-num{font-size:9px}
+  .hud-compact .hud-lbl{display:none}
+  .hud-compact .hud-ico{width:9px;height:9px}
+  .hud-compact .hud-num{font-size:9px}
+  .hud-compact .hud-bar{width:20px;height:4px}
+  .hud-compact .hud-grid{gap:6px}
+
+  @media (prefers-reduced-motion: reduce){
+    .avatar-status *{transition:none !important;animation:none !important}
+    .hud-delta{display:none !important}
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="hudHeartGrad" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff0f8"/>
+    <stop offset=".45" stop-color="#ffb3d9"/>
+    <stop offset="1" stop-color="#c9b6ff"/>
+  </linearGradient>
+</defs></svg>
+<h1>ヘルタ ステータス HUD — ギャルゲー風</h1>
+<p class="lead">名前プレート + 感情ハートゲージ + バイタル。既存の <code>.avatar-status / .hud-*</code> を踏襲し、新規クラスは <code>.hud-galgame / .hud-plate / .hud-heart</code> 系のみ。</p>
+
+<section id="desktop">
+  <h2>Desktop — アバター枠 300px に重ねた状態（left/right/bottom 8px）</h2>
+  <div class="row">
+    <div>
+      <div class="stage-desk">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="neutral"></div>
+      </div>
+      <p class="cap"><b>neutral</b> — 感情 0.60 / 疲労 52 / 心拍 50 / 体温 50 / 痛み 0</p>
+    </div>
+    <div>
+      <div class="stage-desk">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="happy"></div>
+      </div>
+      <p class="cap"><b>happy</b> — 感情 0.90 / 疲労 20 / 心拍 80 / 体温 70 / 痛み 10</p>
+    </div>
+  </div>
+</section>
+
+<section id="mobile">
+  <h2>Mobile — 幅 390px・高さ 36px コンパクト表示</h2>
+  <div class="row">
+    <div>
+      <div class="stage-mob hud-tall">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="neutral"></div>
+      </div>
+      <p class="cap"><b>neutral</b> — 感情 0.60 / 疲労 52 / 心拍 50</p>
+    </div>
+    <div>
+      <div class="stage-mob hud-tall">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="happy"></div>
+      </div>
+      <p class="cap"><b>happy</b> — 感情 0.90 / 疲労 20 / 心拍 80</p>
+    </div>
+  </div>
+
+  <h2 style="margin-top:26px">Mobile — 高さ 22px の極小バリアント（<code>.hud-compact</code>）</h2>
+  <div class="row">
+    <div>
+      <div class="stage-mob">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="neutral"></div>
+      </div>
+      <p class="cap"><b>neutral</b> — 名前 + ハート + バイタル 2 本</p>
+    </div>
+    <div>
+      <div class="stage-mob">
+        <p class="stage-tag">● live</p>
+        <div class="stage-ph">avatar stage</div>
+        <div class="hud-slot" data-state="happy"></div>
+      </div>
+      <p class="cap"><b>happy</b> — 名前 + ハート + バイタル 2 本</p>
+    </div>
+  </div>
+</section>
+
+<script>
+const STATS = [
+  { key:"fatigue", label:"疲労", path:"M12 3c1 3 4 4 4 8a4 4 0 0 1-8 0c0-1.5.6-2.4 1.4-3.4C10.2 9.3 11 6.5 12 3z", extra:false },
+  { key:"heartRate", label:"心拍", path:"M2 12h4l2-5 4 10 2-5h8", extra:false },
+  { key:"temp", label:"体温", path:"M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-3 2-5 5-9z", extra:true },
+  { key:"pain", label:"痛み", path:"M13 2 4 14h6l-1 8 9-12h-6l1-8z", extra:true },
+];
+const STATES = {
+  neutral:{ emotion:"neutral", intensity:0.60, fatigue:52, heartRate:50, temp:50, pain:0 },
+  happy:{ emotion:"happy", intensity:0.90, fatigue:20, heartRate:80, temp:70, pain:10 },
+};
+const NS = "http://www.w3.org/2000/svg";
+const svgIcon = (path, cls) => {
+  const s = document.createElementNS(NS, "svg");
+  s.setAttribute("viewBox","0 0 24 24");
+  s.setAttribute("fill","none");
+  s.setAttribute("stroke","currentColor");
+  s.setAttribute("stroke-width","2");
+  s.setAttribute("stroke-linecap","round");
+  s.setAttribute("stroke-linejoin","round");
+  s.setAttribute("aria-hidden","true");
+  s.setAttribute("class", cls);
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", path);
+  s.append(p);
+  return s;
+};
+const heartSvg = () => {
+  const wrap = document.createElement("span");
+  wrap.className = "hud-heart";
+  wrap.setAttribute("aria-hidden","true");
+  wrap.innerHTML = `
+    <svg viewBox="0 0 32 30">
+      <path class="heart-pulse" d="M16 27C16 27 3 19.5 3 10.5A7 7 0 0 1 16 6.2 7 7 0 0 1 29 10.5C29 19.5 16 27 16 27Z"/>
+      <path class="heart-base" d="M16 27C16 27 3 19.5 3 10.5A7 7 0 0 1 16 6.2 7 7 0 0 1 29 10.5C29 19.5 16 27 16 27Z"/>
+      <path class="heart-fill" d="M16 27C16 27 3 19.5 3 10.5A7 7 0 0 1 16 6.2 7 7 0 0 1 29 10.5C29 19.5 16 27 16 27Z"/>
+      <path class="heart-shine" d="M9.4 9.6c1.2-1.6 3.2-1.8 4.2-.9-1.8.3-3 1.3-3.5 2.7-.3.7-1.2.2-.7-1.8Z"/>
+    </svg>`;
+  return wrap;
+};
+const span = (cls, text) => {
+  const n = document.createElement("span");
+  n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
+};
+
+function renderHud(host, state) {
+  const root = document.createElement("div");
+  root.className = "avatar-status hud-galgame";
+  root.setAttribute("aria-label", "ペルソナの状態");
+  const isMob = host.closest(".stage-mob") !== null;
+  if (isMob) {
+    root.classList.add("hud-mobile");
+    if (!host.closest(".hud-tall")) root.classList.add("hud-compact");
+  }
+
+  // 名前プレート
+  const plate = document.createElement("div");
+  plate.className = "hud-plate";
+  const star = svgIcon("M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4L12 2z", "hud-plate-star");
+  star.setAttribute("fill", "currentColor");
+  star.setAttribute("stroke", "none");
+  plate.append(star, span("hud-plate-name", "ヘルタ"), span("hud-plate-sub", "Persona Status"));
+  root.append(plate);
+
+  // 感情ハートゲージ
+  const emo = document.createElement("div");
+  emo.className = "hud-emotion";
+  emo.dataset.stat = "emotion";
+  emo.dataset.emotion = state.emotion;
+  emo.setAttribute("role", "meter");
+  emo.setAttribute("aria-label", "感情 " + state.emotion);
+  emo.setAttribute("aria-valuemin", "0");
+  emo.setAttribute("aria-valuemax", "100");
+  emo.setAttribute("aria-valuenow", String(Math.round(state.intensity * 100)));
+  const main = document.createElement("div");
+  main.className = "hud-emo-main";
+  const line = document.createElement("div");
+  line.className = "hud-emo-line";
+  const evalEl = document.createElement("b");
+  evalEl.className = "hud-eval";
+  evalEl.textContent = state.emotion;
+  const numEl = span("hud-num hud-eval-num", state.intensity.toFixed(2));
+  line.append(evalEl, numEl);
+  const gauge = span("hud-gauge");
+  gauge.setAttribute("aria-hidden", "true");
+  const gaugeFill = document.createElement("i");
+  gaugeFill.style.width = Math.round(state.intensity * 100) + "%";
+  gauge.append(gaugeFill);
+  main.append(line, gauge);
+  const heart = heartSvg();
+  const fillPath = heart.querySelector(".heart-fill");
+  fillPath.style.clipPath = "inset(" + ((1 - state.intensity) * 100) + "% 0 0 0)";
+  emo.append(heart, main, span("hud-delta"));
+  root.append(emo);
+
+  // バイタル
+  const grid = document.createElement("div");
+  grid.className = "hud-grid";
+  for (const st of STATS) {
+    const el = document.createElement("div");
+    el.className = st.extra ? "hud-stat extra" : "hud-stat";
+    el.dataset.stat = st.key;
+    el.setAttribute("role", "meter");
+    el.setAttribute("aria-label", st.label);
+    el.setAttribute("aria-valuemin", "0");
+    el.setAttribute("aria-valuemax", "100");
+    el.setAttribute("aria-valuenow", String(state[st.key]));
+    const top = document.createElement("div");
+    top.className = "hud-top";
+    top.append(svgIcon(st.path, "hud-ico"), span("hud-lbl", st.label), span("hud-delta"), span("hud-num", String(state[st.key])));
+    const bar = span("hud-bar");
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("i");
+    fill.style.width = state[st.key] + "%";
+    bar.append(fill);
+    el.append(top, bar);
+    grid.append(el);
+  }
+  root.append(grid);
+  host.append(root);
+}
+
+document.querySelectorAll(".hud-slot").forEach((host) => {
+  renderHud(host, STATES[host.dataset.state]);
+});
+</script>
+</body>
+</html>
+

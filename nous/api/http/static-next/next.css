@@ -29,9 +29,16 @@
   --accent-teal: #64d2ff;
   --accent-purple: #bf5af2;
   --accent-pink: #ff375f;
+  --pastel-lav: #c9b6ff;
+  --pastel-pink: #ffb3d9;
+  --pastel-mint: #a8f0d8;
+  --pastel-butter: #ffe9a8;
+  --pastel-sky: #a8dcff;
+  --pastel-peach: #ffc7a8;
   --radius-md: 14px;
   --radius-sm: 8px;
   --hud-color: var(--accent-teal);
+  --hud-pastel: var(--pastel-lav);
 }
 
 html, body { height: 100%; }
@@ -1534,7 +1541,19 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
  * 左300pxの縦ステージ + 右メッセージ列。モバイルは上部126pxの横帯。 ---- */
 .chat-pane .chat-body{position:relative;flex:1;min-height:0;display:flex;gap:10px;min-width:0}
 .chat-pane .chat-main{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
-.chat-pane .avatar-stage{width:300px;height:100%;flex:none;min-height:0;min-width:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.chat-pane .chat-resizer{position:absolute;z-index:3;touch-action:none;user-select:none;background:transparent}
+.chat-pane .chat-resizer:hover{background:var(--glass-hover)}
+.chat-pane .chat-resizer:focus-visible{outline:2px solid var(--accent-blue);outline-offset:-2px}
+.chat-pane .chat-resizer-x{top:0;bottom:0;left:calc(var(--chat-avatar-w,300px) + 5px);width:10px;transform:translateX(-50%);cursor:col-resize}
+.chat-pane .chat-resizer-x::before{content:"";position:absolute;top:50%;left:50%;width:2px;height:36px;transform:translate(-50%,-50%);border-radius:1px;background:var(--glass-border)}
+.chat-pane .chat-resizer-y{display:none}
+.chat-pane[data-avatar="0"] .chat-resizer-x{display:none}
+.chat-pane .chat-width-ctl{display:inline-flex;align-items:center;flex:none;min-width:0}
+.chat-pane .chat-width-range{width:84px;height:20px;accent-color:var(--accent-teal);cursor:pointer}
+@media (min-width: 641px){
+  .chat-pane .msgs{max-width:var(--chat-log-max,none);margin-left:auto;margin-right:auto}
+}
+.chat-pane .avatar-stage{width:var(--chat-avatar-w,300px);height:100%;flex:none;min-height:0;min-width:0;margin:0;display:flex;flex-direction:column;gap:6px}
 .avatar-stage-frame{position:relative;width:100%;flex:1;min-height:0;max-width:none;max-height:none;border-radius:var(--radius-md);background:var(--glass-subtle);border:1px solid var(--glass-border);overflow:hidden;transition:border-color .15s,box-shadow .15s}
 .avatar-stage-canvas,.avatar-stage-fallback{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .avatar-stage-fallback{object-fit:cover;object-position:center top}
@@ -1559,37 +1578,53 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
 .chat-pane[data-avatar="1"] .msgs .avatar-img,
 .chat-pane[data-avatar="1"] .msgs .who{display:none}
 
-.avatar-status{--hud-color:var(--accent-teal);position:absolute;left:8px;right:8px;bottom:8px;z-index:2;pointer-events:none;backdrop-filter:blur(8px);display:flex;flex-direction:column;gap:5px;padding:6px 8px;border-radius:8px;border:1px solid rgba(255,255,255,.14);background:linear-gradient(180deg,rgba(30,30,36,.94),rgba(12,12,16,.94));box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.4);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.25;color:var(--text-secondary);overflow:visible}
-.hud-row{display:flex;align-items:center;gap:5px;min-width:0;position:relative}
-.hud-ico{width:11px;height:11px;flex:none;color:var(--hud-color)}
-.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:12px;letter-spacing:.04em;color:var(--text-muted)}
-.hud-num{font-variant-numeric:tabular-nums;color:var(--text-primary);font-weight:600}
-.hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal)}
-.hud-emotion[data-emotion="joy"]{--hud-color:var(--accent-yellow)}
-.hud-emotion[data-emotion="calm"]{--hud-color:var(--accent-green)}
-.hud-emotion[data-emotion="sad"]{--hud-color:var(--accent-blue)}
-.hud-emotion[data-emotion="angry"]{--hud-color:var(--accent-red)}
-.hud-emotion .hud-eval{color:var(--hud-color);font-weight:700;letter-spacing:.04em;text-transform:uppercase}
-.hud-emotion .hud-gauge{flex:1;min-width:24px;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden}
-.hud-emotion .hud-gauge>i{display:block;height:100%;background:var(--hud-color);box-shadow:0 0 6px var(--hud-color);transition:width .35s cubic-bezier(.2,.8,.2,1)}
-.hud-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 10px}
-.hud-stat{position:relative;display:flex;flex-direction:column;gap:2px;min-width:0;padding:1px 3px;margin:-1px -3px;border-radius:4px}
-.hud-stat[data-stat="fatigue"]{--hud-color:var(--accent-yellow)}
-.hud-stat[data-stat="heartRate"]{--hud-color:var(--accent-pink)}
-.hud-stat[data-stat="temp"]{--hud-color:var(--accent-orange)}
-.hud-stat[data-stat="pain"]{--hud-color:var(--accent-purple)}
-.hud-top{display:flex;align-items:center;gap:3px;min-width:0}
-.hud-top .hud-delta{margin-left:auto}
-.hud-top .hud-num{margin-left:4px}
-.hud-bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
-.hud-bar>i{display:block;height:100%;border-radius:2px;background:var(--hud-color);transition:width .35s cubic-bezier(.2,.8,.2,1)}
+/* ギャルゲー風ステータス HUD（prototype/webui-mock/hud-galgame.html 準拠）。 */
+.avatar-status{position:absolute;left:8px;right:8px;bottom:8px;z-index:2;pointer-events:none}
+.avatar-status.hud-galgame{--hud-color:var(--accent-teal);--hud-pastel:var(--pastel-lav);display:flex;flex-direction:column;gap:6px;padding:9px 10px 10px;border-radius:14px;background:linear-gradient(160deg,rgba(58,46,86,.92) 0%,rgba(30,23,48,.94) 48%,rgba(20,15,33,.95) 100%);border:1px solid rgba(214,198,255,.58);box-shadow:0 0 0 1px rgba(255,255,255,.06),0 0 18px rgba(201,182,255,.28),0 6px 18px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.22),inset 0 0 22px rgba(201,182,255,.10);backdrop-filter:blur(10px);color:var(--text-secondary);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:11px;line-height:1.25;overflow:visible}
+.avatar-status.hud-galgame::before{content:"";position:absolute;inset:3px;border-radius:11px;border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.16);pointer-events:none}
+.avatar-status.hud-galgame::after{content:"";position:absolute;top:-4px;right:12px;width:38px;height:7px;border-radius:50%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);filter:blur(1.5px);opacity:.8;pointer-events:none}
+.hud-plate{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;margin:-16px 0 0 -2px;padding:3px 14px 3px 10px;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);background:linear-gradient(100deg,#ffe0f0 0%,#d9c6ff 45%,#b8d9ff 100%);color:#2a1d44;box-shadow:0 2px 10px rgba(201,182,255,.45);position:relative;z-index:1}
+.hud-plate-name{font-size:13px;font-weight:800;letter-spacing:.08em;line-height:1.3;text-shadow:0 1px 0 rgba(255,255,255,.6)}
+.hud-plate-sub{font-size:8px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:rgba(42,29,68,.66)}
+.hud-plate-star{width:10px;height:10px;flex:none;color:#7c5fd6}
+.hud-emotion{display:flex;align-items:center;gap:9px;min-width:0;position:relative;padding:6px 8px;border-radius:10px;background:linear-gradient(120deg,rgba(255,179,217,.10),rgba(201,182,255,.06) 60%,transparent);border:1px solid rgba(255,255,255,.09)}
+.hud-emotion[data-emotion="neutral"]{--hud-color:var(--accent-teal);--hud-pastel:var(--pastel-lav)}
+.hud-emotion[data-emotion="happy"],.hud-emotion[data-emotion="joy"]{--hud-color:#ff8fc4;--hud-pastel:var(--pastel-pink)}
+.hud-emotion[data-emotion="calm"]{--hud-color:#7fe6c0;--hud-pastel:var(--pastel-mint)}
+.hud-emotion[data-emotion="sad"]{--hud-color:#7fb4ff;--hud-pastel:var(--pastel-sky)}
+.hud-emotion[data-emotion="angry"]{--hud-color:#ff6b7a;--hud-pastel:var(--pastel-peach)}
+.hud-heart{position:relative;width:32px;height:30px;flex:none;display:block;filter:drop-shadow(0 0 6px rgba(255,143,196,.45))}
+.hud-heart svg{display:block;width:100%;height:100%;overflow:visible}
+.hud-heart .heart-base{fill:rgba(255,255,255,.08);stroke:rgba(255,255,255,.55);stroke-width:1.6}
+.hud-heart .heart-fill{fill:url(#hudHeartGrad);stroke:none;transition:clip-path .45s cubic-bezier(.2,.8,.2,1)}
+.hud-heart .heart-shine{fill:rgba(255,255,255,.65);opacity:.75}
+.hud-heart .heart-pulse{fill:var(--hud-color);opacity:.35;filter:blur(3px);transform-box:fill-box;transform-origin:center;animation:hud-heart-beat 1.8s ease-in-out infinite}
+@keyframes hud-heart-beat{0%,100%{opacity:.18;transform:scale(1)}18%{opacity:.5;transform:scale(1.12)}36%{opacity:.22;transform:scale(1)}}
+.hud-emo-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:5px}
+.hud-emo-line{display:flex;align-items:baseline;gap:6px;min-width:0}
+.hud-emotion .hud-eval{font-size:11.5px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--hud-pastel);text-shadow:0 0 8px color-mix(in srgb,var(--hud-color) 55%,transparent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hud-emo-line .hud-num{margin-left:auto}
+.hud-emotion .hud-gauge{display:block;height:6px;border-radius:4px;overflow:hidden;background:rgba(10,8,18,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
+.hud-emotion .hud-gauge>i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--hud-pastel),var(--hud-color) 70%,#fff 130%);box-shadow:0 0 8px color-mix(in srgb,var(--hud-color) 60%,transparent);transition:width .45s cubic-bezier(.2,.8,.2,1)}
+.hud-emotion .hud-delta{margin-left:2px}
+.hud-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px}
+.hud-stat{--hud-color:var(--accent-yellow);position:relative;display:flex;flex-direction:column;gap:3px;min-width:0;padding:4px 6px;border-radius:8px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07)}
+.hud-stat[data-stat="fatigue"]{--hud-color:var(--pastel-butter)}
+.hud-stat[data-stat="heartRate"]{--hud-color:var(--pastel-pink)}
+.hud-stat[data-stat="temp"]{--hud-color:var(--pastel-peach)}
+.hud-stat[data-stat="pain"]{--hud-color:var(--pastel-lav)}
+.hud-top{display:flex;align-items:center;gap:4px;min-width:0}
+.hud-ico{width:12px;height:12px;flex:none;color:var(--hud-color);filter:drop-shadow(0 0 4px color-mix(in srgb,var(--hud-color) 55%,transparent))}
+.hud-lbl{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Noto Sans JP",sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;color:rgba(240,234,255,.78);white-space:nowrap}
+.avatar-status.hud-galgame .hud-lbl{font-size:10.5px}
+.hud-num{font-variant-numeric:tabular-nums;color:#fff;font-weight:700;font-size:11px;margin-left:auto}
+.hud-bar{display:block;height:6px;border-radius:4px;overflow:hidden;background:rgba(10,8,18,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.10)}
+.hud-bar>i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,color-mix(in srgb,var(--hud-color) 70%,#fff),var(--hud-color));box-shadow:0 0 7px color-mix(in srgb,var(--hud-color) 55%,transparent);transition:width .45s cubic-bezier(.2,.8,.2,1)}
 .hud-delta{display:inline-block;font-size:10px;font-weight:700;color:var(--hud-color);opacity:0;pointer-events:none;white-space:nowrap;text-shadow:0 0 6px var(--hud-color)}
-.hud-emotion .hud-delta{margin-left:4px}
 .hud-delta.show{animation:hud-delta .9s ease-out forwards}
 @keyframes hud-delta{0%{opacity:0;transform:translateY(2px)}20%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-4px)}}
 .hud-flash{animation:hud-flash .7s ease-out}
-@keyframes hud-flash{0%{background:color-mix(in srgb,var(--hud-color) 20%,transparent);box-shadow:0 0 0 1px var(--hud-color),0 0 12px color-mix(in srgb,var(--hud-color) 45%,transparent)}100%{background:transparent;box-shadow:0 0 0 1px transparent}}
-.hud-emotion.hud-flash .hud-eval{text-shadow:0 0 9px var(--hud-color)}
+@keyframes hud-flash{0%{box-shadow:0 0 0 1px var(--hud-color),0 0 14px color-mix(in srgb,var(--hud-color) 50%,transparent)}100%{box-shadow:0 0 0 1px transparent}}
 @media (prefers-reduced-motion: reduce){
   .avatar-status *{transition:none !important;animation:none !important}
   .hud-delta{display:none !important}
@@ -1610,6 +1645,7 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-pane .avatar-stage-frame{width:100%;height:100%;flex:none}
   .chat-pane .avatar-stage-fallback{object-position:center 22%}
   .chat-pane .avatar-stage-status{top:6px;bottom:auto;left:6px;font-size:10.5px;padding:1px 6px}
+  .chat-pane .chat-resizer-x{display:none}
   .chat-pane .avatar-status{position:absolute;left:6px;right:6px;bottom:6px;flex-direction:row;align-items:center;gap:5px;height:24px;padding:2px 6px;font-size:9.5px;border-radius:6px;background:rgba(12,12,16,.82);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);overflow:visible;pointer-events:none}
   .chat-pane .avatar-status .hud-lbl{display:none}
   .chat-pane .avatar-status .hud-ico{width:10px;height:10px}
@@ -1743,14 +1779,19 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-pane .avatar-stage-frame::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(180deg, rgba(16, 16, 20, 0) 0%, rgba(16, 16, 20, .10) 42%, rgba(16, 16, 20, .62) 78%, var(--bg-primary) 100%); }
   .chat-pane .avatar-stage-fallback { object-position: center 18%; }
   .chat-pane .chat-main { position: relative; z-index: 1; padding-top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .52)) * 0.62); }
+  .chat-pane .chat-body > .chat-main { padding-top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .52)) * var(--chat-log-top, .8)); }
   .chat-pane[data-avatar="0"] .chat-main { padding-top: 0; }
+  .chat-pane .chat-resizer-x, .chat-pane .chat-width-ctl { display: none; }
+  .chat-pane .chat-resizer-y { display: block; top: calc(var(--chat-avatar-h, calc(var(--vvh, 100dvh) * .52)) * var(--chat-log-top, .8)); left: 0; right: 0; height: 18px; transform: translateY(-50%); cursor: row-resize; z-index: 2; }
+  .chat-pane .chat-resizer-y::before { content: ""; position: absolute; top: 50%; left: 50%; width: 36px; height: 2px; transform: translate(-50%, -50%); border-radius: 1px; background: var(--glass-border); }
+  .chat-pane[data-avatar="0"] .chat-resizer-y { display: none; }
   .chat-pane .msg-body { background: rgba(24, 24, 30, .84); border: 1px solid rgba(255, 255, 255, .10); box-shadow: 0 2px 10px rgba(0, 0, 0, .28); }
   .chat-pane .msg.user .msg-body { background: rgba(18, 62, 108, .82); border-color: rgba(110, 175, 255, .24); }
   .chat-pane .msg.state-error .msg-body { background: rgba(120, 28, 24, .86); }
   .chat-pane .seg-tool { background: rgba(18, 18, 24, .82); }
   .chat-pane .sysmsg, .chat-pane .msg.sys { background: rgba(16, 16, 22, .68); border-radius: 6px; }
   .chat-pane .avatar-status { z-index: 3; top: 38px; bottom: auto; height: 18px; }
-  .chat-pane .avatar-stage-status { z-index: 3; top: 60px; }
+  .chat-pane .avatar-stage-status { z-index: 3; top: 78px; }
 
   .chat-pane .tools-toggle { display: inline-flex; }
   .composer-bar .chat-input > .btn.icon-btn { width: 30px; height: 30px; min-width: 30px; min-height: 30px; padding: 0; }
@@ -1764,4 +1805,46 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .chat-dock .dcol[data-col="right"] .dpanel:not(.collapsed) .dbody { max-height: calc(var(--vvh, 100dvh) * .46); overflow: auto; }
   .chat-dock.right-open .right-close { display: inline-flex; position: absolute; top: 6px; right: 6px; z-index: 2; align-items: center; justify-content: center; }
   .chat-dock .dcol[data-col="right"] > button.right-close { min-width: 30px; min-height: 30px; padding: 0; }
+}
+
+/* ギャルゲー風 HUD モバイル（≤640px）: 36px 横一列。
+ * #354/#356 の .chat-pane .avatar-status は 18px の旧スキンなので、
+ * .hud-galgame を併記した高特異度セレクタで上書きし、位置指定（top:38px 等）は #356 に任せる。 */
+@media (max-width: 640px) {
+  .chat-pane .avatar-status.hud-galgame{left:6px;right:6px;flex-direction:row;align-items:center;gap:7px;height:36px;padding:0 9px 0 7px;border-radius:11px;font-size:10px;backdrop-filter:none}
+  .chat-pane .avatar-status.hud-galgame::before{inset:2px;border-radius:9px}
+  .chat-pane .avatar-status.hud-galgame::after{top:-3px;right:10px;width:28px;height:5px}
+  .chat-pane .avatar-status.hud-galgame .hud-plate{margin:0;padding:2px 10px 2px 8px;clip-path:polygon(0 0,100% 0,calc(100% - 7px) 100%,0 100%);gap:4px}
+  .chat-pane .avatar-status.hud-galgame .hud-plate-name{font-size:11.5px;letter-spacing:.06em}
+  .chat-pane .avatar-status.hud-galgame .hud-plate-sub,
+  .chat-pane .avatar-status.hud-galgame .hud-plate-star{display:none}
+  .chat-pane .avatar-status.hud-galgame .hud-emotion{flex:none;padding:0;border:0;background:none;gap:4px}
+  .chat-pane .avatar-status.hud-galgame .hud-heart{width:22px;height:21px}
+  .chat-pane .avatar-status.hud-galgame .hud-emo-main{flex-direction:row;align-items:center;gap:4px}
+  .chat-pane .avatar-status.hud-galgame .hud-emo-line{gap:3px}
+  .chat-pane .avatar-status.hud-galgame .hud-emotion .hud-eval{font-size:9px;letter-spacing:.03em;max-width:none}
+  .chat-pane .avatar-status.hud-galgame .hud-emotion .hud-gauge{display:none}
+  .chat-pane .avatar-status.hud-galgame .hud-emotion .hud-num{margin-left:0;font-size:10px}
+  .chat-pane .avatar-status.hud-galgame .hud-grid{display:flex;flex:1;min-width:0;gap:7px;justify-content:flex-end}
+  .chat-pane .avatar-status.hud-galgame .hud-stat{flex-direction:row;align-items:center;gap:4px;flex:none;padding:0;border:0;background:none;margin:0}
+  .chat-pane .avatar-status.hud-galgame .hud-top{gap:3px}
+  .chat-pane .avatar-status.hud-galgame .hud-ico{width:10px;height:10px}
+  .chat-pane .avatar-status.hud-galgame .hud-lbl{display:inline;font-size:9.5px;letter-spacing:.02em}
+  .chat-pane .avatar-status.hud-galgame .hud-num{font-size:10px;margin-left:0}
+  .chat-pane .avatar-status.hud-galgame .hud-bar{width:22px;height:5px;flex:none}
+  .chat-pane .avatar-status.hud-galgame .hud-stat.extra{display:none}
+  .chat-pane .avatar-status.hud-galgame .hud-delta{display:none}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile{height:22px;padding:0 7px 0 5px;gap:6px;border-radius:8px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile::before{inset:1.5px;border-radius:6.5px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile::after{display:none}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-plate{padding:1px 7px 1px 6px;line-height:1.2}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-plate-name{font-size:9.5px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-heart{width:13px;height:12px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-emotion .hud-eval{display:none}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-emotion .hud-num{font-size:9px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-lbl{display:none}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-ico{width:9px;height:9px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-num{font-size:9px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-bar{width:20px;height:4px}
+  .chat-pane .avatar-status.hud-galgame.hud-mobile .hud-grid{gap:6px}
 }

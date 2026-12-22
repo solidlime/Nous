@@ -62,22 +62,56 @@ describe("createStatusHud", () => {
   it("モックと同じクラス・data 属性で DOM を組む", () => {
     const { root, hud } = mount();
     expect(root.querySelector(".avatar-status")).toBe(hud.el);
-    const emo = hud.el.querySelector(".hud-row.hud-emotion");
+    expect(hud.el.classList.contains("hud-galgame")).toBe(true);
+
+    const plate = hud.el.querySelector(".hud-plate");
+    expect(plate).not.toBeNull();
+    expect(plate.querySelector(".hud-plate-name").textContent).toBe("ヘルタ");
+    expect(plate.querySelector(".hud-plate-sub").textContent).toBe("Persona Status");
+    expect(plate.querySelector(".hud-plate-star")).not.toBeNull();
+
+    const emo = hud.el.querySelector(".hud-emotion");
     expect(emo.dataset.stat).toBe("emotion");
-    expect(emo.querySelector(".hud-eval")).not.toBeNull();
+    expect(emo.getAttribute("role")).toBe("meter");
+    expect(emo.getAttribute("aria-valuemin")).toBe("0");
+    expect(emo.getAttribute("aria-valuemax")).toBe("100");
+    expect(emo.getAttribute("aria-valuenow")).toBe("0");
+    expect(emo.querySelector(".hud-heart svg .heart-base")).not.toBeNull();
+    expect(emo.querySelector(".hud-heart svg .heart-fill")).not.toBeNull();
+    expect(emo.querySelector(".hud-heart svg .heart-shine")).not.toBeNull();
+    expect(emo.querySelector(".hud-heart svg .heart-pulse")).not.toBeNull();
+    expect(emo.querySelector(".hud-heart").getAttribute("aria-hidden")).toBe("true");
+    expect(emo.querySelector(".hud-emo-main .hud-emo-line .hud-eval")).not.toBeNull();
+    expect(emo.querySelector(".hud-emo-line .hud-eval-num")).not.toBeNull();
     expect(emo.querySelector(".hud-gauge > i")).not.toBeNull();
-    expect(emo.querySelector(".hud-ico")).not.toBeNull();
-    expect(emo.querySelector(".hud-lbl")).not.toBeNull();
     expect(emo.querySelector(".hud-delta")).not.toBeNull();
-    expect(emo.querySelector(".hud-eval-num")).not.toBeNull();
     for (const stat of ["fatigue", "heartRate", "temp", "pain"]) {
       const el = hud.el.querySelector(`.hud-stat[data-stat="${stat}"]`);
       expect(el).not.toBeNull();
+      expect(el.getAttribute("role")).toBe("meter");
+      expect(el.getAttribute("aria-valuenow")).toBe("0");
       expect(el.querySelector(".hud-top .hud-num")).not.toBeNull();
       expect(el.querySelector(".hud-bar > i")).not.toBeNull();
     }
     hud.dispose();
     expect(root.querySelector(".avatar-status")).toBeNull();
+  });
+
+  it("名前プレートは opts.name を反映し、既定はヘルタ", () => {
+    const a = mount({ name: "テスト" });
+    expect(a.hud.el.querySelector(".hud-plate-name").textContent).toBe("テスト");
+    a.hud.dispose();
+    const b = mount();
+    expect(b.hud.el.querySelector(".hud-plate-name").textContent).toBe("ヘルタ");
+    b.hud.dispose();
+  });
+
+  it("共通ハートグラデーションの defs は1つだけ置く", () => {
+    const a = mount();
+    const b = mount();
+    expect(document.querySelectorAll("#hudHeartGrad")).toHaveLength(1);
+    a.hud.dispose();
+    b.hud.dispose();
   });
 
   it("初回 update（animate:false）は無演出で値を反映する", () => {
@@ -86,8 +120,11 @@ describe("createStatusHud", () => {
     expect(hud.el.querySelector(".hud-eval").textContent).toBe("neutral");
     expect(hud.el.querySelector(".hud-eval-num").textContent).toBe("0.60");
     expect(hud.el.querySelector(".hud-gauge > i").style.width).toBe("60%");
+    expect(hud.el.querySelector(".hud-emotion").getAttribute("aria-valuenow")).toBe("60");
+    expect(hud.el.querySelector(".hud-heart .heart-fill").style.clipPath).toBe("inset(40% 0 0 0)");
     expect(hud.el.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("52");
     expect(hud.el.querySelector('.hud-stat[data-stat="fatigue"] .hud-bar > i').style.width).toBe("52%");
+    expect(hud.el.querySelector('.hud-stat[data-stat="fatigue"]').getAttribute("aria-valuenow")).toBe("52");
     expect(hud.el.querySelector(".hud-flash")).toBeNull();
     expect(hud.el.querySelector(".hud-delta.show")).toBeNull();
     hud.dispose();
@@ -103,6 +140,8 @@ describe("createStatusHud", () => {
     const emo = hud.el.querySelector(".hud-emotion");
     expect(emo.dataset.emotion).toBe("joy");
     expect(emo.querySelector(".hud-eval").textContent).toBe("joy");
+    expect(emo.getAttribute("aria-valuenow")).toBe("78");
+    expect(emo.querySelector(".hud-heart .heart-fill").style.clipPath).toBe("inset(22% 0 0 0)");
     expect(emo.classList.contains("hud-flash")).toBe(true);
     expect(emo.querySelector(".hud-delta").textContent).toBe("+0.18");
     expect(emo.querySelector(".hud-delta").classList.contains("show")).toBe(true);
@@ -111,6 +150,7 @@ describe("createStatusHud", () => {
     expect(fatigue.classList.contains("hud-flash")).toBe(true);
     expect(fatigue.querySelector(".hud-delta").textContent).toBe("+6");
     expect(fatigue.querySelector(".hud-bar > i").style.width).toBe("58%");
+    expect(fatigue.getAttribute("aria-valuenow")).toBe("58");
 
     const temp = hud.el.querySelector('.hud-stat[data-stat="temp"]');
     expect(temp.classList.contains("hud-flash")).toBe(false);
@@ -122,10 +162,12 @@ describe("createStatusHud", () => {
     const win = { matchMedia: () => ({ matches: true }) };
     const { hud } = mount({ win });
     hud.update(base, { animate: false });
-    hud.update({ ...base, fatigue: 58, emotion: "joy" }, { animate: true });
+    hud.update({ ...base, fatigue: 58, emotion: "joy", intensity: 0.9 }, { animate: true });
     expect(hud.el.querySelector(".hud-flash")).toBeNull();
     expect(hud.el.querySelector(".hud-delta.show")).toBeNull();
     expect(hud.el.querySelector('.hud-stat[data-stat="fatigue"] .hud-num').textContent).toBe("58");
+    expect(hud.el.querySelector(".hud-heart .heart-fill").style.clipPath).toBe("inset(10% 0 0 0)");
+    expect(hud.el.querySelector(".hud-emotion").getAttribute("aria-valuenow")).toBe("90");
     hud.dispose();
   });
 
@@ -135,9 +177,11 @@ describe("createStatusHud", () => {
     const fatigue = hud.el.querySelector('.hud-stat[data-stat="fatigue"]');
     expect(fatigue.querySelector(".hud-num").textContent).toBe("—");
     expect(fatigue.querySelector(".hud-bar > i").style.width).toBe("0%");
+    expect(fatigue.getAttribute("aria-valuenow")).toBe("0");
     hud.update({ ...base, fatigue: 58 }, { animate: true });
     expect(fatigue.classList.contains("hud-flash")).toBe(false);
     expect(fatigue.querySelector(".hud-num").textContent).toBe("58");
+    expect(fatigue.getAttribute("aria-valuenow")).toBe("58");
     hud.dispose();
   });
 

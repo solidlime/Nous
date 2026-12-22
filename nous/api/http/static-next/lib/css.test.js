@@ -237,13 +237,28 @@ describe("next.css のモバイル節（#293）", () => {
     expect(at(".chat-pane .avatar-status")).toMatch(/bottom:\s*auto/);
     const status = at(".chat-pane .avatar-stage-status");
     expect(status).toMatch(/z-index:\s*3/);
-    expect(status).toMatch(/top:\s*60px/);
     // ローディング/fallback のステータスが HUD の下に隠れない。
+    // モバイル HUD の実効高は .hud-galgame（36px）で、旧 .avatar-status（18px）ではない。
     const hud = at(".chat-pane .avatar-status");
+    const hudMobile = at(".chat-pane .avatar-status.hud-galgame");
+    expect(hudMobile).toMatch(/height:\s*36px/);
     const hudTop = Number(hud.match(/top:\s*([\d.]+)px/)[1]);
-    const hudHeight = Number(hud.match(/height:\s*([\d.]+)px/)[1]);
+    const hudHeight = Number(hudMobile.match(/height:\s*([\d.]+)px/)[1]);
     const statusTop = Number(status.match(/top:\s*([\d.]+)px/)[1]);
     expect(statusTop).toBeGreaterThanOrEqual(hudTop + hudHeight + 4);
+  });
+
+  it("901〜1239px の縦積みでは横リサイザを隠し、幅スライダーは残す", () => {
+    const header = "@media (max-width: 640px), (min-width: 901px) and (max-width: 1239px)";
+    const blocks = declsOf(mediaBlocks(css, header).join("\n"));
+    expect(blocks.get(".chat-pane .chat-resizer-x") || "").toMatch(/display:\s*none/);
+    expect(blocks.get(".chat-pane .chat-width-ctl") || "").not.toMatch(/display:\s*none/);
+  });
+
+  it("モバイル HUD は backdrop-filter を使わず、JS の hud-mobile に対応する", () => {
+    expect(at(".chat-pane .avatar-status.hud-galgame")).toMatch(/backdrop-filter:\s*none/);
+    expect(mobile).toContain(".hud-mobile");
+    expect(mobile).not.toContain("hud-compact");
   });
 
   it("送信・停止・添付はアイコンのみで、読み上げ名を aria-label で持つ（#363）", () => {
