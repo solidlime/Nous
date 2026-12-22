@@ -1,0 +1,455 @@
+{
+  "canvas": {
+    "width": 985,
+    "height": 1232,
+    "master_width": 985,
+    "master_height": 1232,
+    "scale": 1.0
+  },
+  "naming_convention": {
+    "L": "viewer_right (character_left)",
+    "R": "viewer_left (character_right)"
+  },
+  "head_tilt_reference_deg": -25.49,
+  "eye_centers": {
+    "eye_R_sclera": [
+      468.8,
+      445.4
+    ],
+    "eye_L_sclera": [
+      597.0,
+      384.4
+    ]
+  },
+  "layers_bottom_to_top": [
+    {
+      "order": 1,
+      "path": "01_chair/chair_stool_complete.png",
+      "pivot": [
+        492,
+        616
+      ],
+      "notes": "fixed background"
+    },
+    {
+      "order": 2,
+      "path": "08_hat_accessories/hat_back.png",
+      "pivot": [
+        492,
+        400
+      ],
+      "physics": "hat"
+    },
+    {
+      "order": 3,
+      "path": "02_hair/hair_back_core.png",
+      "pivot": [
+        492,
+        350
+      ],
+      "physics": "backHair"
+    },
+    {
+      "order": 4,
+      "path": "02_hair/hair_back_sheen.png",
+      "pivot": [
+        492,
+        350
+      ],
+      "physics": "backHair"
+    },
+    {
+      "order": 5,
+      "path": "03_body_limbs/skirt_pleated.png",
+      "pivot": [
+        492,
+        780
+      ],
+      "physics": "skirt"
+    },
+    {
+      "order": 6,
+      "path": "03_body_limbs/body_base.png",
+      "pivot": [
+        492,
+        660
+      ],
+      "notes": "torso breathe scaleY"
+    },
+    {
+      "order": 7,
+      "path": "03_body_limbs/neck_shadow.png",
+      "pivot": [
+        492,
+        660
+      ],
+      "notes": "subtle chin shadow"
+    },
+    {
+      "order": 8,
+      "path": "08_hat_accessories/acc_chest_gem.png",
+      "pivot": [
+        544,
+        536
+      ],
+      "physics": "chestGem"
+    },
+    {
+      "order": 9,
+      "path": "03_body_limbs/leg_L.png",
+      "pivot": [
+        492,
+        740
+      ],
+      "alt_down": "03_body_limbs/leg_L_down.png"
+    },
+    {
+      "order": 10,
+      "path": "03_body_limbs/shoe_L.png",
+      "pivot": [
+        492,
+        740
+      ],
+      "hidden_on_down": true
+    },
+    {
+      "order": 11,
+      "path": "03_body_limbs/leg_R.png",
+      "pivot": [
+        420,
+        740
+      ],
+      "alt_down": "03_body_limbs/leg_R_down.png"
+    },
+    {
+      "order": 12,
+      "path": "03_body_limbs/shoe_R.png",
+      "pivot": [
+        420,
+        740
+      ],
+      "hidden_on_down": true
+    },
+    {
+      "order": 13,
+      "path": "03_body_limbs/skirt_frill.png",
+      "pivot": [
+        492,
+        760
+      ],
+      "physics": "frill",
+      "down_offset": {
+        "dx": 12,
+        "dy": 28,
+        "rot_rad": 0.14
+      }
+    },
+    {
+      "order": 14,
+      "path": "08_hat_accessories/waist_ribbon.png",
+      "pivot": [
+        630,
+        680
+      ],
+      "physics": "waistRib"
+    },
+    {
+      "order": 15,
+      "path": "08_hat_accessories/acc_skirt_ribbon_R.png",
+      "pivot": [
+        200,
+        880
+      ],
+      "physics": "skirtRibR"
+    },
+    {
+      "order": 16,
+      "path": "02_hair/hair_side_R.png",
+      "pivot": [
+        380,
+        350
+      ],
+      "physics": "sideR",
+      "notes": "behind arms"
+    },
+    {
+      "order": 17,
+      "path": "02_hair/hair_side_L.png",
+      "pivot": [
+        610,
+        350
+      ],
+      "physics": "sideL",
+      "notes": "behind arms"
+    },
+    {
+      "order": 18,
+      "path": "03_body_limbs/arm_R.png",
+      "pivot": [
+        400,
+        580
+      ],
+      "alt_pose2": "03_body_limbs/arm_R_pose2.png",
+      "notes": "in front of side hair"
+    },
+    {
+      "order": 19,
+      "path": "03_body_limbs/arm_L.png",
+      "pivot": [
+        680,
+        570
+      ],
+      "alt_pose2": "03_body_limbs/arm_L_pose2.png",
+      "notes": "in front of side hair, wave arm"
+    },
+    {
+      "order": 20,
+      "path": "04_head_face/face_base.png",
+      "pivot": [
+        492,
+        420
+      ]
+    },
+    {
+      "order": 21,
+      "path": "04_head_face/blush_R.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha_param": "manualBlush"
+    },
+    {
+      "order": 22,
+      "path": "04_head_face/blush_L.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha_param": "manualBlush"
+    },
+    {
+      "order": 23,
+      "path": "07_mouth/mouth_closed.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "notes": "swap mouth variants"
+    },
+    {
+      "order": 24,
+      "path": "05_eyes/eye_R_*",
+      "pivot": [
+        472,
+        416
+      ],
+      "sublayers": [
+        "sclera",
+        "iris",
+        "highlight_main",
+        "starry",
+        "lashes_lower",
+        "lashes_upper",
+        "crease"
+      ]
+    },
+    {
+      "order": 25,
+      "path": "05_eyes/eye_L_*",
+      "pivot": [
+        584,
+        416
+      ],
+      "sublayers": [
+        "sclera",
+        "iris",
+        "highlight_main",
+        "starry",
+        "lashes_lower",
+        "lashes_upper",
+        "crease"
+      ]
+    },
+    {
+      "order": 26,
+      "path": "09_props_fx/prop_blush_lines.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha": 0.92,
+      "optional": true
+    },
+    {
+      "order": 27,
+      "path": "09_props_fx/prop_tears.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha": 0.95,
+      "optional": true
+    },
+    {
+      "order": 28,
+      "path": "02_hair/hair_bangs.png",
+      "pivot": [
+        492,
+        280
+      ],
+      "physics": "bangs"
+    },
+    {
+      "order": 29,
+      "path": "02_hair/hair_side_L_ribbon.png",
+      "pivot": [
+        610,
+        350
+      ],
+      "physics": "hairRibL"
+    },
+    {
+      "order": 30,
+      "path": "06_brows/brow_R.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha": 0.82,
+      "notes": "in front of bangs"
+    },
+    {
+      "order": 31,
+      "path": "06_brows/brow_L.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "alpha": 0.82,
+      "notes": "in front of bangs"
+    },
+    {
+      "order": 32,
+      "path": "08_hat_accessories/hat_front.png",
+      "pivot": [
+        492,
+        400
+      ],
+      "physics": "hat"
+    },
+    {
+      "order": 33,
+      "path": "08_hat_accessories/acc_hat_flower.png",
+      "pivot": [
+        340,
+        240
+      ],
+      "physics": "hatFlower"
+    },
+    {
+      "order": 34,
+      "path": "09_props_fx/prop_sweat.png",
+      "pivot": [
+        492,
+        420
+      ],
+      "optional": true
+    },
+    {
+      "order": 35,
+      "path": "09_props_fx/prop_anger.png",
+      "pivot": [
+        350,
+        320
+      ],
+      "optional": true
+    }
+  ],
+  "leg_modes": {
+    "down_legs": {
+      "clip_y_min": 736,
+      "dx": 36,
+      "dy": 8,
+      "frill_offset": {
+        "dx": 12,
+        "dy": 28,
+        "rot_rad": 0.14
+      }
+    },
+    "swapped_cross_legs": {
+      "clip_y_min": 724,
+      "mirror_axis_x": 415.0
+    }
+  },
+  "spring_physics": {
+    "bangs": {
+      "k": 44,
+      "d": 6.2,
+      "inp": 0.09
+    },
+    "sideL": {
+      "k": 30,
+      "d": 4.8,
+      "inp": 0.15
+    },
+    "sideR": {
+      "k": 27,
+      "d": 4.6,
+      "inp": 0.16
+    },
+    "backHair": {
+      "k": 18,
+      "d": 3.8,
+      "inp": 0.22
+    },
+    "hat": {
+      "k": 36,
+      "d": 5.8,
+      "inp": 0.11
+    },
+    "hatFlower": {
+      "k": 48,
+      "d": 6.5,
+      "inp": 0.07
+    },
+    "skirt": {
+      "k": 24,
+      "d": 4.2,
+      "inp": 0.14
+    },
+    "frill": {
+      "k": 32,
+      "d": 4.4,
+      "inp": 0.18
+    },
+    "waistRib": {
+      "k": 38,
+      "d": 3.6,
+      "inp": 0.22
+    },
+    "skirtRibR": {
+      "k": 34,
+      "d": 3.4,
+      "inp": 0.25
+    },
+    "hairRibL": {
+      "k": 42,
+      "d": 3.8,
+      "inp": 0.2
+    },
+    "chestGem": {
+      "k": 52,
+      "d": 4.8,
+      "inp": 0.08
+    }
+  },
+  "auto_blink_disabled_actions": [
+    "wink",
+    "smile",
+    "pout"
+  ],
+  "unused_in_v3_simulator": [
+    "10_rig_v4/"
+  ]
+}

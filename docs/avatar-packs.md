@@ -81,7 +81,10 @@ Google API キー（`NOUS_GOOGLE_API_KEY`）と Pillow が必要。
 
 ## ヘルタのパック（見本）
 
-`tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/herta_fullset_v2/`（フルセットの透過PNG 52枚、895x1108）から作った見本パック（49 パーツ）。
-パーツは alpha の bbox で切り出し、bounds はキャンバス座標で記録する。`eye_sclera_both.png` は x>=470 / x<470 で左右に分割する。
-口は `mouth_cavity` 1 パーツに舌と歯を焼き込む（別パーツで重ねると輪郭が二重になるため）。
+`tests/fixtures/herta-avatar-pack/` は `prototype/webui-mock/assets/herta_fullset_v3/`（フルセットの透過PNG 90枚、985x1232）から作った見本パック（72 パーツ）。
+パーツは alpha の bbox で切り出し、bounds はキャンバス座標で記録する（素材が同キャンバスなので位置合わせの変換は無い）。
+ピボットは同梱の `layer_order.json`、無いパーツは `headPivot` や目ごとの既定値を使う。
+口は `mouth_cavity`（口腔）＋`mouth_tongue`＋`mouth_teeth` の3パーツで、舌と歯は `clipBy: mouth_cavity` で口腔にクリップする。
+`mouth_pout` はエンジンが `fOpenAlpha * fPoutBlend` で不透明度を制御するので、パックでは常時 visible のまま置く。
+虹彩は `clipBy` で sclera にクリップする。眉は opacity 0.82、`face_blush_lines` 0.92、`face_tears` 0.95。
 再生成は `uv run python scripts/make_herta_avatar_pack.py`、本番へは `{data_root}/persona/herta/media/avatar/` に `rig.json` と `parts/` を置く。

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""ヘルタのパーツ分解画像（prototype/webui-mock/assets/herta_fullset_v2/）から
+"""ヘルタのパーツ分解画像（prototype/webui-mock/assets/herta_fullset_v3/）から
 Live2D 風アバターパック（rig.json schema 2 + パーツ PNG）を生成する。
 
-- 元絵は透過 PNG 一式（895x1108、全パーツ同じキャンバス）
+- 元絵は透過 PNG 一式（985x1232、全パーツ同じキャンバス・位置合わせ済み）
 - パーツは alpha の bbox で切り出し、bounds はキャンバス座標で記録する
 - 目・口の中心と顔の傾き（expressionAxes）はパーツの bbox から計算する
 
@@ -20,105 +20,135 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_PARTS = ROOT / "prototype/webui-mock/assets/herta_fullset_v2"
+SRC_PARTS = ROOT / "prototype/webui-mock/assets/herta_fullset_v3"
 CHAR_HERTA = ROOT / "prototype/webui-mock/assets/char-herta.png"
 DEFAULT_OUT = ROOT / "tests/fixtures/herta-avatar-pack"
 
-CANVAS_W, CANVAS_H = 895, 1108
-HEAD_PIVOT = (500, 370)  # 頭の回転中心（顔の中央あたり）
-NECK_PIVOT = (505, 465)  # 体の傾きの支点（首の付け根）
+CANVAS_W, CANVAS_H = 985, 1232
+HEAD_PIVOT = (492, 420)  # 頭の回転中心（layer_order.json の face_base）
+NECK_PIVOT = (554, 505)  # 体の傾きの支点（首の付け根）
 
-# (パーツID, 素材名, group, zIndex, meshCols, meshRows)
+# (パーツID, 素材stem, group, zIndex, meshCols, meshRows)
 PARTS = (
-    ("chair", "chair_stool_complete", "body", -3, 4, 4),
-    ("hair_back_core", "hair_back_complete", "hair", -2, 8, 8),
-    ("hair_side_L_ribbon", "ribbon_L", "hair", 0, 4, 4),
-    ("hair_side_R_ribbon", "ribbon_R", "hair", 0, 4, 4),
-    ("hat_back", "hat_complete", "face", 1, 8, 4),
-    ("skirt_pleated", "skirt_complete", "body", 2, 8, 6),
-    ("leg_L", "leg_L", "body", 3, 4, 6),
-    ("leg_R", "leg_R", "body", 4, 4, 6),
-    ("skirt_ribbon_R", "acc_skirt_ribbon_R", "body", 5, 4, 4),
-    ("neck_shadow", "neck_shadow", "body", 6, 4, 2),
-    ("body_base", "torso_body_complete", "body", 7, 8, 12),
-    ("brooch_gem", "acc_chest_gem", "body", 8, 4, 4),
-    ("arm_L", "arm_L_sleeve", "body", 9, 4, 4),
-    ("waist_ribbon", "waist_ribbon", "body", 10, 4, 8),
-    ("arm_R", "arm_R_chin", "body", 11, 4, 4),
-    ("face_base", "face_base_clean", "face", 12, 8, 8),
-    ("eye_L_half", "eye_L_half", "face", 37, 4, 2),
-    ("eye_R_half", "eye_R_half", "face", 37, 4, 2),
+    ("chair", "chair_stool_complete", "body", -4, 4, 4),
+    ("hat_back", "hat_back", "face", -3, 8, 4),
+    ("hair_back_core", "hair_back_core", "hair", -2, 8, 8),
+    ("hair_back_sheen", "hair_back_sheen", "hair", -1, 8, 8),
+    ("skirt_pleated", "skirt_pleated", "body", 0, 8, 6),
+    ("body_base", "body_base", "body", 1, 8, 12),
+    ("neck_shadow", "neck_shadow", "body", 2, 4, 2),
+    ("brooch_gem", "acc_chest_gem", "body", 3, 4, 4),
+    ("leg_L", "leg_L", "body", 4, 4, 6),
+    ("shoe_L", "shoe_L", "body", 5, 4, 4),
+    ("leg_R", "leg_R", "body", 6, 4, 6),
+    ("shoe_R", "shoe_R", "body", 7, 4, 4),
+    ("skirt_frill", "skirt_frill", "body", 8, 8, 6),
+    ("waist_ribbon", "waist_ribbon", "body", 9, 4, 8),
+    ("skirt_ribbon_R", "acc_skirt_ribbon_R", "body", 10, 4, 4),
+    ("hair_side_R", "hair_side_R", "hair", 11, 6, 12),
+    ("hair_side_L", "hair_side_L", "hair", 12, 6, 12),
+    ("arm_R", "arm_R", "body", 13, 4, 4),
+    ("arm_L", "arm_L", "body", 14, 4, 4),
+    ("face_base", "face_base", "face", 15, 8, 8),
+    ("blush_R", "blush_R", "face", 16, 4, 4),
+    ("blush_L", "blush_L", "face", 17, 4, 4),
+    ("mouth_closed", "mouth_closed", "face", 18, 4, 2),
+    ("mouth_closed_smirk", "mouth_closed_smirk", "face", 19, 4, 2),
+    ("mouth_closed_frown", "mouth_closed_frown", "face", 19, 4, 2),
+    ("mouth_closed_o", "mouth_closed_o", "face", 19, 4, 2),
+    ("mouth_pout", "mouth_pout", "face", 19, 4, 2),
+    ("mouth_tongue_out", "mouth_tongue_out", "face", 19, 4, 2),
+    ("mouth_vowel_a", "mouth_vowel_a", "face", 19, 4, 2),
+    ("mouth_vowel_e", "mouth_vowel_e", "face", 19, 4, 2),
+    ("mouth_vowel_i", "mouth_vowel_i", "face", 19, 4, 2),
+    ("mouth_vowel_o", "mouth_vowel_o", "face", 19, 4, 2),
+    ("mouth_vowel_u", "mouth_vowel_u", "face", 19, 4, 2),
+    ("mouth_cavity", "mouth_cavity", "face", 20, 4, 2),
+    ("mouth_tongue", "mouth_tongue", "face", 21, 4, 2),
+    ("mouth_teeth", "mouth_teeth", "face", 22, 4, 2),
+    ("eye_R_sclera", "eye_R_sclera", "face", 23, 4, 2),
+    ("eye_R_iris", "eye_R_iris", "face", 24, 4, 2),
+    ("eye_R_highlight_main", "eye_R_highlight_main", "face", 25, 4, 2),
+    ("eye_R_starry", "eye_R_starry", "face", 26, 4, 2),
+    ("eye_R_lashes_lower", "eye_R_lashes_lower", "face", 27, 4, 2),
+    ("eye_R_lashes_upper", "eye_R_lashes_upper", "face", 28, 4, 2),
+    ("eye_R_crease", "eye_R_crease", "face", 29, 4, 2),
     ("eye_R_closed", "eye_R_closed", "face", 30, 4, 2),
-    ("eye_L_closed", "eye_L_closed", "face", 30, 4, 2),
-    ("eye_R_sclera", "eye_R_sclera", "face", 32, 4, 2),
+    ("eye_R_closed_smile", "eye_R_closed_smile", "face", 30, 4, 2),
+    ("eye_R_half", "eye_R_half", "face", 31, 4, 2),
     ("eye_L_sclera", "eye_L_sclera", "face", 32, 4, 2),
-    ("eye_R_iris", "eye_R_iris", "face", 33, 4, 2),
     ("eye_L_iris", "eye_L_iris", "face", 33, 4, 2),
-    ("eye_R_lashes_lower", "eye_R_lashes_lower", "face", 34, 4, 2),
-    ("eye_L_lashes_lower", "eye_L_lashes_lower", "face", 34, 4, 2),
-    ("eye_R_lashes_upper", "eye_R_lashes_upper", "face", 35, 4, 2),
-    ("eye_L_lashes_upper", "eye_L_lashes_upper", "face", 35, 4, 2),
-    ("mouth_cavity", "mouth_open_cavity", "face", 20, 4, 2),
-    ("mouth_closed_smirk", "mouth_smirk", "face", 23, 4, 2),
-    ("mouth_closed_frown", "mouth_frown", "face", 23, 4, 2),
-    ("mouth_closed_o", "mouth_o", "face", 23, 4, 2),
-    ("brow_L", "brow_L", "face", 46, 4, 2),
-    ("brow_R", "brow_R", "face", 46, 4, 2),
-    ("brow_L_raised", "brow_L_raised", "face", 46, 4, 2),
-    ("brow_R_raised", "brow_R_raised", "face", 46, 4, 2),
-    ("brow_L_angry", "brow_L_angry", "face", 46, 4, 2),
-    ("brow_R_angry", "brow_R_angry", "face", 46, 4, 2),
-    ("brow_L_worried", "brow_L_worried", "face", 46, 4, 2),
-    ("brow_R_worried", "brow_R_worried", "face", 46, 4, 2),
-    ("hair_side_L", "hair_side_L", "hair", 40, 6, 12),
-    ("hair_side_R", "hair_side_R", "hair", 40, 6, 12),
-    ("hair_bangs", "hair_bangs_front", "hair", 42, 8, 8),
-    ("hat_front", "hat_cutout", "face", 44, 8, 4),
-    ("hat_flower", "acc_hat_flower", "face", 45, 4, 4),
-    ("face_anger", "prop_anger", "face", 50, 4, 4),
-    ("face_sweat", "prop_sweat", "face", 50, 4, 4),
-    ("blush_L", "prop_blush_lines", "face", 50, 2, 2),
-    ("blush_R", "prop_blush_lines", "face", 50, 2, 2),
+    ("eye_L_highlight_main", "eye_L_highlight_main", "face", 34, 4, 2),
+    ("eye_L_starry", "eye_L_starry", "face", 35, 4, 2),
+    ("eye_L_lashes_lower", "eye_L_lashes_lower", "face", 36, 4, 2),
+    ("eye_L_lashes_upper", "eye_L_lashes_upper", "face", 37, 4, 2),
+    ("eye_L_crease", "eye_L_crease", "face", 38, 4, 2),
+    ("eye_L_closed", "eye_L_closed", "face", 39, 4, 2),
+    ("eye_L_closed_smile", "eye_L_closed_smile", "face", 39, 4, 2),
+    ("eye_L_half", "eye_L_half", "face", 40, 4, 2),
+    ("face_blush_lines", "prop_blush_lines", "face", 41, 4, 4),
+    ("face_tears", "prop_tears", "face", 42, 4, 4),
+    ("hair_bangs", "hair_bangs", "hair", 43, 8, 8),
+    ("hair_side_L_ribbon", "hair_side_L_ribbon", "hair", 44, 4, 4),
+    ("brow_L", "brow_L", "face", 45, 4, 2),
+    ("brow_R", "brow_R", "face", 45, 4, 2),
+    ("brow_L_raised", "brow_L_raised", "face", 45, 4, 2),
+    ("brow_R_raised", "brow_R_raised", "face", 45, 4, 2),
+    ("brow_L_angry", "brow_L_angry", "face", 45, 4, 2),
+    ("brow_R_angry", "brow_R_angry", "face", 45, 4, 2),
+    ("brow_L_worried", "brow_L_worried", "face", 45, 4, 2),
+    ("brow_R_worried", "brow_R_worried", "face", 45, 4, 2),
+    ("hat_front", "hat_front", "face", 46, 8, 4),
+    ("hat_flower", "acc_hat_flower", "face", 47, 4, 4),
+    ("face_sweat", "prop_sweat", "face", 48, 4, 4),
+    ("face_anger", "prop_anger", "face", 49, 4, 4),
 )
 
-# 素材はキャンバス中央に大きめに描かれている。bbox 切り出し後に縮小・配置・反転する。
-# (scale, 置き位置 x, y, 左右反転)
-PLACEMENT = {
-    "face_anger": (0.45, 591, 187, False),
-    "face_sweat": (0.45, 645, 255, False),
-    "blush_L": (0.5, 524, 359, False),
-    "blush_R": (0.5, 409, 413, False),
-}
-# 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
-# 左右とも同じ向き（らうらうがチューナーで決めた値: L 30.5° / R 30°）。鏡像にはしない。
-ROTATE = {"blush_L": 30.5, "blush_R": 30}
 # 虹彩は sclera でステンシルクリップする（まばたきで目が閉じても目頭に残らないように）。
-CLIP_BY = {"eye_L_iris": "eye_L_sclera", "eye_R_iris": "eye_R_sclera"}
+CLIP_BY = {
+    "eye_L_iris": "eye_L_sclera",
+    "eye_R_iris": "eye_R_sclera",
+    "mouth_tongue": "mouth_cavity",
+    "mouth_teeth": "mouth_cavity",
+}
 
 DEFAULT_HIDDEN = {
+    "blush_R",
+    "blush_L",
+    "mouth_closed_smirk",
+    "mouth_closed_frown",
+    "mouth_closed_o",
+    "mouth_tongue_out",
+    "mouth_vowel_a",
+    "mouth_vowel_e",
+    "mouth_vowel_i",
+    "mouth_vowel_o",
+    "mouth_vowel_u",
+    "eye_R_closed_smile",
+    "eye_L_closed_smile",
+    "eye_R_half",
+    "eye_L_half",
+    "face_blush_lines",
+    "face_tears",
     "brow_L_raised",
     "brow_R_raised",
     "brow_L_angry",
     "brow_R_angry",
     "brow_L_worried",
     "brow_R_worried",
-    "mouth_closed_frown",
-    "mouth_closed_o",
     "face_sweat",
     "face_anger",
-    "eye_L_half",
-    "eye_R_half",
 }
 
-HEAD_PIVOT_IDS = {"face_base", "hair_bangs", "hat_back", "hat_front", "hat_flower"}
-TOP_PIVOT_IDS = {
-    "waist_ribbon",
-    "hair_side_L",
-    "hair_side_R",
-    "hair_side_L_ribbon",
-    "hair_side_R_ribbon",
-    "skirt_ribbon_R",
-}
+
+def _opacity(part_id: str) -> float:
+    if part_id.startswith("brow_"):
+        return 0.82
+    if part_id == "face_blush_lines":
+        return 0.92
+    if part_id == "face_tears":
+        return 0.95
+    return 1.0
 
 
 def _load(path: Path) -> np.ndarray:
@@ -146,21 +176,14 @@ def _trim_fringe(arr: np.ndarray) -> np.ndarray:
     return out
 
 
-def _over(dst: np.ndarray, src: np.ndarray) -> None:
-    a = src[..., 3:4].astype(np.float32) / 255.0
-    dst[..., :3] = dst[..., :3] * (1 - a) + src[..., :3] * a
-    dst[..., 3:4] = dst[..., 3:4] * (1 - a) + src[..., 3:4]
-
-
-def _composite_mouth(cavity: np.ndarray, tongue: np.ndarray, teeth: np.ndarray) -> np.ndarray:
-    """舌・歯を口腔の alpha>0 の範囲にクリップして順に alpha 合成する。"""
-    out = cavity.copy()
-    mask = cavity[..., 3] > 0
-    for layer in (tongue, teeth):
-        clipped = layer.copy()
-        clipped[~mask] = 0
-        _over(out, clipped)
-    return out.astype(np.uint8)
+def _over(dst: np.ndarray, src: np.ndarray, opacity: float = 1.0) -> None:
+    sa = src[..., 3:4].astype(np.float32) / 255.0 * opacity
+    da = dst[..., 3:4].astype(np.float32) / 255.0
+    out_a = sa + da * (1 - sa)
+    safe = np.where(out_a > 0, out_a, 1.0)
+    rgb = (src[..., :3].astype(np.float32) * sa + dst[..., :3].astype(np.float32) * da * (1 - sa)) / safe
+    dst[..., :3] = np.where(out_a > 0, np.rint(rgb), 0).clip(0, 255)
+    dst[..., 3:4] = np.rint(out_a * 255).clip(0, 255)
 
 
 def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
@@ -170,34 +193,41 @@ def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
     return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
 
 
-def _split_sclera(arr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """eye_sclera_both を x>=470 で eye_L、x<470 で eye_R に分ける。"""
-    left = np.zeros_like(arr)
-    right = np.zeros_like(arr)
-    left[:, 470:] = arr[:, 470:]
-    right[:, :470] = arr[:, :470]
-    return left, right
+def _layer_pivots(parts_dir: Path) -> dict[str, tuple[int, int]]:
+    data = json.loads((parts_dir / "layer_order.json").read_text(encoding="utf-8"))
+    pivots: dict[str, tuple[int, int]] = {}
+    for layer in data["layers_bottom_to_top"]:
+        stem = Path(layer["path"]).stem
+        pivots[stem] = (int(layer["pivot"][0]), int(layer["pivot"][1]))
+    return pivots
 
 
-def _pivot(part_id: str, x0: int, y0: int, x1: int, y1: int) -> tuple[int, int]:
-    if part_id in HEAD_PIVOT_IDS:
+def _pivot(part_id: str, src_id: str, layer_pivots: dict[str, tuple[int, int]]) -> tuple[int, int]:
+    for key in (src_id, part_id):
+        if key in layer_pivots:
+            return layer_pivots[key]
+    for side in ("R", "L"):
+        if part_id.startswith(f"eye_{side}_"):
+            return layer_pivots[f"eye_{side}_*"]
+    if part_id.startswith(("brow_", "mouth_")):
         return HEAD_PIVOT
-    if part_id == "body_base":
-        return NECK_PIVOT
-    if part_id.startswith("arm_") or part_id in TOP_PIVOT_IDS:
-        return ((x0 + x1) // 2, y0)
-    return ((x0 + x1) // 2, (y0 + y1) // 2)
+    if part_id in ("face_blush_lines", "face_tears", "face_sweat"):
+        return (492, 420)
+    if part_id == "face_anger":
+        return (350, 320)
+    if part_id in ("blush_L", "blush_R"):
+        return (492, 420)
+    raise KeyError(part_id)
 
 
 def _build(parts_dir: Path, out_dir: Path) -> None:
-    src = {p.stem: _load(p) for p in sorted(parts_dir.glob("*.png"))}
-    src["mouth_open_cavity"] = _composite_mouth(
-        src["mouth_open_cavity"], src["mouth_tongue"], src["mouth_teeth"]
-    )
-    w, h = src["torso_body_complete"].shape[1], src["torso_body_complete"].shape[0]
+    index = {p.stem: p for p in sorted(parts_dir.rglob("*.png"))}
+    needed = {src_id for _, src_id, *_ in PARTS}
+    src = {stem: _load(index[stem]) for stem in needed}
+    h, w = src["body_base"].shape[:2]
     assert (w, h) == (CANVAS_W, CANVAS_H), f"unexpected canvas size {w}x{h}"
 
-    src["eye_L_sclera"], src["eye_R_sclera"] = _split_sclera(src["eye_sclera_both"])
+    layer_pivots = _layer_pivots(parts_dir)
 
     def _center(key: str) -> tuple[int, int]:
         b = _bbox(src[key])
@@ -205,7 +235,7 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
 
     eye_l = _center("eye_L_sclera")
     eye_r = _center("eye_R_sclera")
-    mouth = _center("mouth_smirk")
+    mouth = _center("mouth_closed")
     theta = round(math.degrees(math.atan2(eye_l[1] - eye_r[1], eye_l[0] - eye_r[0])), 1)
 
     parts_dir_out = out_dir / "parts"
@@ -214,32 +244,19 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         stale.unlink()
     parts = []
     placed = []
+    crops: dict[str, tuple[int, int, np.ndarray]] = {}
     for order, (part_id, src_id, group, z, cols, rows) in enumerate(PARTS):
         arr = src[src_id]
         x0, y0, x1, y1 = _bbox(arr)
         crop = arr[y0:y1, x0:x1]
-        if part_id in PLACEMENT:
-            scale, left, top, flip = PLACEMENT[part_id]
-            im = Image.fromarray(crop, "RGBA")
-            nw = max(1, round(im.width * scale))
-            nh = max(1, round(im.height * scale))
-            im = im.resize((nw, nh), Image.Resampling.LANCZOS)
-            angle = ROTATE.get(part_id, 0)
-            if angle:
-                im = im.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
-                left = round(left + nw / 2 - im.width / 2)
-                top = round(top + nh / 2 - im.height / 2)
-                nw, nh = im.size
-            if flip:
-                im = im.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
-            crop = np.array(im)
-            x0, y0, x1, y1 = left, top, left + nw, top + nh
+        crops[part_id] = (x0, y0, crop)
         rel = f"parts/{part_id}.png"
         Image.fromarray(crop, "RGBA").save(out_dir / rel)
-        pivot = _pivot(part_id, x0, y0, x1, y1)
+        pivot = _pivot(part_id, src_id, layer_pivots)
+        opacity = _opacity(part_id)
         visible = part_id not in DEFAULT_HIDDEN
         if visible:
-            placed.append((z, order, x0, y0, crop))
+            placed.append((z, order, part_id, opacity))
         parts.append(
             {
                 "id": part_id,
@@ -252,7 +269,7 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
                 "src": rel,
                 "bounds": {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0},
                 "visible": visible,
-                "opacity": 1.0,
+                "opacity": opacity,
             }
         )
         if part_id in CLIP_BY:
@@ -279,12 +296,22 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
     print(f"wrote {out_dir} ({len(parts)} parts)")
 
     # WebUI のモック用参照画像も同じパーツから合成して揃える。
-    comp = np.zeros((h, w, 4), dtype=np.uint8)
-    for _, _, x0, y0, crop in sorted(placed):
-        region = comp[y0 : y0 + crop.shape[0], x0 : x0 + crop.shape[1]]
-        _over(region, crop)
-    Image.fromarray(comp, "RGBA").save(CHAR_HERTA)
-    print(f"wrote {CHAR_HERTA}")
+    if out_dir == DEFAULT_OUT:
+        comp = np.zeros((h, w, 4), dtype=np.uint8)
+        for _, _, part_id, opacity in sorted(placed):
+            x0, y0, crop = crops[part_id]
+            layer = crop
+            clip = CLIP_BY.get(part_id)
+            if clip:
+                mx0, my0, mask = crops[clip]
+                layer = crop.copy()
+                a = np.zeros((h, w), dtype=np.float32)
+                a[my0 : my0 + mask.shape[0], mx0 : mx0 + mask.shape[1]] = mask[..., 3] / 255.0
+                layer[..., 3] = np.rint(layer[..., 3] * a[y0 : y0 + crop.shape[0], x0 : x0 + crop.shape[1]])
+            region = comp[y0 : y0 + layer.shape[0], x0 : x0 + layer.shape[1]]
+            _over(region, layer, opacity)
+        Image.fromarray(comp, "RGBA").save(CHAR_HERTA)
+        print(f"wrote {CHAR_HERTA}")
 
 
 def main() -> None:

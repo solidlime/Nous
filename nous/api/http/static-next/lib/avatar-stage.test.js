@@ -200,7 +200,8 @@ describe("createAvatarStage", () => {
     expect(lastStates().brow_L.visible).toBe(true);
     expect(lastStates().brow_R.visible).toBe(true);
     expect(lastStates().brow_L_angry.visible).toBe(false);
-    expect(lastStates().mouth_closed_smirk.visible).toBe(true);
+    expect(lastStates().mouth_closed.visible).toBe(true);
+    expect(lastStates().mouth_closed_smirk.visible).toBe(false);
 
     expect(lastStates().eye_L_half.visible).toBe(false);
     expect(lastStates().eye_R_half.visible).toBe(false);
@@ -210,6 +211,7 @@ describe("createAvatarStage", () => {
     expect(lastStates().eye_R_half.visible).toBe(true);
     // smug は smirk を parts に明示しているので口が消えない
     expect(lastStates().mouth_closed_smirk.visible).toBe(true);
+    expect(lastStates().mouth_closed.visible).toBe(false);
 
     stage.setState({ emotion: "angry" });
     expect(lastStates().brow_L_angry.visible).toBe(true);
@@ -217,15 +219,38 @@ describe("createAvatarStage", () => {
     expect(lastStates().mouth_closed_frown.visible).toBe(true);
     expect(lastStates().face_anger.visible).toBe(true);
     expect(lastStates().brow_L.visible).toBe(false);
+    expect(lastStates().mouth_closed.visible).toBe(false);
     expect(lastStates().mouth_closed_smirk.visible).toBe(false);
 
     stage.setState({ emotion: "neutral" });
     expect(lastStates().brow_L.visible).toBe(true);
     expect(lastStates().brow_R.visible).toBe(true);
-    expect(lastStates().mouth_closed_smirk.visible).toBe(true);
+    expect(lastStates().mouth_closed.visible).toBe(true);
+    expect(lastStates().mouth_closed_smirk.visible).toBe(false);
     expect(lastStates().brow_L_angry.visible).toBe(false);
     expect(lastStates().mouth_closed_frown.visible).toBe(false);
     expect(lastStates().face_anger.visible).toBe(false);
+    // opacity: brow は 0.82、通常パーツは 1
+    expect(lastStates().brow_L.opacity).toBe(0.82);
+    expect(lastStates().brow_R.opacity).toBe(0.82);
+    expect(lastStates().mouth_closed.opacity).toBe(1);
+    expect(lastStates().face_anger.opacity).toBe(1);
+    expect(lastStates().face_tears.opacity).toBe(0.95);
+
+    stage.setState({ emotion: "shy" });
+    expect(lastStates().brow_L_worried.visible).toBe(true);
+    expect(lastStates().brow_R_worried.visible).toBe(true);
+    expect(lastStates().blush_L.visible).toBe(true);
+    expect(lastStates().blush_R.visible).toBe(true);
+    expect(lastStates().face_blush_lines.visible).toBe(true);
+    expect(lastStates().face_blush_lines.opacity).toBe(0.92);
+    expect(lastStates().blush_L.opacity).toBe(1);
+    expect(lastStates().blush_R.opacity).toBe(1);
+    expect(lastStates().brow_L_worried.opacity).toBe(0.82);
+    expect(lastStates().mouth_closed.visible).toBe(true);
+    // mouth_pout は applyExpression が触らない（rig デフォルト visible=true のまま
+    // engine の opacity 制御に委ねる）。shy 等でも visible=false にしない。
+    expect(lastStates().mouth_pout).toBeUndefined();
 
     stage.setState({ emotion: "happy", speaking: true });
     const status = root.querySelector(".avatar-stage-status");

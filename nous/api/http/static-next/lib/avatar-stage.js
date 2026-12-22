@@ -61,7 +61,16 @@ const EXPRESSIONS = {
     preset: "sleepy",
     parts: ["brow_L_worried", "brow_R_worried", "mouth_closed_frown"],
   },
-  shy: { preset: "shy", parts: ["brow_L_worried", "brow_R_worried"] },
+  shy: {
+    preset: "shy",
+    parts: [
+      "brow_L_worried",
+      "brow_R_worried",
+      "blush_L",
+      "blush_R",
+      "face_blush_lines",
+    ],
+  },
   surprised: {
     preset: "surprised",
     parts: ["brow_L_raised", "brow_R_raised", "mouth_closed_o"],
@@ -90,12 +99,37 @@ const VARIANT_GROUPS = [
     "brow_L_worried",
     "brow_R_worried",
   ],
-  ["mouth_closed_smirk", "mouth_closed_frown", "mouth_closed_o"],
-  ["face_sweat", "face_anger"],
+  [
+    "mouth_closed",
+    "mouth_closed_smirk",
+    "mouth_closed_frown",
+    "mouth_closed_o",
+    "mouth_tongue_out",
+    "mouth_vowel_a",
+    "mouth_vowel_e",
+    "mouth_vowel_i",
+    "mouth_vowel_o",
+    "mouth_vowel_u",
+  ],
+  ["face_sweat", "face_anger", "face_blush_lines", "face_tears"],
   ["eye_L_half", "eye_R_half"],
+  ["eye_L_closed_smile", "eye_R_closed_smile"],
+  ["blush_L", "blush_R"],
 ];
 
-const MOUTH_VARIANTS = ["mouth_closed_frown", "mouth_closed_smirk", "mouth_closed_o"];
+const MOUTH_VARIANTS = [
+  "mouth_closed_smirk",
+  "mouth_closed_frown",
+  "mouth_closed_o",
+  "mouth_tongue_out",
+  "mouth_vowel_a",
+  "mouth_vowel_e",
+  "mouth_vowel_i",
+  "mouth_vowel_o",
+  "mouth_vowel_u",
+];
+
+const PART_OPACITY = { face_blush_lines: 0.92, face_tears: 0.95 };
 
 export function emotionExpression(emotion) {
   const key = String(emotion ?? "").trim().toLowerCase();
@@ -122,10 +156,10 @@ export function resolvePartUrl(base, src) {
   const baseUrl = new URL(String(base ?? ""), "http://nous.invalid");
   const basePath = baseUrl.pathname.endsWith("/") ? baseUrl.pathname : `${baseUrl.pathname}/`;
   const resolved = new URL(cleaned, baseUrl);
-  if (!resolved.pathname.startsWith(basePath) || resolved.pathname === basePath) {
-    throw new Error(`avatar part src escapes base: ${s}`);
+  if (resolved.pathname.startsWith(basePath) && resolved.pathname !== basePath) {
+    return resolved.pathname + resolved.search + resolved.hash;
   }
-  return resolved.pathname + resolved.search + resolved.hash;
+  throw new Error(`avatar part src escapes base: ${s}`);
 }
 
 export function createAvatarStage(container, opts = {}) {
@@ -296,8 +330,9 @@ export function createAvatarStage(container, opts = {}) {
     const states = {};
     for (const group of VARIANT_GROUPS) {
       for (const id of group) {
-        const visible = parts.includes(id) || (id === "mouth_closed_smirk" && !mouthVariant);
-        states[id] = { visible, opacity: 1 };
+        const visible = parts.includes(id) || (id === "mouth_closed" && !mouthVariant);
+        const opacity = id.startsWith("brow_") ? 0.82 : (PART_OPACITY[id] ?? 1);
+        states[id] = { visible, opacity };
       }
     }
     renderer?.updatePartState?.(states);
