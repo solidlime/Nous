@@ -311,3 +311,56 @@ def test_char_herta_regeneration_is_deterministic(tmp_path, monkeypatch):
     second = (tmp_path / "char-herta.png").read_bytes()
     assert first == second
     assert first == (ROOT / "prototype/webui-mock/assets/char-herta.png").read_bytes()
+
+
+def test_apply_transform_rotation_direction_matches_tuner():
+    """チューナー（canvas）の scale(-1,1) → rotate(-angle) と同じ向きに回ること。
+
+    9x9 の上端中央に印を置き、angle=90 で回す:
+    flip なし → 左端中央、flip あり → 右端中央（実測で canvas と一致）。
+    """
+    mod = _load_generator()
+    arr = np.zeros((9, 9, 4), dtype=np.uint8)
+    arr[0, 4] = (255, 255, 255, 255)
+    for flip, expect in ((False, (0, 4)), (True, (8, 4))):
+        out, x0, y0 = mod._apply_transform(arr, 0, 0, {"angle": 90, "flip": flip, "dx": 0, "dy": 0})
+        ys, xs = np.nonzero(out[..., 3])
+        assert (int(x0 + xs[0]), int(y0 + ys[0])) == expect, flip
+
+
+def test_transform_point_matches_apply_transform():
+    """_transform_point（pivot 用）が _apply_transform（画像用）と同じ位置に写す。"""
+    mod = _load_generator()
+    arr = np.zeros((9, 9, 4), dtype=np.uint8)
+    arr[0, 4] = (255, 255, 255, 255)
+    cx, cy = 4.5, 4.5
+    for tf in (
+        {"angle": 45, "flip": False, "dx": 3, "dy": -2},
+        {"angle": 45, "flip": True, "dx": -4, "dy": 6},
+        {"angle": 120, "flip": False, "dx": 0, "dy": 0},
+        {"angle": -30, "flip": True, "dx": 5, "dy": 5},
+    ):
+        out, x0, y0 = mod._apply_transform(arr, 0, 0, tf)
+        ys, xs = np.nonzero(out[..., 3])
+        px, py = x0 + xs.mean() + 0.5, y0 + ys.mean() + 0.5
+        qx, qy = mod._transform_point(4.5, 0.5, cx, cy, tf)
+        assert abs(px - qx) <= 1.5 and abs(py - qy) <= 1.5, (tf, (px, py), (qx, qy))
+
+
+def test_transforms_shift_centers_and_pivots(tmp_path, monkeypatch):
+    """TRANSFORMS が非空のとき、表情中心・pivot・headPivot が追随する。"""
+    mod = _load_generator()
+    monkeypatch.setattr(mod, "TRANSFORMS", {
+        "eye_L_sclera": {"dx": 10, "dy": 5, "angle": 0, "flip": False},
+        "face_base": {"dx": 0, "dy": 20, "angle": 0, "flip": False},
+    })
+    mod._build(mod.SRC_PARTS, tmp_path)
+    base = _rig()
+    rig = json.loads((tmp_path / "rig.json").read_text(encoding="utf-8"))
+    assert rig["eyeLCenter"] == [base["eyeLCenter"][0] + 10, base["eyeLCenter"][1] + 5]
+    assert rig["headPivot"] == [base["headPivot"][0], base["headPivot"][1] + 20]
+    assert rig["neckPivot"] == [base["neckPivot"][0], base["neckPivot"][1] + 20]
+    p = {x["id"]: x for x in rig["parts"]}
+    b = {x["id"]: x for x in base["parts"]}
+    assert p["eye_L_sclera"]["pivot"] == [b["eye_L_sclera"]["pivot"][0] + 10, b["eye_L_sclera"]["pivot"][1] + 5]
+    assert p["eye_L_sclera"]["bounds"]["x"] == b["eye_L_sclera"]["bounds"]["x"] + 10

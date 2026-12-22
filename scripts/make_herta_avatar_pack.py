@@ -112,6 +112,11 @@ CLIP_BY = {
     "mouth_teeth": "mouth_cavity",
 }
 
+# 位置・角度の手調整（scripts/make_herta_part_tuner.py が出す dict をそのまま貼る）。
+# dx/dy はキャンバス px、angle は度（画面上で反時計回り）、flip は左右反転。
+# パーツの bbox 中心を基準に回転・移動する。
+TRANSFORMS: dict[str, dict[str, float | bool]] = {}
+
 DEFAULT_HIDDEN = {
     "blush_R",
     "blush_L",
@@ -186,6 +191,59 @@ def _over(dst: np.ndarray, src: np.ndarray, opacity: float = 1.0) -> None:
     dst[..., 3:4] = np.rint(out_a * 255).clip(0, 255)
 
 
+def _apply_transform(
+    crop: np.ndarray, x0: int, y0: int, tf: dict[str, float | bool]
+) -> tuple[np.ndarray, int, int]:
+    """bbox で切り出したパーツに dx/dy/angle/flip を適用し、新しい crop と左上座標を返す。
+
+    チューナー（canvas）の `scale(-1,1)` → `rotate(-angle)` → `translate` と同じ結果になる順序。
+    PIL の rotate 正は反時計回り、canvas の rotate 正は時計回りなので、flip の有無で符号が変わる。
+    """
+    flip = bool(tf.get("flip"))
+    if flip:
+        crop = np.ascontiguousarray(crop[:, ::-1])
+    angle = float(tf.get("angle", 0.0))
+    dx = float(tf.get("dx", 0.0))
+    dy = float(tf.get("dy", 0.0))
+    if angle:
+        h0, w0 = crop.shape[:2]
+        cx = x0 + w0 / 2 + dx
+        cy = y0 + h0 / 2 + dy
+        rot = np.array(
+            Image.fromarray(crop, "RGBA").rotate(
+                -angle if flip else angle,
+                resample=Image.Resampling.BICUBIC,
+                expand=True,
+            )
+        )
+        rx0, ry0, rx1, ry1 = _bbox(rot)
+        h2, w2 = rot.shape[:2]
+        rot = rot[ry0:ry1, rx0:rx1]
+        x0 = int(round(cx - w2 / 2 + rx0))
+        y0 = int(round(cy - h2 / 2 + ry0))
+        crop = rot
+    else:
+        x0 = int(round(x0 + dx))
+        y0 = int(round(y0 + dy))
+    return crop, x0, y0
+
+
+def _transform_point(
+    px: float, py: float, cx: float, cy: float, tf: dict[str, float | bool]
+) -> tuple[int, int]:
+    """パーツ内の点（pivot など）を _apply_transform と同じ変換で移動する。"""
+    u, v = px - cx, py - cy
+    t = math.radians(-float(tf.get("angle", 0.0)))
+    x = u * math.cos(t) - v * math.sin(t)
+    y = u * math.sin(t) + v * math.cos(t)
+    if tf.get("flip"):
+        x = -x
+    return (
+        int(round(cx + x + float(tf.get("dx", 0.0)))),
+        int(round(cy + y + float(tf.get("dy", 0.0)))),
+    )
+
+
 def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
     ys, xs = np.nonzero(arr[..., 3] > 0)
     if not len(xs):
@@ -194,7 +252,10 @@ def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
 
 
 def _layer_pivots(parts_dir: Path) -> dict[str, tuple[int, int]]:
-    data = json.loads((parts_dir / "layer_order.json").read_text(encoding="utf-8"))
+    try:
+        data = json.loads((parts_dir / "layer_order.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(f"cannot read layer_order.json in {parts_dir}") from exc
     pivots: dict[str, tuple[int, int]] = {}
     for layer in data["layers_bottom_to_top"]:
         stem = Path(layer["path"]).stem
@@ -229,15 +290,6 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
 
     layer_pivots = _layer_pivots(parts_dir)
 
-    def _center(key: str) -> tuple[int, int]:
-        b = _bbox(src[key])
-        return ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
-
-    eye_l = _center("eye_L_sclera")
-    eye_r = _center("eye_R_sclera")
-    mouth = _center("mouth_closed")
-    theta = round(math.degrees(math.atan2(eye_l[1] - eye_r[1], eye_l[0] - eye_r[0])), 1)
-
     parts_dir_out = out_dir / "parts"
     parts_dir_out.mkdir(parents=True, exist_ok=True)
     for stale in parts_dir_out.glob("*.png"):
@@ -245,14 +297,22 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
     parts = []
     placed = []
     crops: dict[str, tuple[int, int, np.ndarray]] = {}
+    src_centers: dict[str, tuple[float, float]] = {}
     for order, (part_id, src_id, group, z, cols, rows) in enumerate(PARTS):
         arr = src[src_id]
         x0, y0, x1, y1 = _bbox(arr)
         crop = arr[y0:y1, x0:x1]
+        src_center = (x0 + (x1 - x0) / 2, y0 + (y1 - y0) / 2)
+        src_centers[part_id] = src_center
+        if part_id in TRANSFORMS:
+            crop, x0, y0 = _apply_transform(crop, x0, y0, TRANSFORMS[part_id])
+            x1, y1 = x0 + crop.shape[1], y0 + crop.shape[0]
         crops[part_id] = (x0, y0, crop)
         rel = f"parts/{part_id}.png"
         Image.fromarray(crop, "RGBA").save(out_dir / rel)
         pivot = _pivot(part_id, src_id, layer_pivots)
+        if part_id in TRANSFORMS:
+            pivot = _transform_point(pivot[0], pivot[1], src_center[0], src_center[1], TRANSFORMS[part_id])
         opacity = _opacity(part_id)
         visible = part_id not in DEFAULT_HIDDEN
         if visible:
@@ -275,19 +335,42 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
         if part_id in CLIP_BY:
             parts[-1]["clipBy"] = CLIP_BY[part_id]
 
+    # 表情変形の基準点と顔の傾きは、TRANSFORMS 適用後の bounds から求める。
+    bounds_by_id = {p["id"]: p["bounds"] for p in parts}
+
+    def _center_after(part_id: str) -> tuple[int, int]:
+        b = bounds_by_id[part_id]
+        return (b["x"] + b["w"] // 2, b["y"] + b["h"] // 2)
+
+    eye_l = _center_after("eye_L_sclera")
+    eye_r = _center_after("eye_R_sclera")
+    mouth = _center_after("mouth_closed")
+    theta = round(math.degrees(math.atan2(eye_l[1] - eye_r[1], eye_l[0] - eye_r[0])), 1)
+
+    # 頭・首の回転中心も face_base の変換に追随させる。
+    head_pivot = HEAD_PIVOT
+    neck_pivot = NECK_PIVOT
+    if "face_base" in TRANSFORMS:
+        sc = src_centers["face_base"]
+        tf = TRANSFORMS["face_base"]
+        head_pivot = _transform_point(HEAD_PIVOT[0], HEAD_PIVOT[1], sc[0], sc[1], tf)
+        neck_pivot = _transform_point(NECK_PIVOT[0], NECK_PIVOT[1], sc[0], sc[1], tf)
+
     rig = {
         "schema": 2,
         "modelName": "nous-herta-1shot",
         "version": "2.0.0",
         "canvasWidth": w,
         "canvasHeight": h,
-        "headPivot": list(HEAD_PIVOT),
-        "neckPivot": list(NECK_PIVOT),
+        "headPivot": list(head_pivot),
+        "neckPivot": list(neck_pivot),
         "eyeLCenter": [eye_l[0], eye_l[1]],
         "eyeRCenter": [eye_r[0], eye_r[1]],
         "mouthCenter": [mouth[0], mouth[1]],
         # パーツは元絵の位置・傾きのまま切り出しているので source 軸 = face 軸（theta）。
         # エンジンは face - source の回転を掛けるので、両方 theta なら追加回転は 0 になる。
+        # 口パーツは face と同じ傾きで切り出している前提（TRANSFORMS で口だけ回すと
+        # 変形軸がずれるので、口を回すなら口のローカル軸を別途指定する必要がある）。
         "expressionAxes": {"openMouth": theta, "closedMouth": theta},
         "bust": False,
         "parts": parts,
