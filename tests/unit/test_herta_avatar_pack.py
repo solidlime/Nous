@@ -224,3 +224,14 @@ def test_parts_zorder():
         "hair_side_R_ribbon",
     ):
         assert parts[pid]["visible"] is True, pid
+
+
+def test_iris_is_clipped_by_sclera():
+    rig = _rig()
+    parts = {p["id"]: p for p in rig["parts"]}
+    assert parts["eye_L_iris"]["clipBy"] == "eye_L_sclera"
+    assert parts["eye_R_iris"]["clipBy"] == "eye_R_sclera"
+    for pid, part in parts.items():
+        if pid in ("eye_L_iris", "eye_R_iris"):
+            continue
+        assert "clipBy" not in part, pid

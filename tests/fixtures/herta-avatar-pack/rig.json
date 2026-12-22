@@ -511,7 +511,8 @@
         "h": 42
       },
       "visible": true,
-      "opacity": 1.0
+      "opacity": 1.0,
+      "clipBy": "eye_R_sclera"
     },
     {
       "id": "eye_L_iris",
@@ -532,7 +533,8 @@
         "h": 45
       },
       "visible": true,
-      "opacity": 1.0
+      "opacity": 1.0,
+      "clipBy": "eye_L_sclera"
     },
     {
       "id": "eye_R_lashes_lower",

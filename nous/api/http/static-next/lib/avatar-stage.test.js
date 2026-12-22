@@ -603,13 +603,45 @@ describe("createAvatarStage", () => {
     stage.dispose();
   });
 
-  it("touch の pointermove と非数値座標は無視する", async () => {
+  it("非数値座標の pointermove は無視する", async () => {
     const { stage, rendered, raf, winTarget } = makePointerStage(false);
     await stage.ready;
-    winTarget.fire("pointermove", { pointerType: "touch", clientX: 180, clientY: 180 });
     winTarget.fire("pointermove", { pointerType: "mouse", clientX: Number.NaN, clientY: 180 });
     raf(1000);
     expect(rendered.at(-1).ParamEyeBallX).toBe(0);
+    stage.dispose();
+  });
+
+  it("touch の pointermove でも追従し、touch の pointerup / pointercancel で原点に戻る", async () => {
+    const { stage, rendered, raf, winTarget } = makePointerStage(false);
+    await stage.ready;
+
+    winTarget.fire("pointermove", { pointerType: "touch", clientX: 180, clientY: 180 });
+    raf(1000);
+    const alphaFirst = 1 - Math.exp(-(1 / 60) / 0.12);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.8 * 0.85 * alphaFirst, 4);
+    for (let i = 0; i < 60; i++) raf(1000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    winTarget.fire("pointerup", { pointerType: "touch" });
+    for (let i = 0; i < 60; i++) raf(3000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+
+    winTarget.fire("pointermove", { pointerType: "touch", clientX: 180, clientY: 180 });
+    for (let i = 0; i < 60; i++) raf(5000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+
+    winTarget.fire("pointercancel", { pointerType: "touch" });
+    for (let i = 0; i < 60; i++) raf(7000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0, 2);
+
+    // mouse の pointerup では原点に戻らない
+    winTarget.fire("pointermove", { pointerType: "mouse", clientX: 180, clientY: 180 });
+    for (let i = 0; i < 60; i++) raf(9000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
+    winTarget.fire("pointerup", { pointerType: "mouse" });
+    for (let i = 0; i < 30; i++) raf(11000 + i * 16 + 16);
+    expect(rendered.at(-1).ParamEyeBallX).toBeCloseTo(0.85 * 0.8, 2);
     stage.dispose();
   });
 
@@ -630,7 +662,7 @@ describe("createAvatarStage", () => {
   it("dispose でホスト別・type 別のリスナが全て外れる", async () => {
     const { stage, rendered, raf, winTarget, docTarget } = makePointerStage(false);
     await stage.ready;
-    expect(winTarget.activeTypes()).toEqual(["pointermove"]);
+    expect(winTarget.activeTypes()).toEqual(["pointercancel", "pointermove", "pointerup"]);
     expect(docTarget.activeTypes()).toEqual(["mouseleave", "pointerleave"]);
 
     stage.dispose();

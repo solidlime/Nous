@@ -178,7 +178,6 @@ export function createAvatarStage(container, opts = {}) {
   let lastFrameMs = null;
   const pointerHost = win || doc;
   const onPointerMove = (event) => {
-    if (event?.pointerType === "touch") return;
     const rect = canvas.getBoundingClientRect?.();
     if (!rect || !rect.width || !rect.height) return;
     const nx = (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
@@ -192,9 +191,17 @@ export function createAvatarStage(container, opts = {}) {
     pointerTarget.x = 0;
     pointerTarget.y = 0;
   };
+  // touch の pointerup / pointercancel で指を離したら原点に戻す。
+  const onPointerEnd = (event) => {
+    if (event?.pointerType !== "touch") return;
+    pointerTarget.x = 0;
+    pointerTarget.y = 0;
+  };
   const listenPointer = (on) => {
     const method = on ? "addEventListener" : "removeEventListener";
     pointerHost?.[method]?.("pointermove", onPointerMove);
+    pointerHost?.[method]?.("pointerup", onPointerEnd);
+    pointerHost?.[method]?.("pointercancel", onPointerEnd);
     // pointerleave は bubble しないので doc に張る。mouseleave は pen を拾えないため併用。
     const leaveHost = doc || pointerHost;
     leaveHost?.[method]?.("pointerleave", onPointerLeave);

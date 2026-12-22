@@ -94,6 +94,8 @@ PLACEMENT = {
 # 頬染め線の回転（度・PIL 正値 = 反時計回り = 画面上で左回り）。中心固定。
 # 左右とも同じ向き（らうらうがチューナーで決めた値: L 30.5° / R 30°）。鏡像にはしない。
 ROTATE = {"blush_L": 30.5, "blush_R": 30}
+# 虹彩は sclera でステンシルクリップする（まばたきで目が閉じても目頭に残らないように）。
+CLIP_BY = {"eye_L_iris": "eye_L_sclera", "eye_R_iris": "eye_R_sclera"}
 
 DEFAULT_HIDDEN = {
     "brow_L_raised",
@@ -239,6 +241,8 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
                 "opacity": 1.0,
             }
         )
+        if part_id in CLIP_BY:
+            parts[-1]["clipBy"] = CLIP_BY[part_id]
 
     rig = {
         "schema": 2,
