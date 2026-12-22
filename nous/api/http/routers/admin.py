@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
@@ -77,6 +80,32 @@ def _api_key_gate(request: Request, value: Any) -> JSONResponse | None:
     if value and (not isinstance(value, str) or len(value) < _API_KEY_MIN_LENGTH):
         return api_error(400, f"API key must be at least {_API_KEY_MIN_LENGTH} characters")
     return None
+
+
+def _approval_policy_path() -> str:
+    return os.path.join(
+        os.environ.get("NOUS_PI_AGENT_DIR") or "/data/pi/agent",
+        "approval-policy.json",
+    )
+
+
+def _read_approval_policy() -> dict[str, Any]:
+    default: dict[str, Any] = {"allowAll": False, "allowDirs": []}
+    try:
+        with open(_approval_policy_path(), encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return default
+    if not isinstance(raw, dict):
+        return default
+    allow_all = raw.get("allowAll")
+    allow_dirs = raw.get("allowDirs")
+    return {
+        "allowAll": allow_all if isinstance(allow_all, bool) else False,
+        "allowDirs": [d for d in allow_dirs if isinstance(d, str)]
+        if isinstance(allow_dirs, list)
+        else [],
+    }
 
 
 def register_admin_routes(mcp) -> None:
@@ -183,5 +212,67 @@ def register_admin_routes(mcp) -> None:
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)
             return api_error(500, "Internal server error")
+
+    @mcp.custom_route("/api/approval/policy", methods=["GET"])
+    async def get_approval_policy(request: Request) -> JSONResponse:
+        gate = _require_admin(request)
+        if gate is not None:
+            return gate
+        return JSONResponse(_read_approval_policy())
+
+    @mcp.custom_route("/api/approval/policy", methods=["PUT"])
+    async def put_approval_policy(request: Request) -> JSONResponse:
+        """承認ポリシーを保存する。api_key 未設定時は他設定と同じく認証なしで通る。"""
+        gate = _require_admin(request)
+        if gate is not None:
+            return gate
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, TypeError):
+            return api_error(400, "Invalid JSON body")
+        if not isinstance(body, dict):
+            return api_error(400, "Body must be a JSON object")
+        allow_all = body.get("allowAll")
+        allow_dirs = body.get("allowDirs")
+        if not isinstance(allow_all, bool):
+            return api_error(400, "allowAll must be a boolean")
+        if not isinstance(allow_dirs, list) or not all(isinstance(d, str) for d in allow_dirs):
+            return api_error(400, "allowDirs must be a list of strings")
+        if not all(os.path.isabs(d) for d in allow_dirs):
+            return api_error(400, "allowDirs must be absolute paths")
+        dirs: list[str] = []
+        for d in allow_dirs:
+            norm = os.path.normpath(d)
+            if norm.strip("/") == "":
+                return api_error(400, "allowDirs must not contain /")
+            if norm not in dirs:
+                dirs.append(norm)
+        if len(dirs) > 50:
+            return api_error(400, "allowDirs must have at most 50 entries")
+        policy = {"allowAll": allow_all, "allowDirs": dirs}
+        tmp: str | None = None
+        try:
+            path = _approval_policy_path()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=os.path.dirname(path),
+                prefix=".approval-policy.",
+                delete=False,
+            ) as f:
+                tmp = f.name
+                json.dump(policy, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            tmp = None
+        except OSError:
+            logger.exception("put_approval_policy: write failed")
+            if tmp is not None:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+            return api_error(500, "Failed to save approval policy")
+        return JSONResponse(policy)
 
     # d6/d7: rebuild・import・export削除（参照は死にsections＋tests＋docsのみ、liveタブ未使用）

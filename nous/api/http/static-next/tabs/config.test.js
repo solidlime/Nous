@@ -1443,3 +1443,107 @@ describe("SETTING_CHOICES の select", () => {
     expect(posts[0].body).toEqual({ voice_engine: "irodori" });
   });
 });
+
+describe("承認セクション", () => {
+  const ticks = async () => {
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+  };
+
+  function stubApproval(initial) {
+    const calls = [];
+    let policy = initial;
+    const stub = vi.fn(async (url, opts) => {
+      const u = String(url);
+      const method = opts?.method || "GET";
+      calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
+      if (u.includes("/api/approval/policy")) {
+        if (method === "PUT") policy = JSON.parse(opts.body);
+        return { ok: true, status: 200, text: async () => JSON.stringify(policy) };
+      }
+      if (u.includes("/api/settings")) return { ok: true, status: 200, text: async () => JSON.stringify({ settings: {} }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({}) };
+    });
+    return { stub, calls };
+  }
+
+  async function openApproval() {
+    state.personas = [];
+    state.persona = null;
+    const { stub, calls } = stubApproval({ allowAll: false, allowDirs: ["/root/workspace/Nous"] });
+    vi.stubGlobal("fetch", stub);
+    const root = document.createElement("div");
+    await loadConfig(root);
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "承認").click();
+    await ticks();
+    return { root, calls };
+  }
+
+  it("allowAll チェックと登録ディレクトリを出し、変更を PUT する", async () => {
+    const { root, calls } = await openApproval();
+    expect(root.textContent).toContain("/root/workspace/Nous");
+    const cb = root.querySelector('.setbody input[type="checkbox"]');
+    expect(cb.checked).toBe(false);
+    cb.checked = true;
+    cb.dispatchEvent(new Event("change"));
+    await ticks();
+    const put = calls.find((c) => c.method === "PUT");
+    expect(put.body).toEqual({ allowAll: true, allowDirs: ["/root/workspace/Nous"] });
+  });
+
+  it("絶対パスでないディレクトリはエラーを出して送らない", async () => {
+    const { root, calls } = await openApproval();
+    const input = root.querySelector('.setbody input[type="text"]');
+    input.value = "relative/path";
+    [...root.querySelectorAll(".setbody button")].find((b) => b.textContent === "追加").click();
+    await ticks();
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    expect(root.querySelector(".setbody .err").textContent).toContain("絶対パス");
+  });
+
+  it("説明文と placeholder を実態に合わせる", async () => {
+    const { root } = await openApproval();
+    expect(root.textContent).toContain("bash はコマンド内容を検査しない");
+    const input = root.querySelector('.setbody input[type="text"]');
+    expect(input.placeholder).toContain("/data/pi");
+  });
+
+  it("保存中はチェックボックスと追加/削除ボタンを無効化する", async () => {
+    state.personas = [];
+    state.persona = null;
+    let resolvePut;
+    const pending = new Promise((r) => {
+      resolvePut = r;
+    });
+    const stub = vi.fn(async (url, opts) => {
+      const u = String(url);
+      const method = opts?.method || "GET";
+      if (u.includes("/api/approval/policy")) {
+        if (method === "PUT") return pending;
+        return json({ allowAll: false, allowDirs: ["/data/pi"] });
+      }
+      if (u.includes("/api/settings")) return json({ settings: {} });
+      return json({});
+    });
+    vi.stubGlobal("fetch", stub);
+    const root = document.createElement("div");
+    await loadConfig(root);
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "承認").click();
+    await ticks();
+    const cb = root.querySelector('.setbody input[type="checkbox"]');
+    const buttons = [...root.querySelectorAll(".setbody button")];
+    const addBtn = buttons.find((b) => b.textContent === "追加");
+    const delBtn = buttons.find((b) => b.textContent === "削除");
+    cb.checked = true;
+    cb.dispatchEvent(new Event("change"));
+    await ticks();
+    expect(cb.disabled).toBe(true);
+    expect(addBtn.disabled).toBe(true);
+    expect(delBtn.disabled).toBe(true);
+    resolvePut(json({ allowAll: true, allowDirs: ["/data/pi"] }));
+    await ticks();
+    expect(cb.disabled).toBe(false);
+    expect(addBtn.disabled).toBe(false);
+    expect(delBtn.disabled).toBe(false);
+  });
+});

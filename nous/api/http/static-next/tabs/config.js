@@ -20,6 +20,7 @@ import { SETTING_CHOICES, SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, sett
 
 const SECTIONS = [
   { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security"] },
+  { id: "approval", label: "承認", groups: [] },
   { id: "model", label: "モデル", groups: ["embedding", "reranker", "qdrant", "api_keys", "memory_enrichment", "search", "memory"] },
   { id: "wiki", label: "Wiki", groups: ["wiki"] },
   { id: "chat", label: "チャット", groups: [] },
@@ -433,6 +434,108 @@ async function chatSection(host, isCurrent = () => true) {
   await draw();
 }
 
+async function approvalSection(host, isCurrent = () => true) {
+  const res = await get("/api/approval/policy");
+  if (!isCurrent()) return;
+  if (!res.ok) {
+    host.append(el("p", { class: "err" }, `承認ポリシーの取得に失敗した: ${res.error}`));
+    return;
+  }
+  let policy = { allowAll: !!res.data?.allowAll, allowDirs: [...(res.data?.allowDirs || [])] };
+  let saving = false;
+  const status = el("span", { class: "muted" });
+  const rows = el("div", {});
+  const input = el("input", { type: "text", class: "txt", placeholder: "/data/pi" });
+  const cb = el("input", { type: "checkbox" });
+  const addBtn = el("button", { class: "btn", type: "button" }, "追加");
+  const syncDisabled = () => {
+    cb.disabled = saving;
+    addBtn.disabled = saving;
+    for (const b of rows.querySelectorAll("button")) b.disabled = saving;
+  };
+  const save = async (next) => {
+    if (saving) return false;
+    saving = true;
+    syncDisabled();
+    try {
+      const r = await put("/api/approval/policy", next);
+      if (r.ok) {
+        policy = { allowAll: !!r.data?.allowAll, allowDirs: [...(r.data?.allowDirs || [])] };
+        status.className = "muted";
+        status.textContent = "保存した。";
+      } else {
+        status.className = "err";
+        status.textContent = `保存に失敗した: ${r.error}`;
+      }
+      return r.ok;
+    } finally {
+      saving = false;
+      syncDisabled();
+    }
+  };
+  const paint = () => {
+    render(
+      rows,
+      ...policy.allowDirs.map((d) =>
+        el(
+          "div",
+          { class: "skillrow" },
+          el("b", {}, d),
+          el(
+            "button",
+            {
+              class: "btn ghost",
+              type: "button",
+              onclick: async () => {
+                await save({ allowAll: policy.allowAll, allowDirs: policy.allowDirs.filter((x) => x !== d) });
+                paint();
+              },
+            },
+            "削除",
+          ),
+        ),
+      ),
+    );
+    syncDisabled();
+  };
+  cb.checked = policy.allowAll;
+  cb.addEventListener("change", async () => {
+    await save({ allowAll: cb.checked, allowDirs: policy.allowDirs });
+    cb.checked = policy.allowAll;
+    paint();
+  });
+  const add = async () => {
+    const dir = input.value.trim();
+    if (!dir.startsWith("/")) {
+      status.className = "err";
+      status.textContent = "絶対パスで入力すること（例: /data/pi）";
+      return;
+    }
+    if (await save({ allowAll: policy.allowAll, allowDirs: [...policy.allowDirs, dir] })) input.value = "";
+    paint();
+  };
+  addBtn.addEventListener("click", add);
+  host.append(
+    el(
+      "p",
+      { class: "muted" },
+      "ディレクトリを登録すると、そのディレクトリ配下を対象にしたファイル書き込み（write/edit）と、そのディレクトリを作業場所にした bash・delegate が承認なしになります。bash はコマンド内容を検査しないので、コマンド次第ではディレクトリ外にも触れます。",
+    ),
+    el(
+      "div",
+      { class: "frow" },
+      el("label", {}, "全許可"),
+      el("div", { class: "ctl" }, cb, " 全コマンド・全操作を承認なしで許可する（allowAll）"),
+    ),
+    el("h3", {}, "ディレクトリ単位の許可"),
+    rows,
+    el("div", { class: "frow" }, el("label", {}, "ディレクトリ"), el("div", { class: "ctl" }, input)),
+    addBtn,
+    el("div", {}, status),
+  );
+  paint();
+}
+
 // ---- システム: 診断と再読込状態 ----
 async function systemExtras() {
   const box = el("div", {});
@@ -522,6 +625,10 @@ export async function loadConfig(root) {
     await settleSaves();
     if (myShow !== showSeq) return;
 
+    if (id === "approval") {
+      await approvalSection(pane, () => myShow === showSeq);
+      return;
+    }
     if (id === "chat") {
       await chatSection(pane, () => myShow === showSeq);
       return;

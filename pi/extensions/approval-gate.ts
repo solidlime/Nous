@@ -24,6 +24,10 @@
 //   - **このディレクトリの .ts は全部拡張として読まれる**（default の factory が無いと
 //     "does not export a valid factory function" でロードが壊れる）。だから判定関数も
 //     このファイルに同居させる。分けるなら `extensions/lib/` のような別階層へ。
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -65,7 +69,156 @@ export type ToolArgs = {
   command?: string;
   path?: string;
   prompt?: string;
+  workdir?: string;
 };
+
+export type ApprovalPolicy = { allowAll: boolean; allowDirs: string[] };
+
+/** 素の unknown を境界で落とす。壊れた入力は「毎回聞く」既定へ。 */
+export function parsePolicy(raw: unknown): ApprovalPolicy {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    return { allowAll: false, allowDirs: [] };
+  }
+  const o = raw as Record<string, unknown>;
+  const allowAll = o.allowAll === true;
+  const allowDirs = Array.isArray(o.allowDirs)
+    ? o.allowDirs.filter(
+        (d): d is string =>
+          typeof d === "string" && d.length > 0 && isAbsolute(d) && resolve(d) !== "/",
+      )
+    : [];
+  return { allowAll, allowDirs };
+}
+
+function isWithin(child: string, base: string): boolean {
+  return child === base || child.startsWith(base.endsWith(sep) ? base : base + sep);
+}
+
+const MAX_SYMLINK_DEPTH = 40;
+
+/**
+ * symlink をコンポーネント単位で潰した正規化パス。
+ * 先頭から lstat し、symlink なら readlink の解決先＋残りセグメントを再帰的に解決する。
+ * 存在しないセグメントはそのまま連結（dangling symlink もリンク先で解決される）。
+ * 追跡深さ超過・循環は例外 → 呼び出し側で拒否扱い。
+ */
+function realpathSafe(p: string, depth = 0): string {
+  if (depth > MAX_SYMLINK_DEPTH) throw new Error("symlink depth exceeded");
+  if (!isAbsolute(p)) throw new Error("path is not absolute");
+  const parts = p.split(sep).filter((s) => s.length > 0 && s !== ".");
+  let cur = sep;
+  let exists = true;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    // ".." は字句的に先に潰さず、直前までの symlink を解決した後の cur に対して pop する
+    // （/allowed/link/../x をカーネルと同じ順で /outside 側へ解決する）。
+    if (part === "..") {
+      cur = dirname(cur);
+      continue;
+    }
+    const next = join(cur, part);
+    let st: ReturnType<typeof lstatSync> | null = null;
+    if (exists) {
+      try {
+        st = lstatSync(next);
+      } catch {
+        exists = false;
+      }
+    }
+    if (st?.isSymbolicLink()) {
+      const target = readlinkSync(next);
+      const base = isAbsolute(target) ? target : `${cur}${sep}${target}`;
+      return realpathSafe([base, ...parts.slice(i + 1)].join(sep), depth + 1);
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+
+/**
+ * pi の resolveToCwd（dist/utils/paths.js の normalizePath + resolvePath）と同規則。
+ * 1. Unicode 空白を半角スペースへ 2. 先頭 @ を落とす 3. ~ をホームへ展開
+ * 4. file:// は fileURLToPath 5. 絶対はそのまま、相対は cwd 基準。
+ * ".." は pi の resolvePath と同じく字句的に先に潰す（実書き込み先と一致させる）。
+ * 解釈できない URL は null（呼び出し側で拒否）。
+ */
+export function resolveToolPath(input: string, cwd: string): string | null {
+  let p = input.replace(UNICODE_SPACES, " ");
+  if (p.startsWith("@")) p = p.slice(1);
+  if (p === "~") p = homedir();
+  else if (p.startsWith("~/")) p = join(homedir(), p.slice(2));
+  if (/^file:\/\//.test(p)) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      return null;
+    }
+  } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(p)) {
+    return null;
+  }
+  if (isAbsolute(p)) return resolve(p);
+  return resolve(cwd, p);
+}
+
+function targetDir(toolName: string, args: ToolArgs, cwd: string): string {
+  const base = cwd || ".";
+  if (toolName === "bash") {
+    // bash はコマンド内容を検査しない。cwd が許可ディレクトリ内なら通る。
+    return realpathSafe(base);
+  }
+  if (toolName === "delegate") {
+    const wd = args.workdir === undefined ? base : resolveToolPath(args.workdir, base);
+    if (wd === null) throw new Error("invalid workdir");
+    return realpathSafe(wd);
+  }
+  if (
+    toolName === "write_file" ||
+    toolName === "edit_file" ||
+    toolName === "write" ||
+    toolName === "edit"
+  ) {
+    // 最終コンポーネントも symlink を追う（許可内のリンクが外部を指す場合を弾く）。
+    // path 無しは cwd 基準（空文字を resolve すると親ディレクトリになるのを避ける）。
+    if (args.path === undefined) return realpathSafe(base);
+    const resolved = resolveToolPath(args.path, base);
+    if (resolved === null) throw new Error("invalid path");
+    return realpathSafe(resolved);
+  }
+  // apply_patch は path 引数を持たないので cwd 基準で判定する。
+  return realpathSafe(base);
+}
+
+/** ポリシーがこの呼び出しを無承認で通すか。相対パスの基準は常に cwd。 */
+export function isAllowedByPolicy(
+  policy: ApprovalPolicy,
+  toolName: string,
+  args: ToolArgs,
+  cwd: string,
+): boolean {
+  if (policy.allowAll === true) return true;
+  try {
+    const target = targetDir(toolName, args, cwd);
+    return policy.allowDirs.some((d) => isWithin(target, realpathSafe(d)));
+  } catch {
+    return false; // symlink 循環などで解決不能なら拒否
+  }
+}
+
+function policyFilePath(): string {
+  return join(process.env.NOUS_PI_AGENT_DIR || "/data/pi/agent", "approval-policy.json");
+}
+
+/** 毎回ファイルを読む（小さいファイルなので mtime キャッシュは持たない）。壊れたら既定。 */
+export function loadPolicy(): ApprovalPolicy {
+  try {
+    const raw = JSON.parse(readFileSync(policyFilePath(), "utf8"));
+    return parsePolicy(raw);
+  } catch {
+    return { allowAll: false, allowDirs: [] };
+  }
+}
 
 function asText(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -79,9 +232,11 @@ export function decodeToolArgs(raw: unknown): ToolArgs {
   const command = asText(a.command);
   const path = asText(a.path) ?? asText(a.file_path);
   const prompt = asText(a.prompt) ?? asText(a.pattern);
+  const workdir = asText(a.workdir);
   if (command !== undefined) out.command = command;
   if (path !== undefined) out.path = path;
   if (prompt !== undefined) out.prompt = prompt;
+  if (workdir !== undefined) out.workdir = workdir;
   return out;
 }
 
@@ -100,7 +255,10 @@ export default function (pi: ExtensionAPI) {
     const toolName = String(event?.toolName ?? "");
     if (!needsApproval(toolName)) return;
 
-    const detail = summarize(toolName, decodeToolArgs(event?.input));
+    const args = decodeToolArgs(event?.input);
+    const cwd = String((ctx as { cwd?: string }).cwd ?? "");
+    if (isAllowedByPolicy(loadPolicy(), toolName, args, cwd)) return;
+    const detail = summarize(toolName, args);
     if (!ctx.hasUI) {
       return { block: true, reason: `承認 UI がありません（${toolName}）` };
     }
