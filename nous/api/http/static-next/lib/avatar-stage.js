@@ -364,7 +364,17 @@ export function createAvatarStage(container, opts = {}) {
     } else {
       params.ParamMouthOpenY = 0;
     }
-    renderer.render(params, RENDER_OPTIONS);
+    const cam = reduced ? null : motion.camera(sec);
+    const hasCam = Boolean(cam && (cam.zoom !== 0 || cam.panX !== 0 || cam.panY !== 0));
+    const renderOpts = hasCam
+      ? {
+          ...RENDER_OPTIONS,
+          zoom: RENDER_OPTIONS.zoom * (1 + cam.zoom),
+          panX: RENDER_OPTIONS.panX + cam.panX,
+          panY: RENDER_OPTIONS.panY + cam.panY,
+        }
+      : RENDER_OPTIONS;
+    renderer.render(params, renderOpts);
   };
 
   const scheduleNext = () => {

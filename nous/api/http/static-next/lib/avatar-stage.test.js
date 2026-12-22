@@ -873,6 +873,58 @@ describe("createAvatarStage", () => {
     stage.dispose();
   });
 
+  it("playMotion('approach') で camera が寄り、終了後に RENDER_OPTIONS へ戻る", async () => {
+    const root = makeContainer();
+    let rafCb = null;
+    const win = {
+      WebGL2RenderingContext: function WebGL2RenderingContext() {},
+      matchMedia: () => ({ matches: false }),
+      performance: { now: () => 1000 },
+      requestAnimationFrame: vi.fn((cb) => {
+        rafCb = cb;
+        return 1;
+      }),
+      cancelAnimationFrame: vi.fn(),
+      URL: { createObjectURL: () => "blob:x", revokeObjectURL: () => {} },
+    };
+    const rendered = [];
+    const engine = {
+      parseRigManifest: (rig) => rig,
+      Live2DWebGLRenderer: class {
+        async loadRig() {}
+        render(params, opts) {
+          rendered.push({ params, opts });
+        }
+        dispose() {}
+      },
+      createDefaultParams: () => ({ ParamEyeLOpen: 1, ParamEyeROpen: 1, ParamBodyPosY: 0 }),
+      EXPRESSION_PRESETS: [{ id: "default", params: {} }],
+    };
+    const stage = createAvatarStage(root, {
+      persona: "herta",
+      get: async () => ({ ok: true, data: { rig: { parts: [{ src: "a.png" }] } } }),
+      faceSrc: () => "/face.webp",
+      engineLoader: async () => engine,
+      fetchImpl: async () => ({ ok: true, blob: async () => ({}) }),
+      win,
+      doc: document,
+    });
+    await stage.ready;
+
+    expect(stage.playMotion("approach")).toBe(true);
+    // t = (1500 - 1000) / 1000 / 2.0 = 0.25
+    rafCb(1500);
+    const zoomed = rendered.at(-1).opts;
+    expect(zoomed.zoom).toBeGreaterThan(1.06);
+    expect(zoomed.panY).toBeLessThan(-0.04);
+    // モーション終了後は基準値に戻る
+    rafCb(3500);
+    const after = rendered.at(-1).opts;
+    expect(after.zoom).toBe(1.06);
+    expect(after.panY).toBe(-0.04);
+    stage.dispose();
+  });
+
   it("happy + wave でも ParamArmR は 1 を超えず、1 近くまで上がる", async () => {
     const root = makeContainer();
     let rafCb = null;

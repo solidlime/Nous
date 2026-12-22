@@ -106,6 +106,17 @@ export const MOTIONS = {
       };
     },
   },
+  // 近づく（カメラのみ。zoom は倍率の増分、panY は clip 空間の加算）。
+  approach: {
+    duration: 2.0,
+    params() {
+      return {};
+    },
+    camera(t) {
+      const env = envelope(t, 0.3, 0.35); // 0.6s かけて寄る → 0.7s 保持 → 0.7s で戻る
+      return { zoom: 0.28 * env, panX: 0, panY: -0.07 * env };
+    },
+  },
 };
 
 /** 差し替え時の旧モーション減衰時間（秒）。 */
@@ -123,6 +134,18 @@ export function createMotionPlayer() {
   };
   const add = (out, p, gain = 1) => {
     for (const [k, v] of Object.entries(p)) out[k] = (out[k] ?? 0) + v * gain;
+  };
+  const cameraAt = (entry, s) => {
+    const def = MOTIONS[entry.name];
+    if (!def.camera) return null;
+    const t = (s - entry.startSec) / def.duration;
+    if (t >= 1) return null;
+    return def.camera(Math.max(0, t));
+  };
+  const addCamera = (out, c, gain = 1) => {
+    out.zoom += (c.zoom ?? 0) * gain;
+    out.panX += (c.panX ?? 0) * gain;
+    out.panY += (c.panY ?? 0) * gain;
   };
   return {
     play(next, sec) {
@@ -146,6 +169,21 @@ export function createMotionPlayer() {
         const p = paramsAt({ name, startSec }, s);
         if (p) add(out, p);
         else name = null;
+      }
+      return out;
+    },
+    camera(sec) {
+      const s = Number.isFinite(sec) ? sec : 0;
+      const out = { zoom: 0, panX: 0, panY: 0 };
+      if (outgoing) {
+        const gain = Math.max(0, 1 - (s - outgoing.fadeStart) / CROSSFADE_SEC);
+        const c = gain > 0 ? cameraAt(outgoing, s) : null;
+        if (c) addCamera(out, c, gain);
+        if (gain <= 0) outgoing = null;
+      }
+      if (name) {
+        const c = cameraAt({ name, startSec }, s);
+        if (c) addCamera(out, c);
       }
       return out;
     },

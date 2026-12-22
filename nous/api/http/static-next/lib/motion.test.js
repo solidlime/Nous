@@ -22,19 +22,29 @@ const range = (frames, key) => {
 };
 
 describe("motion", () => {
-  it("全モーションが t=0 と t=1 で 0 に戻り、中間で非ゼロになる", () => {
+  it("全モーションが t=0 と t=1 で 0 に戻り、中間で params か camera が非ゼロになる", () => {
     for (const [name, def] of Object.entries(MOTIONS)) {
       expect(def.duration, name).toBeGreaterThan(0);
       for (const t of [0, 1]) {
         for (const [k, v] of Object.entries(def.params(t))) {
           expect(Math.abs(v), `${name}@${t} ${k}`).toBeLessThan(1e-9);
         }
+        if (def.camera) {
+          for (const [k, v] of Object.entries(def.camera(t))) {
+            expect(Math.abs(v), `${name}@${t} camera ${k}`).toBeLessThan(1e-9);
+          }
+        }
       }
       const frames = sample(name);
-      const anyNonZero = frames.some((f) =>
+      const anyParams = frames.some((f) =>
         Object.values(f).some((v) => Math.abs(v) > 0.05),
       );
-      expect(anyNonZero, name).toBe(true);
+      const anyCamera = def.camera
+        ? Array.from({ length: 41 }, (_, i) => def.camera(i / 40)).some((c) =>
+            Object.values(c).some((v) => Math.abs(v) > 0.05),
+          )
+        : false;
+      expect(anyParams || anyCamera, name).toBe(true);
     }
   });
 
@@ -124,6 +134,49 @@ describe("motion", () => {
     expect(range(frames, "ParamAngleY").max).toBeGreaterThan(1);
     expect(range(frames, "ParamArmL").max).toBeGreaterThan(0.05);
     expect(range(frames, "ParamArmR").max).toBeGreaterThan(0.05);
+  });
+
+  it("approach は camera で寄り、player.camera が再生中のみ非ゼロを返す", () => {
+    const def = MOTIONS.approach;
+    expect(def.duration).toBe(2.0);
+    for (const t of [0, 1]) {
+      const c = def.camera(t);
+      expect(Math.abs(c.zoom)).toBeLessThan(1e-9);
+      expect(Math.abs(c.panX)).toBeLessThan(1e-9);
+      expect(Math.abs(c.panY)).toBeLessThan(1e-9);
+    }
+    const mid = def.camera(0.5);
+    expect(mid.zoom).toBeCloseTo(0.28, 6);
+    expect(mid.panX).toBe(0);
+    expect(mid.panY).toBeCloseTo(-0.07, 6);
+
+    const p = createMotionPlayer();
+    expect(p.camera(0)).toEqual({ zoom: 0, panX: 0, panY: 0 });
+    expect(p.play("approach", 0)).toBe(true);
+    const c = p.camera(1.0);
+    expect(c.zoom).toBeCloseTo(0.28, 6);
+    expect(c.panY).toBeCloseTo(-0.07, 6);
+    expect(p.camera(2.5)).toEqual({ zoom: 0, panX: 0, panY: 0 });
+    p.cancel();
+    expect(p.camera(1.0)).toEqual({ zoom: 0, panX: 0, panY: 0 });
+  });
+
+  it("camera はモーション差し替えでクロスフェードする（飛ばない）", () => {
+    const p = createMotionPlayer();
+    p.play("approach", 0);
+    p.update(1.0);
+    expect(p.camera(1.0).zoom).toBeCloseTo(0.28, 6);
+    p.play("nod", 1.0);
+    expect(p.camera(1.0).zoom).toBeCloseTo(0.28, 6);
+    expect(p.camera(1.06).zoom).toBeCloseTo(0.14, 2);
+    expect(p.camera(1.2).zoom).toBe(0);
+
+    const q = createMotionPlayer();
+    q.play("nod", 0);
+    q.update(0.3);
+    q.play("approach", 0.3);
+    expect(q.camera(0.3).zoom).toBe(0);
+    expect(q.camera(0.8).zoom).toBeGreaterThan(0);
   });
 
   it("決定的（同入力同出力）", () => {
