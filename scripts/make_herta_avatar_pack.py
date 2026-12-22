@@ -59,8 +59,6 @@ PARTS = (
     ("eye_R_lashes_upper", "eye_R_lashes_upper", "face", 35, 4, 2),
     ("eye_L_lashes_upper", "eye_L_lashes_upper", "face", 35, 4, 2),
     ("mouth_cavity", "mouth_open_cavity", "face", 20, 4, 2),
-    ("mouth_tongue", "mouth_tongue", "face", 21, 4, 2),
-    ("mouth_teeth", "mouth_teeth", "face", 22, 4, 2),
     ("mouth_closed_smirk", "mouth_smirk", "face", 23, 4, 2),
     ("mouth_closed_frown", "mouth_frown", "face", 23, 4, 2),
     ("mouth_closed_o", "mouth_o", "face", 23, 4, 2),
@@ -154,6 +152,17 @@ def _over(dst: np.ndarray, src: np.ndarray) -> None:
     dst[..., 3:4] = dst[..., 3:4] * (1 - a) + src[..., 3:4]
 
 
+def _composite_mouth(cavity: np.ndarray, tongue: np.ndarray, teeth: np.ndarray) -> np.ndarray:
+    """舌・歯を口腔の alpha>0 の範囲にクリップして順に alpha 合成する。"""
+    out = cavity.copy()
+    mask = cavity[..., 3] > 0
+    for layer in (tongue, teeth):
+        clipped = layer.copy()
+        clipped[~mask] = 0
+        _over(out, clipped)
+    return out.astype(np.uint8)
+
+
 def _bbox(arr: np.ndarray) -> tuple[int, int, int, int]:
     ys, xs = np.nonzero(arr[..., 3] > 0)
     if not len(xs):
@@ -182,6 +191,9 @@ def _pivot(part_id: str, x0: int, y0: int, x1: int, y1: int) -> tuple[int, int]:
 
 def _build(parts_dir: Path, out_dir: Path) -> None:
     src = {p.stem: _load(p) for p in sorted(parts_dir.glob("*.png"))}
+    src["mouth_open_cavity"] = _composite_mouth(
+        src["mouth_open_cavity"], src["mouth_tongue"], src["mouth_teeth"]
+    )
     w, h = src["torso_body_complete"].shape[1], src["torso_body_complete"].shape[0]
     assert (w, h) == (CANVAS_W, CANVAS_H), f"unexpected canvas size {w}x{h}"
 
@@ -198,6 +210,8 @@ def _build(parts_dir: Path, out_dir: Path) -> None:
 
     parts_dir_out = out_dir / "parts"
     parts_dir_out.mkdir(parents=True, exist_ok=True)
+    for stale in parts_dir_out.glob("*.png"):
+        stale.unlink()
     parts = []
     placed = []
     for order, (part_id, src_id, group, z, cols, rows) in enumerate(PARTS):

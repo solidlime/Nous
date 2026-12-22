@@ -6,6 +6,9 @@ import importlib.util
 import json
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 ROOT = Path(__file__).resolve().parents[2]
 PACK = ROOT / "tests/fixtures/herta-avatar-pack"
 SCRIPT = ROOT / "scripts/make_herta_avatar_pack.py"
@@ -40,8 +43,6 @@ EXPECTED_IDS = {
     "eye_R_lashes_upper",
     "eye_L_lashes_upper",
     "mouth_cavity",
-    "mouth_tongue",
-    "mouth_teeth",
     "mouth_closed_smirk",
     "mouth_closed_frown",
     "mouth_closed_o",
@@ -87,7 +88,7 @@ def test_rig_schema():
     assert rig["neckPivot"] == [505, 465]
     assert rig["bust"] is False
     ids = {p["id"] for p in rig["parts"]}
-    assert len(rig["parts"]) == 51
+    assert len(rig["parts"]) == 49
     assert expected_ids_match(ids)
     visible = {p["id"]: p["visible"] for p in rig["parts"]}
     hidden = {
@@ -205,7 +206,7 @@ def test_parts_zorder():
     assert z["eye_L_sclera"] < z["eye_L_iris"] < z["eye_L_lashes_lower"] < z["eye_L_lashes_upper"]
     # half 目は目全体を置き換える絵なので、まつ毛より上・眉より下に重ねる
     assert z["eye_L_lashes_upper"] < z["eye_L_half"] == z["eye_R_half"] < z["brow_L"]
-    assert z["mouth_cavity"] < z["mouth_tongue"] < z["mouth_teeth"] < z["mouth_closed_smirk"]
+    assert z["mouth_cavity"] < z["mouth_closed_smirk"]
     assert z["mouth_closed_smirk"] == z["mouth_closed_frown"] == z["mouth_closed_o"]
     # 眉は素材 README では前髪の下だが、下に置くと前髪に完全に隠れて表情の眉が出ない。
     # 帽子・花飾りとは alpha の重なりが 0 なので、意図的に前髪・横髪・帽子の上（z=46）へ重ねる。
@@ -235,3 +236,24 @@ def test_iris_is_clipped_by_sclera():
         if pid in ("eye_L_iris", "eye_R_iris"):
             continue
         assert "clipBy" not in part, pid
+
+
+def test_mouth_cavity_has_teeth_baked_in():
+    rig = _rig()
+    parts = {p["id"]: p for p in rig["parts"]}
+    assert "mouth_tongue" not in parts and "mouth_teeth" not in parts
+    part = parts["mouth_cavity"]
+    img = np.array(Image.open(PACK / part["src"]).convert("RGBA"))
+    white = (img[..., 3] > 200) & (img[..., 0] > 200) & (img[..., 1] > 200) & (img[..., 2] > 200)
+    assert int(white.sum()) >= 10
+    # 舌（ピンク）も焼き込まれている
+    pink = (img[..., 3] > 200) & (img[..., 0] > 200) & (img[..., 1] < 200) & (img[..., 2] > 120)
+    assert int(pink.sum()) >= 10
+    # 口腔の alpha 外へは漏れていない（クリップ）
+    b = part["bounds"]
+    src = np.array(
+        Image.open(ROOT / "prototype/webui-mock/assets/herta_fullset_v2/mouth_open_cavity.png").convert("RGBA")
+    )
+    cavity = src[b["y"] : b["y"] + b["h"], b["x"] : b["x"] + b["w"]]
+    assert img.shape == cavity.shape
+    assert int(img[..., 3][cavity[..., 3] == 0].max(initial=0)) == 0

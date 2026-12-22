@@ -642,48 +642,6 @@
       "opacity": 1.0
     },
     {
-      "id": "mouth_tongue",
-      "name": "mouth_tongue",
-      "group": "face",
-      "zIndex": 21,
-      "pivot": [
-        497,
-        419
-      ],
-      "meshCols": 4,
-      "meshRows": 2,
-      "src": "parts/mouth_tongue.png",
-      "bounds": {
-        "x": 477,
-        "y": 402,
-        "w": 41,
-        "h": 34
-      },
-      "visible": true,
-      "opacity": 1.0
-    },
-    {
-      "id": "mouth_teeth",
-      "name": "mouth_teeth",
-      "group": "face",
-      "zIndex": 22,
-      "pivot": [
-        500,
-        411
-      ],
-      "meshCols": 4,
-      "meshRows": 2,
-      "src": "parts/mouth_teeth.png",
-      "bounds": {
-        "x": 471,
-        "y": 394,
-        "w": 58,
-        "h": 35
-      },
-      "visible": true,
-      "opacity": 1.0
-    },
-    {
       "id": "mouth_closed_smirk",
       "name": "mouth_closed_smirk",
       "group": "face",
