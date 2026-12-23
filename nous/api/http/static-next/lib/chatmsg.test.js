@@ -386,6 +386,22 @@ describe("messageNode", () => {
     expect(n.querySelector(".seg-text strong").textContent).toBe("本文");
   });
 
+  it("道具だけの segments でも content の本文を落とさない（Pi 履歴）", () => {
+    const n = messageNode(
+      {
+        role: "assistant",
+        content: "最終回答",
+        segments: [
+          { type: "tool_call", name: "bash", input: { cmd: "ls" }, id: "t1" },
+          { type: "tool_result", name: "bash", result: { output: "ok" }, id: "t1" },
+        ],
+      },
+      { persona: "herta" },
+    );
+    expect(n.querySelector(".seg-text").textContent).toBe("最終回答");
+    expect(n.querySelector(".seg-tool .tool-name").textContent).toBe("bash");
+  });
+
   it("segments が無い履歴は content を本文にする", () => {
     const n = messageNode({ role: "assistant", content: "素の本文" }, { persona: "herta" });
     expect(n.querySelector(".seg-text").textContent).toBe("素の本文");

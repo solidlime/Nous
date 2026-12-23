@@ -385,6 +385,7 @@ export function messageNode(msg, { persona, role_ } = {}) {
     // 1枚のカードにする（繋がないと「…」のままの空カードが残る）。
     const calls = new Map();
     const results = new Map();
+    let hasText = false;
     for (const seg of segs) {
       if (seg?.type === "tool_call") {
         const t = toolSegment({ name: seg.name, input: seg.input, id: seg.id });
@@ -394,6 +395,7 @@ export function messageNode(msg, { persona, role_ } = {}) {
         results.set(String(seg.id || ""), seg);
       } else {
         const n = segmentNode(seg);
+        if (seg?.type === "text") hasText = true;
         if (n) card.body.append(n);
       }
     }
@@ -405,6 +407,8 @@ export function messageNode(msg, { persona, role_ } = {}) {
       t.settle(...outcome(seg));
       card.body.append(t.root);
     }
+    // Pi 履歴は本文を content、道具だけを segments に分けて返す。
+    if (!hasText && msg?.content) card.body.append(textSegment(msg.content));
   } else {
     card.body.append(textSegment(msg?.content ?? ""));
   }
