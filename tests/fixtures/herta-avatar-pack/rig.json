@@ -204,38 +204,17 @@
       "group": "body",
       "zIndex": 4,
       "pivot": [
-        492,
-        740
+        455,
+        739
       ],
       "meshCols": 4,
       "meshRows": 6,
       "src": "parts/leg_L.png",
       "bounds": {
-        "x": 254,
-        "y": 706,
+        "x": 371,
+        "y": 705,
         "w": 322,
         "h": 526
-      },
-      "visible": true,
-      "opacity": 1.0
-    },
-    {
-      "id": "shoe_L",
-      "name": "shoe_L",
-      "group": "body",
-      "zIndex": 5,
-      "pivot": [
-        492,
-        740
-      ],
-      "meshCols": 4,
-      "meshRows": 4,
-      "src": "parts/shoe_L.png",
-      "bounds": {
-        "x": 403,
-        "y": 931,
-        "w": 173,
-        "h": 301
       },
       "visible": true,
       "opacity": 1.0
@@ -246,38 +225,17 @@
       "group": "body",
       "zIndex": 6,
       "pivot": [
-        420,
-        740
+        446,
+        743
       ],
       "meshCols": 4,
       "meshRows": 6,
       "src": "parts/leg_R.png",
       "bounds": {
-        "x": 159,
-        "y": 701,
+        "x": 185,
+        "y": 704,
         "w": 334,
         "h": 436
-      },
-      "visible": true,
-      "opacity": 1.0
-    },
-    {
-      "id": "shoe_R",
-      "name": "shoe_R",
-      "group": "body",
-      "zIndex": 7,
-      "pivot": [
-        420,
-        740
-      ],
-      "meshCols": 4,
-      "meshRows": 4,
-      "src": "parts/shoe_R.png",
-      "bounds": {
-        "x": 159,
-        "y": 827,
-        "w": 274,
-        "h": 310
       },
       "visible": true,
       "opacity": 1.0

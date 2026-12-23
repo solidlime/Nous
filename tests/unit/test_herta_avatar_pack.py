@@ -23,9 +23,7 @@ EXPECTED_IDS = {
     "neck_shadow",
     "brooch_gem",
     "leg_L",
-    "shoe_L",
     "leg_R",
-    "shoe_R",
     "skirt_frill",
     "waist_ribbon",
     "skirt_ribbon_R",
@@ -139,7 +137,7 @@ def test_rig_schema():
     assert rig["neckPivot"] == [554, 505]
     assert rig["bust"] is False
     ids = {p["id"] for p in rig["parts"]}
-    assert len(rig["parts"]) == 72
+    assert len(rig["parts"]) == 70
     assert ids == EXPECTED_IDS
     visible = {p["id"]: p["visible"] for p in rig["parts"]}
     for pid, vis in visible.items():
@@ -186,10 +184,8 @@ def test_parts_pivots_and_opacity():
         "body_base": [492, 660],
         "neck_shadow": [492, 660],
         "brooch_gem": [544, 536],
-        "leg_L": [492, 740],
-        "shoe_L": [492, 740],
-        "leg_R": [420, 740],
-        "shoe_R": [420, 740],
+        "leg_L": [455, 739],
+        "leg_R": [446, 743],
         "skirt_frill": [492, 760],
         "waist_ribbon": [630, 680],
         "skirt_ribbon_R": [200, 880],
@@ -240,8 +236,8 @@ def test_parts_zorder():
     parts = {p["id"]: p for p in rig["parts"]}
     z = {pid: parts[pid]["zIndex"] for pid in parts}
     assert z["chair"] < z["hat_back"] < z["hair_back_core"] < z["hair_back_sheen"] < z["skirt_pleated"] < z["body_base"]
-    assert z["body_base"] < z["neck_shadow"] < z["brooch_gem"] < z["leg_L"] < z["shoe_L"]
-    assert z["shoe_L"] < z["leg_R"] < z["shoe_R"] < z["skirt_frill"] < z["waist_ribbon"]
+    assert z["body_base"] < z["neck_shadow"] < z["brooch_gem"] < z["leg_L"]
+    assert z["leg_L"] < z["leg_R"] < z["skirt_frill"] < z["waist_ribbon"]
     assert z["waist_ribbon"] < z["skirt_ribbon_R"] < z["hair_side_R"] < z["hair_side_L"]
     assert z["hair_side_L"] < z["arm_R"] < z["arm_L"] < z["face_base"]
     assert z["face_base"] < z["blush_R"] < z["blush_L"] < z["mouth_closed"]
@@ -350,10 +346,14 @@ def test_transform_point_matches_apply_transform():
 def test_transforms_shift_centers_and_pivots(tmp_path, monkeypatch):
     """TRANSFORMS が非空のとき、表情中心・pivot・headPivot が追随する。"""
     mod = _load_generator()
-    monkeypatch.setattr(mod, "TRANSFORMS", {
-        "eye_L_sclera": {"dx": 10, "dy": 5, "angle": 0, "flip": False},
-        "face_base": {"dx": 0, "dy": 20, "angle": 0, "flip": False},
-    })
+    monkeypatch.setattr(
+        mod,
+        "TRANSFORMS",
+        {
+            "eye_L_sclera": {"dx": 10, "dy": 5, "angle": 0, "flip": False},
+            "face_base": {"dx": 0, "dy": 20, "angle": 0, "flip": False},
+        },
+    )
     mod._build(mod.SRC_PARTS, tmp_path)
     base = _rig()
     rig = json.loads((tmp_path / "rig.json").read_text(encoding="utf-8"))

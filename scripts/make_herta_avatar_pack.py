@@ -39,9 +39,7 @@ PARTS = (
     ("neck_shadow", "neck_shadow", "body", 2, 4, 2),
     ("brooch_gem", "acc_chest_gem", "body", 3, 4, 4),
     ("leg_L", "leg_L", "body", 4, 4, 6),
-    ("shoe_L", "shoe_L", "body", 5, 4, 4),
     ("leg_R", "leg_R", "body", 6, 4, 6),
-    ("shoe_R", "shoe_R", "body", 7, 4, 4),
     ("skirt_frill", "skirt_frill", "body", 8, 8, 6),
     ("waist_ribbon", "waist_ribbon", "body", 9, 4, 8),
     ("skirt_ribbon_R", "acc_skirt_ribbon_R", "body", 10, 4, 4),
@@ -115,7 +113,10 @@ CLIP_BY = {
 # 位置・角度の手調整（scripts/make_herta_part_tuner.py が出す dict をそのまま貼る）。
 # dx/dy はキャンバス px、angle は度（画面上で反時計回り）、flip は左右反転。
 # パーツの bbox 中心を基準に回転・移動する。
-TRANSFORMS: dict[str, dict[str, float | bool]] = {}
+TRANSFORMS: dict[str, dict[str, float | bool]] = {
+    "leg_L": {"dx": 117, "dy": -1, "flip": True},
+    "leg_R": {"dx": 26, "dy": 3},
+}
 
 DEFAULT_HIDDEN = {
     "blush_R",
@@ -191,9 +192,7 @@ def _over(dst: np.ndarray, src: np.ndarray, opacity: float = 1.0) -> None:
     dst[..., 3:4] = np.rint(out_a * 255).clip(0, 255)
 
 
-def _apply_transform(
-    crop: np.ndarray, x0: int, y0: int, tf: dict[str, float | bool]
-) -> tuple[np.ndarray, int, int]:
+def _apply_transform(crop: np.ndarray, x0: int, y0: int, tf: dict[str, float | bool]) -> tuple[np.ndarray, int, int]:
     """bbox で切り出したパーツに dx/dy/angle/flip を適用し、新しい crop と左上座標を返す。
 
     チューナー（canvas）の `scale(-1,1)` → `rotate(-angle)` → `translate` と同じ結果になる順序。
@@ -228,9 +227,7 @@ def _apply_transform(
     return crop, x0, y0
 
 
-def _transform_point(
-    px: float, py: float, cx: float, cy: float, tf: dict[str, float | bool]
-) -> tuple[int, int]:
+def _transform_point(px: float, py: float, cx: float, cy: float, tf: dict[str, float | bool]) -> tuple[int, int]:
     """パーツ内の点（pivot など）を _apply_transform と同じ変換で移動する。"""
     u, v = px - cx, py - cy
     t = math.radians(-float(tf.get("angle", 0.0)))
