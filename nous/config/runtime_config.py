@@ -40,6 +40,8 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
     },
     "embedding": {
         "model": {"hot_reload": True, "description": "Embedding model name", "reload_time": "10-60s"},
+        "tokenizer": {"hot_reload": True, "description": "Tokenizer name (paired with model)", "reload_time": "10-60s"},
+        "dimensions": {"hot_reload": True, "description": "MRL truncated dimensions", "reload_time": "10-60s"},
         "device": {"hot_reload": True, "description": "Device (cpu/cuda)", "reload_time": "10-60s"},
         "batch_size": {"hot_reload": True, "description": "Embedding batch size"},
     },

@@ -13,7 +13,7 @@ Nous の技術スタック、ディレクトリ構造、設計パターンを解
 | HTTP フレームワーク | Starlette（`mcp` に同梱、SecurityHeaders + CORS ミドルウェア付き） |
 | データベース | SQLite（WAL モード） |
 | ベクトルストア | Qdrant |
-| 埋め込みモデル | cl-nagoya/ruri-v3-30m（日本語特化） |
+| 埋め込みモデル | mochiya98/ruri-v3-70m-onnx（日本語特化、MRL 256次元） |
 | Reranker | hotchpotch/japanese-reranker-xsmall-v2 |
 | 形態素解析 | SudachiPy |
 | 設定管理 | Pydantic v2 |
@@ -211,7 +211,9 @@ MCP として公開しないチャット組み込みツール（`invoke_skill` /
 | `NOUS_CORS_ALLOWED_ORIGINS` | （未設定） | CORS上書き（カンマ区切り or JSON配列）。既定はlocalhost開発originのみ。`" * "` は明示時のみ（credentials強制off）。 |
 | `NOUS_PLUGIN__API_KEY` | `""`（空） | pi 拡張の ingest（`/api/events/ingest`）·wiki 手動起動の鍵。空なら 503。検索（`/api/search`）は `NOUS_API_KEY`（general）で守られるので、両方設定する環境では pi 拡張側に `NOUS_API_KEY` か `nous.json` の `searchApiKey` を渡すこと（未設定なら plugin key で検索するため 401 になる）。 |
 | `NOUS_QDRANT__URL` | `http://localhost:6333` | Qdrant 接続先 |
-| `NOUS_EMBEDDING__MODEL` | `cl-nagoya/ruri-v3-30m` | 埋め込みモデル（日本語特化） |
+| `NOUS_EMBEDDING__MODEL` | `mochiya98/ruri-v3-70m-onnx` | 埋め込みモデル（日本語特化） |
+| `NOUS_EMBEDDING__TOKENIZER` | `cl-nagoya/ruri-v3-70m` | トークナイザ（モデルと対） |
+| `NOUS_EMBEDDING__DIMENSIONS` | `256` | MRL 切り詰め次元 |
 | `NOUS_DEFAULT_PERSONA` | `default` | デフォルト Persona 名 |
 | `NOUS_TIMEZONE` | `Asia/Tokyo` | タイムゾーン |
 | `NOUS_MEMORY_ENRICHMENT__ENABLED` | `true` | 脳側 LLM（矛盾判定）の有効化。enrichment 自体は 2026-11-08 廃止、自発的内省・独り言は 2026-11-09 廃止 |

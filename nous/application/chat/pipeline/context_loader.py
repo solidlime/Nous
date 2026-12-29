@@ -387,7 +387,7 @@ def _reflection_injection_margin(ctx, config: ChatConfig | None = None) -> float
 def _select_reflection_insights(ctx, query: str, contents: list[str], config: ChatConfig | None = None) -> list[str]:
     """reflection 注入候補を選択する（相対閾値フィルタ）。
 
-    実測コサイン (ruri-v3-30m, is_query=True) では関連 0.8151-0.9242 /
+    実測コサイン (ruri-v3-30m 時代の実測、現行既定は 70m, is_query=True) では関連 0.8151-0.9242 /
     無関係 0.7252-0.8409 と分布が重なり絶対閾値で分離できないため、
     候補集合内の相対選択でフィルタする: sim >= (max_sim - margin) AND sim >= floor。
 
