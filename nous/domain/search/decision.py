@@ -59,6 +59,7 @@ class DecisionMixin:
         judge 不在 / 失敗（None）は全採用で続行（fail-open、never blocks the
         caller）。decision_pass / decision_reject を emit（try/except 折り）。
         """
+
         def _trace_gate(**fields: object) -> None:
             if query.diagnostics.trace_enabled:
                 query.diagnostics.record("gate", enabled=True, threshold=query.decision_threshold, **fields)

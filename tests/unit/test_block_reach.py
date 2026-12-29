@@ -185,7 +185,9 @@ def test_vector_stack_event_handlers_wire_blocks():
     dummy = Dummy()
     dummy._vector_store = FakeParentStore()
     dummy.persona = "test"
-    dummy.settings = SimpleNamespace(search=SimpleNamespace(block_min_chars=739, block_max_chars=739, block_max_blocks=512))
+    dummy.settings = SimpleNamespace(
+        search=SimpleNamespace(block_min_chars=739, block_max_chars=739, block_max_blocks=512)
+    )
     dummy.memory_repo = SimpleNamespace(find_by_key=lambda key: Success(long_mem))
     asyncio.run(VectorStackMixin._on_memory_vector_upsert(dummy, "memory.updated", {"key": "k1", "persona": "p"}))
     names = [c[0] for c in dummy._vector_store.calls]
@@ -272,6 +274,7 @@ def test_qdrant_semantic_search_blocks_aggregates_and_propagates_failure():
     class FakeVS:
         def __init__(self):
             self.limits: list[int] = []
+
         async def search_blocks(self, persona, query, limit):
             self.limits.append(limit)
             return Success([("m1", 0.9), ("m1", 0.8), ("m2", 0.7)])
@@ -308,16 +311,22 @@ def test_qdrant_adapter_block_methods():
             self.upserted: list = []
             self.deleted: list = []
             self.queries: list[dict] = []
+
         async def upsert(self, collection_name, points):
             self.upserted.extend(points)
+
         async def delete(self, collection_name, points_selector):
             self.deleted.append(points_selector)
+
         async def query_points(self, collection_name, query, limit=10, query_filter=None, **kwargs):
             self.queries.append({"limit": limit, "query_filter": query_filter})
-            return SimpleNamespace(points=[SimpleNamespace(payload={"point_kind": "block", "memory_key": "k1", "key": "k1"}, score=0.5)])
+            return SimpleNamespace(
+                points=[SimpleNamespace(payload={"point_kind": "block", "memory_key": "k1", "key": "k1"}, score=0.5)]
+            )
 
     client = FakeClient()
     mgr = SimpleNamespace(get_client=lambda: _async_value(client))
+
     async def _encode_batch(texts, is_query=False):
         return _array_batch(texts)
 

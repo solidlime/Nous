@@ -71,9 +71,7 @@ def test_format_memory_lines_short_unchanged_and_long_quoted():
 
     long_content = "始まり" + "あ" * 400 + "FINDME" + "い" * 400 + "終わり"
     long = _memory(long_content, "long1")
-    text, memories = format_memory_lines(
-        [SimpleNamespace(memory=long, score=1.0)], query="FINDME", excerpt_chars=60
-    )
+    text, memories = format_memory_lines([SimpleNamespace(memory=long, score=1.0)], query="FINDME", excerpt_chars=60)
     assert text.startswith("- > ")
     assert "FINDME" in text
     assert "…" in text

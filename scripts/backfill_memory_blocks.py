@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import logging
 import sys
 from pathlib import Path
@@ -73,9 +74,7 @@ async def _run_for_persona(settings, persona: str, *, dry_run: bool) -> tuple[in
     if dry_run:
         total_blocks = 0
         for row in rows:
-            blocks = plan_blocks(
-                row["content"], min_chars=min_chars, max_chars=max_chars, max_blocks=max_blocks
-            )
+            blocks = plan_blocks(row["content"], min_chars=min_chars, max_chars=max_chars, max_blocks=max_blocks)
             total_blocks += len(blocks)
         print(f"[dry-run] persona={persona}: long_memories={scanned}, planned_blocks={total_blocks}")
         return scanned, total_blocks, 0
@@ -130,10 +129,8 @@ async def _run_for_persona(settings, persona: str, *, dry_run: bool) -> tuple[in
         return scanned, 0, scanned
     finally:
         if mgr is not None:
-            try:
+            with contextlib.suppress(Exception):
                 await mgr.close()
-            except Exception:  # noqa: BLE001
-                pass
 
 
 async def _main(args: argparse.Namespace) -> None:

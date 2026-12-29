@@ -364,9 +364,7 @@ def register_tools(mcp: MCPServer) -> None:
     async def memory_delete_alias(entity: str, alias: str | None = None) -> str:
         """宣言済みの別名を削除する（alias 省略時は canonical の全別名を削除）。"""
         p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_memory_delete_alias(AppContextRegistry.get(p), p, entity=entity, alias=alias)
-        )
+        return _envelope_wrap(await _tool_memory_delete_alias(AppContextRegistry.get(p), p, entity=entity, alias=alias))
 
     # update_context
     @_tool("update_context")

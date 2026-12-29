@@ -216,9 +216,7 @@ class GraphMixin:
                     logger.warning("Reranker step failed, using pre-rerank scores")
                     query.diagnostics.add_advisory(RERANKER_FAILED, str(e))
                     if query.diagnostics.trace_enabled:
-                        query.diagnostics.record(
-                            "rerank", applied=False, reason="error", error=str(e), before=before
-                        )
+                        query.diagnostics.record("rerank", applied=False, reason="error", error=str(e), before=before)
         else:
             if not self._reranker_unloaded_warned:
                 self._reranker_unloaded_warned = True

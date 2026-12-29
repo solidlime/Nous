@@ -410,6 +410,7 @@ async def _tool_memory_search(
         if diag.trace_enabled:
             fields["trace"] = list(diag.trace)
         return fields
+
     if top_k is not None and (top_k < 1 or top_k > 200):
         return _err("top_k must be between 1 and 200")
     top_k = min(top_k or 5, 200)

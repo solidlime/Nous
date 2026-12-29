@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from nous.domain.search.aliases import (
     MAX_ALIASES,
@@ -14,9 +14,6 @@ from nous.domain.search.aliases import (
 from nous.domain.shared.errors import RepositoryError
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import format_iso, get_now
-
-if TYPE_CHECKING:
-    pass
 
 
 class AliasMixin:
@@ -40,9 +37,7 @@ class AliasMixin:
             existing = {row["alias"] for row in rows}
             merged = existing | set(normalized)
             if len(merged) > MAX_ALIASES:
-                return Failure(
-                    RepositoryError(f"too many aliases for '{canon}' (max {MAX_ALIASES})")
-                )
+                return Failure(RepositoryError(f"too many aliases for '{canon}' (max {MAX_ALIASES})"))
             now = format_iso(get_now())
             for alias in normalized:
                 self._db.execute(
@@ -80,15 +75,11 @@ class AliasMixin:
             grouped: dict[str, list[str]] = {}
             for row in rows:
                 grouped.setdefault(row["canonical"], []).append(row["alias"])
-            return Success(
-                [{"canonical": c, "aliases": sorted(set(grouped[c]))} for c in sorted(grouped)]
-            )
+            return Success([{"canonical": c, "aliases": sorted(set(grouped[c]))} for c in sorted(grouped)])
         except Exception as exc:  # noqa: BLE001
             return Failure(RepositoryError(str(exc)))
 
-    def delete_alias(
-        self, persona: str, canonical: str, alias: str | None = None
-    ) -> Result[int, RepositoryError]:
+    def delete_alias(self, persona: str, canonical: str, alias: str | None = None) -> Result[int, RepositoryError]:
         if not persona:
             return Failure(RepositoryError("persona is required"))
         canon = normalize_alias_text(canonical)
@@ -122,9 +113,7 @@ class AliasMixin:
         except Exception:  # noqa: BLE001
             pass
 
-    def expand_query_aliases(
-        self, query: str, max_terms: int = MAX_EXPANSION_TERMS
-    ) -> tuple[list[str], list[str]]:
+    def expand_query_aliases(self, query: str, max_terms: int = MAX_EXPANSION_TERMS) -> tuple[list[str], list[str]]:
         """検索クエリに効く alias 展開を 1 回の SELECT で返す（失敗時は空）。"""
         persona = getattr(self._conn, "persona", "") or ""
         if not persona or not query:

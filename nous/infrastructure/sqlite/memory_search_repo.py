@@ -124,9 +124,7 @@ class MemorySearchMixin:
         return fts_tokenize.query_terms_for_fts(query) or [t for t in query.split() if t]
 
     @staticmethod
-    def _sanitize_fts_query(
-        query: str, match_mode: str = "and", extra_terms: list[str] | None = None
-    ) -> str:
+    def _sanitize_fts_query(query: str, match_mode: str = "and", extra_terms: list[str] | None = None) -> str:
         """Convert a plain-text query to safe FTS5 MATCH syntax (AND/OR join).
 
         Each whitespace term is first segmented into Sudachi morphemes so that
@@ -197,7 +195,7 @@ class MemorySearchMixin:
                     extra_conditions.append("content LIKE ?")
                     params.append(f"%{t}%")
             query_condition = (
-                f"((" + " AND ".join(base_conditions) + ") OR (" + " OR ".join(extra_conditions) + "))"
+                "((" + " AND ".join(base_conditions) + ") OR (" + " OR ".join(extra_conditions) + "))"
                 if extra_conditions
                 else " AND ".join(base_conditions)
             )

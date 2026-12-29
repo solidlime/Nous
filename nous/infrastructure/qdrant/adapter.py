@@ -229,9 +229,7 @@ class QdrantVectorStore:
                 collection_name=self.collection_name(persona),
                 query=vector.tolist(),
                 limit=limit,
-                query_filter=Filter(
-                    must_not=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]
-                ),
+                query_filter=Filter(must_not=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]),
             )
             results = response.points if response else []
         except Exception as e:
@@ -317,9 +315,7 @@ class QdrantVectorStore:
                 collection_name=self.collection_name(persona),
                 query=vector.tolist(),
                 limit=bounded,
-                query_filter=Filter(
-                    must=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]
-                ),
+                query_filter=Filter(must=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]),
             )
             points = response.points if response else []
             return Success(

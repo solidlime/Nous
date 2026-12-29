@@ -199,12 +199,14 @@ def test_rest_alias_routes(sqlite_conn, monkeypatch):
                 for m in methods:
                     routes[(path, m)] = fn
                 return fn
+
             return deco
 
     class FakeRequest:
         def __init__(self, body=None, query_params=None):
             self._body = body
             self.query_params = query_params or {}
+
         async def json(self):
             return self._body
 

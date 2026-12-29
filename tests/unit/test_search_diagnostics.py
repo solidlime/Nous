@@ -191,9 +191,7 @@ async def test_trace_result_same_when_cache_already_warm():
     )
     plain = SearchQuery(text="warm-cache-query", mode="hybrid")
     first = await engine.search(plain)  # populates cache
-    traced = SearchQuery(
-        text="warm-cache-query", mode="hybrid", diagnostics=SearchDiagnostics(trace_enabled=True)
-    )
+    traced = SearchQuery(text="warm-cache-query", mode="hybrid", diagnostics=SearchDiagnostics(trace_enabled=True))
     second = await engine.search(traced)
     assert [r.memory.key for r in first.value] == [r.memory.key for r in second.value]
     assert traced.diagnostics.trace  # bypassed cache so stages are present
@@ -279,7 +277,9 @@ async def test_mcp_search_empty_result_still_reports_degraded(mcp_tools):
 @pytest.mark.asyncio
 async def test_mcp_search_normal_has_no_diag_keys(mcp_tools):
     tools, ctx = mcp_tools
-    ctx.search_engine.search = AsyncMock(return_value=Success([SearchResult(memory=_mem("m1"), score=0.5, source="keyword")]))
+    ctx.search_engine.search = AsyncMock(
+        return_value=Success([SearchResult(memory=_mem("m1"), score=0.5, source="keyword")])
+    )
     res = json.loads(await tools["memory_search"](query="hello"))
     assert "degraded" not in res["data"]
     assert "trace" not in res["data"]
@@ -490,4 +490,3 @@ async def test_chat_retriever_logs_degraded_and_includes_trace_when_debug(caplog
     assert debug_on["trace"]
     assert debug_on["trace"][0]["stage"] == "filters"
     assert EMBEDDING_UNAVAILABLE in caplog.text
-

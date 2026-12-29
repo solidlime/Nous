@@ -48,9 +48,7 @@ class SQLiteKeywordSearch:
 
     def search(self, query: str, limit: int = 10, date_from=None, date_to=None, tags=None, extra_terms=None):
         extra = {"extra_terms": extra_terms} if extra_terms else {}
-        result = self.repo.search_keyword(
-            query, limit, date_from=date_from, date_to=date_to, tags=tags, **extra
-        )
+        result = self.repo.search_keyword(query, limit, date_from=date_from, date_to=date_to, tags=tags, **extra)
         if isinstance(result, Success):
             return Success(result.value)
         return Failure(SearchError(str(result.error)))
