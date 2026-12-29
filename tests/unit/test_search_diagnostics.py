@@ -306,7 +306,10 @@ async def test_health_components_default_and_reported(monkeypatch):
     from nous.api.http.routers.persona.persona_health import _do_health
 
     monkeypatch.setattr("qdrant_client.QdrantClient", _FakeQdrantClient)
-    body = await _do_health()
+    # 他モジュールのバックグラウンドロードが runtime_status に書き込むレースを避け、
+    # 既定値の検証は空スナップショットで固定する。
+    with patch.object(runtime_status, "snapshot", return_value={}):
+        body = await _do_health()
     assert body["qdrant"] == "connected"
     comps = body["components"]
     assert comps["embedding"]["loaded"] is False

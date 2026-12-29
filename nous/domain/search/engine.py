@@ -81,6 +81,7 @@ if TYPE_CHECKING:
         KeywordSearchStrategy,
         SemanticSearchStrategy,
     )
+    from nous.domain.search.time_cue import TimeCue
     from nous.domain.shared.errors import SearchError
     from nous.infrastructure.sqlite.mot_thoughts import MotThought
 
@@ -539,7 +540,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         return top
 
     @staticmethod
-    def _time_in_window(memory: Memory, cue) -> bool:
+    def _time_in_window(memory: Memory, cue: TimeCue) -> bool:
         """memory の timestamp（episodic_time → created_at → updated_at）が窓内か。"""
         from datetime import UTC, datetime  # noqa: PLC0415
 
@@ -826,10 +827,11 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         """block 検索を 1 回だけ実行する。失敗は advisory を残して None。"""
         if not self._block_search_available():
             return None
+        search_blocks = getattr(self._semantic, "search_blocks", None)
+        if search_blocks is None:
+            return None
         try:
-            result = await self._semantic.search_blocks(  # type: ignore[attr-defined]
-                query.text, limit=limit, date_from=date_from, date_to=date_to
-            )
+            result = await search_blocks(query.text, limit=limit, date_from=date_from, date_to=date_to)
         except Exception as exc:  # noqa: BLE001 — block 失敗で通常検索を落とさない
             query.diagnostics.add_advisory(BLOCK_INDEX_PARTIAL, str(exc))
             return None
