@@ -307,6 +307,36 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         },
         divergence="MCP 面のみ importance_weight / recency_weight / profile / kind / decision / hops / request_id を持つ（検索スコア調整と Jev 判定ゲートの制御は API 利用者向けで、組込 LLM には露出させない）。",
     ),
+    "memory_declare_alias": ToolSpec(
+        name="memory_declare_alias",
+        summary="クライアント宣言の別名を登録する（サーバーは抽出も推論もしない）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("entity", "string", required=True),
+                ToolParam("aliases", "array<string>", required=True),
+            ),
+        },
+    ),
+    "memory_list_aliases": ToolSpec(
+        name="memory_list_aliases",
+        summary="宣言済みの別名を一覧する",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (ToolParam("entity", "string|null", required=False),),
+        },
+    ),
+    "memory_delete_alias": ToolSpec(
+        name="memory_delete_alias",
+        summary="宣言済みの別名を削除する",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("entity", "string", required=True),
+                ToolParam("alias", "string|null", required=False),
+            ),
+        },
+    ),
     "memory_stats": ToolSpec(
         name="memory_stats",
         summary="記憶ストアの統計を返す",

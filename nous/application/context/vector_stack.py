@@ -362,6 +362,22 @@ class VectorStackMixin:
                     logger.debug("Vector sync skipped (tombstoned): %s", key)
                     return
                 await self._vector_store.upsert(persona, key, mem_result.value.content)
+                # #395: 長文記憶の block 索引も再生成（失敗しても本体保存は壊さない）。
+                from nous.application.memory.block_index import replace_memory_blocks
+
+                search_cfg = getattr(self.settings, "search", None)
+                advisory = await replace_memory_blocks(
+                    self._vector_store,
+                    persona,
+                    key,
+                    mem_result.value.content,
+                    min_chars=int(getattr(search_cfg, "block_min_chars", 739) or 739),
+                    max_chars=int(getattr(search_cfg, "block_max_chars", 739) or 739),
+                    max_blocks=int(getattr(search_cfg, "block_max_blocks", 512) or 512),
+                    delete_if_short=event_type == "memory.updated",
+                )
+                if advisory:
+                    logger.debug("Block index skipped/partial for %s: %s", key, advisory)
             else:
                 logger.warning("Vector sync: memory not found for key: %s", key)
         except Exception:
@@ -378,6 +394,9 @@ class VectorStackMixin:
             key = data.get("key", "")
             persona = data.get("persona", self.persona)
             await self._vector_store.delete(persona, key)
+            from nous.application.memory.block_index import delete_memory_blocks
+
+            await delete_memory_blocks(self._vector_store, persona, key)
         except Exception:
             logger.warning("Vector delete failed for memory: %s", data.get("key", "?"), exc_info=True)
 

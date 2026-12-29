@@ -260,7 +260,12 @@ async def _search_memories(
         top[0].score,
     )
 
-    formatted, memories_list = format_memory_lines(top, injected_keys=injected_keys)
+    formatted, memories_list = format_memory_lines(
+        top,
+        injected_keys=injected_keys,
+        query=user_message,
+        excerpt_chars=int(getattr(config, "injection_excerpt_chars", 280) or 0),
+    )
     debug_results = [
         {
             "content": getattr(r.memory, "content", str(r.memory)),

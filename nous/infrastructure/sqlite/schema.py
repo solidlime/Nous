@@ -214,6 +214,16 @@ CREATE TABLE IF NOT EXISTS relationships (
     PRIMARY KEY (owner_id, peer_id)
 );
 CREATE INDEX IF NOT EXISTS idx_relationships_owner ON relationships(owner_id, updated_at DESC);
+
+-- #394: 宣言的エイリアス。サーバーは抽出も推論もせず、クライアント宣言のみを保存する。
+CREATE TABLE IF NOT EXISTS entity_alias (
+    persona TEXT NOT NULL,
+    canonical TEXT NOT NULL,
+    alias TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (persona, canonical, alias)
+);
+CREATE INDEX IF NOT EXISTS idx_entity_alias_persona ON entity_alias(persona);
 """
 
 _INVENTORY_SCHEMA = """\

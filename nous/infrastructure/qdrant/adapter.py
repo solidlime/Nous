@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
@@ -222,10 +223,15 @@ class QdrantVectorStore:
             return Failure(VectorStoreError(str(e)))
         try:
             client = await self.client_manager.get_client()
+            from qdrant_client.models import FieldCondition, Filter, MatchValue
+
             response = await client.query_points(
                 collection_name=self.collection_name(persona),
                 query=vector.tolist(),
                 limit=limit,
+                query_filter=Filter(
+                    must_not=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]
+                ),
             )
             results = response.points if response else []
         except Exception as e:
@@ -240,6 +246,112 @@ class QdrantVectorStore:
                 if r.payload
             ],
         )
+
+    @staticmethod
+    def block_point_id(key: str, block_index: int) -> str:
+        """block point の決定的 ID（uuid5）。再 upsert しても同じ ID に冪等。"""
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"nous:block:{key}:{block_index}"))
+
+    async def upsert_blocks(
+        self,
+        persona: str,
+        key: str,
+        blocks: list[str],
+        batch_size: int = 64,
+    ) -> Result[int, VectorStoreError]:
+        """長文記憶の block を埋め込んで block payload 付きで upsert する（#395）。"""
+        if not blocks:
+            return Success(0)
+        try:
+            from qdrant_client.models import PointStruct
+
+            client = await self.client_manager.get_client()
+            name = self.collection_name(persona)
+            total = 0
+            for start in range(0, len(blocks), max(1, batch_size)):
+                batch = blocks[start : start + batch_size]
+                vectors = await self.embedding.async_encode_batch(batch, is_query=False)
+                points: list[PointStruct] = []
+                for offset, (text, vec) in enumerate(zip(batch, vectors, strict=True)):
+                    block_index = start + offset
+                    points.append(
+                        PointStruct(
+                            id=self.block_point_id(key, block_index),
+                            vector=vec.tolist(),
+                            payload={
+                                "key": key,
+                                "memory_key": key,
+                                "persona": persona,
+                                "point_kind": "block",
+                                "block_index": block_index,
+                                "block_count": len(blocks),
+                                "embedding_fingerprint": self.embedding_fingerprint(text),
+                            },
+                        )
+                    )
+                await client.upsert(collection_name=name, points=points)
+                total += len(points)
+            logger.info("Upserted %d block vectors for key: %s", total, key)
+            return Success(total)
+        except Exception as e:
+            logger.error("Failed to upsert blocks for %s: %s", key, e)
+            return Failure(VectorStoreError(str(e)))
+
+    async def search_blocks(
+        self,
+        persona: str,
+        query: str,
+        limit: int = 32,
+    ) -> Result[list[tuple[str, float]], VectorStoreError]:
+        """block 用ベクトル検索（1 クエリ・limit 有界）。"""
+        if not self.embedding.is_loaded:
+            self.embedding.ensure_loaded_background()
+            return Success([])
+        try:
+            from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+            bounded = max(1, min(int(limit or 1), 64))
+            vector = await self.embedding.async_encode(query, is_query=True)
+            client = await self.client_manager.get_client()
+            response = await client.query_points(
+                collection_name=self.collection_name(persona),
+                query=vector.tolist(),
+                limit=bounded,
+                query_filter=Filter(
+                    must=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]
+                ),
+            )
+            points = response.points if response else []
+            return Success(
+                [
+                    (str(r.payload.get("memory_key") or r.payload.get("key") or ""), float(r.score))
+                    for r in points
+                    if r.payload
+                ]
+            )
+        except Exception as e:
+            logger.error("Failed to search blocks for '%s': %s", query, e)
+            return Failure(VectorStoreError(str(e)))
+
+    async def delete_blocks(self, persona: str, key: str) -> Result[None, VectorStoreError]:
+        """記憶に紐づく block point を filter delete で消す。"""
+        try:
+            from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+            client = await self.client_manager.get_client()
+            await client.delete(
+                collection_name=self.collection_name(persona),
+                points_selector=Filter(
+                    must=[
+                        FieldCondition(key="point_kind", match=MatchValue(value="block")),
+                        FieldCondition(key="memory_key", match=MatchValue(value=key)),
+                    ]
+                ),
+            )
+            return Success(None)
+        except Exception as e:
+            logger.error("Failed to delete blocks for %s: %s", key, e)
+            return Failure(VectorStoreError(str(e)))
 
     async def upsert_batch(
         self,

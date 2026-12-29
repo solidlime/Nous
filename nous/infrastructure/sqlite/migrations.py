@@ -442,6 +442,26 @@ def _migrate_backfill_persona_v15(
         logger.info("Migration v15: backfilled persona='%s' (%d emotion rows, %d blocks)", persona, emotions, blocks)
 
 
+def _migrate_create_entity_alias_v17(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Create the declarative entity_alias table (idempotent)."""
+    db_conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS entity_alias (
+            persona TEXT NOT NULL,
+            canonical TEXT NOT NULL,
+            alias TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (persona, canonical, alias)
+        )
+        """
+    )
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_entity_alias_persona ON entity_alias(persona)")
+    db_conn.commit()
+
+
 MIGRATIONS = [
     (1, "Add last_consumed_at column to memories", _migrate_add_last_consumed_at),
     (2, "Backfill FTS5 index", _migrate_fts_backfill),
@@ -458,4 +478,5 @@ MIGRATIONS = [
     (14, "Prune ghost rows from FTS index", _migrate_fts_prune_ghosts_v14),
     (15, "Backfill persona on pre-migration emotion_history/memory_blocks rows", _migrate_backfill_persona_v15),
     (16, "Add revision column to context_state", _migrate_add_context_state_revision_v16),
+    (17, "Create entity_alias table", _migrate_create_entity_alias_v17),
 ]

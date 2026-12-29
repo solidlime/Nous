@@ -77,6 +77,12 @@ class SearchConfig(BaseModel):
     semantic_floor_enabled: bool = True
     semantic_floor_calibration_path: str | None = None
 
+    # #395: 長文記憶の block 索引。content 長 > block_min_chars で分割し、
+    # 1 block は最大 block_max_chars 文字・1 記憶あたり block_max_blocks 個まで。
+    block_min_chars: int = Field(default=739, ge=1, le=10000)
+    block_max_chars: int = Field(default=739, ge=1, le=10000)
+    block_max_blocks: int = Field(default=512, ge=1, le=4096)
+
 
 class QdrantConfig(BaseModel):
     """Qdrant vector store configuration."""

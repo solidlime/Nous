@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from nous.infrastructure.sqlite.alias_repo import AliasMixin
 from nous.infrastructure.sqlite.base_repo import SQLiteRepository
 from nous.infrastructure.sqlite.memory_aux_repo import MemoryAuxMixin
 from nous.infrastructure.sqlite.memory_crud_repo import MemoryCrudMixin
@@ -11,6 +12,7 @@ class SQLiteMemoryRepository(
     MemoryCrudMixin,
     MemorySearchMixin,
     MemoryAuxMixin,
+    AliasMixin,
 ):
     """SQLite-backed implementation of the MemoryRepository protocol.
 

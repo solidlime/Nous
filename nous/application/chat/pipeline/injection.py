@@ -245,11 +245,59 @@ def rendered_memory_keys(text: str) -> set[str]:
     return set(_MEMORY_KEY_RE.findall(text or ""))
 
 
-def format_memory_lines(results, *, injected_keys: set[str] | None = None) -> tuple[str, list[Memory]]:
+def memory_excerpt(content: str, query: str | None, max_chars: int) -> str | None:
+    """長文記憶の引用窓を返す（純関数）。短文・無効時は None（全文のまま）。
+
+    クエリ語が本文に見つかれば最初の一致を中心に max_chars 文字を切り出し、
+    前後に … を付ける。見つからなければ先頭から max_chars 文字 + 末尾 …。
+    """
+    if max_chars <= 0:
+        return None
+    text = content or ""
+    if len(text) <= max_chars:
+        return None
+    pos = -1
+    hit_len = 0
+    if query:
+        q = query.strip()
+        terms = [q] if q else []
+        for t in re.split(r"[\s\u3000、。，．,.!?！？「」『』（）()\[\]【】]+", q):
+            if t and t not in terms:
+                terms.append(t)
+        low = text.lower()
+        for t in terms:
+            idx = low.find(t.lower())
+            if idx >= 0 and (pos < 0 or idx < pos):
+                pos = idx
+                hit_len = len(t)
+    if pos < 0:
+        return text[:max_chars].rstrip() + "…"
+    center = pos + max(1, hit_len // 2)
+    start = max(0, center - max_chars // 2)
+    end = min(len(text), start + max_chars)
+    start = max(0, end - max_chars)
+    window = text[start:end].strip()
+    if start > 0:
+        window = "…" + window
+    if end < len(text):
+        window = window + "…"
+    return window
+
+
+def format_memory_lines(
+    results,
+    *,
+    injected_keys: set[str] | None = None,
+    query: str | None = None,
+    excerpt_chars: int = 280,
+) -> tuple[str, list[Memory]]:
     """検索結果をアノテーション付きの注入行に畳む。
 
     injected_keys: 同一セッションで既に注入した key の集合。注入が決まった key を追記する
     （should_mention で弾いた後に add — 弾いた記憶を「注入済み」にしない）。
+
+    excerpt_chars: 長文記憶を引用窓に切り出す文字数（0 で無効）。切り出した行は
+    `- > 引用…（memory_key）` の形にし、短い記憶の行は従来と完全一致のまま。
 
     各行の末尾の括弧は記憶 ID（memory_read(memory_key=…) に渡せる）。
 
@@ -282,8 +330,13 @@ def format_memory_lines(results, *, injected_keys: set[str] | None = None) -> tu
             injected_keys.add(m.key)
         hint = _format_memory_hint(ann)
         content = _one_line(getattr(m, "content", str(m)))
-        body = f"{hint} {content}" if hint else content
-        lines.append(f"- {body}（{m.key}）")
+        excerpt = memory_excerpt(content, query, excerpt_chars)
+        if excerpt is not None:
+            body = f"{hint} {excerpt}" if hint else excerpt
+            lines.append(f"- > {body}（{m.key}）")
+        else:
+            body = f"{hint} {content}" if hint else content
+            lines.append(f"- {body}（{m.key}）")
     return "\n".join(lines), memories_list
 
 

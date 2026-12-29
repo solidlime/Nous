@@ -230,6 +230,7 @@ async def _build_injection(
     inject: bool = False,
     turn_id: str = "",
     project: str = "",
+    query: str = "",
 ) -> str:
     """チャットと同じ整形で注入ブロックを組み立てる（pi 拡張がそのまま載せる）。
 
@@ -258,7 +259,9 @@ async def _build_injection(
         if scored:
             floor = max(scored) * rel
             kept = [r for r in kept if getattr(r, "score", None) is None or float(r.score) >= floor]
-    memories, _ = format_memory_lines(kept)
+    memories, _ = format_memory_lines(
+        kept, query=query, excerpt_chars=int(getattr(config, "injection_excerpt_chars", 280) or 0)
+    )
     rendered: list[str] = []
 
     state = None
@@ -460,6 +463,7 @@ def register_search_routes(mcp) -> None:
                     inject=inject,
                     turn_id=turn_id,
                     project=project or "",
+                    query=q or "",
                 )
             except Exception as injection_exc:
                 logger.debug("injection build unavailable: %s", injection_exc)

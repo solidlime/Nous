@@ -20,6 +20,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from nous.domain.memory.felt import felt_match
+from nous.domain.search.block_split import BLOCK_EXAMINED_CAP, BLOCK_RESERVATION
 from nous.domain.search.cache import (  # noqa: F401  (再輸出: 呼び出し側とテストの経路維持)
     _CACHE_MAX,
     _CACHE_TTL_S,
@@ -34,6 +35,7 @@ from nous.domain.search.decision import (  # noqa: F401  (再輸出: _BYPASS_WAR
     DecisionMixin,
 )
 from nous.domain.search.diagnostics import (
+    BLOCK_INDEX_PARTIAL,
     EMBEDDING_ERROR,
     EMBEDDING_UNAVAILABLE,
     QDRANT_UNAVAILABLE,
@@ -168,9 +170,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
     def _add_embedding_unloaded_advisory(self, query: SearchQuery) -> bool:
         if self._semantic_embedding_loaded() is False:
-            query.diagnostics.add_advisory(
-                EMBEDDING_UNAVAILABLE, "embedding model not loaded; semantic search skipped"
-            )
+            query.diagnostics.add_advisory(EMBEDDING_UNAVAILABLE, "embedding model not loaded; semantic search skipped")
             return True
         return False
 
@@ -810,6 +810,62 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             results.sort(key=lambda r: r.memory.updated_at, reverse=True)
         return Success(results[: query.top_k])
 
+    def _block_search_available(self) -> bool:
+        """実際の semantic アダプタが block 検索を実装しているか（mock を除外）。"""
+        if self._semantic is None:
+            return False
+        return getattr(type(self._semantic), "search_blocks", None) is not None
+
+    @staticmethod
+    def _block_limit(top_k: int) -> int:
+        return max(1, min(max(int(top_k) * 2, 8), BLOCK_EXAMINED_CAP))
+
+    async def _fetch_block_pairs(
+        self, query: SearchQuery, limit: int, date_from=None, date_to=None
+    ) -> list[tuple[Memory, float]] | None:
+        """block 検索を 1 回だけ実行する。失敗は advisory を残して None。"""
+        if not self._block_search_available():
+            return None
+        try:
+            result = await self._semantic.search_blocks(  # type: ignore[attr-defined]
+                query.text, limit=limit, date_from=date_from, date_to=date_to
+            )
+        except Exception as exc:  # noqa: BLE001 — block 失敗で通常検索を落とさない
+            query.diagnostics.add_advisory(BLOCK_INDEX_PARTIAL, str(exc))
+            return None
+        if isinstance(result, Failure):
+            query.diagnostics.add_advisory(BLOCK_INDEX_PARTIAL, str(result.error))
+            return None
+        if not isinstance(result, Success) or not isinstance(result.value, list):
+            return None
+        return sorted(result.value, key=lambda pair: pair[1], reverse=True)
+
+    def _reserve_block_pairs(
+        self,
+        query: SearchQuery,
+        pairs: list[tuple[Memory, float]] | None,
+        existing_keys: set[str],
+    ) -> list[tuple[Memory, float]]:
+        """block 経由でしか見つからない親記憶を最大 BLOCK_RESERVATION 件だけ返す。"""
+        if not pairs:
+            return []
+        reserved: list[tuple[Memory, float]] = []
+        picked: set[str] = set()
+        for memory, score in pairs:
+            key = memory.key
+            if key in existing_keys or key in picked:
+                continue
+            picked.add(key)
+            reserved.append((memory, score))
+            if len(reserved) >= BLOCK_RESERVATION:
+                break
+        query.diagnostics.record(
+            "block_reach",
+            block_hits=len(pairs),
+            reserved=len(reserved),
+        )
+        return reserved
+
     async def _semantic_search(
         self, query: SearchQuery, date_from=None, date_to=None
     ) -> Result[list[SearchResult], SearchError]:
@@ -817,11 +873,19 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if self._semantic is None:
             query.diagnostics.add_advisory(SEMANTIC_FALLBACK, "semantic search not configured; using keyword")
             return self._keyword_search(query, date_from, date_to)
+        block_task = (
+            asyncio.ensure_future(self._fetch_block_pairs(query, self._block_limit(query.top_k), date_from, date_to))
+            if self._block_search_available()
+            else None
+        )
         result = await self._semantic.search(query.text, limit=query.top_k, date_from=date_from, date_to=date_to)
+        block_pairs = await block_task if block_task is not None else None
         if isinstance(result, Failure):
             self._add_semantic_failure_advisory(query)
             return self._keyword_search(query, date_from, date_to)
-        converted = self._to_search_results(result.value, "semantic")
+        existing_keys = {m.key for m, _ in result.value}
+        reserved = self._reserve_block_pairs(query, block_pairs, existing_keys)
+        converted = self._to_search_results([*result.value, *reserved], "semantic")
         if not converted:
             self._add_embedding_unloaded_advisory(query)
         if query.diagnostics.trace_enabled:
@@ -833,6 +897,30 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             )
         return Success(self._apply_calibration_gate(converted, query))
 
+    def _alias_extra_terms(self, query: SearchQuery) -> list[str]:
+        """クエリに含まれる宣言的 alias から FTS の OR 拡張語を作る（#394）。"""
+        repo = self._memory_repo
+        if repo is None or getattr(type(repo), "expand_query_aliases", None) is None:
+            return []
+        try:
+            res = repo.expand_query_aliases(query.text)
+        except Exception:  # noqa: BLE001 — alias look 失敗で検索を落とさない
+            return []
+        if not (isinstance(res, tuple) and len(res) == 2):
+            return []
+        extra_terms, matched = res
+        if not isinstance(extra_terms, list):
+            return []
+        extra_terms = [t for t in extra_terms if isinstance(t, str) and t][:32]
+        matched_entities = [str(m) for m in (matched or []) if m]
+        if extra_terms or matched_entities:
+            query.diagnostics.record(
+                "alias_expansion",
+                matched_entities=matched_entities,
+                extra_terms=extra_terms,
+            )
+        return extra_terms
+
     def _keyword_fts_candidates(
         self, query: SearchQuery, fetch_k: int, date_from=None, date_to=None
     ) -> tuple[Result[list[tuple[Memory, float]], SearchError], list[tuple[Memory, float]]]:
@@ -841,14 +929,21 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         ``asyncio.to_thread`` から呼ぶ前提（スレッドローカル接続）。セマンティック検索と
         並行に走らせることで、embedding/Qdrant の待ち時間に SQLite の走査を重ねる。
         """
+        extra_terms = self._alias_extra_terms(query)
+        alias_kwargs: dict = {"extra_terms": extra_terms} if extra_terms else {}
         kw_result = self._keyword.search(
-            query.text, limit=fetch_k, date_from=date_from, date_to=date_to, tags=query.tags
+            query.text, limit=fetch_k, date_from=date_from, date_to=date_to, tags=query.tags, **alias_kwargs
         )
 
         fts_pairs: list[tuple[Memory, float]] = []
         if self._memory_repo is not None and hasattr(self._memory_repo, "search_fts"):
             fts_result = self._memory_repo.search_fts(
-                query.text, top_k=fetch_k * 2, date_from=date_from, date_to=date_to, tags=query.tags
+                query.text,
+                top_k=fetch_k * 2,
+                date_from=date_from,
+                date_to=date_to,
+                tags=query.tags,
+                **alias_kwargs,
             )
             if isinstance(fts_result, Success):
                 fts_pairs = fts_result.value
@@ -870,6 +965,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     date_to=date_to,
                     tags=query.tags,
                     match_mode="or",
+                    **alias_kwargs,
                 )
                 if isinstance(or_result, Success):
                     # item 5: OR-fallback 候補のみ bm25 バーで静かに間引く（バー以下は選外）。
@@ -920,6 +1016,11 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             if self._semantic is not None
             else None
         )
+        block_task = (
+            asyncio.ensure_future(self._fetch_block_pairs(query, self._block_limit(query.top_k), date_from, date_to))
+            if sem_task is not None and self._block_search_available()
+            else None
+        )
         kw_result, fts_pairs = await asyncio.to_thread(self._keyword_fts_candidates, query, fetch_k, date_from, date_to)
         self._add_tokenizer_advisory_if_unavailable(query)
         if isinstance(kw_result, Success):
@@ -962,6 +1063,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 )
         elif query.diagnostics.trace_enabled:
             query.diagnostics.record("semantic", available=False, candidates=0, top=[])
+
+        # 3b. Block reach (#395): block 経由のみの親記憶を予約枠で足す。
+        if block_task is not None:
+            block_pairs = await block_task
+            known_keys = {r.memory.key for r in all_results}
+            reserved = self._reserve_block_pairs(query, block_pairs, known_keys)
+            if reserved:
+                all_results.extend(self._to_search_results(reserved, "semantic"))
 
         if not all_results:
             return Success([])

@@ -27,6 +27,9 @@ class CompressionConfig(BaseModel):
         default=5, description="システムプロンプトに含める関連記憶の件数。0で全件検索。"
     )  # 0=all, N=preload top N
     memory_digest_count: int = Field(default=5, description="毎ターン注入する最近の記憶の件数。0で無効。")  # 0=無効
+    injection_excerpt_chars: int = Field(
+        default=280, description="注入行の長文記憶を引用窓に切り出す文字数。0で無効（全文注入）。"
+    )
     context_use_llm_summary: bool = Field(default=True, description="圧縮の要約にLLMを使います。")
     summarize_message_max_chars: int = Field(
         default=500, ge=50, le=2000, description="要約プロンプトに載せる1メッセージの最大文字数。"
@@ -54,3 +57,8 @@ class CompressionConfig(BaseModel):
     @classmethod
     def _clamp_digest_count(cls, v: int) -> int:
         return max(0, min(20, v))
+
+    @field_validator("injection_excerpt_chars")
+    @classmethod
+    def _clamp_excerpt_chars(cls, v: int) -> int:
+        return max(0, min(2000, v))

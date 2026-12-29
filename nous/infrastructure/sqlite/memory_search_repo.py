@@ -39,6 +39,7 @@ class MemorySearchMixin:
         valid_at: datetime | None = None,
         tags: list[str] | None = None,
         match_mode: str = "and",
+        extra_terms: list[str] | None = None,
     ) -> Result[list[tuple[Memory, float]], RepositoryError]:
         """FTS5 full-text search using BM25 ranking.
 
@@ -53,7 +54,7 @@ class MemorySearchMixin:
         When ``valid_at`` is specified, only memories whose validity window
         covers that timestamp are returned (bi-temporal filtering).
         """
-        fts_query = self._sanitize_fts_query(query, match_mode)
+        fts_query = self._sanitize_fts_query(query, match_mode, extra_terms)
         if not fts_query:
             return Success([])
 
@@ -123,7 +124,9 @@ class MemorySearchMixin:
         return fts_tokenize.query_terms_for_fts(query) or [t for t in query.split() if t]
 
     @staticmethod
-    def _sanitize_fts_query(query: str, match_mode: str = "and") -> str:
+    def _sanitize_fts_query(
+        query: str, match_mode: str = "and", extra_terms: list[str] | None = None
+    ) -> str:
         """Convert a plain-text query to safe FTS5 MATCH syntax (AND/OR join).
 
         Each whitespace term is first segmented into Sudachi morphemes so that
@@ -133,18 +136,35 @@ class MemorySearchMixin:
         ``match_mode == "or"`` → ``OR``, otherwise ``AND`` — quoting also
         protects against FTS5 special characters (``OR``, ``NOT``, ``*``,
         ``(...)``), so a raw ``'OR'`` term can never be injected as an operator.
+
+        ``extra_terms`` (#394) は OR 側にだけ足す（AND 条件に混ぜない）。
+        元クエリの一致は消さず、recall を広げる追加分として ``(base) OR (extra)``
+        の形にする。
         """
         terms = query.strip().split()
-        if not terms:
-            return ""
-        escaped = []
+        escaped: list[str] = []
         # 助詞・記号を落としてから AND/OR を組む（#260）。全部落ちたら生の語で組む。
         for term in terms:
             for t in fts_tokenize.query_terms_for_fts(term):
                 escaped.append(_quote_fts_term(t))
         if not escaped:
             escaped = [_quote_fts_term(term) for term in terms]
-        return (" OR " if match_mode == "or" else " AND ").join(escaped)
+        base = (" OR " if match_mode == "or" else " AND ").join(escaped)
+        extra_quoted: list[str] = []
+        seen: set[str] = set()
+        for term in extra_terms or []:
+            toks = fts_tokenize.query_terms_for_fts(term) or [term]
+            for tok in toks:
+                if not tok or tok in seen:
+                    continue
+                seen.add(tok)
+                extra_quoted.append(_quote_fts_term(tok))
+        if not extra_quoted:
+            return base
+        extra = " OR ".join(extra_quoted)
+        if not base:
+            return extra
+        return f"({base}) OR ({extra})" if match_mode == "and" else f"{base} OR {extra}"
 
     def search_keyword(
         self,
@@ -154,6 +174,7 @@ class MemorySearchMixin:
         date_to: datetime | None = None,
         valid_at: datetime | None = None,
         tags: list[str] | None = None,
+        extra_terms: list[str] | None = None,
     ) -> Result[list[tuple[Memory, float]], RepositoryError]:
         """Search memories by keyword with relevance scoring.
 
@@ -165,9 +186,24 @@ class MemorySearchMixin:
         terms = [t for t in query.split() if t]
         if not terms:
             return Success([])
-        # Each term must match independently (AND logic)
-        conditions: list[str] = ["content LIKE ?" for _ in terms]  # noqa: UP028
+        # Each term must match independently (AND logic). extra_terms (#394) は
+        # OR 側に足し、元クエリの一致を消さずに recall を広げるだけにする。
+        base_conditions: list[str] = ["content LIKE ?" for _ in terms]  # noqa: UP028
         params: list[str] = list(f"%{t}%" for t in terms)
+        if extra_terms:
+            extra_conditions = []
+            for t in extra_terms:
+                if t and t not in terms:
+                    extra_conditions.append("content LIKE ?")
+                    params.append(f"%{t}%")
+            query_condition = (
+                f"((" + " AND ".join(base_conditions) + ") OR (" + " OR ".join(extra_conditions) + "))"
+                if extra_conditions
+                else " AND ".join(base_conditions)
+            )
+        else:
+            query_condition = " AND ".join(base_conditions)
+        conditions: list[str] = [query_condition]
 
         # Exclude tombstoned memories
         conditions.append("lifecycle_status != 'tombstoned'")
@@ -205,9 +241,10 @@ class MemorySearchMixin:
             f"SELECT * FROM memories WHERE {where_clause} ORDER BY updated_at DESC",  # noqa: S608  # nosec B608
             tuple(params),
         ).fetchall()
+        score_query = " ".join([query, *(extra_terms or [])]) if extra_terms else query
         scored: list[tuple[Memory, float]] = []
         for row in rows:
-            score = self._simple_relevance_score(row["content"], query)
+            score = self._simple_relevance_score(row["content"], score_query)
             scored.append((self._row_to_memory(row), score))
         scored.sort(key=lambda x: x[1], reverse=True)
         return Success(scored[:limit])

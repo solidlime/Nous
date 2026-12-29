@@ -46,6 +46,11 @@ def _envelope_wrap(result: object) -> str:
 
 
 # ── Re-export core implementations from sub-modules ──
+from nous.api.mcp._tools_alias import (  # noqa: E402, F401
+    _tool_memory_declare_alias,
+    _tool_memory_delete_alias,
+    _tool_memory_list_aliases,
+)
 from nous.api.mcp._tools_approval import (  # noqa: E402, F401
     _tool_approval,
 )
@@ -99,6 +104,9 @@ TOOL_DISPATCH: dict[str, Any] = {
     "memory_delete": _tool_memory_delete,
     "memory_search": _tool_memory_search,
     "memory_stats": _tool_memory_stats,
+    "memory_declare_alias": _tool_memory_declare_alias,
+    "memory_list_aliases": _tool_memory_list_aliases,
+    "memory_delete_alias": _tool_memory_delete_alias,
     "update_context": _tool_update_context,
     "item_add": _tool_item_add,
     "item_equip": _tool_item_equip,
@@ -335,6 +343,30 @@ def register_tools(mcp: MCPServer) -> None:
         """Get memory statistics: total count, tag/emotion distributions (top_n entries each)."""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_memory_stats(AppContextRegistry.get(p), p, top_n=top_n))
+
+    # memory_declare_alias / memory_list_aliases / memory_delete_alias (#394)
+    @_tool("memory_declare_alias")
+    async def memory_declare_alias(entity: str, aliases: list[str]) -> str:
+        """クライアント宣言の別名（canonical と aliases）を登録する。サーバーは抽出も推論もしない。
+        検索時、クエリに含まれる alias/canonical から FTS の OR 拡張語を足す。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_declare_alias(AppContextRegistry.get(p), p, entity=entity, aliases=aliases)
+        )
+
+    @_tool("memory_list_aliases")
+    async def memory_list_aliases(entity: str | None = None) -> str:
+        """宣言済みの別名を一覧する（entity 指定で canonical を絞り込み）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_memory_list_aliases(AppContextRegistry.get(p), p, entity=entity))
+
+    @_tool("memory_delete_alias")
+    async def memory_delete_alias(entity: str, alias: str | None = None) -> str:
+        """宣言済みの別名を削除する（alias 省略時は canonical の全別名を削除）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_delete_alias(AppContextRegistry.get(p), p, entity=entity, alias=alias)
+        )
 
     # update_context
     @_tool("update_context")

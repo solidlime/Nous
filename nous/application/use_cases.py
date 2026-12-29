@@ -46,8 +46,11 @@ class SQLiteKeywordSearch:
     def __init__(self, repo: SQLiteMemoryRepository) -> None:
         self.repo = repo
 
-    def search(self, query: str, limit: int = 10, date_from=None, date_to=None, tags=None):
-        result = self.repo.search_keyword(query, limit, date_from=date_from, date_to=date_to, tags=tags)
+    def search(self, query: str, limit: int = 10, date_from=None, date_to=None, tags=None, extra_terms=None):
+        extra = {"extra_terms": extra_terms} if extra_terms else {}
+        result = self.repo.search_keyword(
+            query, limit, date_from=date_from, date_to=date_to, tags=tags, **extra
+        )
         if isinstance(result, Success):
             return Success(result.value)
         return Failure(SearchError(str(result.error)))
@@ -102,6 +105,49 @@ class QdrantSemanticSearch:
                 search_results.append((memory, score))
                 if len(search_results) >= limit:
                     break
+        return Success(search_results)
+
+    async def search_blocks(self, query: str, limit: int = 32, date_from=None, date_to=None):
+        """block-level ベクトル検索（#395）。親 memory_key に集約して返す。
+
+        Qdrant 側の limit は BLOCK_EXAMINED_CAP 以下に有界。block クエリ失敗は
+        Failure を返し、呼び出し側（engine）が advisory を付けて通常検索を続ける。
+        """
+        from nous.domain.search.block_split import BLOCK_EXAMINED_CAP, aggregate_block_hits
+
+        bounded = max(1, min(int(limit or 8), BLOCK_EXAMINED_CAP))
+        result = await self.vector_store.search_blocks(self.persona, query, bounded)
+        if isinstance(result, Failure):
+            return Failure(SearchError(str(result.error)))
+        aggregated = aggregate_block_hits(result.value, examined_cap=bounded)
+        if not aggregated:
+            return Success([])
+        keys = [key for key, _ in aggregated]
+        memory_map: dict[str, Memory] = {}
+        batch = getattr(self.memory_repo, "find_by_keys", None)
+        if batch is not None:
+            fetched = batch(keys)
+            if getattr(fetched, "is_ok", False) is True and isinstance(getattr(fetched, "value", None), dict):
+                memory_map = fetched.value
+        if not memory_map:
+            for key in keys:
+                single = self.memory_repo.find_by_key(key)
+                if isinstance(single, Success) and single.value:
+                    memory_map[key] = single.value
+        search_results: list[tuple] = []
+        for key, score in aggregated:
+            memory = memory_map.get(key)
+            if memory is None:
+                continue
+            if getattr(memory, "lifecycle_status", "active") == "tombstoned":
+                continue
+            if date_from or date_to:
+                created = memory.created_at
+                if date_from and created < date_from.replace(tzinfo=None):
+                    continue
+                if date_to and created > date_to.replace(tzinfo=None):
+                    continue
+            search_results.append((memory, score))
         return Success(search_results)
 
 
