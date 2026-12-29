@@ -33,6 +33,13 @@ from nous.domain.search.decision import (  # noqa: F401  (再輸出: _BYPASS_WAR
     _BYPASS_WARN_MAX,
     DecisionMixin,
 )
+from nous.domain.search.diagnostics import (
+    EMBEDDING_ERROR,
+    EMBEDDING_UNAVAILABLE,
+    QDRANT_UNAVAILABLE,
+    SEMANTIC_FALLBACK,
+    TOKENIZER_UNAVAILABLE,
+)
 from nous.domain.search.filters import FilterMixin
 from nous.domain.search.graph import GraphMixin
 from nous.domain.search.models import (  # noqa: F401  (再輸出: 21 箇所の import 経路維持)
@@ -56,6 +63,7 @@ from nous.domain.shared.time_utils import (
     get_now,
     parse_date_range,
 )
+from nous.infrastructure import runtime_status
 from nous.models.memory import is_intimate, is_state_marker
 
 if TYPE_CHECKING:
@@ -153,6 +161,44 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         self._bypass_warned: OrderedDict[str, int] = OrderedDict()
         self._bypass_warn_lock = threading.Lock()
 
+    def _semantic_embedding_loaded(self) -> bool | None:
+        """semantic strategy の埋め込みがロード済みか（fake では None = 不明）。"""
+        emb = getattr(getattr(getattr(self._semantic, "vector_store", None), "embedding", None), "is_loaded", None)
+        return emb if isinstance(emb, bool) else None
+
+    def _add_embedding_unloaded_advisory(self, query: SearchQuery) -> bool:
+        if self._semantic_embedding_loaded() is False:
+            query.diagnostics.add_advisory(
+                EMBEDDING_UNAVAILABLE, "embedding model not loaded; semantic search skipped"
+            )
+            return True
+        return False
+
+    def _add_semantic_failure_advisory(self, query: SearchQuery) -> None:
+        """semantic 失敗で keyword に落ちた事実と、その原因（embedding / qdrant）を残す。"""
+        query.diagnostics.add_advisory(SEMANTIC_FALLBACK, "semantic search failed; fell back to keyword")
+        emb = runtime_status.get("embedding")
+        err = str(emb.get("error") or "")
+        if emb.get("loaded") is False:
+            if err.startswith("encode failed"):
+                query.diagnostics.add_advisory(EMBEDDING_ERROR, err)
+            else:
+                query.diagnostics.add_advisory(EMBEDDING_UNAVAILABLE, err or "embedding model not loaded")
+            return
+        qd = runtime_status.get("qdrant")
+        if qd.get("ok") is False:
+            query.diagnostics.add_advisory(QDRANT_UNAVAILABLE, str(qd.get("error") or "qdrant unavailable"))
+        else:
+            query.diagnostics.add_advisory(QDRANT_UNAVAILABLE, "semantic backend failed")
+
+    def _add_tokenizer_advisory_if_unavailable(self, query: SearchQuery) -> None:
+        st = runtime_status.get("tokenizer")
+        if st.get("loaded") is False:
+            query.diagnostics.add_advisory(
+                TOKENIZER_UNAVAILABLE,
+                str(st.get("error") or "Sudachi tokenizer unavailable; FTS keeps raw text"),
+            )
+
     def _post_filter(self, results: list[SearchResult], query: SearchQuery) -> list[SearchResult]:
         """Apply per-request filters/sort outside the query cache.
 
@@ -226,6 +272,17 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             - ``smart``: Query expansion + multi-pass hybrid search merged with RRF.
             - Any other value: falls back to hybrid.
         """
+        if query.diagnostics.trace_enabled:
+            trace_from, trace_to = parse_date_range(query.date_range)
+            query.diagnostics.record(
+                "filters",
+                query=query.text,
+                tags=query.tags,
+                date_from=trace_from.isoformat() if trace_from else None,
+                date_to=trace_to.isoformat() if trace_to else None,
+                top_k=query.top_k,
+                mode=query.mode or "hybrid",
+            )
         # decision gate + multi-hop (#011): max_hops>1 の decision 経路のみ別ルート。
         # max_hops==1 / decision_enabled=False は現行経路と完全一致（hop ループなし）。
         if query.decision_enabled and query.max_hops > 1:
@@ -236,6 +293,10 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
         mode = query.mode or "hybrid"
         cache_key = self._query_cache_key(query, mode)
+        if query.diagnostics.trace_enabled:
+            # trace はキャッシュヒット時に再構築できないため trace 有効時はバイパスする
+            # （trace は明示要求時のみなのでオーバーヘッドは有界）。
+            cache_key = None
         if cache_key is not None:
             cached = _cache_get(cache_key)
             if cached is not None:
@@ -300,7 +361,22 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 for r in filtered:
                     r.time_weight = _effective_time_weight(r.memory.created_at)
                 filtered.sort(key=lambda r: final_rank_key(r.score, r.time_weight), reverse=True)
-        return filtered[: query.top_k], sufficiency
+        elif query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "gate",
+                enabled=False,
+                threshold=query.decision_threshold,
+                passed=len(filtered),
+                dropped=[],
+            )
+        kept = filtered[: query.top_k]
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "final",
+                count=len(kept),
+                results=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in kept[:20]],
+            )
+        return kept, sufficiency
 
     async def _retrieve_candidates(
         self,
@@ -311,6 +387,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
     ) -> Result[list[SearchResult], SearchError]:
         """hop 用 retrieval（cache get/put 込み。post-filter/finalize は呼ばない）。"""
         cache_key = self._query_cache_key(query, mode)
+        if query.diagnostics.trace_enabled:
+            cache_key = None  # trace は毎ステージ記録するためキャッシュをバイパス
         if cache_key is not None:
             cached = _cache_get(cache_key)
             if cached is not None:
@@ -418,17 +496,21 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if need_vec and self._vector_retriever is not None:
             encoder = self._embedding_provider() if self._embedding_provider is not None else None
             qvec = None
-            if encoder is not None:
+            if encoder is None:
+                query.diagnostics.add_advisory(EMBEDDING_UNAVAILABLE, "embedding provider unavailable; relevance=0.0")
+            else:
                 try:
                     # query 側の encode は 1 件のみ（候補側は encode しない）
                     qvec = (await encoder.async_encode_batch([query.text], is_query=True))[0]
-                except Exception:
+                except Exception as e:
                     logger.debug("rank_policy: query embedding failed; relevance=0.0 continues", exc_info=True)
+                    query.diagnostics.add_advisory(EMBEDDING_ERROR, f"query embedding failed: {e}")
             if qvec is not None:
                 try:
                     stored = await self._vector_retriever([r.memory.key for _, r in need_vec]) or {}
-                except Exception:
+                except Exception as e:
                     logger.debug("rank_policy: stored vector retrieve failed; relevance=0.0 continues", exc_info=True)
+                    query.diagnostics.add_advisory(QDRANT_UNAVAILABLE, f"stored vector retrieve failed: {e}")
                     stored = {}
                 for i, r in need_vec:
                     vec = stored.get(r.memory.key)
@@ -437,8 +519,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                         continue
                     try:
                         rel_by_index[i] = float(np.dot(qvec, vec))
-                    except Exception:
+                    except Exception as e:
                         logger.debug("rank_policy: dot product failed for candidate %s", i, exc_info=True)
+                        query.diagnostics.add_advisory(EMBEDDING_ERROR, f"dot product failed: {e}")
                         rel_by_index[i] = 0.0
 
         # H6 案B: graph 信号（entity match + PPR/SA）を 1 回だけ計算して composite に統合。
@@ -446,6 +529,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         graph_signal: dict[str, float] = {}
         if policy.graph_boost_weight != 0.0:
             graph_signal = self._compute_graph_signal(query, candidates)
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "graph",
+                applied=bool(graph_signal),
+                entity_service=self._entity_service is not None,
+                link_repo=self._link_repo is not None,
+                signal_count=len(graph_signal),
+            )
 
         ranked: list[SearchResult] = []
         # クエリ語の被覆率: 複数のクエリ語を含む記憶を上位に寄せる（精度の実測改善）。
@@ -502,9 +593,17 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         result = self._keyword.search(
             query.text, limit=query.top_k, date_from=date_from, date_to=date_to, tags=query.tags
         )
+        self._add_tokenizer_advisory_if_unavailable(query)
         if isinstance(result, Failure):
             return Failure(result.error)
-        return Success(self._to_search_results(result.value, "keyword"))
+        converted = self._to_search_results(result.value, "keyword")
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "keyword",
+                candidates=len(converted),
+                top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in converted[:20]],
+            )
+        return Success(converted)
 
     def _tag_only_search(self, query: SearchQuery) -> Result[list[SearchResult], SearchError]:
         """Fallback for tag-only retrieval (empty text + tags): fetch via get_by_tags."""
@@ -525,11 +624,23 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
     ) -> Result[list[SearchResult], SearchError]:
         """Execute semantic-only search, falling back to keyword on unavailability or error."""
         if self._semantic is None:
+            query.diagnostics.add_advisory(SEMANTIC_FALLBACK, "semantic search not configured; using keyword")
             return self._keyword_search(query, date_from, date_to)
         result = await self._semantic.search(query.text, limit=query.top_k, date_from=date_from, date_to=date_to)
         if isinstance(result, Failure):
+            self._add_semantic_failure_advisory(query)
             return self._keyword_search(query, date_from, date_to)
-        return Success(self._to_search_results(result.value, "semantic"))
+        converted = self._to_search_results(result.value, "semantic")
+        if not converted:
+            self._add_embedding_unloaded_advisory(query)
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "semantic",
+                available=self._semantic_embedding_loaded() is not False,
+                candidates=len(converted),
+                top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in converted[:20]],
+            )
+        return Success(converted)
 
     def _keyword_fts_candidates(
         self, query: SearchQuery, fetch_k: int, date_from=None, date_to=None
@@ -596,6 +707,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         # Empty query + tags: keyword/FTS return nothing, so fall back to tag-only retrieval
         if not query.text.strip() and query.tags and self._memory_repo is not None:
             return self._keyword_search(query, date_from, date_to)
+        if self._semantic is None:
+            query.diagnostics.add_advisory(SEMANTIC_FALLBACK, "semantic search not configured; keyword/FTS only")
 
         if query.decision_enabled and query.max_hops > 1:
             # decision + multi-hop は「広げてから判定」: 除かれる対象も候補に含める。
@@ -617,14 +730,25 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             else None
         )
         kw_result, fts_pairs = await asyncio.to_thread(self._keyword_fts_candidates, query, fetch_k, date_from, date_to)
+        self._add_tokenizer_advisory_if_unavailable(query)
         if isinstance(kw_result, Success):
             all_results.extend(self._to_search_results(kw_result.value, "keyword"))
         if fts_pairs:
             all_results.extend(self._to_search_results(fts_pairs, "fts"))
+        if query.diagnostics.trace_enabled:
+            kw_pairs = kw_result.value if isinstance(kw_result, Success) else []
+            raw_keyword = [*kw_pairs, *fts_pairs]
+            raw_keyword.sort(key=lambda pair: float(pair[1]), reverse=True)
+            query.diagnostics.record(
+                "keyword",
+                candidates=len(raw_keyword),
+                top=[{"key": m.key, "score": round(float(s), 4)} for m, s in raw_keyword[:20]],
+            )
 
         # 3. Semantic vector search (Qdrant)
         if sem_task is not None:
             sem_result = await sem_task
+            sem_results: list[SearchResult] = []
             if isinstance(sem_result, Success):
                 sem_results = self._to_search_results(sem_result.value, "semantic")
                 # Apply similarity_flag for high-confidence matches
@@ -633,6 +757,19 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                         if sr.score >= query.similarity_threshold:
                             sr.similarity_flag = True
                 all_results.extend(sem_results)
+                if not sem_results:
+                    self._add_embedding_unloaded_advisory(query)
+            else:
+                self._add_semantic_failure_advisory(query)
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record(
+                    "semantic",
+                    available=isinstance(sem_result, Success),
+                    candidates=len(sem_results),
+                    top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in sem_results[:20]],
+                )
+        elif query.diagnostics.trace_enabled:
+            query.diagnostics.record("semantic", available=False, candidates=0, top=[])
 
         if not all_results:
             return Success([])
@@ -642,24 +779,45 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             all_results = self._ranker.rank(all_results, query)
         else:
             all_results.sort(key=lambda x: x.score, reverse=True)
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "fusion",
+                mode=type(self._ranker).__name__ if self._ranker is not None else "score_sort",
+                vector_weight=query.vector_weight,
+                keyword_weight=query.keyword_weight,
+                top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in all_results[:20]],
+            )
 
         # Deduplicate by memory key, keeping highest score (lexical_score は max 統合)
         deduped = _dedupe_keep_best(all_results)
 
         # 5.5 Entity matching boost — H6: rank_policy 経路では score 加算しない。
         # entity 信号は _apply_rank_policy が graph_signal として composite に統合する。
+        entity_boosted = 0
+        sa_boosted = 0
         if query.rank_policy is None:
-            self._apply_entity_boost(query, deduped)
+            entity_boosted = self._apply_entity_boost(query, deduped)
 
         # 5. Rerank step: cross-encoder refinement (if available and loaded) —
         # H6: rank_policy 経路では skip 継続（score 置換型で composite と競合するため）。
         if query.rank_policy is None:
             self._apply_reranker(query, deduped)
+        elif query.diagnostics.trace_enabled:
+            query.diagnostics.record("rerank", applied=False, reason="rank_policy")
 
         # 6. Spreading Activation through memory links — H6: rank_policy 経路では
         # score 加算しない（_apply_rank_policy が graph_signal に統合、計算は 1 回）。
         if query.rank_policy is None:
-            self._apply_spreading_activation(deduped, query.request_id)
+            sa_boosted = self._apply_spreading_activation(deduped, query.request_id)
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record(
+                    "graph",
+                    applied=bool(entity_boosted or sa_boosted),
+                    entity_service=self._entity_service is not None,
+                    link_repo=self._link_repo is not None,
+                    entity_boosted=entity_boosted,
+                    link_boosted=sa_boosted,
+                )
 
         # truncation しない: 件数は _finalize（post-filter → top_k）で決まる
         return Success(deduped)
@@ -734,6 +892,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
         # Deduplicate by memory key, keeping highest score (lexical_score は max 統合)
         deduped = _dedupe_keep_best(all_results)
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "fusion",
+                mode="smart_rrf" if self._ranker is not None else "smart_score_sort",
+                vector_weight=query.vector_weight,
+                keyword_weight=query.keyword_weight,
+                top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in deduped[:20]],
+            )
         # truncation しない: 件数は _finalize（post-filter → top_k）で決まる
         return Success(deduped)
 

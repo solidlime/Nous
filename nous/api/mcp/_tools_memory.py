@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from nous.api.mcp._envelope import ToolErrorCode, tool_error, tool_ok
 from nous.api.mcp._tools_helpers import tool_called_audited
 from nous.application.wiki.questions import close_open_questions, delete_memories, is_open_question, question_key_of
+from nous.domain.search.diagnostics import SearchDiagnostics
 from nous.domain.search.engine import SearchQuery, SearchResult
 from nous.domain.search.policy import RankPolicy
 from nous.domain.shared.errors import DuplicateMemoryError
@@ -397,8 +398,18 @@ async def _tool_memory_search(
     decision: bool | None = None,
     hops: int | None = None,
     request_id: str | None = None,
+    trace: bool = False,
 ) -> str:
     """Search memories with hybrid retrieval. sort: "updated_at" 指定で更新日時降順（最新優先）"""
+
+    def _diag_fields(q: SearchQuery) -> dict:
+        fields: dict = {}
+        diag = q.diagnostics
+        if diag.advisories:
+            fields["degraded"] = [{"code": a.code, "message": a.message} for a in diag.advisories]
+        if diag.trace_enabled:
+            fields["trace"] = list(diag.trace)
+        return fields
     if top_k is not None and (top_k < 1 or top_k > 200):
         return _err("top_k must be between 1 and 200")
     top_k = min(top_k or 5, 200)
@@ -473,6 +484,7 @@ async def _tool_memory_search(
         sort=sort,
         rank_policy=rank_policy,
         request_id=request_id,
+        diagnostics=SearchDiagnostics(trace_enabled=trace),
     )
     if decision_enabled:
         search_query.decision_enabled = True
@@ -513,7 +525,7 @@ async def _tool_memory_search(
         # distinct from returning something irrelevant. stored_total lets the
         # caller tell “nothing stored at all” from “not in what I know”.
         return tool_ok(
-            {"memories": [], "total_count": total_count},
+            {"memories": [], "total_count": total_count, **_diag_fields(search_query)},
             meta={"unknown": True, "stored_total": total_count},
         )
     ctx.memory_service.log_search(query, "hybrid", len(result.value))
@@ -562,7 +574,7 @@ async def _tool_memory_search(
     count_result = ctx.memory_service.count_memories()
     total_count = count_result.value if isinstance(count_result, Success) else len(result.value)
     # wiki は別ファミリ（wiki_ls/wiki_read/wiki_grep）の責務 — ここには混ぜない。
-    return tool_ok({"memories": memories, "total_count": total_count})
+    return tool_ok({"memories": memories, "total_count": total_count, **_diag_fields(search_query)})
 
 
 async def _tool_memory_stats(ctx: AppContext, persona: str, top_n: int = 20) -> str:

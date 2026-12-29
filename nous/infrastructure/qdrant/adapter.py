@@ -9,6 +9,7 @@ import numpy as np
 
 from nous.domain.shared.errors import VectorStoreError
 from nous.domain.shared.result import Failure, Result, Success
+from nous.infrastructure import runtime_status
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -204,10 +205,22 @@ class QdrantVectorStore:
             # Cold start: kick off a single background load (self-healing) and
             # fall back to keyword/FTS rather than blocking this request for
             # seconds. ensure_loaded_background() guards against thread storms.
+            # Report the state so recall can surface a degraded advisory instead
+            # of treating this as "no hits".
+            runtime_status.report("embedding", loaded=False, error="embedding model not loaded (cold start)")
             self.embedding.ensure_loaded_background()
             return Success([])
         try:
             vector = await self.embedding.async_encode(query, is_query=True)
+        except Exception as e:
+            logger.error("Failed to search vectors for '%s': %s", query, e)
+            runtime_status.report(
+                "embedding",
+                loaded=self.embedding.is_loaded,
+                error=f"encode failed: {e}",
+            )
+            return Failure(VectorStoreError(str(e)))
+        try:
             client = await self.client_manager.get_client()
             response = await client.query_points(
                 collection_name=self.collection_name(persona),
@@ -215,16 +228,18 @@ class QdrantVectorStore:
                 limit=limit,
             )
             results = response.points if response else []
-            return Success(
-                [
-                    (r.payload.get("key", ""), r.score)  # type: ignore[union-attr]
-                    for r in results
-                    if r.payload
-                ],
-            )
         except Exception as e:
             logger.error("Failed to search vectors for '%s': %s", query, e)
+            runtime_status.report("qdrant", ok=False, error=str(e))
             return Failure(VectorStoreError(str(e)))
+        runtime_status.report("qdrant", ok=True, error="")
+        return Success(
+            [
+                (r.payload.get("key", ""), r.score)  # type: ignore[union-attr]
+                for r in results
+                if r.payload
+            ],
+        )
 
     async def upsert_batch(
         self,

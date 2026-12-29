@@ -13,6 +13,7 @@ import onnxruntime
 from huggingface_hub import snapshot_download
 from tokenizers import Tokenizer
 
+from nous.infrastructure import runtime_status
 from nous.infrastructure.embedding._base import OnnxBaseModel, _hf_revision
 from nous.infrastructure.logging.structured import get_logger
 
@@ -35,6 +36,8 @@ class RerankerModel(OnnxBaseModel):
         self.model_name = model_name
         self.enabled = enabled
         self._tokenizer: Tokenizer | None = None
+        self.last_error: str | None = None
+        runtime_status.report("reranker", enabled=enabled, model=model_name)
 
     # ------------------------------------------------------------------
     # Public API
@@ -101,6 +104,8 @@ class RerankerModel(OnnxBaseModel):
 
         except Exception as e:
             logger.warning("Reranker prediction failed, returning original order: %s", e)
+            self.last_error = str(e)
+            runtime_status.report("reranker", loaded=True, error=str(e))
             return results[:top_k]
 
         # Combine reranker scores with original scores (weighted blend)
@@ -110,6 +115,8 @@ class RerankerModel(OnnxBaseModel):
             combined.append((key, blended))
 
         combined.sort(key=lambda x: x[1], reverse=True)
+        self.last_error = None
+        runtime_status.report("reranker", loaded=True, error="")
         return combined[:top_k]
 
     # ------------------------------------------------------------------
@@ -141,6 +148,7 @@ class RerankerModel(OnnxBaseModel):
                     del old_session
                 if old_tokenizer is not None:
                     del old_tokenizer
+                runtime_status.report("reranker", loaded=False, enabled=False, model=self.model_name, error="")
                 return {
                     "status": "disabled",
                     "model": self.model_name,
@@ -164,6 +172,13 @@ class RerankerModel(OnnxBaseModel):
                 self._tokenizer = old_tokenizer
                 self.model_name = old_name
                 self.enabled = old_enabled
+                runtime_status.report(
+                    "reranker",
+                    loaded=old_session is not None,
+                    enabled=self.enabled,
+                    model=self.model_name,
+                    error=str(e),
+                )
                 return {
                     "status": "error",
                     "model": self.model_name,
@@ -177,24 +192,27 @@ class RerankerModel(OnnxBaseModel):
     def _load_model(self) -> None:
         """Download ONNX model + tokenizer, create InferenceSession (CPU)."""
         logger.info("Loading reranker model: %s", self.model_name)
+        try:
+            # 1. Download ONNX model (revision pinned via NOUS_RERANKER__REVISION when set)
+            model_dir = snapshot_download(self.model_name, revision=_hf_revision("NOUS_RERANKER__REVISION"))  # nosec B615
+            onnx_path = os.path.join(model_dir, "onnx", "model.onnx")
 
-        # 1. Download ONNX model (revision pinned via NOUS_RERANKER__REVISION when set)
-        model_dir = snapshot_download(self.model_name, revision=_hf_revision("NOUS_RERANKER__REVISION"))  # nosec B615
-        onnx_path = os.path.join(model_dir, "onnx", "model.onnx")
+            # 2. Load tokenizer (same repo as model for reranker)
+            tok = Tokenizer.from_pretrained(self.model_name)
+            tok.enable_padding(pad_id=3, pad_token="<pad>")
+            tok.enable_truncation(max_length=512)
+            self._tokenizer = tok
 
-        # 2. Load tokenizer (same repo as model for reranker)
-        tok = Tokenizer.from_pretrained(self.model_name)
-        tok.enable_padding(pad_id=3, pad_token="<pad>")
-        tok.enable_truncation(max_length=512)
-        self._tokenizer = tok
-
-        # 3. Create ONNX session (CPU only)
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = min(4, os.cpu_count() or 4)
-        self._session = onnxruntime.InferenceSession(
-            onnx_path,
-            providers=["CPUExecutionProvider"],
-            sess_options=sess_options,
-        )
-
+            # 3. Create ONNX session (CPU only)
+            sess_options = onnxruntime.SessionOptions()
+            sess_options.intra_op_num_threads = min(4, os.cpu_count() or 4)
+            self._session = onnxruntime.InferenceSession(
+                onnx_path,
+                providers=["CPUExecutionProvider"],
+                sess_options=sess_options,
+            )
+        except Exception as e:
+            runtime_status.report("reranker", loaded=False, enabled=self.enabled, model=self.model_name, error=str(e))
+            raise
+        runtime_status.report("reranker", loaded=True, enabled=self.enabled, model=self.model_name, error="")
         logger.info("Reranker model loaded: %s", self.model_name)

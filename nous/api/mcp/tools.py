@@ -293,6 +293,7 @@ def register_tools(mcp: MCPServer) -> None:
         decision: bool | None = None,
         hops: int | None = None,
         request_id: str | None = None,
+        trace: bool = False,
     ) -> str:
         """ハイブリッド検索で記憶を検索。会話が過去の出来事に言及したとき、またはあなたやユーザーについての文脈が必要なときに使用せよ。
         返るのは記憶（事実・発話単位）だけ。編集済みトピック（まとめ wiki）は wiki_ls / wiki_read / wiki_grep を使い分けよ。
@@ -302,7 +303,7 @@ def register_tools(mcp: MCPServer) -> None:
         vector_weight/keyword_weight: セマンティック/キーワード信号の RRF ソース重み。
         kind: 記憶の種類でフィルタ — episodic（具体的な出来事）/ semantic（一般的事実）/ procedural（手順・パターン）/ prospective（将来の予定・意図）。
         sort: "updated_at" 指定で更新日時降順（最新優先）。
-        decision: Jev 型判定ゲートの ON/OFF（未指定なら persona 設定）。hops: multi-hop 最大ホップ数（1-5）。request_id: 可視化イベント相関用ID。"""
+        decision: Jev 型判定ゲートの ON/OFF（未指定なら persona 設定）。hops: multi-hop 最大ホップ数（1-5）。request_id: 可視化イベント相関用ID。trace: true で検索各ステージの recall trace を data.trace に返す。"""
         p = _resolve_persona()
         return _envelope_wrap(
             await _tool_memory_search(
@@ -324,6 +325,7 @@ def register_tools(mcp: MCPServer) -> None:
                 decision=decision,
                 hops=hops,
                 request_id=request_id,
+                trace=trace,
             )
         )
 

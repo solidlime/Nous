@@ -16,6 +16,7 @@ from huggingface_hub import snapshot_download
 from tokenizers import Tokenizer
 
 from nous.config.settings import EmbeddingConfig
+from nous.infrastructure import runtime_status
 from nous.infrastructure.embedding._base import OnnxBaseModel, _hf_revision
 from nous.infrastructure.logging.structured import get_logger
 
@@ -211,6 +212,13 @@ class EmbeddingModel(OnnxBaseModel):
                 self._dimension = old_dimension
                 self.config.model = old_name
                 self.config.device = old_device
+                runtime_status.report(
+                    "embedding",
+                    loaded=old_session is not None,
+                    model=self.config.model,
+                    dimensions=self._dimension,
+                    error=str(e),
+                )
                 return {
                     "status": "error",
                     "model": self.config.model,
@@ -226,37 +234,47 @@ class EmbeddingModel(OnnxBaseModel):
         """Download ONNX model + tokenizer, create InferenceSession."""
         logger.info("Loading embedding model: %s (device=%s)", self.config.model, self.config.device)
         self._tok_name = self.config.tokenizer
+        try:
+            # 1. Download ONNX model (revision pinned via NOUS_EMBEDDING__REVISION when set)
+            model_dir = snapshot_download(self.config.model, revision=_hf_revision("NOUS_EMBEDDING__REVISION"))  # nosec B615
+            onnx_path = os.path.join(model_dir, "onnx", "model.onnx")
 
-        # 1. Download ONNX model (revision pinned via NOUS_EMBEDDING__REVISION when set)
-        model_dir = snapshot_download(self.config.model, revision=_hf_revision("NOUS_EMBEDDING__REVISION"))  # nosec B615
-        onnx_path = os.path.join(model_dir, "onnx", "model.onnx")
+            # 2. Load tokenizer
+            tok = Tokenizer.from_pretrained(self._tok_name)
+            tok.enable_padding(pad_id=3, pad_token="<pad>")
+            tok.enable_truncation(max_length=512)
+            self._tokenizer = tok
 
-        # 2. Load tokenizer
-        tok = Tokenizer.from_pretrained(self._tok_name)
-        tok.enable_padding(pad_id=3, pad_token="<pad>")
-        tok.enable_truncation(max_length=512)
-        self._tokenizer = tok
-
-        # 3. Create ONNX session
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = min(4, os.cpu_count() or 4)
-        providers = self._get_providers()
-        self._session = onnxruntime.InferenceSession(
-            onnx_path,
-            providers=providers,
-            sess_options=sess_options,
-        )
-
-        # 4. Detect dimension from output shape, then apply MRL truncation.
-        #    Misconfigured dimensions must fail loudly here: a wrong size would
-        #    silently create a Qdrant collection of the wrong dimension.
-        graph_dim = int(self._session.get_outputs()[0].shape[2])
-        dims = self.config.dimensions
-        if dims is not None and dims > graph_dim:
-            raise ValueError(
-                f"embedding.dimensions={dims} exceeds model output dim {graph_dim} for {self.config.model}"
+            # 3. Create ONNX session
+            sess_options = onnxruntime.SessionOptions()
+            sess_options.intra_op_num_threads = min(4, os.cpu_count() or 4)
+            providers = self._get_providers()
+            self._session = onnxruntime.InferenceSession(
+                onnx_path,
+                providers=providers,
+                sess_options=sess_options,
             )
-        self._dimension = graph_dim if dims is None else dims
+
+            # 4. Detect dimension from output shape, then apply MRL truncation.
+            #    Misconfigured dimensions must fail loudly here: a wrong size would
+            #    silently create a Qdrant collection of the wrong dimension.
+            graph_dim = int(self._session.get_outputs()[0].shape[2])
+            dims = self.config.dimensions
+            if dims is not None and dims > graph_dim:
+                raise ValueError(
+                    f"embedding.dimensions={dims} exceeds model output dim {graph_dim} for {self.config.model}"
+                )
+            self._dimension = graph_dim if dims is None else dims
+        except Exception as e:
+            runtime_status.report("embedding", loaded=False, model=self.config.model, error=str(e))
+            raise
+        runtime_status.report(
+            "embedding",
+            loaded=True,
+            model=self.config.model,
+            dimensions=self._dimension,
+            error="",
+        )
         logger.info(
             "Embedding model loaded: dim=%d (graph=%d, dimensions=%s), model=%s",
             self._dimension,

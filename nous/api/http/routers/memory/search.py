@@ -13,6 +13,7 @@ from nous.api.http.deps import (
     _safe_get_context,
 )
 from nous.api.http.errors import api_error, error_from_result
+from nous.domain.search.diagnostics import SearchDiagnostics
 from nous.domain.search.engine import SearchQuery, final_rank_key
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
@@ -351,6 +352,7 @@ def register_search_routes(mcp) -> None:
         project = normalize_project_slug(request.query_params.get("project"))
         # 拡張の recall だけが「プロンプトに挿入した」と言える。手動検索は挿入しない。
         inject = request.query_params.get("inject") == "1"
+        trace = _parse_decision_flag(request.query_params.get("trace"))
         turn_id = request.query_params.get("turn_id") or ""
         if not q:
             return api_error(400, "Query parameter 'q' is required")
@@ -406,6 +408,7 @@ def register_search_routes(mcp) -> None:
                 vector_weight=1.0,
                 keyword_weight=1.0,
             )
+            query_kwargs["diagnostics"] = SearchDiagnostics(trace_enabled=trace)
             # 被覆率項の重みは測定用に query param で上書きできる（既定は RankPolicy 既定）。
             # shortcut: 調整用の口を API に置いている（運用で固定したら Settings 化して閉じる）
             coverage_raw = request.query_params.get("coverage")
@@ -471,21 +474,24 @@ def register_search_routes(mcp) -> None:
                 }
                 for r in result.value
             ]
-            return JSONResponse(
-                {
-                    "persona": persona,
-                    "query": q,
-                    "limit": limit,
-                    "project": project or None,
-                    "results": apply_project_boost(results, project)[:limit],
-                    "wiki": wiki_hits,
-                    "nodes": entity_nodes,
-                    "edges": entity_edges,
-                    "state": _state_digest(ctx, persona),
-                    # pi 拡張はこの文字列をそのまま注入する（整形は Python 側に一本化）
-                    "injection": injection,
-                }
-            )
+            payload = {
+                "persona": persona,
+                "query": q,
+                "limit": limit,
+                "project": project or None,
+                "results": apply_project_boost(results, project)[:limit],
+                "wiki": wiki_hits,
+                "nodes": entity_nodes,
+                "edges": entity_edges,
+                "state": _state_digest(ctx, persona),
+                # pi 拡張はこの文字列をそのまま注入する（整形は Python 側に一本化）
+                "injection": injection,
+            }
+            if query.diagnostics.advisories:
+                payload["degraded"] = [{"code": a.code, "message": a.message} for a in query.diagnostics.advisories]
+            if query.diagnostics.trace_enabled:
+                payload["trace"] = list(query.diagnostics.trace)
+            return JSONResponse(payload)
         # 最終防衛線
         except Exception as exc:
             logger.exception("Unexpected error: %s", exc)

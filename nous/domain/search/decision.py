@@ -59,18 +59,26 @@ class DecisionMixin:
         judge 不在 / 失敗（None）は全採用で続行（fail-open、never blocks the
         caller）。decision_pass / decision_reject を emit（try/except 折り）。
         """
+        def _trace_gate(**fields: object) -> None:
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record("gate", enabled=True, threshold=query.decision_threshold, **fields)
+
         if not candidates:
             self._emit_decision_bypass("no_candidates", query, hop)
+            _trace_gate(passed=len(candidates), dropped=[], bypass="no_candidates")
             return candidates, 1.0
         if self._decision_judge is None:
             self._emit_decision_bypass("judge_unavailable", query, hop)
+            _trace_gate(passed=len(candidates), dropped=[], bypass="judge_unavailable")
             return candidates, 1.0
         payload = [{"key": r.memory.key, "content": r.memory.content or ""} for r in candidates]
         verdict = await self._decision_judge.judge(query.text, payload, model=query.decision_model)
         if verdict is None:
             self._emit_decision_bypass("parse_failed", query, hop)
+            _trace_gate(passed=len(candidates), dropped=[], bypass="parse_failed")
             return candidates, 1.0
         kept: list[SearchResult] = []
+        dropped: list[dict] = []
         for r in candidates:
             prob = verdict.probability(r.memory.key)
             # 観測 carry は gate 内で可（ルアン・メェイ裁定 10b で許容）。gate 内で許されるのは
@@ -80,6 +88,9 @@ class DecisionMixin:
             self._emit_decision(prob >= query.decision_threshold, r.memory.key, prob, query, hop, result=r)
             if prob >= query.decision_threshold:
                 kept.append(r)
+            elif query.diagnostics.trace_enabled and len(dropped) < 20:
+                dropped.append({"key": r.memory.key, "score": round(float(r.score), 4), "jev": round(float(prob), 4)})
+        _trace_gate(passed=len(kept), dropped=dropped)
         return kept, verdict.sufficiency
 
     def _emit_decision_bypass(self, reason: str, query: SearchQuery, hop: int) -> None:

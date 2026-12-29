@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from nous.domain.search.diagnostics import RERANKER_FAILED
 from nous.domain.search.token_kind_gate import DEFAULT_INJECTION_MAX_BM25, bar_for_tokens
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
@@ -98,17 +99,20 @@ class GraphMixin:
                 entity_linked_keys.update(mem_keys_result.value)
         return entity_linked_keys
 
-    def _apply_entity_boost(self, query: SearchQuery, deduped: list[SearchResult]) -> None:
+    def _apply_entity_boost(self, query: SearchQuery, deduped: list[SearchResult]) -> int:
         """Boost results whose memory keys are linked to entities in the query text."""
         if self._entity_service is None:
-            return
+            return 0
         entity_linked_keys = self._entity_linked_memory_keys(query)
+        boosted = 0
         # Boost results that match entity-linked memories
         if entity_linked_keys:
             for r in deduped:
                 if r.memory.key in entity_linked_keys:
                     r.score += 0.1
+                    boosted += 1
             deduped.sort(key=lambda x: x.score, reverse=True)
+        return boosted
 
     def _spreading_activation_scores(self, seed_keys: list[str], request_id: str | None = None) -> dict[str, float]:
         """seed から PPR/SA を伝播した activation 分布（spreading activation の共有部品）。
@@ -172,10 +176,15 @@ class GraphMixin:
         reranker 未注入 / ``reranker.enabled=False`` も no-op。
         """
         if not self._resolved_rerank_enabled():
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record("rerank", applied=False, reason="disabled")
             return
         if self._reranker is None or not self._reranker.enabled:
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record("rerank", applied=False, reason="unavailable")
             return
         if self._reranker.is_loaded:
+            before = [r.memory.key for r in deduped[:20]] if query.diagnostics.trace_enabled else []
             head = deduped[: self._RERANK_CANDIDATES]
             pairs = [(r.memory.key, r.score) for r in head]
             contents = {r.memory.key: r.memory.content for r in head if r.memory.content}
@@ -187,27 +196,49 @@ class GraphMixin:
                         contents,
                         top_k=len(pairs),
                     )
+                    rerank_error = getattr(self._reranker, "last_error", None)
+                    if rerank_error:
+                        query.diagnostics.add_advisory(RERANKER_FAILED, str(rerank_error))
                     score_map = dict(reranked)
                     for r in head:
                         new_score = score_map.get(r.memory.key)
                         if new_score is not None:
                             r.score = new_score
                     deduped.sort(key=lambda x: x.score, reverse=True)
-                except Exception:
+                    if query.diagnostics.trace_enabled:
+                        query.diagnostics.record(
+                            "rerank",
+                            applied=not bool(rerank_error),
+                            before=before,
+                            after=[r.memory.key for r in deduped[:20]],
+                        )
+                except Exception as e:
                     logger.warning("Reranker step failed, using pre-rerank scores")
-        elif not self._reranker_unloaded_warned:
-            self._reranker_unloaded_warned = True
-            logger.warning("Reranker not loaded; skipping rerank step")
+                    query.diagnostics.add_advisory(RERANKER_FAILED, str(e))
+                    if query.diagnostics.trace_enabled:
+                        query.diagnostics.record(
+                            "rerank", applied=False, reason="error", error=str(e), before=before
+                        )
+        else:
+            if not self._reranker_unloaded_warned:
+                self._reranker_unloaded_warned = True
+                logger.warning("Reranker not loaded; skipping rerank step")
+            query.diagnostics.add_advisory(RERANKER_FAILED, "reranker not loaded; skipped")
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.record("rerank", applied=False, reason="not_loaded")
 
-    def _apply_spreading_activation(self, deduped: list[SearchResult], request_id: str | None = None) -> None:
+    def _apply_spreading_activation(self, deduped: list[SearchResult], request_id: str | None = None) -> int:
         """Propagate activation through memory links; small capped score boost."""
         if not self._link_repo or not deduped:
-            return
+            return 0
         seed_keys = [r.memory.key for r in deduped[:5]]
         activations = self._spreading_activation_scores(seed_keys, request_id)
+        boosted = 0
         if activations:
             for r in deduped:
                 if r.memory.key in activations:
                     # Cap absolute boost to prevent accumulation on hub nodes
                     r.score += min(activations[r.memory.key] * 0.2, 0.1)
+                    boosted += 1
             deduped.sort(key=lambda x: x.score, reverse=True)
+        return boosted

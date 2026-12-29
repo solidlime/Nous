@@ -8,6 +8,7 @@ from starlette.responses import JSONResponse
 
 from nous.config.settings import get_settings
 from nous.domain.config.agent_yaml import load_agent_yaml
+from nous.infrastructure import runtime_status
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -28,9 +29,23 @@ async def _do_health() -> dict:
         client.get_collections()
         qdrant_ok = True
         client.close()
-    except Exception:
+    except Exception as qdrant_exc:
         logger.warning("Health check: Qdrant unreachable")
         qdrant_ok = False
+        runtime_status.report("qdrant", ok=False, url=settings.qdrant.url, error=str(qdrant_exc))
+    else:
+        runtime_status.report("qdrant", ok=True, url=settings.qdrant.url, error="")
+
+    # health はモデルを cold load しない: snapshot を読むだけ。未報告は未ロード扱い。
+    snapshot = runtime_status.snapshot()
+    components: dict[str, dict] = {}
+    for name in ("embedding", "reranker", "tokenizer"):
+        state = dict(snapshot.get(name, {}))
+        state.setdefault("loaded", False)
+        components[name] = state
+    qdrant_state = dict(snapshot.get("qdrant", {}))
+    qdrant_state["ok"] = qdrant_ok
+    components["qdrant"] = qdrant_state
 
     from nous.config.security_diagnostics import security_summary
 
@@ -42,6 +57,7 @@ async def _do_health() -> dict:
         # イメージのまま（#199 以降の修正を欠いたまま）と気づかなかった。
         "build": os.environ.get("NOUS_BUILD_SHA", "unknown"),
         "qdrant": "connected" if qdrant_ok else "unavailable",
+        "components": components,
         "security": security_summary(settings),
     }
 

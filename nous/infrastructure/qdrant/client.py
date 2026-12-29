@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING
 
+from nous.infrastructure import runtime_status
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -68,9 +69,11 @@ class QdrantClientManager:
         try:
             client = await self.connect()
             await client.get_collections()
+            runtime_status.report("qdrant", ok=True, url=self.url, error="")
             return True
         except Exception as e:
             logger.warning("Qdrant health check failed: %s", e)
+            runtime_status.report("qdrant", ok=False, url=self.url, error=str(e))
             return False
 
     async def reconnect(

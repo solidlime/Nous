@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 import os
 
+from nous.infrastructure import runtime_status
+
 logger = logging.getLogger(__name__)
 
 _tokenizer = None
@@ -44,11 +46,14 @@ def _get_tokenizer():
         if not os.path.exists(dict_path):
             logger.warning("Sudachi dictionary not found at %s; FTS keeps raw text", dict_path)
             _load_failed = True
+            runtime_status.report("tokenizer", loaded=False, error=f"dictionary not found: {dict_path}")
             return None
         _tokenizer = Dictionary(dict=dict_path).create()
+        runtime_status.report("tokenizer", loaded=True, error="")
     except Exception as e:  # noqa: BLE001 — degrade to raw text, never crash callers
         _load_failed = True
         logger.warning("sudachipy unavailable (%s); FTS keeps raw text", e)
+        runtime_status.report("tokenizer", loaded=False, error=str(e))
     return _tokenizer
 
 
@@ -63,7 +68,8 @@ def tokenize_for_fts(text: str) -> str:
         return text
     try:
         tokens = [m.surface() for m in tok.tokenize(text) if m.surface().strip()]
-    except Exception:  # noqa: BLE001 — per-call safety net
+    except Exception as e:  # noqa: BLE001 — per-call safety net
+        runtime_status.report("tokenizer", loaded=False, error=str(e))
         return text
     return " ".join(tokens) if tokens else text
 
@@ -84,6 +90,7 @@ def query_terms_for_fts(text: str) -> list[str]:
         return [t for t in text.split() if t]
     try:
         morphemes = [m for m in tok.tokenize(text) if m.surface().strip()]
-    except Exception:  # noqa: BLE001
+    except Exception as e:  # noqa: BLE001
+        runtime_status.report("tokenizer", loaded=False, error=str(e))
         return [t for t in text.split() if t]
     return [m.surface() for m in morphemes if m.part_of_speech()[0] not in _NON_CONTENT_POS]

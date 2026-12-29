@@ -115,6 +115,7 @@ async def _search_memories(
     injected_keys: set[str] | None = None,
     turn_id: str | None = None,
     min_score: float | None = None,
+    debug: bool = False,
 ) -> tuple[str, dict, list]:
     """2クエリ並行検索 + engine 側 RankPolicy 複合スコアリングのマージ。
 
@@ -163,25 +164,32 @@ async def _search_memories(
     if last_assistant:
         queries.append(last_assistant[:200])
 
-    async def _run(q: str) -> list[SearchResult]:
+    async def _run(q: str) -> tuple[list[SearchResult], list[dict]]:
         # 検索実行 1 回 = request_id 1 個。turn_id は発話単位（wiring の連鎖境界）。
         request_id = uuid.uuid4().hex
+        query = SearchQuery(
+            text=q,
+            top_k=top_k,
+            valid_at=get_now(),
+            rank_policy=policy,
+            request_id=request_id,
+            turn_id=turn_id,
+            **decision_kwargs,
+        )
+        if debug:
+            query.diagnostics.trace_enabled = True
         try:
-            result = await ctx.search_engine.search(
-                SearchQuery(
-                    text=q,
-                    top_k=top_k,
-                    valid_at=get_now(),
-                    rank_policy=policy,
-                    request_id=request_id,
-                    turn_id=turn_id,
-                    **decision_kwargs,
-                )
-            )
+            result = await ctx.search_engine.search(query)
             hits = result.value if isinstance(result, Success) else []
         except Exception as e:
             logger.warning("search_memory failed (query=%s): %s", q[:40], e)
-            return []
+            return [], []
+        if query.diagnostics.advisories:
+            logger.warning(
+                "recall degraded (query=%s): %s",
+                q[:40],
+                ",".join(a.code for a in query.diagnostics.advisories),
+            )
         # チャット経路の実クエリを search_log に残す（MCP memory_search と同じ形）。
         # best-effort — 記録失敗で検索を落とさない。
         try:
@@ -190,15 +198,18 @@ async def _search_memories(
                 service.log_search(q, "hybrid", len(hits))
         except Exception as e:
             logger.debug("log_search failed (query=%s): %s", q[:40], e)
-        return hits
+        return hits, list(query.diagnostics.trace) if debug else []
 
     results = await asyncio.gather(*[_run(q) for q in queries])
+    trace_entries: list[dict] = []
+    for _hits, _trace in results:
+        trace_entries.extend(_trace)
 
     # Merge: memory.key で dedupe し max score を採用 → 降順 → top_k。
     # 複合スコア（recency+importance+relevance+reflection penalty）は engine 側で
     # 計算済み（SearchResult.score / cosine）。
     best: dict[str, SearchResult] = {}
-    for result_list in results:
+    for result_list, _trace in results:
         for item in result_list:
             if item.memory.key not in best or item.score > best[item.memory.key].score:
                 best[item.memory.key] = item
@@ -237,7 +248,10 @@ async def _search_memories(
     top = ordered[:top_k]
 
     if not top:
-        return "", {"queries": queries, "results": []}, []
+        empty_debug: dict = {"queries": queries, "results": []}
+        if debug:
+            empty_debug["trace"] = trace_entries
+        return "", empty_debug, []
 
     logger.debug(
         "cosine relevance: top_%d_composite_range=[%.4f, %.4f]",
@@ -257,7 +271,10 @@ async def _search_memories(
         }
         for r in top
     ]
-    return formatted, {"queries": queries, "results": debug_results}, memories_list
+    debug_payload: dict = {"queries": queries, "results": debug_results}
+    if debug:
+        debug_payload["trace"] = trace_entries
+    return formatted, debug_payload, memories_list
 
 
 async def _search_episodes(
