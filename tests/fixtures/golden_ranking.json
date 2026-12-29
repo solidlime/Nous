@@ -1,0 +1,252 @@
+{
+  "version": 1,
+  "tolerance": 0.001,
+  "scenarios": [
+    {
+      "name": "keyword_match",
+      "description": "keyword arm の単純 RRF 順位",
+      "query": {
+        "text": "alpha",
+        "mode": "hybrid",
+        "top_k": 3,
+        "recency_weight": 0.0
+      },
+      "corpus": [
+        {
+          "key": "k1",
+          "content": "alpha one",
+          "tags": [],
+          "time": "fixed"
+        },
+        {
+          "key": "k2",
+          "content": "alpha two",
+          "tags": [],
+          "time": "fixed"
+        },
+        {
+          "key": "k3",
+          "content": "alpha three",
+          "tags": [],
+          "time": "fixed"
+        }
+      ],
+      "keyword": [
+        [
+          "k1",
+          0.9
+        ],
+        [
+          "k2",
+          0.5
+        ],
+        [
+          "k3",
+          0.2
+        ]
+      ],
+      "semantic": [],
+      "expected": [
+        {
+          "key": "k1",
+          "score": 0.016393
+        },
+        {
+          "key": "k2",
+          "score": 0.016129
+        },
+        {
+          "key": "k3",
+          "score": 0.015873
+        }
+      ]
+    },
+    {
+      "name": "tag_filter",
+      "description": "tag post-filter 後の順位",
+      "query": {
+        "text": "beta",
+        "mode": "keyword",
+        "top_k": 5,
+        "tags": [
+          "project:nous"
+        ],
+        "recency_weight": 0.0
+      },
+      "corpus": [
+        {
+          "key": "t1",
+          "content": "beta tagged",
+          "tags": [
+            "project:nous"
+          ],
+          "time": "fixed"
+        },
+        {
+          "key": "t2",
+          "content": "beta other",
+          "tags": [
+            "misc"
+          ],
+          "time": "fixed"
+        },
+        {
+          "key": "t3",
+          "content": "beta tagged 2",
+          "tags": [
+            "project:nous"
+          ],
+          "time": "fixed"
+        }
+      ],
+      "keyword": [
+        [
+          "t1",
+          0.9
+        ],
+        [
+          "t2",
+          0.8
+        ],
+        [
+          "t3",
+          0.5
+        ]
+      ],
+      "semantic": [],
+      "expected": [
+        {
+          "key": "t1",
+          "score": 0.9
+        },
+        {
+          "key": "t3",
+          "score": 0.5
+        }
+      ]
+    },
+    {
+      "name": "time_cue_promotion",
+      "description": "昨日の記憶を top_k 外から 1 席昇格（非該当順は保持）",
+      "query": {
+        "text": "昨日のガンマ",
+        "mode": "keyword",
+        "top_k": 2,
+        "recency_weight": 0.0
+      },
+      "corpus": [
+        {
+          "key": "old1",
+          "content": "gamma a",
+          "tags": [],
+          "time": "old"
+        },
+        {
+          "key": "old2",
+          "content": "gamma b",
+          "tags": [],
+          "time": "old"
+        },
+        {
+          "key": "hit",
+          "content": "gamma c",
+          "tags": [],
+          "time": "yesterday"
+        }
+      ],
+      "keyword": [
+        [
+          "old1",
+          0.9
+        ],
+        [
+          "old2",
+          0.8
+        ],
+        [
+          "hit",
+          0.2
+        ]
+      ],
+      "semantic": [],
+      "expected": [
+        {
+          "key": "old1",
+          "score": 0.9
+        },
+        {
+          "key": "hit",
+          "score": 0.2
+        }
+      ]
+    },
+    {
+      "name": "calibration_floor",
+      "description": "calibration floor 未満の semantic 候補を落とす",
+      "query": {
+        "text": "hello",
+        "mode": "semantic",
+        "top_k": 5,
+        "recency_weight": 0.0
+      },
+      "corpus": [
+        {
+          "key": "s1",
+          "content": "hello 1",
+          "tags": [],
+          "time": "fixed"
+        },
+        {
+          "key": "s2",
+          "content": "hello 2",
+          "tags": [],
+          "time": "fixed"
+        },
+        {
+          "key": "s3",
+          "content": "hello 3",
+          "tags": [],
+          "time": "fixed"
+        }
+      ],
+      "keyword": [],
+      "semantic": [
+        [
+          "s1",
+          0.9
+        ],
+        [
+          "s2",
+          0.6
+        ],
+        [
+          "s3",
+          0.2
+        ]
+      ],
+      "calibration": {
+        "mode": "percentile",
+        "floor": 0.5,
+        "model": "golden-model",
+        "dimensions": 2
+      },
+      "settings": {
+        "search": {},
+        "embedding": {
+          "model": "golden-model",
+          "dimensions": 2
+        }
+      },
+      "expected": [
+        {
+          "key": "s1",
+          "score": 0.9
+        },
+        {
+          "key": "s2",
+          "score": 0.6
+        }
+      ]
+    }
+  ]
+}

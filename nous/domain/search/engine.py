@@ -369,7 +369,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 passed=len(filtered),
                 dropped=[],
             )
-        kept = filtered[: query.top_k]
+        kept = self._apply_time_cue(filtered, query)
         if query.diagnostics.trace_enabled:
             query.diagnostics.record(
                 "final",
@@ -377,6 +377,197 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 results=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in kept[:20]],
             )
         return kept, sufficiency
+
+    def _apply_calibration_gate(
+        self,
+        results: list[SearchResult],
+        query: SearchQuery,
+    ) -> list[SearchResult]:
+        """semantic arm の生コサインを artifact.floor で足切りする（fail-open）。
+
+        keyword 専用モードなど semantic シグナルが無い経路からは呼ばない。
+        artifact 不在は pass-through + info advisory、stale はゲート無効 + warn advisory。
+        """
+        try:
+            from nous.config.settings import get_settings  # noqa: PLC0415 — 呼び出し時読み
+
+            settings = get_settings()
+        except Exception:
+            return results
+
+        cfg = settings.search
+        if not cfg.semantic_floor_enabled:
+            query.diagnostics.record(
+                "calibration",
+                enabled=False,
+                mode=None,
+                floor=None,
+                rejected_count=0,
+                kept_count=len(results),
+                artifact_model=None,
+            )
+            return results
+
+        from nous.domain.search.calibration import (  # noqa: PLC0415 — 循環回避の遅延 import
+            default_calibration_path,
+            is_stale,
+            load_calibration_cached,
+        )
+        from nous.domain.search.diagnostics import (  # noqa: PLC0415
+            CALIBRATION_MISSING,
+            CALIBRATION_STALE,
+        )
+
+        raw_path = cfg.semantic_floor_calibration_path
+        path = raw_path if raw_path else default_calibration_path(settings)
+        artifact = load_calibration_cached(path)
+        if artifact is None:
+            # 未較正は正常な初期状態（ゲートは opt-in）。degraded には出さず、
+            # trace を要求されたときだけ info advisory として見せる。
+            if query.diagnostics.trace_enabled:
+                query.diagnostics.add_advisory(
+                    CALIBRATION_MISSING,
+                    f"semantic floor calibration missing ({path}); gate disabled",
+                    severity="info",
+                )
+            query.diagnostics.record(
+                "calibration",
+                enabled=True,
+                mode=None,
+                floor=None,
+                rejected_count=0,
+                kept_count=len(results),
+                artifact_model=None,
+            )
+            return results
+
+        emb = settings.embedding
+        if is_stale(artifact, emb.model, emb.dimensions):
+            query.diagnostics.add_advisory(
+                CALIBRATION_STALE,
+                f"calibration artifact stale for model={emb.model} dimensions={emb.dimensions}; gate disabled",
+                severity="warn",
+            )
+            query.diagnostics.record(
+                "calibration",
+                enabled=True,
+                mode=artifact.mode,
+                floor=artifact.floor,
+                rejected_count=0,
+                kept_count=len(results),
+                artifact_model=artifact.model,
+            )
+            return results
+
+        kept = [r for r in results if (r.cosine if r.cosine is not None else r.score) >= artifact.floor]
+        query.diagnostics.record(
+            "calibration",
+            enabled=True,
+            mode=artifact.mode,
+            floor=artifact.floor,
+            rejected_count=len(results) - len(kept),
+            kept_count=len(kept),
+            artifact_model=artifact.model,
+        )
+        return kept
+
+    def _apply_time_cue(
+        self,
+        accepted: list[SearchResult],
+        query: SearchQuery,
+    ) -> list[SearchResult]:
+        """時間窓に一致する候補を top_k 内に有界昇格する（非一致の相対順は保持）。"""
+        if query.sort == "updated_at":
+            # 明示的な updated_at 降順は _post_filter が決めた順序を維持する。
+            return accepted[: query.top_k]
+
+        from nous.domain.search.time_cue import extract_time_cue  # noqa: PLC0415
+
+        try:
+            from nous.config.settings import get_settings  # noqa: PLC0415 — 呼び出し時読み
+
+            cfg = get_settings().search
+            enabled = cfg.time_cue_enabled
+            slots_map = {
+                "high": cfg.time_cue_slots_high,
+                "medium": cfg.time_cue_slots_medium,
+                "low": cfg.time_cue_slots_low,
+            }
+        except Exception:
+            enabled = True
+            slots_map = {"high": 3, "medium": 2, "low": 1}
+
+        cue = extract_time_cue(query.text) if enabled else None
+        slots = slots_map.get(cue.confidence, 0) if cue is not None else 0
+        base = sorted(
+            accepted,
+            key=lambda r: final_rank_key(r.score, r.time_weight),
+            reverse=True,
+        )
+        top = base[: query.top_k]
+        promoted_keys: list[str] = []
+        if cue is not None and enabled and slots > 0 and query.top_k > 0:
+            matches = [r for r in base if self._time_in_window(r.memory, cue)]
+            selected = matches[:slots]
+            match_keys = {r.memory.key for r in matches}
+            top_keys = {r.memory.key for r in top}
+            to_promote = [r for r in selected if r.memory.key not in top_keys]
+            non_matching_positions = [i for i, r in enumerate(top) if r.memory.key not in match_keys]
+            evict_count = min(len(to_promote), len(non_matching_positions))
+            if evict_count > 0:
+                evict_positions = set(non_matching_positions[-evict_count:])
+                remaining = [r for i, r in enumerate(top) if i not in evict_positions]
+                inserted = to_promote[:evict_count]
+                promoted_keys = [r.memory.key for r in inserted]
+                top = sorted(
+                    [*remaining, *inserted],
+                    key=lambda r: final_rank_key(r.score, r.time_weight),
+                    reverse=True,
+                )
+
+        query.diagnostics.record(
+            "time_cue",
+            matched=cue.matched if cue is not None else None,
+            kind=cue.kind if cue is not None else None,
+            confidence=cue.confidence if cue is not None else None,
+            start=cue.start.isoformat() if cue is not None and cue.start is not None else None,
+            end=cue.end.isoformat() if cue is not None and cue.end is not None else None,
+            slots=slots,
+            promoted=promoted_keys,
+            applied=bool(enabled and cue is not None),
+        )
+        return top
+
+    @staticmethod
+    def _time_in_window(memory: Memory, cue) -> bool:
+        """memory の timestamp（episodic_time → created_at → updated_at）が窓内か。"""
+        from datetime import UTC, datetime  # noqa: PLC0415
+
+        raw_values = (
+            getattr(memory, "episodic_time", None),
+            getattr(memory, "created_at", None),
+            getattr(memory, "updated_at", None),
+        )
+        ts: datetime | None = None
+        for raw in raw_values:
+            if raw is None:
+                continue
+            if isinstance(raw, datetime):
+                ts = raw
+                break
+            if isinstance(raw, str) and raw.strip():
+                try:
+                    ts = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+                    break
+                except ValueError:
+                    continue
+        if ts is None:
+            return False
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=UTC)
+        if cue.start is None or cue.end is None:
+            return False
+        return cue.start <= ts < cue.end
 
     async def _retrieve_candidates(
         self,
@@ -640,7 +831,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 candidates=len(converted),
                 top=[{"key": r.memory.key, "score": round(float(r.score), 4)} for r in converted[:20]],
             )
-        return Success(converted)
+        return Success(self._apply_calibration_gate(converted, query))
 
     def _keyword_fts_candidates(
         self, query: SearchQuery, fetch_k: int, date_from=None, date_to=None
@@ -751,6 +942,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             sem_results: list[SearchResult] = []
             if isinstance(sem_result, Success):
                 sem_results = self._to_search_results(sem_result.value, "semantic")
+                sem_results = self._apply_calibration_gate(sem_results, query)
                 # Apply similarity_flag for high-confidence matches
                 if query.similarity_threshold > 0:
                     for sr in sem_results:

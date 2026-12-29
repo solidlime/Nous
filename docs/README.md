@@ -25,6 +25,7 @@
 | [http_api_reference.md](http_api_reference.md) | HTTP API のエンドポイントリファレンス |
 | [avatar-packs.md](avatar-packs.md) | アバターパックの手動配置（rig.json・PNG/WebP・未設定時の静止画フォールバック） |
 | [memory_features.md](memory_features.md) | 記憶機能（忘却曲線・検索・エンリッチメント） |
+| [behavior-contracts.md](behavior-contracts.md) | recall / search の振る舞い契約（advisory・trace・time_cue・calibration・性能予算） |
 | [llm_usage_guide.md](llm_usage_guide.md) | LLM 側からの使い方ガイド |
 | [backup_restore.md](backup_restore.md) | SQLite・wiki・Qdrant のバックアップ / リストア |
 | [sandbox.md](sandbox.md) | コード実行サンドボックスの設定と構成 |

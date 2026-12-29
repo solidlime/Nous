@@ -65,6 +65,18 @@ class SearchConfig(BaseModel):
     # 0.5 = 既定の「日ごとに半減」相当。act/expert 向け。
     recency_lambda: float = Field(default=0.5, gt=0.0, le=1.0)
 
+    # 時間表現（昨日/先週/N日前 等）の有界昇格。有効時は top_k のうち時間窓一致
+    # 記憶に confidence 別の席数（上限）を確保する。ハードフィルタではない。
+    time_cue_enabled: bool = True
+    time_cue_slots_high: int = Field(default=3, ge=0)
+    time_cue_slots_medium: int = Field(default=2, ge=0)
+    time_cue_slots_low: int = Field(default=1, ge=0)
+
+    # semantic floor ゲート（calibration artifact の floor 未満を semantic arm から落とす）。
+    # artifact 不在は pass-through + advisory、stale もゲート無効（勝手に落とさない）。
+    semantic_floor_enabled: bool = True
+    semantic_floor_calibration_path: str | None = None
+
 
 class QdrantConfig(BaseModel):
     """Qdrant vector store configuration."""
