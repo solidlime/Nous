@@ -10,6 +10,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field  # noqa: F401  (replace は engine が使う)
 from typing import TYPE_CHECKING, Protocol
 
+from nous.domain.search.diagnostics import SearchDiagnostics
+
 if TYPE_CHECKING:
     from datetime import datetime
 
@@ -91,6 +93,8 @@ class SearchQuery:
     # 判定ゲート通過後の並べ替えに掛ける時間減衰の重み（0.0 = 無効 = 既存挙動と完全一致）。
     # 採否（jev >= threshold）には混ぜない — 順位付けのみ。
     decision_time_weight: float = 0.0
+    # 診断バッグ（advisory / trace）。cache キーには含めない。
+    diagnostics: SearchDiagnostics = field(default_factory=SearchDiagnostics)
 
 
 @dataclass
