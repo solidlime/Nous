@@ -131,8 +131,9 @@ class LeaseLedger:
     def check(self, lease_id: str, actor: str) -> tuple[str | None, float]:
         with self.db() as conn:
             row = conn.execute(
-                f"SELECT owner_id, status, expires_at FROM {self.table} WHERE lease_id = ?",
-                (lease_id,),  # nosec B608
+                # pi-lens-ignore: python-sql-injection — table は内部定数、値はパラメータ化
+                f"SELECT owner_id, status, expires_at FROM {self.table} WHERE lease_id = ?",  # nosec B608
+                (lease_id,),
             ).fetchone()
         if row is None:
             return "lease が無い", 0.0
@@ -148,8 +149,9 @@ class LeaseLedger:
     def release(self, lease_id: str, stop: Callable[[sqlite3.Row], None]) -> bool:
         with self.db() as conn:
             row = conn.execute(
-                f"SELECT * FROM {self.table} WHERE lease_id = ? AND status = 'active'",
-                (lease_id,),  # nosec B608
+                # pi-lens-ignore: python-sql-injection — table は内部定数、値はパラメータ化
+                f"SELECT * FROM {self.table} WHERE lease_id = ? AND status = 'active'",  # nosec B608
+                (lease_id,),
             ).fetchone()
         if row is not None:
             stop(row)

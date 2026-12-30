@@ -772,12 +772,11 @@ async def get_avatar_generate_job(request: Request) -> Response:
     job = _jobs.get(job_id)
     if job is None or job["persona"] != persona:
         return api_error(404, "Avatar job not found")
-    return JSONResponse(
-        {
-            "job_id": job["job_id"],
-            "status": job["status"],
-            "step": job["step"],
-            "total": job["total"],
-            "error": job["error"],
-        }
-    )
+    payload = {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "step": job["step"],
+        "total": job["total"],
+        "error": job["error"],
+    }
+    return JSONResponse(payload)

@@ -281,6 +281,7 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
                 ToolParam("decision", "boolean|null", required=False),
                 ToolParam("hops", "integer|null", required=False),
                 ToolParam("request_id", "string|null", required=False),
+                ToolParam("trace", "boolean", required=False),
             ),
             BUILTIN: (
                 ToolParam("query", "string", required=True),

@@ -163,6 +163,9 @@ PostProcessStep（記憶抽出・状態更新）
 | | `memory_delete` | 論理削除（tombstone） |
 | | `memory_search` | ハイブリッド検索（ベクトル+キーワード+RRFスコアリング） |
 | | `memory_stats` | 統計（総数/タグ分布/感情分布） |
+| | `memory_declare_alias` | クライアント宣言の別名を登録（正規化・上限検証） |
+| | `memory_list_aliases` | 宣言済みの別名一覧を返す |
+| | `memory_delete_alias` | 宣言済みの別名を削除 |
 | **コンテキスト** | `session_begin` | ペルソナ状態＋記憶概要（セッション開始時に第一呼出推奨） |
 | | `update_context` | 感情・体調・環境・関係性を更新 |
 | **アイテム** | `item_add` | インベントリに物理アイテムを追加 |
