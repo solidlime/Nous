@@ -12,8 +12,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nous.application.chat.pipeline.injection import build_injection_block
 from nous.application.chat.pipeline.prepare import _build_relationship_context
+from nous.application.memory.recall.injection import build_injection_block
 
 # Fixed reference "now" for all tests
 REF_NOW = dt_module.datetime(2026, 7, 10, 12, 0, 0, tzinfo=dt_module.UTC)
@@ -61,10 +61,10 @@ def _make_ctx(db, persona: str = "test_persona"):
 def _patch_datetime():
     # 関係性コンテキストは (persona, 日付) でキャッシュされる（毎ターンの
     # session_events 全走査を避けるため）。テスト間で持ち越さない。
-    from nous.application.chat.pipeline import context_loader
+    from nous.application.memory.recall import context_loader
 
     context_loader._relationship_cache.clear()
-    with patch("nous.application.chat.pipeline.context_loader.datetime", FakeDatetime):
+    with patch("nous.application.memory.recall.context_loader.datetime", FakeDatetime):
         yield
     context_loader._relationship_cache.clear()
 

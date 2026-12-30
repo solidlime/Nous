@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from nous.application.chat.pipeline.context_loader import _build_context_section
+from nous.application.memory.recall.context_loader import _build_context_section
 from nous.domain.shared.result import Success
 
 

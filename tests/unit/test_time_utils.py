@@ -418,6 +418,6 @@ class TestTimeOfDayLabel:
         ],
     )
     def test_boundaries(self, hour: int, expected: str):
-        from nous.application.chat.pipeline.context_loader import time_of_day_label
+        from nous.application.memory.recall.context_loader import time_of_day_label
 
         assert time_of_day_label(hour) == expected

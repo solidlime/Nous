@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from nous.application.chat.pipeline.injection import build_injection_block
+from nous.application.memory.recall.injection import build_injection_block
 
 HEADER = "向き: "
 

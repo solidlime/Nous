@@ -8,10 +8,11 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from nous.application.chat.pipeline.injection import (  # noqa: F401  (再輸出: prepare.py:24 のチェーン維持)
+from nous.application.memory.recall.injection import (  # noqa: F401  (再輸出: prepare.py:24 のチェーン維持)
     _format_memory_hint,
     format_memory_lines,
 )
+from nous.application.memory.recall.policy import _passes_min_score
 from nous.domain.memory.entities import is_state_marker as _is_state_marker
 from nous.domain.memory.query_service import resolve_decision_config
 from nous.domain.search.engine import SearchQuery, SearchResult
@@ -92,18 +93,6 @@ def _task_project_tags(ctx: AppContext) -> set[str]:
     except Exception as e:
         logger.debug("task project tags failed: %s", e)
         return set()
-
-
-# 想起に混ぜると邪魔になる「その瞬間の状態」は domain 側の 1 箇所で判定する。
-# 保存側（memory_extractor）と共有しないと、片方だけ直して再発する（#215）。
-
-
-def _passes_min_score(item, min_score: float | None) -> bool:
-    """スコアが閾値以上か。スコアを持たない記憶（None / 欠損）は後方互換のため残す。"""
-    if not min_score:
-        return True
-    score = item.get("score") if isinstance(item, dict) else getattr(item, "score", None)
-    return score is None or float(score) >= min_score
 
 
 async def _search_memories(

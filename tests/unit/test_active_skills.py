@@ -103,7 +103,7 @@ async def test_handle_invoke_skill_deactivate(monkeypatch):
 
 def _build_prompt_with_skills(monkeypatch, enabled_skills, active_names, bodies):
     """発動中スキル本文が注入ブロックに載るかを見る（組み立ては injection が唯一の実装）。"""
-    from nous.application.chat.pipeline.injection import build_injection_block
+    from nous.application.memory.recall.injection import build_injection_block
 
     skill_map = {name: content for name, content in bodies.items()}
     active_names = [n for n in active_names if n in skill_map]

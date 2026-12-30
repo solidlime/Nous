@@ -241,15 +241,15 @@ async def _build_injection(
     いう嘘になる（手動検索は挿入しない）。旧 ``PromptBuildStep._emit_prompt_inject``
     の受け皿がここ（#230）。
     """
-    from nous.application.chat.pipeline.context_loader import _build_context_section
-    from nous.application.chat.pipeline.injection import (
+    from nous.application.memory.recall.context_loader import _build_context_section, _build_time_context
+    from nous.application.memory.recall.injection import (
         build_injection_block,
         format_memory_lines,
         format_wiki_lines,
+        state_to_raw,
         them_block,
     )
-    from nous.application.chat.pipeline.memory_retriever import _passes_min_score
-    from nous.application.chat.pipeline.prepare import _build_time_context, state_to_raw
+    from nous.application.memory.recall.policy import _passes_min_score
 
     min_score = getattr(config, "memory_min_score", None)
     kept = [r for r in rows if _passes_min_score(r, min_score)]

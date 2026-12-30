@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context, _valid_persona_name
 from nous.api.http.errors import api_error, api_result
-from nous.application.chat.service import get_turn_hub
 from nous.application.use_cases import AppContextRegistry
 from nous.config.settings import get_settings
 from nous.domain.config.agent_yaml import create_agent_yaml
@@ -19,30 +18,6 @@ if TYPE_CHECKING:
     from starlette.responses import JSONResponse
 
 logger = get_logger(__name__)
-
-#: ペルソナ削除で閉じたジョブに残す理由（台帳を読んだ人が経緯を追えるように）。
-PERSONA_DELETED_REF = "cancelled:persona-deleted"
-
-
-def _purge_persona_backlog(persona: str) -> None:
-    """削除したペルソナ宛ての台帳ジョブと未処理の inbox 行を閉じる（best-effort）。
-
-    残すと ``_drain_inbox`` が毎巡回で inbox ジョブを積み直し、宛先の無いジョブが
-    failed に落ちるまで台帳と inbox を汚し続ける（kanban #292 の残骸）。
-    """
-    from nous.services.inbox import InboxService
-    from nous.services.orchestrator import JOB_DONE, JOB_PENDING, JOB_RUNNING, get_ledger
-
-    ledger = get_ledger()
-    for job in ledger.jobs(owner_id=persona):
-        if job["status"] in (JOB_PENDING, JOB_RUNNING):
-            ledger.finish_job(job["job_id"], JOB_DONE, result_ref=PERSONA_DELETED_REF)
-    service = InboxService(ledger)
-    # pending_wakeups は宛先で絞れない。当該宛先の行が尽きるまで（500 件ずつ）拾い直す。
-    while True:
-        rows = [r for r in service.pending_wakeups(limit=500) if r["recipient_id"] == persona]
-        if not sum(service.fail_now(str(row["message_id"])) for row in rows):
-            break
 
 
 async def _do_create_persona(persona_name: str) -> dict:
@@ -114,19 +89,10 @@ async def _do_delete_persona(persona: str) -> dict:
         return {"error": "Invalid persona name", "status_code": 400}
     if not persona_dir.exists():
         return {"error": f"Persona '{persona}' not found", "status_code": 404}
-    # 進行中ターンのスレッドは自前の SQLite 接続を持つ。rmtree を跨ぐと消えた inode に
-    # 書き続けるので、ターンが終わるまで削除しない（終了後の新規ターンとの狭い窓は残る）。
-    if get_turn_hub().is_running(persona):
-        return {"error": f"Persona '{persona}' はターン実行中（終了してから削除する）", "status_code": 409}
     try:
         # 削除区間: rmtree が終わるまで get() に再構築させない（区間への進入自体が原子的）
         with AppContextRegistry.deleting(persona):
             shutil.rmtree(persona_dir)
-        # 後片付けの失敗で「削除できた」を覆さない（ディレクトリはもう無い）。
-        try:
-            _purge_persona_backlog(persona)
-        except Exception:
-            logger.warning("delete_persona: backlog cleanup failed for %s", persona, exc_info=True)
         return {"status": "ok", "deleted": persona, "status_code": 200}
     except PersonaBusyError as err:
         return {"error": str(err), "status_code": 409}

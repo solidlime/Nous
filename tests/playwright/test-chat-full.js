@@ -206,12 +206,12 @@ async function run() {
   }
 
   // ============================================================
-  // TEST 7: バックエンド API - /api/chat/{persona}/commitments
+  // TEST 7: バックエンド API - /api/personas/{persona}/commitments
   // ============================================================
-  console.log("\n[TEST 7] /api/chat/herta/commitments...");
+  console.log("\n[TEST 7] /api/personas/herta/commitments...");
   try {
     const resp = await page.evaluate(async () => {
-      const r = await fetch("/api/chat/herta/commitments");
+      const r = await fetch("/api/personas/herta/commitments");
       return { status: r.status, data: await r.json() };
     });
     if (resp.status === 200) {

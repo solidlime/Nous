@@ -437,7 +437,7 @@ class JournalMixin:
             return
         try:
             # schedule.py の親パッケージ __init__ が builtin/sandbox/mcp を引き込むため遅延 import。
-            from nous.application.chat.tools.schedule import AGENT_TASK_TAG
+            from nous.domain.memory.tags import AGENT_TASK_TAG
 
             service = getattr(ctx, "memory_service", None)
             if service is None:

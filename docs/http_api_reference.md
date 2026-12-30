@@ -231,7 +231,7 @@ Overview タブの初回描画用。KPI・state memories・wiki 要約だけを�
 
 `images` は形が違う: `{persona, latest_self_portrait, generated_images[]}`。
 `generated_images` は最大20件で、`url` は
-`/api/chat/{persona}/persona/images/{filename}`。
+`/api/personas/{persona}/persona/images/{filename}`。
 
 ### `GET /api/v2/relationships/{persona}`
 
@@ -541,7 +541,7 @@ seq が 1 に巻き戻った」と判定して追跡中 turn の回復処理に�
 
 ---
 
-### `GET /api/chat/{persona}/commitments`
+### `GET /api/personas/{persona}/commitments`
 
 チャット画面の内省（Insights）パネルの供給源。`reflection` タグ付き記憶を更新順で
 最大5件返す。旧 `goals` キー（アクティブな目標）は 2026-11-22 の Goals 削除で
@@ -552,7 +552,7 @@ seq が 1 に巻き戻った」と判定して追跡中 turn の回復処理に�
 
 ---
 
-### `GET /api/chat/{persona}/persona/images/{file}`
+### `GET /api/personas/{persona}/persona/images/{file}`
 
 Serve a persona image (self portraits and expression images such as `expr_joy.png`).
 
@@ -618,7 +618,7 @@ Serve a persona image (self portraits and expression images such as `expr_joy.pn
 Emitted on the dashboard SSE stream when the persona's expression changes.
 
 ```json
-{ "emotion": "joy", "url": "/api/chat/herta/persona/images/expr_joy.png" }
+{ "emotion": "joy", "url": "/api/personas/herta/persona/images/expr_joy.png" }
 ```
 
 The chat view swaps the persona avatar image to `url` on receipt.

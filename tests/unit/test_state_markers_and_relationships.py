@@ -54,8 +54,8 @@ def test_non_markers_are_kept(content: str):
 
 def test_both_sides_use_the_same_function():
     """保存側と想起側が同じ判定を共有していること（片方だけ直す再発を防ぐ）。"""
-    from nous.application.chat import memory_extractor
     from nous.application.chat.pipeline import memory_retriever
+    from nous.application.memory.extraction import extractor as memory_extractor
 
     assert memory_extractor.is_state_marker is is_state_marker
     assert memory_retriever._is_state_marker is is_state_marker
@@ -67,7 +67,7 @@ def test_both_sides_use_the_same_function():
 @pytest.mark.asyncio
 async def test_extracted_state_marker_is_not_saved():
     """抽出 LLM が ``mental_state: 眠い`` を fact として返しても記憶にしない。"""
-    from nous.application.chat.memory_extractor import _save_extracted_facts
+    from nous.application.memory.extraction.extractor import _save_extracted_facts
 
     ctx = MagicMock()
     ctx.search_engine.search = AsyncMock(return_value=Success([]))
@@ -114,7 +114,7 @@ def _ctx(repo, *, user_name: str | None = "らうらう") -> MagicMock:
 @pytest.mark.asyncio
 async def test_relationship_status_is_recorded_per_peer(repo):
     """``relationship_status`` は相手ごとにも残る（読む側が初めて拾えるようになる）。"""
-    from nous.application.chat.memory_extractor import _apply_context_update
+    from nous.application.memory.extraction.extractor import _apply_context_update
 
     ctx = _ctx(repo)
     await _apply_context_update(ctx, PERSONA, {"relationship_status": "信頼している友人"}, False, False, False, False)
@@ -127,7 +127,7 @@ async def test_relationship_status_is_recorded_per_peer(repo):
 @pytest.mark.asyncio
 async def test_relationship_status_without_peer_is_skipped(repo):
     """相手が分からないターンで行を作らない（``owner``+空文字の幽霊行を防ぐ）。"""
-    from nous.application.chat.memory_extractor import _apply_context_update
+    from nous.application.memory.extraction.extractor import _apply_context_update
 
     ctx = _ctx(repo, user_name=None)
     await _apply_context_update(ctx, PERSONA, {"relationship_status": "知り合い"}, False, False, False, False)
@@ -138,7 +138,7 @@ async def test_relationship_status_without_peer_is_skipped(repo):
 @pytest.mark.asyncio
 async def test_relationship_write_failure_does_not_break_turn(repo):
     """関係の記録が落ちても turn を落とさない（注入は best-effort と同じ方針）。"""
-    from nous.application.chat.memory_extractor import _apply_context_update
+    from nous.application.memory.extraction.extractor import _apply_context_update
 
     ctx = _ctx(repo)
     ctx.relationship_repo = MagicMock()

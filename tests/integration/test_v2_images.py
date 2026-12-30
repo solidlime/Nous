@@ -130,7 +130,7 @@ async def test_images_are_capped_at_20_and_urls_are_signed_paths(client):
     v2 = (await client.get("/api/v2/images/" + PERSONA)).json()
     assert len(v2["generated_images"]) == 20
     for img in v2["generated_images"]:
-        assert img["url"] == "/api/chat/{}/persona/images/{}".format(PERSONA, img["filename"])
+        assert img["url"] == "/api/personas/{}/persona/images/{}".format(PERSONA, img["filename"])
 
 
 @pytest.mark.asyncio

@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from nous.application.chat.pipeline.injection import (
+from nous.application.memory.recall.injection import (
     build_injection_block,
     relationship_lines,
 )

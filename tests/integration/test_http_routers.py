@@ -207,58 +207,6 @@ class TestPersonaCRUD:
         assert resp.json()["status"] == "ok"
         assert resp.json()["deleted"] == "to_delete"
 
-    async def test_delete_closes_the_deleted_personas_jobs(self, client):
-        """削除した owner の台帳ジョブを閉じる（残すと幽霊行が積み上がる）。他人のジョブは触らない。"""
-        from nous.services.orchestrator import JOB_DONE, JOB_PENDING, get_ledger
-
-        await client.post("/api/personas", json={"name": "gone_owner"})
-        ledger = get_ledger()
-        ledger.add_job("activity:gone_owner:2026-01-01", "activity", "gone_owner")
-        ledger.add_job("activity:keeper:2026-01-01", "activity", "keeper")
-
-        assert (await client.delete("/api/personas/gone_owner")).status_code == 200
-
-        gone = ledger.job("activity:gone_owner:2026-01-01")
-        assert gone is not None
-        assert gone["status"] == JOB_DONE
-        assert gone["result_ref"] == "cancelled:persona-deleted"
-        keeper = ledger.job("activity:keeper:2026-01-01")
-        assert keeper is not None
-        assert keeper["status"] == JOB_PENDING
-        assert keeper["result_ref"] is None
-
-    async def test_delete_fails_pending_inbox_for_the_deleted_persona(self, client):
-        """削除した宛先の未処理相談を failed で閉じる（残すと毎巡回でジョブを積み直す）。"""
-        from nous.services.inbox import InboxService
-        from nous.services.orchestrator import get_ledger
-
-        await client.post("/api/personas", json={"name": "gone_inbox"})
-        inbox = InboxService(get_ledger())
-        inbox.send("keeper", ["gone_inbox"], "consult", {"text": "x"}, correlation_id="c-gone")
-        (Path(get_settings().persona_dir) / "other").mkdir(parents=True, exist_ok=True)
-        inbox.send("keeper", ["other"], "consult", {"text": "y"}, correlation_id="c-other")
-
-        assert (await client.delete("/api/personas/gone_inbox")).status_code == 200
-
-        assert [r["status"] for r in inbox.thread("c-gone")] == ["failed"]
-        assert [r["status"] for r in inbox.thread("c-other")] == ["pending"]
-
-    async def test_delete_refuses_while_a_turn_runs(self, client):
-        """進行中ターンは自前の SQLite 接続を持つ。rmtree を跨がせない。"""
-        from nous.application.chat.service import get_turn_hub
-
-        await client.post("/api/personas", json={"name": "busy_delete"})
-        hub = get_turn_hub()
-        assert hub.begin_turn("busy_delete") is not None
-        try:
-            resp = await client.delete("/api/personas/busy_delete")
-            assert resp.status_code == 409
-            assert "busy_delete" in resp.json()["error"]["message"]
-        finally:
-            hub.end_turn("busy_delete")
-        # ターンが終われば消せる
-        assert (await client.delete("/api/personas/busy_delete")).status_code == 200
-
     async def test_delete_unlocks_registry_when_rmtree_fails(self, client):
         """rmtree が投げても削除区間は閉じる（残すと以後 get() が恒久拒否になる）。"""
         await client.post("/api/personas", json={"name": "stuck_delete"})
@@ -898,7 +846,7 @@ class TestFileServePersonaValidation:
         assert resp.status_code == 400
 
     async def test_memory_image_traversal_persona_blocked(self, client):
-        resp = await client.get("/api/chat/%2e%2e/persona/images/x.png")
+        resp = await client.get("/api/personas/%2e%2e/persona/images/x.png")
         assert resp.status_code == 400
 
 

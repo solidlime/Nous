@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from nous.application.chat.pipeline.aliveness import emotion_band, place_hint, safe_bands
-from nous.application.chat.pipeline.injection import _relative_ja
+from nous.application.memory.recall.aliveness import emotion_band, place_hint, safe_bands
+from nous.application.memory.recall.injection import _relative_ja
 from nous.domain.persona.body import body_action_hint
 from nous.domain.persona.emotion_trend import build_emotion_trend_narrative
 from nous.domain.shared.result import Success
@@ -14,7 +14,6 @@ from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
-    from nous.application.chat.pipeline.context import ChatTurnContext
     from nous.application.use_cases import AppContext
     from nous.domain.config.chat_config import ChatConfig
 
@@ -132,7 +131,7 @@ def _query_relationship_context(db, persona: str, today: date) -> str:
 async def _build_context_section(
     ctx: AppContext,
     state,
-    turn_ctx: ChatTurnContext | None = None,
+    turn_ctx: Any = None,
     compress_mode: str = "auto",
     decay_note: str = "",
     emotion_bands: tuple[float, float] | None = None,

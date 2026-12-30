@@ -1,12 +1,12 @@
-"""GET /api/chat/{persona}/config/defaults — モデルから自動取得するデフォルト。"""
+"""GET /api/personas/{persona}/config/defaults — モデルから自動取得するデフォルト。"""
 
 from __future__ import annotations
 
 import asyncio
 import json
 
-from nous.api.http.routers.chat import chat_management
-from nous.api.http.routers.chat.chat_management import _do_get_config_defaults, get_config_defaults
+from nous.api.http.routers.persona import persona_settings as chat_management
+from nous.api.http.routers.persona.persona_settings import _do_get_config_defaults, get_config_defaults
 
 
 def test_defaults_include_current_values():
@@ -32,7 +32,7 @@ def test_sub_config_fields_are_delivered():
     assert fields["schedule_fail_limit"]["default"] == 3
     assert fields["schedule_fail_limit"]["type"] == "int"
     assert fields["schedule_fail_limit"]["section"] == "tools"
-    # GET /api/chat/{persona}/config は to_safe_dict を返す
+    # GET /api/personas/{persona}/config は to_safe_dict を返す
     safe = ChatConfig(persona="p").to_safe_dict()
     assert safe["fill_silence_hours"] == 6.0
     assert safe["schedule_fail_limit"] == 3

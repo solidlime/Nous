@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from nous.application.chat.pattern_detector import (
+from nous.application.memory.extraction.patterns import (
     _MENTAL_MODEL_META_TAG,
     _TYPE_TAGS,
     _get_last_abstraction_at,
@@ -242,7 +242,7 @@ class TestMaybeRunMentalModel:
             ]
         _set_get_by_tags(ctx, mapping)
 
-        with patch("nous.application.chat.pattern_detector.get_provider") as get_provider:
+        with patch("nous.application.memory.extraction.patterns.get_provider") as get_provider:
             result = await maybe_run_mental_model(ctx, config)
 
         assert result == []
@@ -269,7 +269,7 @@ class TestMaybeRunMentalModel:
             yield DoneEvent()
 
         mock_provider.stream = mock_stream
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
 
         assert result == ["pattern1"]
@@ -339,7 +339,7 @@ class TestMaybeRunMentalModel:
 
         mock_provider.stream = mock_stream
 
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
 
         assert len(result) == 2
@@ -420,7 +420,9 @@ class TestMaybeRunMentalModel:
         _set_get_by_tags(ctx, mapping)
 
         # Mock provider init to raise
-        with patch("nous.application.chat.pattern_detector.get_provider", side_effect=Exception("LLM unavailable")):
+        with patch(
+            "nous.application.memory.extraction.patterns.get_provider", side_effect=Exception("LLM unavailable")
+        ):
             result = await maybe_run_mental_model(ctx, config)
         assert result == []
 
@@ -448,7 +450,7 @@ class TestMaybeRunMentalModel:
 
         mock_provider.stream = mock_stream
 
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
 
         # 5 type groups × 2 models = 10 total
@@ -522,7 +524,7 @@ class TestMaybeRunMentalModel:
 
         mock_provider.stream = failing_stream
 
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
         assert result == []
 
@@ -558,7 +560,7 @@ class TestMaybeRunMentalModel:
 
         mock_provider.stream = empty_stream
 
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
         assert result == []
 
@@ -597,7 +599,7 @@ class TestMaybeRunMentalModel:
 
         mock_provider.stream = ok_stream
 
-        with patch("nous.application.chat.pattern_detector.get_provider", return_value=mock_provider):
+        with patch("nous.application.memory.extraction.patterns.get_provider", return_value=mock_provider):
             result = await maybe_run_mental_model(ctx, config)
         # Exception is caught, type is skipped, result should be empty
         assert result == []

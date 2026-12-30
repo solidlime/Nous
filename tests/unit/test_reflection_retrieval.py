@@ -135,7 +135,7 @@ class TestReflectionInjectionSimilarity:
     @pytest.mark.asyncio
     async def test_low_similarity_reflection_dropped(self):
         """類似度が閾値未満の reflection は注入から落ち、高いものは残る。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
         vecs = {
@@ -152,7 +152,7 @@ class TestReflectionInjectionSimilarity:
     @pytest.mark.asyncio
     async def test_zero_threshold_keeps_all(self):
         """閾値 0.0 → 無効（現行動作: 全 reflection 注入、埋め込みを呼ばない）。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
         vecs: dict = {}
@@ -166,7 +166,7 @@ class TestReflectionInjectionSimilarity:
     @pytest.mark.asyncio
     async def test_no_embedding_fails_open(self):
         """埋め込みモデル無し → 現行動作（fail-open、全部注入）。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
         ctx = _ctx_with_reflections(refs, {}, ChatConfig())
@@ -195,7 +195,7 @@ class TestReflectionInjectionMargin:
     @pytest.mark.asyncio
     async def test_relative_margin_drops_second_tier(self):
         """floor は超えるが max-0.08 未満の候補は落とす。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "best"), _mem("r2", "middle"), _mem("r3", "weak")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=0.08))
@@ -209,7 +209,7 @@ class TestReflectionInjectionMargin:
     @pytest.mark.asyncio
     async def test_margin_1_ignores_relative_gate(self):
         """margin=1.0 → 相対ゲート無効、floor のみ効く。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "best"), _mem("r2", "middle"), _mem("r3", "weak")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=1.0))
@@ -222,7 +222,7 @@ class TestReflectionInjectionMargin:
     @pytest.mark.asyncio
     async def test_single_candidate_floor_only(self):
         """候補1件は相対比較が自明に真 → floor のみ（旧絶対閾値と同一挙動）。"""
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "middle")]
         ctx = _ctx_with_reflections(refs, self._vecs(), ChatConfig(reflection_injection_margin=0.08))
@@ -268,7 +268,7 @@ class TestPerRequestConfigWins:
     """
 
     def test_threshold_helpers_prefer_argument(self):
-        from nous.application.chat.pipeline.context_loader import (
+        from nous.application.memory.recall.context_loader import (
             _reflection_injection_margin,
             _reflection_similarity_threshold,
         )
@@ -283,7 +283,7 @@ class TestPerRequestConfigWins:
 
     @pytest.mark.asyncio
     async def test_section_honours_argument_config(self):
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
         vecs = {

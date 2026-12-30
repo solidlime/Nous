@@ -1,6 +1,6 @@
 /* 設定タブ。7セクション（一般/モデル/Wiki/チャット/スキル/プラグイン/システム）。
  * 正本は /api/settings（読み取り）と PUT /api/settings（書き込み）。
- * ペルソナ別のチャット設定だけは別系統（/api/chat/{persona}/config）。
+ * ペルソナ別のチャット設定だけは別系統（/api/personas/{persona}/config）。
  *
  * 形: { <section>: { <key>: {value, default_value, source, hot_reload, description} } }
  * セクション名をタブへ寄せる。未知のセクションは「システム」に入れる（取りこぼさない）。
@@ -368,7 +368,7 @@ async function chatSection(host, isCurrent = () => true) {
     // 保存中なら片付くまで読まない。保存前の設定で行を作ると鍵が落ちる。
     await settleSaves();
     if (mine !== seq || !isCurrent()) return;
-    const res = await get(`/api/chat/${encodeURIComponent(target)}/config`);
+    const res = await get(`/api/personas/${encodeURIComponent(target)}/config`);
     // alpha の応答が beta の後に届くと、beta の画面に alpha の値が並ぶ。捨てる。
     if (mine !== seq || !isCurrent()) return;
     if (!res.ok) return render(pane, el("p", { class: "err" }, `チャット設定の取得に失敗した: ${res.error}`));
@@ -398,7 +398,7 @@ async function chatSection(host, isCurrent = () => true) {
               () => store.get(k),
               (v) => store.set(k, v),
               async (_s, key, val) => {
-                const r = await post(`/api/chat/${encodeURIComponent(target)}/config`, { [key]: val });
+                const r = await post(`/api/personas/${encodeURIComponent(target)}/config`, { [key]: val });
                 if (!r.ok) return { ok: false };
                 // サーバーはマスク済みの安全な dict を返す。正本もこれで採り直さないと、
                 // 再 paint で鍵の無い古い配列が出て、次の保存で鍵が消える。

@@ -342,7 +342,7 @@ def test_hook_extraction_has_two_entry_points_by_design():
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    events = (root / "nous/api/http/routers/chat/events.py").read_text(encoding="utf-8")
+    events = (root / "nous/api/http/routers/events_ingest.py").read_text(encoding="utf-8")
     main = (root / "nous/main.py").read_text(encoding="utf-8")
 
     assert "run_hook_extraction(ctx, persona, ev, session_id)" in events

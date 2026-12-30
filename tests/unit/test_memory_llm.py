@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from nous.application.chat.memory_llm import (
+from nous.application.memory.extraction.llm import (
     _MEMORY_LLM_PROMPT,
     _build_memory_llm_context,
     _parse_memory_llm_result,
@@ -433,7 +433,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
 
@@ -470,7 +470,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
 
@@ -490,7 +490,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
 
@@ -518,7 +518,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
 
@@ -548,7 +548,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
@@ -571,7 +571,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             instance = mock_llm.return_value
             instance.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
@@ -596,7 +596,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -617,7 +617,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -637,7 +637,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -661,7 +661,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -689,7 +689,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -711,7 +711,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -727,7 +727,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -743,7 +743,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -759,7 +759,7 @@ class TestRunMemoryLLM:
             "inventory_update": {},
         }
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload)
 
@@ -788,7 +788,7 @@ class TestRunMemoryLLM:
             {"name": "update_context", "input": {"emotion": "joy", "emotion_intensity": 0.8}},
         ]
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload, tool_calls_log=tool_calls_log)
 
@@ -817,7 +817,7 @@ class TestRunMemoryLLM:
             {"name": "update_context", "input": {"body_state": {"fatigue": 0.7}}},
         ]
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             await run_memory_llm(mock_ctx, mock_config, payload, tool_calls_log=tool_calls_log)
 
@@ -844,7 +844,7 @@ class TestRunMemoryLLM:
         log = [{"name": "item_equip", "input": {"top": "ドレス"}}]
         assert item_tools_used(log) is True
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(side_effect=_process)
             result = await run_memory_llm(
                 mock_ctx, mock_config, payload, tool_calls_log=log, item_tools_used=item_tools_used(log)
@@ -868,7 +868,7 @@ class TestRunMemoryLLM:
         log = [{"name": "memory_search", "input": {"query": "x"}}]
         assert item_tools_used(log) is False
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(side_effect=_process)
             result = await run_memory_llm(
                 mock_ctx, mock_config, payload, tool_calls_log=log, item_tools_used=item_tools_used(log)
@@ -892,7 +892,7 @@ class TestRunMemoryLLM:
         log = [{"name": "item_equip", "input": {"weapon": "魔剣"}}]
         assert item_tools_used(log) is True
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(side_effect=_process)
             result = await run_memory_llm(mock_ctx, mock_config, payload, tool_calls_log=log, item_tools_used=True)
 
@@ -915,7 +915,7 @@ class TestRunMemoryLLM:
         log = [{"name": "memory_search", "input": {"query": "服装"}}]
         assert item_tools_used(log) is False
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(side_effect=_process)
             result = await run_memory_llm(mock_ctx, mock_config, payload, tool_calls_log=log, item_tools_used=False)
 
@@ -944,7 +944,7 @@ class TestRunMemoryLLM:
         log = [{"name": "item_equip", "input": {"weapon": "剣"}}]
         assert item_tools_used(log) is True
 
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(side_effect=_process)
             await run_memory_llm(mock_ctx, mock_config, payload, tool_calls_log=log, item_tools_used=True)
 

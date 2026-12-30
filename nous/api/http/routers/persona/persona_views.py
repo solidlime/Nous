@@ -166,7 +166,7 @@ def _latest_self_portrait(persona: str) -> str | None:
             self_files = sorted(images_dir.glob("self_*.png"))
             if self_files:
                 latest = self_files[-1]  # sorted alphabetically = chronological
-                latest_self_portrait = f"/api/chat/{persona}/persona/images/{latest.name}"
+                latest_self_portrait = f"/api/personas/{persona}/persona/images/{latest.name}"
     except Exception:
         logger.exception("dashboard_data: self portrait lookup failed")
         # 非致命的、ポートレートなしで表示継続
@@ -183,7 +183,7 @@ def _scan_generated_images(persona: str) -> list[dict]:
             for img_file in all_images[:20]:
                 generated_images.append(
                     {
-                        "url": f"/api/chat/{persona}/persona/images/{img_file.name}",
+                        "url": f"/api/personas/{persona}/persona/images/{img_file.name}",
                         "filename": img_file.name,
                         "created_at": datetime.fromtimestamp(img_file.stat().st_mtime).isoformat(),
                         # f1: フラグ名統一 — 新旧両キー（self_portrait正典）

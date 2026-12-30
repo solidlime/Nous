@@ -116,7 +116,7 @@ class TestExtractionPathsAlsoGoThroughMovement:
 
     @pytest.mark.asyncio
     async def test_memory_llm_environment_records_place_moved(self, rec):
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         ctx = _ctx()
 
@@ -129,7 +129,7 @@ class TestExtractionPathsAlsoGoThroughMovement:
 
     @pytest.mark.asyncio
     async def test_memory_llm_same_place_is_free(self, rec):
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         ctx = _ctx()
 
@@ -165,7 +165,7 @@ class TestProseRewritesAreNotMoves:
 
     @pytest.mark.asyncio
     async def test_unknown_place_rewrite_is_free_in_memory_llm(self, rec):
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         ctx = _ctx(PersonaState(persona="herta", environment="実験室。静かだ", fatigue=0.2, arousal=0.3))
 
@@ -203,7 +203,7 @@ class TestBodyDeltaAndMoveCoexist:
 
     @pytest.mark.asyncio
     async def test_fatigue_is_clamped_delta_plus_travel(self, rec):
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         # 本番の get_context は DB を読み直す（移動が delta を上書きしないための前提）。
         # 固定 MagicMock にすると 2 回目の書き込みが delta を潰すので、実挙動を模す。

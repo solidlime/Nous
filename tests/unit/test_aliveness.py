@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from nous.application.chat.pipeline.aliveness import emotion_hint, place_hint
+from nous.application.memory.recall.aliveness import emotion_hint, place_hint
 from nous.domain.persona.places import DEFAULT_PLACES
 from nous.domain.shared.result import Success
 
@@ -159,7 +159,7 @@ def _make_state():
 
 async def _section(*args, **kwargs) -> str:
     """_build_context_section の (state_body, core_body) を平坦化して検査する。"""
-    from nous.application.chat.pipeline.context_loader import _build_context_section
+    from nous.application.memory.recall.context_loader import _build_context_section
 
     state_body, core_body = await _build_context_section(*args, **kwargs)
     return "\n".join(filter(None, (state_body, core_body)))
@@ -183,7 +183,7 @@ class TestInjection:
 
     async def test_intensity_label_uses_configured_bands(self):
         """強度ラベルは if-then と同じ帯（設定値）を使うこと。"""
-        from nous.application.chat.pipeline.aliveness import emotion_band
+        from nous.application.memory.recall.aliveness import emotion_band
 
         state = _make_state()
         state.emotion = "anger"

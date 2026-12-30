@@ -2,7 +2,7 @@
 
 import pytest
 
-from nous.application.chat.response_validator import (
+from nous.application.memory.extraction.validator import (
     _check_garbled_text,
     _split_sentences,
     validate_response,

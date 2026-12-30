@@ -7,8 +7,8 @@ from nous.infrastructure.logging.structured import get_logger
 
 def test_full_dotted_name_gets_single_prefix():
     """__name__ 完全修飾名（nous.application...）を渡しても nous. は1回。"""
-    logger = get_logger("nous.application.chat.introspection")
-    assert logger.name == "nous.application.chat.introspection"
+    logger = get_logger("nous.application.brain.params")
+    assert logger.name == "nous.application.brain.params"
 
 
 def test_relative_name_gets_prefix():

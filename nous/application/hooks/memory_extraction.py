@@ -12,7 +12,7 @@ import contextlib
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from nous.application.chat.memory_extractor import (
+from nous.application.memory.extraction.extractor import (
     MemoryLLM,
     _apply_inventory_update,
     _body_delta_state,

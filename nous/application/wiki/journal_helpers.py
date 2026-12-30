@@ -112,7 +112,7 @@ def _normalize_task(text: str) -> str:
 
 def _is_pending_task(memory: Memory) -> bool:
     """未実行の予定（``agent:task``）か。消化対象から外し、発火前の物理削除を防ぐ。"""
-    from nous.application.chat.tools.schedule import AGENT_TASK_TAG
+    from nous.domain.memory.tags import AGENT_TASK_TAG
 
     return AGENT_TASK_TAG in memory.tags
 

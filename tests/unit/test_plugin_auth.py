@@ -41,11 +41,11 @@ def _make_app(settings: Settings | None = None) -> TestClient:
     if settings is None:
         settings = _make_settings()
 
-    from nous.api.http.routers.chat.events import register_events_routes
+    from nous.api.http.routers.events_ingest import register_events_ingest_routes
 
     mcp = MemoryFastMCP("test")
 
-    register_events_routes(mcp)
+    register_events_ingest_routes(mcp)
 
     # Patch get_settings so the app creation uses our fixture
     import nous.main as main_mod
@@ -94,7 +94,7 @@ class TestPluginAuthDisabled:
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch(
-                "nous.api.http.routers.chat.events._safe_get_context",
+                "nous.api.http.routers.events_ingest._safe_get_context",
                 return_value=_mock_context("herta-test", settings),
             ),
         ):
@@ -116,7 +116,7 @@ class TestPluginAuthEnabledNoKey:
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch(
-                "nous.api.http.routers.chat.events._safe_get_context",
+                "nous.api.http.routers.events_ingest._safe_get_context",
                 return_value=_mock_context("herta-test", settings),
             ),
         ):
@@ -141,7 +141,7 @@ class TestPluginAuthValidKey:
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch(
-                "nous.api.http.routers.chat.events._safe_get_context",
+                "nous.api.http.routers.events_ingest._safe_get_context",
                 return_value=_mock_context("herta-test", settings),
             ),
         ):
@@ -222,7 +222,7 @@ class TestSelfAuthRoutesUnderStrictMode:
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             patch(
-                "nous.api.http.routers.chat.events._safe_get_context",
+                "nous.api.http.routers.events_ingest._safe_get_context",
                 return_value=_mock_context("herta-test", settings),
             ),
         ):
@@ -322,7 +322,7 @@ class TestNoPersonaOracle:
         """persona 不在 + 鍵なし → 401（404 を返して存在を漏らさない）。"""
         client, settings = self._client()
         with (
-            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=None),
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
         ):
             resp = client.post("/api/events/ingest", json=_valid_body("ghost"), headers={})
@@ -331,7 +331,7 @@ class TestNoPersonaOracle:
     def test_missing_persona_with_wrong_key_is_401(self):
         client, settings = self._client()
         with (
-            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=None),
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
         ):
             resp = client.post(
@@ -343,7 +343,7 @@ class TestNoPersonaOracle:
         """鍵が正しければ 404（順序が 認証 → persona 解決 になっている証拠）。"""
         client, settings = self._client()
         with (
-            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None),
+            patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=None),
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
         ):
             resp = client.post(
@@ -361,7 +361,7 @@ class TestNoPersonaOracle:
         codes = []
         for ctx in (None, _mock_context("herta-test", settings)):
             with (
-                patch("nous.api.http.routers.chat.events._safe_get_context", return_value=ctx),
+                patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=ctx),
                 patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
             ):
                 codes.append(client.post("/api/events/ingest", json=_valid_body(), headers={}).status_code)
@@ -384,7 +384,7 @@ class TestGateRunsBeforeAnyPersonaWork:
         client = _make_app(settings)
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
-            patch("nous.api.http.routers.chat.events._safe_get_context") as resolver,
+            patch("nous.api.http.routers.events_ingest._safe_get_context") as resolver,
         ):
             resp = client.post("/api/events/ingest", json=_valid_body("herta-test"), headers=headers)
         assert resp.status_code == 401
@@ -396,7 +396,7 @@ class TestGateRunsBeforeAnyPersonaWork:
         client = _make_app(settings)
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
-            patch("nous.api.http.routers.chat.events._safe_get_context") as resolver,
+            patch("nous.api.http.routers.events_ingest._safe_get_context") as resolver,
         ):
             resp = client.post(
                 "/api/events/ingest",
@@ -413,7 +413,7 @@ class TestGateRunsBeforeAnyPersonaWork:
         client = _make_app(settings)
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
-            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=None) as resolver,
+            patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=None) as resolver,
         ):
             resp = client.post(
                 "/api/events/ingest",

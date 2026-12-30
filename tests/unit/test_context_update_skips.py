@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nous.application.chat.memory_extractor import _context_update_skips, item_tools_used
+from nous.application.memory.extraction.extractor import _context_update_skips, item_tools_used
 
 
 def test_update_context_fields_skip():

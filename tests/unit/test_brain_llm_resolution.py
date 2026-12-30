@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 
-from nous.application.chat.introspection import _resolve_brain_llm_params
+from nous.application.brain.params import _resolve_brain_llm_params
 from nous.application.use_cases import AppContext
 from nous.domain.config.chat_config import ChatConfig
 from nous.domain.config.provider_config import ProviderConfig
@@ -288,7 +288,7 @@ class TestBrainMaxTokensReasoningLift:
             == 0
         )
         # 実行時: reasoning ON → floor 適用（medium 5120 / max 17408）
-        from nous.application.chat.introspection import _resolve_brain_llm_params
+        from nous.application.brain.params import _resolve_brain_llm_params
 
         p = _resolve_brain_llm_params(
             _rich_cfg(

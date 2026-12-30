@@ -252,10 +252,10 @@ class TestRunHookExtraction:
 
 
 def _make_client(settings: Settings) -> TestClient:
-    from nous.api.http.routers.chat.events import register_events_routes
+    from nous.api.http.routers.events_ingest import register_events_ingest_routes
 
     mcp = MemoryFastMCP("test")
-    register_events_routes(mcp)
+    register_events_ingest_routes(mcp)
 
     import nous.main as main_mod
 
@@ -274,10 +274,10 @@ class TestIngestTurnCompletedHook:
         ctx = _mock_ctx(settings)
         with (
             patch("nous.api.http.plugin_auth.get_settings", return_value=settings),
-            patch("nous.api.http.routers.chat.events._safe_get_context", return_value=ctx),
+            patch("nous.api.http.routers.events_ingest._safe_get_context", return_value=ctx),
             # ctx は MagicMock なので実 repo を撃つと「既にある」側に化ける。
             # ここで測るのは抽出の起動であって保存ではない。
-            patch("nous.api.http.routers.chat.events.SessionEventRepository") as repo_cls,
+            patch("nous.api.http.routers.events_ingest.SessionEventRepository") as repo_cls,
             patch(
                 "nous.application.hooks.memory_extraction.run_hook_extraction",
                 new=AsyncMock(),
@@ -324,7 +324,7 @@ class TestIngestTurnCompletedHook:
             "events": [{"type": "session.stopped", "summary": "session ended"}],
         }
         with patch(
-            "nous.api.http.routers.chat.events._summarize_session_end",
+            "nous.api.http.routers.events_ingest._summarize_session_end",
             new=AsyncMock(),
         ) as mock_summary:
             resp, mock_hook = self._post(body)
@@ -415,7 +415,7 @@ class TestRelationshipStatusApply:
 
     async def test_pi_item_tool_name_skips_inventory(self):
         """pi の MCP 名（mcp__nous__item_add）でも inventory 上書きを skip する。"""
-        from nous.application.chat.memory_extractor import _context_update_skips, item_tools_used
+        from nous.application.memory.extraction.extractor import _context_update_skips, item_tools_used
 
         log = [{"tool": "mcp__nous__item_add", "args_summary": "x", "arg_keys": ["name"], "ok": True, "ms": 3}]
         assert _context_update_skips(log)[4] is True

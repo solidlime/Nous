@@ -1,6 +1,6 @@
 """Task 3: extractor hardening — garbage importance/tags fall back, never crash."""
 
-from nous.application.chat.memory_extractor import normalize_importance, normalize_tags
+from nous.application.memory.extraction.extractor import normalize_importance, normalize_tags
 
 
 def test_importance_garbage_falls_back():

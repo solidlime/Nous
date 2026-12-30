@@ -15,9 +15,10 @@ def test_single_source_cap_shared_with_introspection():
     assert clamp_max_tool_calls(0) == 1
     assert clamp_max_tool_calls(99) == MAX_TOOL_CALLS_CAP
 
-    from nous.application.chat import introspection
+    import importlib.util
 
-    assert getattr(introspection, "_CURIOSITY_MAX_CALLS_CAP", None) is None
+    # introspection は brain.params へ移設され、旧 cap 定数は消滅した
+    assert importlib.util.find_spec("nous.application.chat.introspection") is None
 
 
 def test_clamped_to_1_through_10():

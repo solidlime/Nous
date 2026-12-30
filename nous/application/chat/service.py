@@ -7,12 +7,12 @@ import contextlib
 import json
 from typing import TYPE_CHECKING
 
-from nous.application.chat.pattern_detector import maybe_run_mental_model
-from nous.application.chat.response_validator import validate_response
 from nous.application.chat.session_store import SessionManager
 from nous.application.chat.summarizer import summarize_and_store
 from nous.application.chat.turn_hub import TurnHub
 from nous.application.event_bus import CHAT_LLM_RESPONSE, CHAT_MESSAGE
+from nous.application.memory.extraction.patterns import maybe_run_mental_model
+from nous.application.memory.extraction.validator import validate_response
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 

@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nous.application.chat.memory_extractor import _save_extracted_facts
+from nous.application.memory.extraction.extractor import _save_extracted_facts
 from nous.domain.memory.entities import Memory
 from nous.domain.memory.felt import felt_match, felt_tag, felt_words, normalize_felt
 from nous.domain.search.engine import SearchEngine, SearchQuery, SearchResult

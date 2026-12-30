@@ -6,7 +6,7 @@ import contextlib
 import json
 from typing import TYPE_CHECKING, Any
 
-from nous.application.chat.memory_prompts import (
+from nous.application.memory.extraction.prompts import (
     _CONTEXT_LLM_PROMPT,
     _ITEM_LLM_PROMPT,
 )
@@ -445,7 +445,7 @@ async def _run_memory_llm_calls(
     context_str, inventory_str = await _build_memory_llm_context(ctx)
     persona_name = ctx.persona or "assistant"
     persona_identity = (config.system_prompt or "").strip()
-    from nous.application.chat.memory_llm import MemoryLLM as _MemoryLLM
+    from nous.application.memory.extraction.llm import MemoryLLM as _MemoryLLM
 
     llm = _MemoryLLM()
     common: dict = dict(

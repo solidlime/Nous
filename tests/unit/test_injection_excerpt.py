@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from nous.application.chat.pipeline.injection import format_memory_lines, memory_excerpt
+from nous.application.memory.recall.injection import format_memory_lines, memory_excerpt
 from nous.domain.config.chat_config import ChatConfig
 
 

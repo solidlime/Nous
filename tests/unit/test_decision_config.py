@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nous.api.http.routers.chat.chat_management import _field_section, _field_tier
+from nous.api.http.routers.persona.persona_settings import _field_section, _field_tier
 from nous.domain.config.chat_config import ChatConfig, ChatConfigFileRepository, resolve_persona_chat_config
 from nous.domain.memory.query_service import resolve_decision_config
 
@@ -96,7 +96,7 @@ def test_rest_save_persists_and_resolves_max_hops_clamped(tmp_path, monkeypatch)
     import asyncio
     import types
 
-    from nous.api.http.routers.chat import chat_management as cm
+    from nous.api.http.routers.persona import persona_settings as cm
 
     monkeypatch.setattr(cm, "get_settings", lambda: types.SimpleNamespace(data_root=str(tmp_path)))
     result = asyncio.run(

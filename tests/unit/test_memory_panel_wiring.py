@@ -27,7 +27,7 @@ class TestSavedOnlyTracking:
     async def test_duplicate_fact_not_marked_saved(self):
         from unittest.mock import AsyncMock, MagicMock, patch
 
-        from nous.application.chat.memory_extractor import run_memory_llm
+        from nous.application.memory.extraction.extractor import run_memory_llm
         from nous.domain.shared.result import Success
 
         ctx = MagicMock()
@@ -69,7 +69,7 @@ class TestSavedOnlyTracking:
             "context_update": {},
             "inventory_update": {},
         }
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             result = await run_memory_llm(ctx, config, {"user": "u", "assistant": "a"})
 
@@ -80,7 +80,7 @@ class TestSavedOnlyTracking:
     async def test_saved_fact_gets_key(self):
         from unittest.mock import AsyncMock, MagicMock, patch
 
-        from nous.application.chat.memory_extractor import run_memory_llm
+        from nous.application.memory.extraction.extractor import run_memory_llm
         from nous.domain.shared.result import Success
 
         ctx = MagicMock()
@@ -122,7 +122,7 @@ class TestSavedOnlyTracking:
             "context_update": {},
             "inventory_update": {},
         }
-        with patch("nous.application.chat.memory_llm.MemoryLLM") as mock_llm:
+        with patch("nous.application.memory.extraction.llm.MemoryLLM") as mock_llm:
             mock_llm.return_value.process = AsyncMock(return_value=llm_result)
             result = await run_memory_llm(ctx, config, {"user": "u", "assistant": "a"})
 

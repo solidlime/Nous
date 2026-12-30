@@ -5,16 +5,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from nous.application.chat.pipeline.context_loader import (  # noqa: F401
-    _SUSPICIOUS_RANGES,
-    _TIME_OF_DAY,
-    _build_context_section,
-    _build_relationship_context,
-    _build_time_context,
-    _classify_gap,
-    _is_suspicious_cp,
-)
-
 # Re-export all public symbols from the split modules.
 # Existing callers (including tests) using
 #   from nous.application.chat.pipeline.prepare import X
@@ -23,13 +13,22 @@ from nous.application.chat.pipeline.emotion_decay import (  # noqa: F401
     _RECENCY_LAMBDA,
     _compute_recency_decay,
 )
-from nous.application.chat.pipeline.injection import _build_digest, state_to_raw  # noqa: F401
 from nous.application.chat.pipeline.memory_retriever import (  # noqa: F401
     _format_memory_hint,
     _passes_min_score,
     _search_episodes,
     _search_memories,
 )
+from nous.application.memory.recall.context_loader import (  # noqa: F401
+    _SUSPICIOUS_RANGES,
+    _TIME_OF_DAY,
+    _build_context_section,
+    _build_relationship_context,
+    _build_time_context,
+    _classify_gap,
+    _is_suspicious_cp,
+)
+from nous.application.memory.recall.injection import _build_digest, state_to_raw  # noqa: F401
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
 

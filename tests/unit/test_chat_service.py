@@ -479,7 +479,7 @@ class TestChatConfig:
     async def test_do_save_chat_config_ignores_masked_subconfig_api_keys(self, tmp_path, monkeypatch):
         from types import SimpleNamespace
 
-        from nous.api.http.routers.chat import chat_management
+        from nous.api.http.routers.persona import persona_settings as chat_management
         from nous.domain.config.chat_config import ChatConfigFileRepository
 
         monkeypatch.setattr(chat_management, "get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))
@@ -540,7 +540,7 @@ class TestChatConfig:
     async def test_mcp_servers_headers_masked_and_preserved_on_save(self, tmp_path, monkeypatch):
         from types import SimpleNamespace
 
-        from nous.api.http.routers.chat import chat_management
+        from nous.api.http.routers.persona import persona_settings as chat_management
         from nous.domain.config.chat_config import ChatConfigFileRepository
 
         monkeypatch.setattr(chat_management, "get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))
@@ -596,7 +596,7 @@ class TestChatConfig:
         """実トークン入りの mcp_servers を持つ persona を作り、保存先を tmp に向ける。"""
         from types import SimpleNamespace
 
-        from nous.api.http.routers.chat import chat_management
+        from nous.api.http.routers.persona import persona_settings as chat_management
         from nous.domain.config.chat_config import ChatConfigFileRepository
 
         monkeypatch.setattr(chat_management, "get_settings", lambda: SimpleNamespace(data_root=str(tmp_path)))

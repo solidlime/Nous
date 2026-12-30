@@ -1,9 +1,6 @@
-"""脳側 LLM の呼び出しパラメータ解決。
+"""脳側 LLM の呼び出しパラメータ解決（max_tokens / temperature / reasoning_effort）。
 
-旧・内省エンジン (E2) の残骸。自発的内省・独り言・好奇心探索は
-2026-11-08（kanban #32）以降トリガを持たず、2026-11-09（kanban #35）で
-丸ごと削除した。残っているのは矛盾判定 (MemoryEnricher) が共有する
-パラメータ解決鎖だけで、use_cases._init_brain_llm がここから import する。
+解決したパラメータは矛盾判定など brain LLM を使う経路が共有する。
 """
 
 from __future__ import annotations

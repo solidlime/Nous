@@ -264,7 +264,7 @@ class AppContext(VectorStackMixin, EventHandlersMixin, LifecycleMixin):
                 if not api_key:
                     logger.debug("brain LLM: no api_key for provider '%s'; contradiction check disabled", provider)
             if api_key:
-                from nous.application.chat.introspection import _resolve_brain_llm_params
+                from nous.application.brain.params import _resolve_brain_llm_params
                 from nous.infrastructure.llm.memory_enricher import MemoryEnricher
 
                 # params は脳側LLMパラメータ（max_tokens/temperature/reasoning_effort）の

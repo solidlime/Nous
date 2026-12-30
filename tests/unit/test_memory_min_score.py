@@ -52,7 +52,7 @@ async def test_exactly_at_threshold_kept():
 
 def test_missing_score_kept():
     """スコアを持たない記憶（None / 欠損）は後方互換のため残す。"""
-    from nous.application.chat.pipeline.memory_retriever import _passes_min_score
+    from nous.application.memory.recall.policy import _passes_min_score
 
     assert _passes_min_score(_mem("k"), 0.9) is True
     assert _passes_min_score({"content": "x"}, 0.9) is True

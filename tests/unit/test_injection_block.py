@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from nous.application.chat.pipeline.context import ChatTurnContext
-from nous.application.chat.pipeline.injection import (
+from nous.application.memory.recall.injection import (
     BLOCK_INTRO,
     build_injection_block,
     format_memory_lines,
@@ -318,7 +318,7 @@ async def test_api_injection_drops_below_min_score_memories(monkeypatch):
     async def _no_context(*args, **kwargs):
         return ("", "")
 
-    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    monkeypatch.setattr("nous.application.memory.recall.context_loader._build_context_section", _no_context)
     injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config)
 
     assert "内容-high" in injection
@@ -334,7 +334,7 @@ def test_them_block_reads_turn_completed_events():
     """pi 経路の対話（turn.completed）も recent_turns に載る。"""
     import json
 
-    from nous.application.chat.pipeline.injection import them_block
+    from nous.application.memory.recall.injection import them_block
 
     event = SimpleNamespace(
         event_type="turn.completed",
@@ -427,7 +427,7 @@ def test_them_section_sorts_mixed_timezone_timestamps():
     """UTC(Z) と +09:00 が混在しても実時刻で並べる（文字列比較だと逆になる例）。"""
     import json
 
-    from nous.application.chat.pipeline.injection import them_section
+    from nous.application.memory.recall.injection import them_section
 
     older = SimpleNamespace(
         event_type="chat.message",
@@ -478,7 +478,7 @@ def test_api_prompt_inject_emits_only_rendered_keys(monkeypatch):
     async def _no_context(*args, **kwargs):
         return ("", "")
 
-    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    monkeypatch.setattr("nous.application.memory.recall.context_loader._build_context_section", _no_context)
     injection = __import__("asyncio").run(
         search_mod._build_injection(ctx, PERSONA, rows, [], _config(memory_preload_count=5), inject=True, turn_id="t1")
     )
@@ -490,7 +490,7 @@ def test_them_section_collapses_newlines_and_cuts_at_sentence():
     """recent_turns は本文の改行を潰し、文境界で切る（1発話1行の前提を守る）。"""
     import json
 
-    from nous.application.chat.pipeline.injection import them_section
+    from nous.application.memory.recall.injection import them_section
 
     long_text = "最初の文。" + "あ" * 120 + "。\n\n次の段落。"
     event = SimpleNamespace(
@@ -563,7 +563,7 @@ async def test_api_injection_drops_relative_low_score(monkeypatch):
     # prepare は context_loader から import するため、テスト順でパッチを取り込まないよう先に読み込む
     import nous.application.chat.pipeline.prepare  # noqa: F401
 
-    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    monkeypatch.setattr("nous.application.memory.recall.context_loader._build_context_section", _no_context)
     injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config)
     assert "内容-top" in injection
     assert "内容-weak" not in injection
@@ -573,7 +573,7 @@ def test_relationship_lines_uses_state_persona_when_ctx_has_none():
     """AppContext に persona が無くても、状態側の persona で関係行が出る。"""
     from types import SimpleNamespace
 
-    from nous.application.chat.pipeline.injection import relationship_lines
+    from nous.application.memory.recall.injection import relationship_lines
 
     repo = MagicMock()
     repo.for_peer.return_value = {
@@ -624,7 +624,7 @@ def test_relationship_lines_falls_back_to_nickname_and_config_persona():
     """user_info に name が無く nickname だけでも関係行を出し、owner は config.persona で補う。"""
     from types import SimpleNamespace
 
-    from nous.application.chat.pipeline.injection import relationship_lines
+    from nous.application.memory.recall.injection import relationship_lines
 
     repo = MagicMock()
     repo.for_peer.return_value = {"peer_id": "らうらう", "trust": 80, "affinity": 72, "status": ""}
@@ -642,7 +642,7 @@ def test_relationship_lines_falls_back_to_state_status_without_row():
     """relationships 表が空でも state の relationship_status から節を出す。"""
     from types import SimpleNamespace
 
-    from nous.application.chat.pipeline.injection import relationship_lines
+    from nous.application.memory.recall.injection import relationship_lines
 
     repo = MagicMock()
     repo.for_peer.return_value = None

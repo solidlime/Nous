@@ -458,7 +458,7 @@ async function viewGraph(root, persona, ctx) {
   if (token) q.set("token", token);
   let es = null;
   const subscribe = async () => {
-    const cfg = await get(`/api/chat/${encodeURIComponent(persona)}/config`);
+    const cfg = await get(`/api/personas/${encodeURIComponent(persona)}/config`);
     // 取れなかったときは購読する。装飾が消えるより、光るほうが元の姿に近い。
     if (cfg.ok && cfg.data?.brain_graph_flash_enabled === false) {
       note.textContent += "（発火の表示は設定で切られている）";

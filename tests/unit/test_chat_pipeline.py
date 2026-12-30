@@ -830,7 +830,7 @@ class TestBuildTimeContext:
         state2 = MagicMock()
         state2.last_conversation_time = recent_conv
 
-        with patch("nous.application.chat.pipeline.context_loader.get_now", return_value=fixed_now):
+        with patch("nous.application.memory.recall.context_loader.get_now", return_value=fixed_now):
             result = _build_time_context(state2)
         # 10min < 15min threshold → no gap
         assert "ぶり" not in result
@@ -1025,7 +1025,7 @@ class TestJournalTodoInjection:
         from types import SimpleNamespace
         from unittest.mock import MagicMock
 
-        from nous.application.chat.pipeline.context_loader import _build_context_section
+        from nous.application.memory.recall.context_loader import _build_context_section
 
         ctx = MagicMock()
         ctx.persona = "test"

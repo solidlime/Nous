@@ -358,7 +358,7 @@ async def test_prompt_inject_only_when_inject_flag(client, monkeypatch):
     async def _no_context(*args, **kwargs):
         return ("", "")
 
-    monkeypatch.setattr("nous.application.chat.pipeline.context_loader._build_context_section", _no_context)
+    monkeypatch.setattr("nous.application.memory.recall.context_loader._build_context_section", _no_context)
 
     await client.get("/api/search/search_api_test?q=注入対象&limit=5")
     assert [e for e in wiring_events.snapshot_after(0) if e["kind"] == "prompt_inject"] == [], "手動検索は嘘をつかない"

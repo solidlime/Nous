@@ -31,6 +31,7 @@ from nous.domain.memory.cue import (
     within_window,
 )
 from nous.domain.memory.session_ids import SELF_SESSION_PREFIX
+from nous.domain.memory.tags import AGENT_TASK_TAG
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.logging.structured import get_logger
 
@@ -43,7 +44,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-AGENT_TASK_TAG = "agent:task"
 FAIL_TAG_PREFIX = "agent:task:fail:"
 RECUR_TAG_PREFIX = "cue:recur:"
 RECURS = ("daily", "weekly")

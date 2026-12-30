@@ -24,7 +24,7 @@ describe("エージェント一覧の表示（#295）", () => {
       "fetch",
       vi.fn(async (url) => {
         const u = String(url);
-        if (u.includes("/api/personas"))
+        if (u.includes("/api/personas") && !u.includes("/config"))
           return json({
             personas: ["doll-011"],
             names: { "doll-011": "ヘルタ人形#011" },
@@ -155,11 +155,11 @@ describe("設定タブの表示", () => {
     const stub = vi.fn(async (url, opts) => {
       const u = String(url);
       calls.push(`${opts?.method || "GET"} ${u}`);
-      const body = u.includes("/api/personas")
+      const body = u.includes("/api/personas") && !u.includes("/config")
         ? { personas: ["alpha", "beta"] }
-        : u.includes("/api/chat/alpha/config")
+        : u.includes("/api/personas/alpha/config")
           ? { temperature: 0.7, custom_headers: [], is_configured: true }
-          : u.includes("/api/chat/beta/config")
+          : u.includes("/api/personas/beta/config")
             ? { provider: "anthropic" }
             : u.includes("/api/skills")
               ? []
@@ -208,13 +208,13 @@ describe("設定タブの表示", () => {
 
   it("チャットはペルソナを選べて、切り替えると設定を取り直す", async () => {
     const { root, calls } = await open("チャット");
-    expect(calls.some((u) => u.includes("/api/chat/alpha/config"))).toBe(true);
+    expect(calls.some((u) => u.includes("/api/personas/alpha/config"))).toBe(true);
     const sel = root.querySelector(".setbody select");
     expect(sel).not.toBeNull();
     sel.value = "beta";
     sel.dispatchEvent(new Event("change"));
     await ticks();
-    expect(calls.some((u) => u.includes("/api/chat/beta/config"))).toBe(true);
+    expect(calls.some((u) => u.includes("/api/personas/beta/config"))).toBe(true);
   });
 
   it("保存先も選んだペルソナ（現在のペルソナに書き込まない）", async () => {
@@ -229,8 +229,8 @@ describe("設定タブの表示", () => {
     expect(row).not.toBeNull();
     row.querySelector("button").click();
     await ticks();
-    expect(calls.some((c) => c.startsWith("POST") && c.includes("/api/chat/beta/config"))).toBe(true);
-    expect(calls.some((c) => c.startsWith("POST") && c.includes("/api/chat/alpha/config"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("POST") && c.includes("/api/personas/beta/config"))).toBe(true);
+    expect(calls.some((c) => c.startsWith("POST") && c.includes("/api/personas/alpha/config"))).toBe(false);
   });
 
   it("オブジェクト値も消さず JSON textarea で出し、派生値は出さない", async () => {
@@ -300,9 +300,9 @@ describe("設定の保存を壊さない（#235）", () => {
       const u = String(url);
       const method = opts?.method || "GET";
       calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-      if (u.includes("/api/personas")) return json({ personas: ["alpha", "beta"] });
-      if (u.includes("/api/chat/alpha/config")) return alphaGate;
-      if (u.includes("/api/chat/beta/config")) return json({ provider: "anthropic" });
+      if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha", "beta"] });
+      if (u.includes("/api/personas/alpha/config")) return alphaGate;
+      if (u.includes("/api/personas/beta/config")) return json({ provider: "anthropic" });
       if (u.includes("/api/settings")) return json({ settings: {} });
       return json({});
     });
@@ -310,7 +310,7 @@ describe("設定の保存を壊さない（#235）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    expect(calls.some((c) => c.url.includes("/api/chat/alpha/config"))).toBe(true);
+    expect(calls.some((c) => c.url.includes("/api/personas/alpha/config"))).toBe(true);
 
     const sel = root.querySelector(".setbody select");
     sel.value = "beta";
@@ -329,7 +329,7 @@ describe("設定の保存を壊さない（#235）", () => {
     await ticks();
     const posts = calls.filter((c) => c.method !== "GET");
     expect(posts.length).toBe(1);
-    expect(posts[0].url).toContain("/api/chat/beta/config");
+    expect(posts[0].url).toContain("/api/personas/beta/config");
     expect(posts[0].body).toEqual({ provider: "anthropic" });
   });
 
@@ -342,8 +342,8 @@ describe("設定の保存を壊さない（#235）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push(`${opts?.method || "GET"} ${u}`);
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/api/chat/alpha/config")) return json({ custom_headers: [] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas/alpha/config")) return json({ custom_headers: [] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -369,8 +369,8 @@ describe("設定の保存を壊さない（#235）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push(`${opts?.method || "GET"} ${u}`);
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/api/chat/alpha/config")) return json({ custom_headers: [{ name: "hub" }] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas/alpha/config")) return json({ custom_headers: [{ name: "hub" }] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -394,8 +394,8 @@ describe("設定の保存を壊さない（#235）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push(`${opts?.method || "GET"} ${u}`);
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
-        if (u.includes("/api/chat/alpha/config"))
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas/alpha/config"))
           return json({ custom_headers: [{ name: "hub", headers: { Authorization: "Bearer ****" } }] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -468,7 +468,7 @@ describe("マスク形式と保存の型（#237）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push({ method: opts?.method || "GET", url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas });
         if (u.includes("/config")) return json(chat);
         if (u.includes("/api/settings")) return json({ settings });
         return json({});
@@ -584,7 +584,7 @@ describe("マスク形式と保存の型（#237）", () => {
     await ticks();
     const post = writes(calls);
     expect(post.length).toBe(1);
-    expect(post[0].url).toContain("/api/chat/alpha/config");
+    expect(post[0].url).toContain("/api/personas/alpha/config");
     expect(post[0].body).toEqual({ api_key: "sk-real" });
   });
 
@@ -628,7 +628,7 @@ describe("マスク葉の消失を止める（#238）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push({ method: opts?.method || "GET", url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return json(chat);
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -716,7 +716,7 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return json({ custom_headers: method === "GET" ? getValue : postValue });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -811,7 +811,7 @@ describe("保存後の比較元は生きた正本（#239 5巡目）", () => {
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return handler(u, method);
       }),
@@ -888,7 +888,7 @@ describe("保存後の比較元は生きた正本（#239 5巡目）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push({ method: opts?.method || "GET", url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/api/settings"))
           return json({ settings: { cors: { allowed_origins: { value: ["http://a", "http://b"], source: "file" } } } });
         return json({});
@@ -942,9 +942,9 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha", "beta"] });
-        if (u.includes("/api/chat/alpha/config")) return method === "GET" ? json({ custom_headers: saved }) : gate;
-        if (u.includes("/api/chat/beta/config")) return json({ provider: "anthropic" });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha", "beta"] });
+        if (u.includes("/api/personas/alpha/config")) return method === "GET" ? json({ custom_headers: saved }) : gate;
+        if (u.includes("/api/personas/beta/config")) return json({ provider: "anthropic" });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
       }),
@@ -952,7 +952,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     const root = document.createElement("div");
     await loadConfig(root);
     await openTab(root, "チャット");
-    const gets = () => calls.filter((c) => c.method === "GET" && c.url.includes("/api/chat/alpha/config")).length;
+    const gets = () => calls.filter((c) => c.method === "GET" && c.url.includes("/api/personas/alpha/config")).length;
     expect(gets()).toBe(1);
 
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
@@ -998,7 +998,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         const method = opts?.method || "GET";
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return json({ custom_headers: method === "GET" ? [] : masked });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -1075,7 +1075,7 @@ describe("保存中に作り直された行（#239 7巡目）", () => {
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return method === "GET" ? json({ custom_headers: [] }) : gate;
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -1188,7 +1188,7 @@ describe("再生成行の権威値同期と古い GET の破棄（#239 8巡目�
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return method === "GET" ? json({ custom_headers: [] }) : gate;
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});
@@ -1314,7 +1314,7 @@ describe("checkbox の権威値同期と保存開始時の世代（#239 9巡目�
         const u = String(url);
         const method = opts?.method || "GET";
         calls.push({ method, url: u });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) {
           return method === "GET" ? json({ context_use_llm_summary: true }) : gate;
         }
@@ -1416,7 +1416,7 @@ describe("SETTING_CHOICES の select", () => {
       vi.fn(async (url, opts) => {
         const u = String(url);
         calls.push({ method: opts?.method || "GET", url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-        if (u.includes("/api/personas")) return json({ personas: ["alpha"] });
+        if (u.includes("/api/personas") && !u.includes("/config")) return json({ personas: ["alpha"] });
         if (u.includes("/config")) return json({ voice_engine: "chibi" });
         if (u.includes("/api/settings")) return json({ settings: {} });
         return json({});

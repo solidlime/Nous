@@ -5,11 +5,11 @@ Re-exports from memory_prompts (prompt templates) and memory_extractor (logic).
 
 from __future__ import annotations
 
-from nous.application.chat.memory_extractor import (  # noqa: F401
+from nous.application.memory.extraction.extractor import (  # noqa: F401
     MemoryLLM,
     _build_memory_llm_context,
     _parse_memory_llm_result,
     item_tools_used,
     run_memory_llm,
 )
-from nous.application.chat.memory_prompts import _MEMORY_LLM_PROMPT  # noqa: F401
+from nous.application.memory.extraction.prompts import _MEMORY_LLM_PROMPT  # noqa: F401

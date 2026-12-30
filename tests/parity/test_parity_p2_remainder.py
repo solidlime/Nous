@@ -85,7 +85,7 @@ async def test_item_unequip_failure_skips_appearance_rebuild():
 async def test_extractor_honors_fact_kind():
     """audit L3: the extractor must pass through a valid ``kind`` instead of
     always writing semantic."""
-    from nous.application.chat.memory_extractor import _save_extracted_facts
+    from nous.application.memory.extraction.extractor import _save_extracted_facts
 
     ctx = MagicMock()
     ctx.search_engine.search = AsyncMock(return_value=Success([]))

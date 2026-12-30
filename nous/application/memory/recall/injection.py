@@ -29,7 +29,7 @@ import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from nous.application.chat.pipeline.aliveness import emotion_hint
+from nous.application.memory.recall.aliveness import emotion_hint
 from nous.domain.memory.recall_annotator import RecallAnnotator
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger

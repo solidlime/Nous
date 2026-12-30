@@ -175,7 +175,7 @@ async function main() {
   // API 検証
   // ============================================================
   const apis = [
-    ["7", "/api/chat/herta/commitments", null],
+    ["7", "/api/personas/herta/commitments", null],
     ["8", "/api/memories/herta", null],
     ["9", "/api/dashboard/herta", null],
   ];

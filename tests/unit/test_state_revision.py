@@ -260,7 +260,7 @@ class TestChatExtractionWiring:
 
     @pytest.mark.asyncio
     async def test_body_update_passes_current_revision(self):
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         service = _StubPersonaService(
             {"fatigue": 7},
@@ -277,7 +277,7 @@ class TestChatExtractionWiring:
     @pytest.mark.asyncio
     async def test_conflict_is_logged_and_swallowed(self, caplog):
         """衝突してもターンは落とさない（状態更新だけが捨てられる）。"""
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         class _Conflicting(_StubPersonaService):
             def update_physical_state(self, persona, **kwargs) -> Any:  # noqa: ANN001, ARG002
@@ -298,7 +298,7 @@ class TestChatExtractionWiring:
     @pytest.mark.asyncio
     async def test_skipped_body_writes_carry_no_revisions(self):
         """``skip_body`` のターンは状態を書かない（revision の取り違えも起きない）。"""
-        from nous.application.chat.memory_extractor import _apply_context_update
+        from nous.application.memory.extraction.extractor import _apply_context_update
 
         service = _StubPersonaService({"fatigue": 3})
         ctx = _ctx_with(service)
