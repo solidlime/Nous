@@ -4,7 +4,7 @@ lint:
 	uv run ruff check . && uv run ruff format --check .
 
 test:
-	uv run pytest tests/unit/ -q
+	uv run pytest tests/unit/ -q -n auto
 
 test-all:
 	uv run pytest -q --ignore=tests/contracts

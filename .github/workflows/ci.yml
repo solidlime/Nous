@@ -81,7 +81,7 @@ jobs:
       # Qdrant client is needed even for unit tests (some fixtures import it)
       # Unit tests should not require a running Qdrant instance
       - name: Run unit tests
-        run: uv run pytest tests/unit/ -q --timeout=60
+        run: uv run pytest tests/unit/ -q --timeout=60 -n auto
 
   # ------------------------------------------------------------------
   # Typecheck: mypy static analysis

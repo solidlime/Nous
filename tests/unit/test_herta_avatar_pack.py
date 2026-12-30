@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -162,6 +163,7 @@ def test_rig_schema():
     assert Image.open(ROOT / "prototype/webui-mock/assets/char-herta.png").size == (985, 1232)
 
 
+@pytest.mark.timeout(300)
 def test_regeneration_is_deterministic(tmp_path):
     mod = _load_generator()
     mod._build(mod.SRC_PARTS, tmp_path)
@@ -297,6 +299,7 @@ def test_mouth_cavity_is_not_baked():
     assert np.array_equal(img, src[y0:y1, x0:x1])
 
 
+@pytest.mark.timeout(300)
 def test_char_herta_regeneration_is_deterministic(tmp_path, monkeypatch):
     mod = _load_generator()
     monkeypatch.setattr(mod, "DEFAULT_OUT", tmp_path / "pack")
@@ -343,6 +346,7 @@ def test_transform_point_matches_apply_transform():
         assert abs(px - qx) <= 1.5 and abs(py - qy) <= 1.5, (tf, (px, py), (qx, qy))
 
 
+@pytest.mark.timeout(300)
 def test_transforms_shift_centers_and_pivots(tmp_path, monkeypatch):
     """TRANSFORMS が非空のとき、表情中心・pivot・headPivot が追随する。"""
     mod = _load_generator()

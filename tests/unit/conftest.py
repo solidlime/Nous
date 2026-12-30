@@ -11,11 +11,27 @@ from nous.domain.shared.result import Success
 from nous.infrastructure.sqlite.connection import SQLiteConnection
 
 
-@pytest.fixture
-def sqlite_conn(tmp_path):
-    """Shared SQLiteConnection with fully-initialised schema."""
-    conn = SQLiteConnection(data_dir=str(tmp_path), persona="test")
+@pytest.fixture(scope="session")
+def _sqlite_schema_template(tmp_path_factory):
+    """Build the SQLite schema once per worker instead of per test."""
+    data_dir = tmp_path_factory.mktemp("sqlite_template")
+    conn = SQLiteConnection(data_dir=str(data_dir), persona="test")
     conn.initialize_schema()
+    conn.close()
+    return data_dir
+
+
+@pytest.fixture
+def sqlite_conn(tmp_path, _sqlite_schema_template):
+    """Shared SQLiteConnection with fully-initialised schema."""
+    import shutil
+
+    for name in ("memory.sqlite", "inventory.sqlite"):
+        src = _sqlite_schema_template / "test" / "db" / name
+        dst = tmp_path / "test" / "db" / name
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+    conn = SQLiteConnection(data_dir=str(tmp_path), persona="test")
     yield conn
     conn.close()
 
