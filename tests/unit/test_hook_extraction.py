@@ -245,6 +245,7 @@ class TestRunHookExtraction:
 
         hub.publish_synthetic.assert_not_called()
 
+
 # ---------------------------------------------------------------------------
 # ingest 配線（turn.completed 検出 → fire-and-forget）
 # ---------------------------------------------------------------------------

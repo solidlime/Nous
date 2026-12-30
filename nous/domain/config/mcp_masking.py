@@ -19,7 +19,6 @@ class MaskedHeaderError(ValueError):
     """
 
 
-
 _MASKED_SUFFIX = "****"
 
 
@@ -147,5 +146,3 @@ def _preserve_masked_mcp_headers(incoming_servers: Any, existing_servers: list[d
         srv_copy["headers"] = _merge_headers(label, headers, candidates[0] if len(candidates) == 1 else None)
         out.append(srv_copy)
     return out
-
-

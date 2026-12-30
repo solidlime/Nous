@@ -1,4 +1,5 @@
 """runtime DB（kanban / orchestrator）の接続・初期化・トランザクション。"""
+
 from __future__ import annotations
 
 import sqlite3

@@ -26,4 +26,3 @@ class TestCategorize:
 
     def test_other(self):
         assert categorize(_page("herta-notes"), "herta") == "other"
-

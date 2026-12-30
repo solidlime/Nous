@@ -6,6 +6,7 @@ import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
@@ -71,11 +72,15 @@ def test_declare_aliases_crud_and_max_aliases(sqlite_conn):
     # delete one alias
     deleted = repo.delete_alias("test", "ai エージェント", "herta")
     assert isinstance(deleted, Success) and deleted.value == 1
-    assert repo.list_aliases("test").value == [{"canonical": "ai エージェント", "aliases": ["人形"]}]
+    listed_after = repo.list_aliases("test")
+    assert isinstance(listed_after, Success)
+    assert listed_after.value == [{"canonical": "ai エージェント", "aliases": ["人形"]}]
     # delete whole canonical
     deleted_all = repo.delete_alias("test", "AI エージェント")
     assert isinstance(deleted_all, Success) and deleted_all.value == 1
-    assert repo.list_aliases("test").value == []
+    listed_empty = repo.list_aliases("test")
+    assert isinstance(listed_empty, Success)
+    assert listed_empty.value == []
 
 
 def test_declare_aliases_rejects_over_max_aliases_per_canonical(sqlite_conn):
@@ -129,14 +134,17 @@ def test_fts_and_keyword_recall_widens_with_alias_expansion(sqlite_conn):
     assert "m_alpha" in keys and "m_other" not in keys
     # original results are never removed when present
     original = repo.search_fts("alpha deployment")
+    assert isinstance(original, Success)
     orig_keys = [m.key for m, _ in original.value]
     both = repo.search_fts("alpha deployment", extra_terms=["a1"])
+    assert isinstance(both, Success)
     both_keys = [m.key for m, _ in both.value]
     assert set(orig_keys) <= set(both_keys)
     # LIKE keyword path widens too
     kw_base = repo.search_keyword("a1 deployment")
     kw_widened = repo.search_keyword("a1 deployment", extra_terms=extras)
     assert isinstance(kw_base, Success) and kw_base.value == []
+    assert isinstance(kw_widened, Success)
     assert "m_alpha" in [m.key for m, _ in kw_widened.value]
 
 
@@ -158,7 +166,7 @@ def test_engine_alias_expansion_records_trace_and_widens_recall(sqlite_conn):
     engine = SearchEngine(keyword_search=SQLiteKeywordSearch(repo), memory_repo=repo)
     diag = SearchDiagnostics(trace_enabled=True)
     result = asyncio.run(engine.search(SearchQuery(text="a1", mode="hybrid", top_k=5, diagnostics=diag)))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert "m_alpha" in {r.memory.key for r in result.value}
     alias_traces = [t for t in diag.trace if t.get("stage") == "alias_expansion"]
     assert alias_traces
@@ -167,20 +175,20 @@ def test_engine_alias_expansion_records_trace_and_widens_recall(sqlite_conn):
     # query without any alias/canonical match leaves trace empty
     diag2 = SearchDiagnostics(trace_enabled=True)
     await_engine = asyncio.run(engine.search(SearchQuery(text="cooking", mode="hybrid", top_k=5, diagnostics=diag2)))
-    assert await_engine.is_ok
+    assert isinstance(await_engine, Success)
     assert not [t for t in diag2.trace if t.get("stage") == "alias_expansion"]
 
 
 def test_mcp_alias_tools(sqlite_conn):
     repo = SQLiteMemoryRepository(sqlite_conn)
-    ctx = SimpleNamespace(memory_repo=repo, event_bus=AsyncMock(), session_id=None, persona="test")
-    ok = json.loads(asyncio.run(_tool_memory_declare_alias(ctx, "test", entity="AI", aliases=["ai-chan"])))
+    ctx = cast("Any", SimpleNamespace(memory_repo=repo, event_bus=AsyncMock(), session_id=None, persona="test"))
+    ok = json.loads(asyncio.run(_tool_memory_declare_alias(ctx, "test", entity="AI", aliases=["ai-chan"])))  # type: ignore[arg-type]
     assert ok["ok"] is True and ok["data"]["canonical"] == "ai"
-    listed = json.loads(asyncio.run(_tool_memory_list_aliases(ctx, "test")))
+    listed = json.loads(asyncio.run(_tool_memory_list_aliases(ctx, "test")))  # type: ignore[arg-type]
     assert listed["data"]["entities"] == [{"canonical": "ai", "aliases": ["ai-chan"]}]
-    bad = json.loads(asyncio.run(_tool_memory_declare_alias(ctx, "test", entity="", aliases=["x"])))
+    bad = json.loads(asyncio.run(_tool_memory_declare_alias(ctx, "test", entity="", aliases=["x"])))  # type: ignore[arg-type]
     assert bad["ok"] is False and bad["error"]["code"] == "VALIDATION_ERROR"
-    deleted = json.loads(asyncio.run(_tool_memory_delete_alias(ctx, "test", entity="AI", alias="ai-chan")))
+    deleted = json.loads(asyncio.run(_tool_memory_delete_alias(ctx, "test", entity="AI", alias="ai-chan")))  # type: ignore[arg-type]
     assert deleted["ok"] is True and deleted["data"]["deleted"] == 1
 
 

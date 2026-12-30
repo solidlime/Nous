@@ -132,7 +132,7 @@ async def test_normal_search_has_no_advisories():
     )
     query = SearchQuery(text="hello-normal", mode="hybrid")
     result = await engine.search(query)
-    assert result.is_ok and result.value
+    assert isinstance(result, Success) and result.value
     assert query.diagnostics.advisories == []
 
 
@@ -148,7 +148,7 @@ async def test_trace_records_all_stages_and_caps_lists():
     )
     query = SearchQuery(text="trace-query", mode="hybrid", top_k=5, diagnostics=SearchDiagnostics(trace_enabled=True))
     result = await engine.search(query)
-    assert result.is_ok
+    assert isinstance(result, Success)
     trace = query.diagnostics.trace
     stages = [e["stage"] for e in trace]
     assert {"filters", "keyword", "semantic", "fusion", "graph", "rerank", "gate", "final"} <= set(stages)
@@ -175,6 +175,7 @@ async def test_trace_disabled_records_nothing_and_cache_key_ignores_diagnostics(
     assert off.diagnostics.trace == []
     res_on = await engine.search(on)
     assert len(on.diagnostics.trace) > 0
+    assert isinstance(res_off, Success) and isinstance(res_on, Success)
     assert [r.memory.key for r in res_off.value] == [r.memory.key for r in res_on.value]
     assert [round(r.score, 8) for r in res_off.value] == [round(r.score, 8) for r in res_on.value]
 
@@ -193,6 +194,7 @@ async def test_trace_result_same_when_cache_already_warm():
     first = await engine.search(plain)  # populates cache
     traced = SearchQuery(text="warm-cache-query", mode="hybrid", diagnostics=SearchDiagnostics(trace_enabled=True))
     second = await engine.search(traced)
+    assert isinstance(first, Success) and isinstance(second, Success)
     assert [r.memory.key for r in first.value] == [r.memory.key for r in second.value]
     assert traced.diagnostics.trace  # bypassed cache so stages are present
 
@@ -362,7 +364,7 @@ async def test_qdrant_adapter_unloaded_reports_embedding_unavailable():
     emb.ensure_loaded_background = MagicMock()
     store = QdrantVectorStore(MagicMock(), emb)
     result = await store.search("persona", "q")
-    assert result.is_ok and result.value == []
+    assert isinstance(result, Success) and result.value == []
     assert runtime_status.get("embedding")["loaded"] is False
     emb.ensure_loaded_background.assert_called_once()
 

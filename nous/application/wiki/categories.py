@@ -40,4 +40,3 @@ def categorize(page: WikiPage, persona: str) -> str:
     if page.slug == persona:
         return "persona"
     return "other"
-

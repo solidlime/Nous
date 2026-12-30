@@ -1,4 +1,5 @@
 """アトミックなファイル書き込み。"""
+
 from __future__ import annotations
 
 import contextlib

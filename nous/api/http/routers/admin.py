@@ -102,9 +102,7 @@ def _read_approval_policy() -> dict[str, Any]:
     allow_dirs = raw.get("allowDirs")
     return {
         "allowAll": allow_all if isinstance(allow_all, bool) else False,
-        "allowDirs": [d for d in allow_dirs if isinstance(d, str)]
-        if isinstance(allow_dirs, list)
-        else [],
+        "allowDirs": [d for d in allow_dirs if isinstance(d, str)] if isinstance(allow_dirs, list) else [],
     }
 
 

@@ -24,9 +24,7 @@ logger = get_logger(__name__)
 
 _TIMEOUT_S = 300
 # pi install が受け付けるソース形: npm:<pkg> / git:<locator> / https://... / ssh://... / git@... / 絶対パス
-_SOURCE_RE = re.compile(
-    r"^(npm:[\w./@-]+|git:[^\s]+|https://[^\s]+|ssh://[^\s]+|git@[^\s]+|~?/[\w./@ -]+)$"
-)
+_SOURCE_RE = re.compile(r"^(npm:[\w./@-]+|git:[^\s]+|https://[^\s]+|ssh://[^\s]+|git@[^\s]+|~?/[\w./@ -]+)$")
 
 
 def pi_binary() -> str | None:
@@ -125,6 +123,4 @@ def register_pi_extension_routes(mcp) -> None:
         code, out, err = _run_pi(["remove", _os.path.expanduser(source)])
         if code != 0:
             return api_error(502, f"pi remove 失敗: {(err or out).strip()[-500:]}", source=source)
-        return JSONResponse(
-            {"removed": source, "note": "反映には pi-web の再起動が要る場合がある。"}
-        )
+        return JSONResponse({"removed": source, "note": "反映には pi-web の再起動が要る場合がある。"})

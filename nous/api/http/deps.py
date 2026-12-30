@@ -73,9 +73,7 @@ def _memory_to_dict(m) -> dict:
     if dt_fields is None:
         hints = get_type_hints(cls)
         dt_fields = frozenset(
-            f.name
-            for f in fields(cls)
-            if hints.get(f.name) is datetime or datetime in get_args(hints.get(f.name))
+            f.name for f in fields(cls) if hints.get(f.name) is datetime or datetime in get_args(hints.get(f.name))
         )
         _DATETIME_FIELDS[cls] = dt_fields
     for k in dt_fields:

@@ -36,7 +36,14 @@ def test_migration_idempotent_and_headers_preserved(data_root: str) -> None:
     _persona(
         data_root,
         "herta",
-        [{"name": "My Hub", "transport": "http", "url": "http://x:1", "headers": {"Authorization": "Bearer secret-token-123"}}],
+        [
+            {
+                "name": "My Hub",
+                "transport": "http",
+                "url": "http://x:1",
+                "headers": {"Authorization": "Bearer secret-token-123"},
+            }
+        ],
     )
     cat1 = mcp_catalog.load_catalog(data_root)
     assert [s["id"] for s in cat1["servers"]] == ["my-hub"]
@@ -52,7 +59,11 @@ def test_migration_idempotent_and_headers_preserved(data_root: str) -> None:
 
 
 def test_masked_list_hides_secret(data_root: str) -> None:
-    _persona(data_root, "herta", [{"name": "hub", "url": "http://x", "headers": {"Authorization": "Bearer secret-token-123"}}])
+    _persona(
+        data_root,
+        "herta",
+        [{"name": "hub", "url": "http://x", "headers": {"Authorization": "Bearer secret-token-123"}}],
+    )
     cat = mcp_catalog.load_catalog(data_root)
     masked = mcp_catalog.mask_server(cat["servers"][0])
     assert masked["headers"]["Authorization"] == "Bear****"
@@ -89,7 +100,11 @@ def routes(data_root, monkeypatch):
 
     monkeypatch.setattr(router, "get_settings", lambda: SimpleNamespace(data_root=data_root))
 
-    _persona(data_root, "herta", [{"name": "hub", "url": "http://x", "headers": {"Authorization": "Bearer secret-token-123"}}])
+    _persona(
+        data_root,
+        "herta",
+        [{"name": "hub", "url": "http://x", "headers": {"Authorization": "Bearer secret-token-123"}}],
+    )
     mcp = FakeMCP()
     router.register_mcp_server_routes(mcp)
     return mcp

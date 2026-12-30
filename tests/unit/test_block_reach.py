@@ -7,6 +7,7 @@ import importlib.util
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 
@@ -182,7 +183,7 @@ def test_vector_stack_event_handlers_wire_blocks():
         pass
 
     long_mem = _mem("k1", "A" * 1000)
-    dummy = Dummy()
+    dummy: Any = Dummy()
     dummy._vector_store = FakeParentStore()
     dummy.persona = "test"
     dummy.settings = SimpleNamespace(
@@ -239,7 +240,7 @@ def test_engine_block_reservation_and_bounded_call():
     engine = SearchEngine(keyword_search=FakeKeyword(), semantic_search=sem)
     diag = SearchDiagnostics(trace_enabled=True)
     result = asyncio.run(engine.search(SearchQuery(text="q", mode="hybrid", top_k=10, diagnostics=diag)))
-    assert result.is_ok
+    assert isinstance(result, Success)
     keys = {r.memory.key for r in result.value}
     assert "m1" in keys
     assert "m2" in keys and "m3" in keys
@@ -256,7 +257,7 @@ def test_engine_block_failure_degrades_with_advisory():
     engine = SearchEngine(keyword_search=FakeKeyword(), semantic_search=sem)
     diag = SearchDiagnostics(trace_enabled=False)
     result = asyncio.run(engine.search(SearchQuery(text="q", mode="hybrid", top_k=5, diagnostics=diag)))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert "m1" in {r.memory.key for r in result.value}
     assert any(a.code == BLOCK_INDEX_PARTIAL for a in diag.advisories)
 
@@ -266,7 +267,7 @@ def test_engine_semantic_only_merges_blocks():
     sem = FakeSemantic(normal=[(m1, 0.9)], block_result=[(m2, 0.85)])
     engine = SearchEngine(keyword_search=FakeKeyword(), semantic_search=sem)
     result = asyncio.run(engine.search(SearchQuery(text="q", mode="semantic", top_k=5)))
-    assert result.is_ok
+    assert isinstance(result, Success)
     assert {"m1", "m2"} <= {r.memory.key for r in result.value}
 
 
@@ -284,10 +285,10 @@ def test_qdrant_semantic_search_blocks_aggregates_and_propagates_failure():
             return Success({k: _mem(k) for k in keys})
 
     vs = FakeVS()
-    adapter = QdrantSemanticSearch(vs, FakeRepo())
+    adapter = QdrantSemanticSearch(cast("Any", vs), cast("Any", FakeRepo()))
     adapter.persona = "p"
     res = asyncio.run(adapter.search_blocks("q", limit=1000))
-    assert res.is_ok
+    assert isinstance(res, Success)
     assert [m.key for m, _ in res.value] == ["m1", "m2"]
     assert vs.limits == [BLOCK_EXAMINED_CAP]
 
@@ -295,7 +296,7 @@ def test_qdrant_semantic_search_blocks_aggregates_and_propagates_failure():
         async def search_blocks(self, persona, query, limit):
             return Failure(VectorStoreError("down"))
 
-    adapter2 = QdrantSemanticSearch(FailVS(), FakeRepo())
+    adapter2 = QdrantSemanticSearch(cast("Any", FailVS()), cast("Any", FakeRepo()))
     res2 = asyncio.run(adapter2.search_blocks("q", limit=8))
     assert isinstance(res2, Failure)
 
@@ -340,9 +341,9 @@ def test_qdrant_adapter_block_methods():
         async_encode_batch=_encode_batch,
         async_encode=_encode_one,
     )
-    store = QdrantVectorStore(mgr, emb, "memory_")
+    store = QdrantVectorStore(cast("Any", mgr), cast("Any", emb), "memory_")
     res = asyncio.run(store.upsert_blocks("p", "k1", ["a", "b"], batch_size=1))
-    assert res.is_ok and len(client.upserted) == 2
+    assert isinstance(res, Success) and len(client.upserted) == 2
     ids = [p.id for p in client.upserted]
     assert ids[0] == store.block_point_id("k1", 0) and ids[1] == store.block_point_id("k1", 1)
     payload = client.upserted[0].payload
@@ -350,16 +351,16 @@ def test_qdrant_adapter_block_methods():
     assert payload["memory_key"] == "k1" and payload["block_index"] == 0 and payload["block_count"] == 2
 
     sres = asyncio.run(store.search_blocks("p", "query", limit=999))
-    assert sres.is_ok and sres.value == [("k1", 0.5)]
+    assert isinstance(sres, Success) and sres.value == [("k1", 0.5)]
     assert client.queries[-1]["limit"] == 64
     assert client.queries[-1]["query_filter"] is not None
 
     dres = asyncio.run(store.delete_blocks("p", "k1"))
-    assert dres.is_ok and len(client.deleted) == 1
+    assert isinstance(dres, Success) and len(client.deleted) == 1
 
     # parent search excludes block points via filter
     pres = asyncio.run(store.search("p", "query", limit=5))
-    assert pres.is_ok
+    assert isinstance(pres, Success)
     assert client.queries[-1]["query_filter"] is not None
 
 
@@ -382,7 +383,7 @@ def test_engine_without_semantic_adapter_still_works():
     m1 = _mem("m1")
     engine = SearchEngine(keyword_search=FakeKeyword([(m1, 0.7)]), semantic_search=None)
     result = asyncio.run(engine.search(SearchQuery(text="q", mode="hybrid", top_k=5)))
-    assert result.is_ok and [r.memory.key for r in result.value] == ["m1"]
+    assert isinstance(result, Success) and [r.memory.key for r in result.value] == ["m1"]
 
 
 # ---------------- backfill script split function ----------------
@@ -391,8 +392,8 @@ def test_engine_without_semantic_adapter_still_works():
 def test_backfill_plan_blocks_single_function():
     script_path = Path(__file__).resolve().parents[2] / "scripts" / "backfill_memory_blocks.py"
     spec = importlib.util.spec_from_file_location("backfill_memory_blocks", script_path)
+    assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
     spec.loader.exec_module(mod)
     assert mod.plan_blocks("short") == []
     long_text = ("あ" * 400 + "。\n\n") * 3

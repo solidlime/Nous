@@ -322,6 +322,7 @@ def _ws_send_json(ws_url: str, payload: dict[str, Any], timeout: float = 5.0) ->
 
 def _release(lease_id: str) -> bool:
     """lease を返す。**返す前にブラウザを止める**（止めずに返すと次の actor と交錯する）。"""
+
     # まず正常終了を試す（cookie を永続化させる）。**終わるのを待つ**——
     # \`Browser.close\` は「送った」だけで、Chromium はまだ後片付け中（cookie と
     # LocalStorage をディスクへ書き戻す）に居る。直後に \`_alive\` を見ると生きている

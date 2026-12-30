@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -21,6 +22,7 @@ from nous.application.wiki import research as research_mod
 from nous.application.workers.wiki_worker import WikiWorker
 from nous.config.settings import WikiConfig
 from nous.domain.memory.entities import Memory
+from nous.domain.shared.result import Success
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.llm.base import ToolDefinition
 from nous.infrastructure.sqlite.connection import SQLiteConnection
@@ -66,8 +68,8 @@ def mcp_servers_env(monkeypatch):
 
     def _apply(servers: list[dict], tools: list[ToolDefinition], *, fail: bool = False) -> _FakePool:
         monkeypatch.setattr(
-            "nous.domain.config.chat_config.ChatConfigFileRepository",
-            lambda _root: SimpleNamespace(get=lambda _persona: SimpleNamespace(mcp_servers=servers)),
+            "nous.domain.config.mcp_catalog.effective_mcp_servers",
+            lambda _root, _config: servers,
         )
         pool = _FakePool(tools, fail=fail)
         monkeypatch.setattr("nous.infrastructure.mcp_client.pool.MCPClientPool", lambda _cfgs: pool)
@@ -94,7 +96,7 @@ def fake_steps(monkeypatch):
     return _apply
 
 
-def _ctx(tmp_path, **cfg: object) -> SimpleNamespace:
+def _ctx(tmp_path, **cfg: Any) -> SimpleNamespace:
     settings = SimpleNamespace(data_root=str(tmp_path), wiki=WikiConfig(**cfg))
     return SimpleNamespace(settings=settings)
 
@@ -244,9 +246,13 @@ class TestWorkerResearch:
         questions = [{"query": "Blender 4.2 の API は?", "topic": "project-nous-x"}]
         try:
             worker._resolve_questions(ctx, _PERSONA, store, questions)
-            first = store.read_page("project-nous-x").value.body
+            first_page = store.read_page("project-nous-x")
+            assert isinstance(first_page, Success)
+            first = first_page.value.body
             worker._resolve_questions(ctx, _PERSONA, store, questions)
-            second = store.read_page("project-nous-x").value.body
+            second_page = store.read_page("project-nous-x")
+            assert isinstance(second_page, Success)
+            second = second_page.value.body
         finally:
             conn.close()
 
@@ -295,7 +301,9 @@ class TestWorkerResearch:
                 ctx, _PERSONA, store, [{"query": "a", "topic": "project-nous-x"}, {"query": "b", "topic": "x"}]
             )
             rows = _event_rows(conn, "wiki.research")
-            body = store.read_page("project-nous-x").value.body
+            page = store.read_page("project-nous-x")
+            assert isinstance(page, Success)
+            body = page.value.body
         finally:
             conn.close()
 
@@ -316,7 +324,9 @@ class TestWorkerResearch:
         monkeypatch.setattr("nous.application.wiki.conflicts.research", _research)
         try:
             worker._resolve_questions(ctx, _PERSONA, store, [{"query": "q", "topic": "project-nous-x"}])
-            body = store.read_page("project-nous-x").value.body
+            page = store.read_page("project-nous-x")
+            assert isinstance(page, Success)
+            body = page.value.body
             rows = _event_rows(conn, "wiki.research")
         finally:
             conn.close()
@@ -388,7 +398,7 @@ class TestWorkerResearch:
             conn.close()
 
         assert seen and "Blender 4.2 の API は?" in seen[0]
-        assert page.is_ok, page.error if hasattr(page, "error") else "page missing"
+        assert isinstance(page, Success), page
         body = page.value.body
         assert "## 外部情報" in body
         assert f"- [Blender 4.2 Release Notes]({_URL_A})" in body
@@ -428,7 +438,9 @@ class TestResearchWriteContract:
                 store,
                 [{"query": "q1", "topic": "project-nous-x"}, {"query": "q2", "topic": "project-nous-x"}],
             )
-            body = store.read_page("project-nous-x").value.body
+            page = store.read_page("project-nous-x")
+            assert isinstance(page, Success)
+            body = page.value.body
         finally:
             conn.close()
 
@@ -447,7 +459,9 @@ class TestResearchWriteContract:
             project="nous",
             sources=("k1",),
         )
-        before = store.read_page("project-nous-x").value
+        before_page = store.read_page("project-nous-x")
+        assert isinstance(before_page, Success)
+        before = before_page.value
 
         async def _research(context, persona, question, *, max_calls=3):
             return {"answer": "a", "calls": 1, "tools": ["t"], "hits": [{"title": "n", "url": _URL_A}]}
@@ -455,7 +469,9 @@ class TestResearchWriteContract:
         monkeypatch.setattr("nous.application.wiki.conflicts.research", _research)
         try:
             worker._resolve_questions(ctx, _PERSONA, store, [{"query": "q", "topic": "project-nous-x"}])
-            after = store.read_page("project-nous-x").value
+            after_page = store.read_page("project-nous-x")
+            assert isinstance(after_page, Success)
+            after = after_page.value
         finally:
             conn.close()
 

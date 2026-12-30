@@ -84,17 +84,13 @@ def test_list_and_install(env) -> None:
     assert res.status_code == 200
     assert len(_body(res)["extensions"]) == 3
 
-    res = asyncio.run(
-        env.mcp.routes[("/api/pi-extensions/install", "POST")](FakeRequest({"source": "npm:@foo/bar"}))
-    )
+    res = asyncio.run(env.mcp.routes[("/api/pi-extensions/install", "POST")](FakeRequest({"source": "npm:@foo/bar"})))
     assert res.status_code == 201
     assert env.calls[-1] == ["/fake/pi", "install", "npm:@foo/bar"]
 
 
 def test_install_bad_source_and_remove_two_step(env) -> None:
-    res = asyncio.run(
-        env.mcp.routes[("/api/pi-extensions/install", "POST")](FakeRequest({"source": "rm -rf /; evil"}))
-    )
+    res = asyncio.run(env.mcp.routes[("/api/pi-extensions/install", "POST")](FakeRequest({"source": "rm -rf /; evil"})))
     assert res.status_code == 400
     delete = env.mcp.routes[("/api/pi-extensions", "DELETE")]
     res = asyncio.run(delete(FakeRequest(query_params={"source": "npm:pi-lens"})))
