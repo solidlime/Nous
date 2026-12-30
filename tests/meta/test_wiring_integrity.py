@@ -107,19 +107,10 @@ def test_patch_targets_resolve_at_runtime() -> None:
 def test_dispatch_tables_hold_callables() -> None:
     """dispatch 表の値が呼べるか。名前だけ合っていて中身が `None` の事故を防ぐ。"""
     from nous.api.mcp.tools import TOOL_DISPATCH
-    from nous.application.chat.tools.builtin import _BUILTIN_DISPATCH, _MCP_SHARED_TOOLS
 
-    for table_name, table in (
-        ("TOOL_DISPATCH", TOOL_DISPATCH),
-        ("_BUILTIN_DISPATCH", _BUILTIN_DISPATCH),
-    ):
-        assert table, f"{table_name} が空"
-        not_callable = [k for k, v in table.items() if not callable(v)]
-        assert not not_callable, f"{table_name} に呼べない値: {not_callable}"
-
-    # 共有ツールは MCP 側に実体があること（宣伝しているのに実装が無い、を防ぐ）
-    missing = sorted(set(_MCP_SHARED_TOOLS) - set(TOOL_DISPATCH))
-    assert not missing, f"_MCP_SHARED_TOOLS のうち TOOL_DISPATCH に無い: {missing}"
+    assert TOOL_DISPATCH, "TOOL_DISPATCH が空"
+    not_callable = [k for k, v in TOOL_DISPATCH.items() if not callable(v)]
+    assert not not_callable, f"TOOL_DISPATCH に呼べない値: {not_callable}"
 
 
 def _config_vocabulary() -> set[str]:
@@ -187,7 +178,7 @@ def test_getattr_defaults_match_config_vocabulary() -> None:
     )
 
 
-@pytest.mark.parametrize("module_name", ["nous.domain.search.engine", "nous.application.chat.service"])
+@pytest.mark.parametrize("module_name", ["nous.domain.search.engine"])
 def test_hot_modules_import_cleanly(module_name: str) -> None:
     """分割・改名のあと、主要モジュールが単体で import できること。
 
@@ -197,42 +188,3 @@ def test_hot_modules_import_cleanly(module_name: str) -> None:
     """
     module = importlib.import_module(module_name)
     assert module.__file__
-
-
-# ── 4. compose が `python -m <module>` で起こすモジュールは、実際に起動すること ──
-@pytest.mark.parametrize(
-    "entry",
-    [
-        ("docker-compose.yml", "nous.services.sandbox_manager"),
-        ("docker-compose.s6test.yml", "nous.services.sandbox_manager"),
-    ],
-)
-def test_compose_python_m_entry_has_a_main_block(entry: tuple[str, str]) -> None:
-    """`python -m X` で起こすモジュールに `if __name__ == "__main__":` があること。
-
-    #206 でモジュールを分割したとき、`sandbox_manager.py` の `__main__` ブロックを
-    機械的な行スライスで落とした。`python -m` はそれを静かに無視して exit 0 で終わるので、
-    コンテナは「起動 → 即終了 → restart」を延々と繰り返す。テストは import しかしないので
-    全部緑のまま、本番だけが回らなくなる（実際に35時間そうなっていた）。
-
-    exit 0 で落ちるので healthcheck も「unhealthy」になるまで気づきにくい。
-    compose が `python -m` で名指ししているものだけを、名指しで検査する。
-    """
-    compose_path, module_name = entry
-    text = (REPO_ROOT / compose_path).read_text(encoding="utf-8")
-    assert f'"-m", "{module_name}"' in text.replace("'", '"'), (
-        f"{compose_path} が {module_name} を python -m で起こしていない（検査の前提が古い）"
-    )
-
-    module = importlib.import_module(module_name)
-    source = Path(module.__file__ or "").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-    has_main = any(
-        isinstance(node, ast.If) and "__main__" in ast.dump(node.test) and "__name__" in ast.dump(node.test)
-        for node in tree.body
-    )
-    assert has_main, (
-        f'{module_name} に `if __name__ == "__main__":` が無い。'
-        f"compose は `python -m {module_name}` で起こすので、何もせず exit 0 で終わり、"
-        "コンテナが再起動ループに入る。"
-    )

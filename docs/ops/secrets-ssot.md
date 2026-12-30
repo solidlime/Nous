@@ -24,11 +24,9 @@ Portainer の環境変数一覧ひとつで、`.env` ファイルは存在しな
 - **環境ごとに別の値を持つ。** テストスタックと本番で同じトークンを共有しない。
   共有すると、テスト側から本番の API を叩けてしまい、漏洩時の影響範囲が環境を跨ぐ。
   2026-12-02 の実測: 本番 37 は 48 文字の乱数、テスト 83 は `s6test-shared-token`。別の値。
-- **compose は `${VAR}` 参照だけにする。** 例外は秘密でないスイッチ（`NOUS_PROBE_DIALOG`）。
+- **compose は `${VAR}` 参照だけにする。**
 - **コードに既定値を埋めない。** 既定値があると「未設定」と「既定値」が区別できず、
-  設定漏れが本番で静かに動き続ける。`NOUS_SANDBOX_MANAGER_TOKEN` は
-  `docker-compose.yml:52` で `${NOUS_SANDBOX_MANAGER_TOKEN:?...}` として**必須**にしてある
-  （未設定なら compose が起動を拒否する）。`NOUS_API_KEY` はまだ既定空のまま（#214）。
+  設定漏れが本番で静かに動き続ける。`NOUS_API_KEY` はまだ既定空のまま（#214）。
 - **ファイル権限で守る。** 秘密を含むファイルは `0600`。`/data/config/config_overrides.json`
   は 2026-12-02 時点で `0755` だった。中に鍵が入るなら `0600` にする。
 
@@ -139,45 +137,3 @@ EOF
 - `nous/services/dev_worker.py` は意図的に `NOUS_API_KEY: ""` を子へ渡す
   （ワーカーに鍵を渡さない設計）。strict 化でこの空が効くようになるので、
   **ワーカーから Nous への経路は閉じたまま**が正しい
-
-## 実際にやったローテーション（2026-12-02、#216）
-
-`NOUS_SANDBOX_MANAGER_TOKEN` が本番で `PLACEHOLDER`（11文字）のまま動いていた。
-`docker sock` を持つ sandbox-manager の鍵がこれでは、`nous-net` 内の任意の
-コンテナから `http://nous-sandbox-manager:8080/list` を叩けた。
-
-手順と結果:
-
-```text
-openssl rand -hex 24                       # 48文字
-portainer_stack_update(37, env={NOUS_SANDBOX_MANAGER_TOKEN: <新値>})
-→ nous と sandbox-manager が同時に再作成（両方が同じ ${VAR:?} を参照しているため）
-```
-
-検証（3状態）:
-
-| 送る値 | `/list` の応答 |
-|---|---|
-| 新しいトークン | 200 `{"sandboxes":[…]}` |
-| ヘッダ無し | 401 `sandbox token mismatch` |
-| 旧 `PLACEHOLDER` | 401 `sandbox token mismatch` |
-
-実経路も通した。`nous` コンテナから `POST /exec`（persona=herta）が 200・
-`exit_code=0`・stdout `TOKEN_OK` を返し、新トークンで end-to-end が閉じることを確認。
-
-**注意: `settings.sandbox_manager_token` は空になる。** 正本は Stack env だが、
-nous の `Settings` には `sandbox_manager_token` というフィールドが無い（`getattr` で
-空になる）。実経路は `nous/application/chat/tools/sandbox.py:31` の
-`or os.environ.get("NOUS_SANDBOX_MANAGER_TOKEN", "")` フォールバックで動いている。
-つまり**env が唯一の経路**で、config.json 側で上書きされると env が負ける
-（`config` 優先の `or` の順序）。ローテーション時は config 側に古い値が
-残っていないか確認すること。
-
-### 死んでいる Stack env（掃除候補）
-
-スタック 37 の Stack env には `NOUS_PLUGIN__API_KEY` と
-`NOUS_MEMORY_ENRICHMENT__API_KEY` が `PLACEHOLDER` で残っているが、
-**本番の compose はこの2つを参照していない**（コンテナの `Config.Env` に存在しない
-ことを実測）。値を入れても何も起きない死んだ行。勘違いを生むので消してよいが、
-消すと再デプロイがもう一度走る（今回はトークン変更の再デプロイに相乗りさせる形で
-残した）。

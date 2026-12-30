@@ -148,7 +148,7 @@ with sync_playwright() as p:
         pg.wait_for_timeout(1500)
         route.continue_()
 
-    pg.route("**/api/chat/*/config", slow)
+    pg.route("**/api/personas/*/config", slow)
     row_ctl(pg, "chat.temperature").fill("0.61")
     click_row_save(pg, "chat.temperature")
     pg.wait_for_timeout(300)  # POST は飛んでいる
@@ -160,7 +160,7 @@ with sync_playwright() as p:
         "mcp_value": row_ctl(pg, "chat.mcp_servers").input_value(),
         "keeps_mask": "Bear****" in row_ctl(pg, "chat.mcp_servers").input_value(),
     }
-    pg.unroute("**/api/chat/*/config")
+    pg.unroute("**/api/personas/*/config")
     pg.screenshot(path=f"{OUT}/chat-section.png", full_page=True)
     b.close()
 

@@ -89,27 +89,9 @@ def test_irodori_chunk_min_chars_is_single_valued():
     あることを機械的に固定する（値変更時はこのテストが赤くなり、UI 表示・
     session_config ・engine 層を同時に動かすことを強制する）。
     """
-    from nous.api.http.routers.media.tts import _get_irodori_config
     from nous.config.settings import IrodoriAdvancedParams
     from nous.domain.config.session_config import SessionConfig
 
     engine_default = IrodoriAdvancedParams.model_fields["chunk_min_chars"].default
     chat_default = SessionConfig.model_fields["irodori_chunk_min_chars"].default
     assert engine_default == chat_default == 85
-
-    # fallback も同じ値でなければならない（chat_config に属性が無い異常時のみ発動）。
-    class _Bare:
-        voice_url = None
-        voice_model = None
-
-    cfg = _get_irodori_config(type("Ctx", (), {"settings": _SettingsStub()})(), _Bare())
-    assert cfg.advanced.chunk_min_chars == 85
-
-
-class _SettingsStub:
-    """_get_irodori_config が参照する global settings の最小スタブ。"""
-
-    def __init__(self) -> None:
-        from nous.config.settings import IrodoriConfig
-
-        self.irodori = IrodoriConfig(url="http://irodori:8088", voice="kiritan")

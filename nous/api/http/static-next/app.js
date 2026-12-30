@@ -1,13 +1,12 @@
 /* Nous WebUI next — 入口。タブを1つ足すのは TABS に1行。
  *
  * 改訂22: 器は `prototype/webui-mock/index.html` の topbar 構成に寄せた
- * （logo / tab-bar / topstatus / 在席トグル）。データ層は lib/ の本物だけ。
+ * （logo / tab-bar / topstatus）。データ層は lib/ の本物だけ。
  * 旧 `static/`（28,443行）は S8 で削除済み。画面の入口はここ（`/` が本番）。
  */
-import { el, ensurePersona, get, render, savedPersona, state, switchPersona } from "./lib/core.js";
+import { el, ensurePersona, render, savedPersona, state, switchPersona } from "./lib/core.js";
 import { faceSrc, displayName, roleSuffix } from "./lib/chatmsg.js";
 import { icon } from "./lib/icons.js";
-import { isAbsent, restoreAbsent, setAbsent } from "./lib/shell.js";
 import { attachTablist } from "./lib/tablist.js";
 
 const TABS = [
@@ -15,16 +14,6 @@ const TABS = [
     id: "agents",
     label: "エージェント",
     load: () => import("./tabs/agents.js").then((m) => m.loadAgents),
-  },
-  {
-    id: "dev",
-    label: "会話",
-    load: () => import("./tabs/dev.js").then((m) => m.loadDev),
-  },
-  {
-    id: "housing",
-    label: "住居",
-    load: () => import("./tabs/housing.js").then((m) => m.loadHousing),
   },
   {
     id: "memory",
@@ -35,11 +24,6 @@ const TABS = [
     id: "equipment",
     label: "装備",
     load: () => import("./tabs/equipment.js").then((m) => m.loadEquipment),
-  },
-  {
-    id: "timeline",
-    label: "タイムライン",
-    load: () => import("./tabs/timeline.js").then((m) => m.loadTimeline),
   },
   {
     id: "wiki",
@@ -152,34 +136,6 @@ function pickPersona(id) {
   void show(state.tab);
 }
 
-/* ---- 承認バッジ。未処理の件数だけ出す。重くしないよう初回 + 30秒 + タブ遷移時。 */
-const approveBadge = el(
-  "button",
-  {
-    class: "topbar-badge",
-    type: "button",
-    hidden: true,
-    title: "承認待ちの差分を開く",
-    onclick: () => {
-      window.__nousFocusApprovals = true;
-      if (location.hash === "#dev") {
-        window.dispatchEvent(new Event("nous:focus-approvals"));
-      } else {
-        location.hash = "#dev";
-      }
-    },
-  },
-  "",
-);
-
-async function updateApprovals() {
-  const res = await get("/api/dev/approvals?project=__all__");
-  if (!res.ok) return; // 権限が無い環境では何も出さない
-  const n = (res.data && res.data.approvals ? res.data.approvals : []).length;
-  approveBadge.hidden = n === 0;
-  approveBadge.textContent = "承認待ち " + n;
-}
-
 function topbar() {
   const bar = el("header", { class: "topbar" });
   bar.append(el("div", { class: "logo" }, "Nous", el("small", {}, "v5")));
@@ -207,36 +163,8 @@ function topbar() {
   tabBarEl = tabBar;
   bar.append(tabBar);
 
-  const sse = el(
-    "span",
-    {},
-    el("span", { class: "dot warn", id: "sse-dot" }),
-    "SSE",
-  );
   const status = el("span", { class: "sec", id: "hdr-status" }, "待機");
-  const lbl = el(
-    "span",
-    { class: "lbl", id: "absent-label" },
-    isAbsent() ? "不在" : "在席",
-  );
-  const toggle = el("button", {
-    class: "absent-toggle",
-    id: "absent-toggle",
-    type: "button",
-    role: "switch",
-    "aria-checked": String(!isAbsent()),
-    "aria-label": "在席/不在の切り替え",
-    title: "不在にすると、応答を待っている質問を取り消します",
-    onclick: () => setAbsent(!isAbsent()),
-  });
-  const wrap = el(
-    "span",
-    { class: `absent-wrap${isAbsent() ? " is-absent" : ""}` },
-    lbl,
-    toggle,
-  );
-
-  bar.append(el("div", { class: "topstatus" }, sse, status, approveBadge, wrap));
+  bar.append(el("div", { class: "topstatus" }, status));
   return bar;
 }
 
@@ -310,7 +238,10 @@ async function show(id) {
   const ctx = {
     onLeave: (fn) => {
       let set = leaveHooks.get(id);
-      if (!set) leaveHooks.set(id, (set = new Set()));
+      if (!set) {
+        set = new Set();
+        leaveHooks.set(id, set);
+      }
       set.add(fn);
     },
   };
@@ -369,14 +300,8 @@ function mount(host) {
   });
   paintPersonaSwitch();
   void ensurePersona().then(() => paintPersonaSwitch());
-  void updateApprovals();
-  const badgeTimer = setInterval(() => {
-    if (!approveBadge.isConnected) return clearInterval(badgeTimer);
-    void updateApprovals();
-  }, 30000);
   window.addEventListener("hashchange", () => {
     paintPersonaSwitch();
-    void updateApprovals();
     show(tabOf(location.hash));
   });
   window.addEventListener("nous:refresh", () => {
@@ -390,7 +315,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const host = document.getElementById("app");
   if (!host) return;
   state.persona = savedPersona() || host.dataset.persona || null;
-  restoreAbsent();
   trackViewportHeight();
   mount(host);
 });

@@ -51,32 +51,9 @@ services:
       # ドリーミング（wiki 編纂・日記・明日の予定生成）。既定は settings 側で false なので、
       # ここで渡さないと worker は「started」と出したまま毎回無言で早期 return する（#63）。
       NOUS_WIKI__ENABLED: ${NOUS_WIKI__ENABLED:-true}
-      # Scheduler（自己起床）。既定は false。true にすると inbox の相談配達（_drain_inbox）
-      # が回り始める。allow-list と必ずセットで入れる（下の 1 行）。
-      NOUS_WORKERS__SCHEDULER_ENABLED: ${NOUS_WORKERS__SCHEDULER_ENABLED:-false}
-      # Scheduler の起床対象 allow-list（空 = 全 persona）。persona_dir のテスト残骸を
-      # 毎時起こして予算を焼かないよう、本番では実在の persona をカンマ区切りで列挙する。
-      NOUS_WORKERS__WAKEUP_PERSONAS: "${NOUS_WORKERS__WAKEUP_PERSONAS:-}"
-      # sandbox ツール: manager の URL とトークンは compose から渡す（config.json に書かなくてよい）
-      NOUS_SANDBOX_ENABLED: ${NOUS_SANDBOX_ENABLED:-true}
-      NOUS_SANDBOX_MANAGER_URL: http://nous-sandbox-manager:8080
-      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
       NOUS_TIMEZONE: ${NOUS_TIMEZONE:-Asia/Tokyo}
-      # 検証用プローブ(pi/extensions/probe-dialog.ts)。既定は空 = 道具を出さない。
-      # 実機で拡張UI往復を確かめるときだけ 1 にする。
-      NOUS_PROBE_DIALOG: ${NOUS_PROBE_DIALOG:-}
-      # チャットのバックエンド。`pi` は Pi をサブプロセスで回す（#220 で同等化）。
-      # 旧パイプラインと違って、ツールの進捗と金額は Pi の実イベントから取る。
-      #
-      # 前提（これを満たさないと**ターンが 1 回も返らない**）:
-      #   - `/data/pi/agent/auth.json` — Pi 自身のモデル認証。nous の API 鍵とは別物
-      #     （docs/ops/secrets-ssot.md）。ペルソナの api_key では代用できない。
-      #   - `/data/pi/agent/extensions/nous-events.ts` — 記憶化はこの拡張が送る
-      #     `turn.completed` を /api/chat/{persona}/events が受けて行う。拡張が
-      #     読まれていないと**会話はできるが記憶が書かれない**（無言。
-      #     `make verify-deploy` が拡張の有無と道具の流入を見る）。
-      # 戻すときは `NOUS_CHAT_BACKEND=legacy` を渡すだけでよい。
-      NOUS_CHAT_BACKEND: ${NOUS_CHAT_BACKEND:-legacy}
+      # `/data/pi/agent/extensions/nous-events.ts` がイベントを取り込む（/api/events/ingest）。
+      # 拡張が読まれていないと記憶化イベントが届かない（無言）。
       NOUS_PI_AGENT_DIR: ${NOUS_PI_AGENT_DIR:-/data/pi/agent}
       NOUS_PI_CWD: ${NOUS_PI_CWD:-/data/pi}
     healthcheck:
@@ -106,57 +83,7 @@ services:
       start_period: 30s
       retries: 3
 
-  # sandbox コンテナの Manager。docker.sock を持つのはこのプロセスだけ。
-  # ペルソナは DB で増減するのでサービスに固定せず、docker run で動的生成する。
-  sandbox-manager:
-    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
-    container_name: nous-sandbox-manager
-    command: ["python", "-m", "nous.services.sandbox_manager"]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - ${DATA_ROOT}/data:/data
-    networks:
-      - nous-net
-    restart: unless-stopped
-    stop_grace_period: 30s
-    # sock を持つプロセスなので、nous 本体より権限を絞る
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    expose:
-      - "8080"
-    environment:
-      NOUS_DATA_ROOT: /data
-      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
-      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ubuntu:24.04}
-      # sandbox を user-defined network に載せると Docker の埋め込み DNS で nous が引ける。
-      # 既定 bridge では引けない（外部 egress は通るので「静かに壊れる」）。
-      SANDBOX_NETWORK: ${SANDBOX_NETWORK:-nous-net}
-      # 上の SANDBOX_NETWORK を許可リストに足す。_DEFAULT_NETWORKS は none / bridge だけ。
-      SANDBOX_ALLOWED_NETWORKS: ${SANDBOX_ALLOWED_NETWORKS:-nous-net}
-      # sandbox の TZ。Nous 設定（NOUS_TIMEZONE）を manager 経由で引き継ぐ。
-      # SANDBOX_TZ で個別上書きできる。
-      NOUS_TIMEZONE: ${NOUS_TIMEZONE:-Asia/Tokyo}
-      # manager 自身のプロセス TZ（logger 用）。sandbox への伝達は NOUS_TIMEZONE 側。
-      TZ: ${TZ:-Asia/Tokyo}
-      SANDBOX_MEMORY: ${SANDBOX_MEMORY:-4g}
-      # 焼かずに起動時に dpkg -s で差分だけ apt install するパッケージ（カンマ区切り）
-      SANDBOX_APT_EXTRA: ${SANDBOX_APT_EXTRA:-}
-      SANDBOX_IDLE_MINUTES: ${SANDBOX_IDLE_MINUTES:-30}
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-# sandbox を載せる user-defined network。既定 bridge には Docker の埋め込み DNS
-# （127.0.0.11）が無いので、`getent hosts nous` が引けずに静かに壊れる。
-# ここに参加させるのは名前で引かれているサービスだけ（qdrant も http://qdrant:6333 で引く）。
-# 公開ポートはそのまま（ports は network と無関係）。
-# name を明示するのは、スタック名のプレフィックス（nous_nous-net）で作られると
-# sandbox_manager の `docker run --network nous-net` が見つけられないため。
+# サービス間を名前で引くための user-defined network（qdrant を http://qdrant:6333 で引く）。
 networks:
   nous-net:
     name: nous-net

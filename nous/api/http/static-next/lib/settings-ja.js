@@ -351,7 +351,7 @@ export const CHAT_JA = {
   // TTSサーバーのURL。
   "voice_url": ["TTS サーバー URL", "外部 TTS サーバー（irodori）の接続先URL。"],
   // 音声合成エンジン（chibi / irodori）。
-  "voice_engine": ["音声合成エンジン", "chibi = ブラウザ内蔵 chibi-tts（既定・サーバー不要） / irodori = 外部 TTS サーバー。"],
+  "voice_engine": ["音声合成エンジン", "chibi = ブラウザ内蔵の音声合成（既定・サーバー不要） / irodori = 外部 TTS サーバー。"],
   // 読み上げの音量（0〜1）。
   "voice_volume": ["音量", "読み上げの音量（0〜1）。"],
   // 読み上げの速度（0.25〜4.0）。
@@ -549,7 +549,7 @@ export const CHAT_JA = {
 /** 選択式の設定。key は素のキー（チャット設定）か "section.key"（ルート設定）。 */
 export const SETTING_CHOICES = {
   voice_engine: [
-    ["chibi", "内蔵 chibi-tts（ブラウザ内）"],
+    ["chibi", "内蔵音声合成（ブラウザ内）"],
     ["irodori", "外部 TTS サーバー（Irodori）"],
   ],
 };

@@ -10,14 +10,14 @@
 |---|---|---|
 | ホスト側 | `${DATA_ROOT}/persona/<persona>/workspace` | `${DATA_ROOT}/shared/workspace` |
 | コンテナ内 | `/mnt/nous/workspace` → `/root/workspace`(symlink) | `/workspace` |
-| 定義 | `nous/services/sandbox_manager.py:264-289` | `nous/services/shared_sandbox.py:62-77` |
+| 定義 | 旧 sandbox-manager（削除済み） | 共有 sandbox（削除済み） |
 
 どちらの `DATA_ROOT` も本番 compose の `${DATA_ROOT}/data:/data` の内側
-（`docker-compose.yml:97`、`NOUS_DATA_ROOT: /data`）。つまり移行は
+（`NOUS_DATA_ROOT: /data`）。つまり移行は
 **同じボリューム内の rename 相当**で、コンテナ境界もファイルシステム境界も跨がない。
 だから tar も rsync も要らず、`shutil.copytree` で足りる。
 
-移行先の `/workspace/projects` は既存の規約（`shared_sandbox.py:62-70`）に合わせる。
+移行先の `/workspace/projects` は既存の規約（旧 shared_sandbox の規約）に合わせる。
 プロジェクトはそこへ置き、worktree と artifacts は `/workspace/worktrees`、
 `/workspace/artifacts` に残す。
 
@@ -128,14 +128,14 @@ $ ls /tmp/mig/data/shared/workspace/projects                      # 空に戻っ
   接続・ハンドシェイク・外部プロセスを起動のたびに作っていない。MCP のツール一覧も
   `nous/infrastructure/mcp_client/pool.py:18` の `_tools_cache` に TTL 60秒で載っており
   呼び出しごとの再取得は無い。timeout は
-  `nous/application/chat/tools/registry.py:118` で `asyncio.timeout(tool_timeout_seconds)` として
-  既に効いている。権限は actor = persona 固定（`nous/api/mcp/_tools_dev.py:4`）、
+  旧ツールレジストリ（削除済み） で `asyncio.timeout(tool_timeout_seconds)` として
+  既に効いている。権限は actor = persona 固定（旧 MCP 開発ツール（削除済み））、
   キューと lease は manager 側の `resource_leases`。**「重いサービスを毎回作る」箇所が
   見つからなかった**ので、直すものを作らずに計測値をここへ残す。
-- **lease の台帳が2つある**（`nous/services/shared_sandbox.py:79` の `sandbox_leases.sqlite` と
-  `nous/services/orchestrator.py:59` の `orchestrator.sqlite` の `resource_leases`）。列も型も違う
+- **lease の台帳が2つある**（旧 shared_sandbox（削除済み） の `sandbox_leases.sqlite` と
+  旧 orchestrator（削除済み） の `orchestrator.sqlite` の `resource_leases`）。列も型も違う
   （前者は `expires_at REAL` + `pgid`、後者は `expires_at TEXT` + `job_id`）。
   どちらも**単独では整合している**が、計画書 16.3 の「制御台帳は1本」に照らすと
   二重になっている。統合は S6-2 側の決定（`pgid` を落とすかどうか）を含むので、
   **このカードでは触らず**、判断を残すに留めた。触るなら manager の
-  `_reap_processes`（`shared_sandbox.py:226` 周辺）の移行が要る。
+  `_reap_processes`（旧 shared_sandbox）の移行が要る。

@@ -62,23 +62,6 @@ class ToolSpec:
 
 
 TOOL_SPECS: Final[dict[str, ToolSpec]] = {
-    "schedule_task": ToolSpec(
-        name="schedule_task",
-        summary="自分で決めた予定を記憶に置く（when / prompt / recur）。外部 MCP 面には出さない",
-        surfaces=frozenset({BUILTIN, HTTP}),
-        params={
-            BUILTIN: (
-                ToolParam("when", "string", required=True),
-                ToolParam("prompt", "string", required=True),
-                ToolParam("recur", "string", required=False),
-            ),
-            HTTP: (
-                ToolParam("when", "string", required=True),
-                ToolParam("prompt", "string", required=True),
-                ToolParam("recur", "string", required=False),
-            ),
-        },
-    ),
     "image_generate": ToolSpec(
         name="image_generate",
         summary="ComfyUI で画像を生成する",
@@ -565,11 +548,6 @@ INTERNAL_ONLY: Final[dict[str, InternalOnly]] = {
         reason="session_begin が内包する旧互換 API。外部公開も dispatch もやめた（#307）",
         dispatch=False,
     ),
-    "schedule_task": InternalOnly(
-        reason="chat 組込（builtin / HTTP 面）が担う。外部 MCP クライアントには公開しない（#307）",
-    ),
-    "dev_workspace": InternalOnly(reason="内部開発用の共有 sandbox。外部 MCP クライアントには公開しない（#307）"),
-    "approval": InternalOnly(reason="承認キューは管理側 HTTP が担う。外部 MCP クライアントには公開しない（#307）"),
 }
 
 

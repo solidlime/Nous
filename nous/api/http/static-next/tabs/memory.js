@@ -445,14 +445,16 @@ async function viewGraph(root, persona, ctx) {
   });
 
   // 発火の購読。記憶の書込みに合わせてノードを光らせる。
-  // EventSource はヘッダを送れないので鍵は ?token= で渡す（lib/events.js と同じ）。
+  // EventSource はヘッダを送れないので鍵は ?token= で渡す。
   //
   // 設定 `brain_graph_flash_enabled` が false なら購読しない。旧画面はこれを
   // 読んでいた（features/graph.js:246）ので、新画面が読まないと旧画面の削除で
   // 孤児になる。発光は「あってもなくてもグラフは読める」程度の装飾なので、
   // 既定は ON のまま（session_config.py:191 の default=True）。
   const at = new Map();
-  nodes.forEach((n, i) => at.set(n.key, i));
+  nodes.forEach((n, i) => {
+    at.set(n.key, i);
+  });
   const q = new URLSearchParams({ persona });
   const token = apiToken();
   if (token) q.set("token", token);

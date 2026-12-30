@@ -12,8 +12,8 @@ def test_full_dotted_name_gets_single_prefix():
 
 
 def test_relative_name_gets_prefix():
-    logger = get_logger("application.chat")
-    assert logger.name == "nous.application.chat"
+    logger = get_logger("application.brain")
+    assert logger.name == "nous.application.brain"
 
 
 def test_prefixed_name_is_idempotent():

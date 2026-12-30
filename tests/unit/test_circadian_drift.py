@@ -257,15 +257,13 @@ def test_helper_swallows_failure_and_keeps_state(tmp_path):
     assert _apply_circadian_drift(ctx, PERSONA, before) is before
 
 
-def test_drift_is_wired_into_both_entry_points():
-    """2 つの入口（session_begin と PrepareStep）から外れていないこと。"""
+def test_drift_is_wired_into_get_context():
+    """get_context（session_begin）の入口から外れていないこと。"""
     import inspect
 
     from nous.api.mcp import _tools_persona
-    from nous.application.chat.pipeline import prepare
 
     assert "_apply_circadian_drift" in inspect.getsource(_tools_persona._tool_get_context)
-    assert "_apply_circadian_drift" in inspect.getsource(prepare.PrepareStep.run)
 
 
 # ----------------------------------------------------------------------

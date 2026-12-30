@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // 実タブは不要。DOMContentLoaded 時の --vvh / --vvtop 更新だけを見る。
-vi.mock("./tabs/dev.js", () => ({
-  loadDev: async (root) => {
-    root.textContent = "dev";
+vi.mock("./tabs/agents.js", () => ({
+  loadAgents: async (root) => {
+    root.textContent = "agents";
   },
 }));
 
@@ -25,8 +25,8 @@ describe("trackViewportHeight (visualViewport)", () => {
     vv.height = 400.4;
     vv.offsetTop = 12.6;
     vi.stubGlobal("visualViewport", vv);
-    vi.stubGlobal("fetch", vi.fn(async () => json({ personas: [], approvals: [] })));
-    location.hash = "#dev";
+    vi.stubGlobal("fetch", vi.fn(async () => json({ personas: [] })));
+    location.hash = "#agents";
     const host = document.createElement("div");
     host.id = "app";
     document.body.append(host);

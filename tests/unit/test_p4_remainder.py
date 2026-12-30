@@ -1,4 +1,4 @@
-"""P4 remainder tests — M1 interference / M2 sweep / M3 metamemory / M4 temporal links / L2 task context."""
+"""P4 remainder tests — M1 interference / M2 sweep / M3 metamemory / M4 temporal links."""
 
 from __future__ import annotations
 
@@ -73,46 +73,3 @@ class TestTemporalLinkBonus:
         m1 = _mem("a", kind="episodic")
         m2 = _mem("b", kind="episodic")
         assert MemoryLinkService._temporal_bonus(m1, m2) == pytest.approx(0.15)
-
-
-# ===========================================================================
-# L2 — task context query expansion
-# ===========================================================================
-
-
-class TestTaskContextExpansion:
-    def test_terms_from_active_task_state(self):
-        from nous.application.chat.pipeline.prepare import _task_context_terms
-
-        ctx = MagicMock()
-        ctx.memory_service.get_by_tags.return_value = Success(
-            [_mem("t1", "v4.0 実装中", tags=["task_state", "project:nous", "task_state"])]
-        )
-        terms = _task_context_terms(ctx)
-        assert "project:nous" in terms
-        assert "task_state" not in terms
-
-    def test_no_task_state_yields_empty(self):
-        from nous.application.chat.pipeline.prepare import _task_context_terms
-
-        ctx = MagicMock()
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        assert _task_context_terms(ctx) == ""
-
-    def test_query_unchanged_without_terms(self):
-        from nous.application.chat.pipeline.prepare import _recall_query_with_task_context
-
-        session = MagicMock()
-        session._messages = []
-        ctx = MagicMock()
-        ctx.memory_service.get_by_tags.return_value = Success([])
-        assert _recall_query_with_task_context(ctx, session, "こんにちは") == "こんにちは"
-
-    def test_query_extended_with_terms(self):
-        from nous.application.chat.pipeline.prepare import _recall_query_with_task_context
-
-        session = MagicMock()
-        session._messages = []
-        ctx = MagicMock()
-        ctx.memory_service.get_by_tags.return_value = Success([_mem("t1", tags=["task_state", "project:nous"])])
-        assert _recall_query_with_task_context(ctx, session, "進捗どう？").endswith("project:nous")

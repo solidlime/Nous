@@ -1,11 +1,9 @@
 """Tool contract registry vs live surfaces (audit C1 / v4.0).
 
-The MCP face (``nous/api/mcp/tools.py``), the builtin/chat face
-(``nous/application/chat/tools/definitions.py``) and the HTTP face
-(``nous/api/http/routers/chat/chat_management.py``) each declare the same
-tools by hand. ``nous/domain/tools/registry.py`` is the single source of
-truth for those declarations; this module fails the build whenever a live
-face drifts away from it.
+The MCP face (``nous/api/mcp/tools.py``) declares tools by hand.
+``nous/domain/tools/registry.py`` is the single source of truth for those
+declarations; this module fails the build whenever the live face drifts away
+from it. (The chat/builtin surface was removed with the chat feature.)
 
 Design decision (#003): the registry is *not* used to generate the faces.
 Generation would have to encode per-face logic (envelope wrapping, alias
@@ -22,10 +20,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nous.application.chat.tools.builtin import _BUILTIN_DISPATCH, _MCP_SHARED_TOOLS
-from nous.application.chat.tools.definitions import MEMORY_TOOLS
 from nous.domain.tools.registry import (
-    BUILTIN,
     HTTP,
     INTERNAL_ONLY,
     MCP,
@@ -34,13 +29,6 @@ from nous.domain.tools.registry import (
     specs_for_surface,
     tool_names,
 )
-
-# HTTP の /tool エンドポイント（execute_tool）が実行を解決できるツール。
-# search_tools は ToolRegistry（チャット経路）専用で HTTP からは解決しない。
-# workspace ツールと delegate は workspace_root を設定したときだけ公開される設定依存ツール。
-# HTTP /tool は設定を持たない経路なので、dispatch に居ても HTTP 面（registry）には現れない。
-_CONDITIONAL_TOOLS = frozenset({"bash", "read_file", "write_file", "edit_file", "attach_file", "delegate"})
-_HTTP_EXECUTABLE = (frozenset(_BUILTIN_DISPATCH) | frozenset(_MCP_SHARED_TOOLS)) - _CONDITIONAL_TOOLS
 
 
 @pytest.fixture(scope="module")
@@ -74,11 +62,6 @@ def _mcp_contract(func: object) -> tuple[frozenset[str], frozenset[str]]:
         if param.default is param.empty:
             required.add(param.name)
     return frozenset(names), frozenset(required)
-
-
-def _builtin_contract(definition: object) -> tuple[frozenset[str], frozenset[str]]:
-    schema = definition.input_schema  # type: ignore[attr-defined]
-    return frozenset(schema.get("properties", {})), frozenset(schema.get("required", []))
 
 
 # ---------------------------------------------------------------------------
@@ -166,44 +149,6 @@ def test_mcp_surface_params_match_live_signatures(live_mcp_tools) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_builtin_surface_matches_live_definitions() -> None:
-    live = {d.name: d for d in MEMORY_TOOLS}
-    assert tool_names(BUILTIN) == frozenset(live)
-    for spec in specs_for_surface(BUILTIN):
-        live_names, live_required = _builtin_contract(live[spec.name])
-        assert spec.param_names(BUILTIN) == live_names, (
-            f"{spec.name} (builtin): param drift registry={sorted(spec.param_names(BUILTIN))} live={sorted(live_names)}"
-        )
-        assert spec.required_names(BUILTIN) == live_required, (
-            f"{spec.name} (builtin): required drift registry={sorted(spec.required_names(BUILTIN))} "
-            f"live={sorted(live_required)}"
-        )
-
-
-# ---------------------------------------------------------------------------
-# 4. HTTP 面
-# ---------------------------------------------------------------------------
-
-
-def test_http_surface_matches_executable_tool_names() -> None:
-    assert tool_names(HTTP) == _HTTP_EXECUTABLE, (
-        f"HTTP registry/dispatch drift: "
-        f"registry-only={sorted(tool_names(HTTP) - _HTTP_EXECUTABLE)}, "
-        f"executable-only={sorted(_HTTP_EXECUTABLE - tool_names(HTTP))}"
-    )
-    # search_tools はチャット経路の ToolRegistry 専用（HTTP /tool は解決しない）
-    assert "search_tools" not in tool_names(HTTP)
-
-
-def test_http_surface_contract_equals_builtin_contract() -> None:
-    """HTTP は builtin の input_schema をそのまま実行するので契約は一致必須。"""
-    for spec in specs_for_surface(HTTP):
-        assert HTTP in spec.surfaces and BUILTIN in spec.surfaces, spec.name
-        assert spec.params_for(HTTP) == spec.params_for(BUILTIN), (
-            f"{spec.name}: HTTP と builtin の契約が異なる（同一の input_schema を使うはず）"
-        )
-
-
 # ---------------------------------------------------------------------------
 # 5. 面間ドリフトの差別化（本命）
 # ---------------------------------------------------------------------------
@@ -231,11 +176,3 @@ def test_divergence_documents_exactly_the_real_differences() -> None:
             assert not spec.divergence, (
                 f"{spec.name}: 契約は全面同一なのに divergence が書かれている: {spec.divergence!r}"
             )
-
-
-def test_every_live_tool_is_declared() -> None:
-    """どちらの面のツールも registry から漏れていないこと（双方向）。"""
-    live_mcp = tool_names(MCP)
-    live_builtin = frozenset(d.name for d in MEMORY_TOOLS)
-    assert live_mcp == {s.name for s in TOOL_SPECS.values() if MCP in s.surfaces}
-    assert live_builtin == {s.name for s in TOOL_SPECS.values() if BUILTIN in s.surfaces}

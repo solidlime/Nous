@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from nous.application.chat.pipeline.prepare import _build_relationship_context
+from nous.application.memory.recall.context_loader import _build_relationship_context
 from nous.application.memory.recall.injection import build_injection_block
 
 # Fixed reference "now" for all tests

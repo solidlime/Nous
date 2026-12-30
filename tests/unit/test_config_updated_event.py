@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from nous.api.http.routers.chat.events import _ALL_EVENT_TYPES
 from nous.domain.config.chat_config import ChatConfig
 
 
@@ -64,7 +63,3 @@ async def test_save_config_swaps_cached_ctx_config(_ctx):
 
     assert resp.status_code == 200
     assert _ctx.config.session_config.autonomy_enabled is True
-
-
-def test_all_event_types_contains_config_updated():
-    assert "config.updated" in _ALL_EVENT_TYPES

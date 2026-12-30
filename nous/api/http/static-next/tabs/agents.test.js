@@ -26,21 +26,6 @@ const recent = {
   recent: [{ key: "e-1", content: "diff を承認キューに積んだ", created_at: "11-28" }],
 };
 
-const timeline = {
-  threads: [
-    [
-      {
-        message_id: "m-1",
-        sender_id: "herta",
-        recipient_id: "doll-011",
-        kind: "report",
-        body_json: JSON.stringify({ message: "diff を承認キューに積んだ" }),
-        created_at: "2026-12-05T22:31:00",
-      },
-    ],
-  ],
-};
-
 /** personas / overview / recent / timeline / relationships / metrics を捌く最小の fetch。 */
 function stubFetch() {
   return vi.fn(async (url) => {
@@ -49,7 +34,6 @@ function stubFetch() {
     if (u.includes("/api/personas")) body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "opus" } };
     else if (u.includes("/api/v2/overview/")) body = overview;
     else if (u.includes("/api/v2/recent/")) body = recent;
-    else if (u.includes("/api/inbox/timeline")) body = timeline;
     return { ok: true, status: 200, text: async () => JSON.stringify(body) };
   });
 }
@@ -157,7 +141,6 @@ describe("loadAgents", () => {
             models: { herta: "opus" },
           };
         else if (u.includes("/api/v2/overview/")) body = overview;
-        else if (u.includes("/api/inbox/timeline")) body = { threads: [] };
         else if (u.includes("/api/v2/relationships/herta"))
           body = {
             relationships: [
@@ -181,42 +164,6 @@ describe("loadAgents", () => {
     // 本文（status）はバックエンドの自由文。IDが混ざっていても名前で出す。
     expect(section("関係").querySelector(".relation-status").textContent).toBe("ヘルタ人形#011 とは公的な話が中心。");
     expect(section("使用量").querySelector(".agent-name").textContent).toBe("ヘルタ - orchestrator");
-  });
-
-  it("先頭に直近イベントのカードを出す（取れない時は出さない）", async () => {
-    const { loadAgents } = await import("./agents.js");
-    const root = document.createElement("div");
-
-    await loadAgents(root);
-
-    // timeline スタブが1件あるので .sysmsg が1行出る。
-    const sysmsgs = [...root.querySelectorAll(".sysmsg")];
-    expect(sysmsgs.length).toBeGreaterThan(0);
-    expect(root.textContent).toContain("直近イベント");
-    expect(sysmsgs[0].textContent).toContain("diff を承認キューに積んだ");
-    // 地の文も見出しと同じ名前で出す（#297: ID の羅列をやめる）。
-    expect(sysmsgs[0].textContent).toContain("ヘルタ → doll-011");
-  });
-
-  it("直近イベントが空ならカード自体を出さない", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url) => {
-        const u = String(url);
-        let body = {};
-        if (u.includes("/api/personas"))
-          body = { personas: ["herta"], roles: { herta: "orchestrator" }, models: { herta: "opus" } };
-        else if (u.includes("/api/v2/overview/")) body = overview;
-        else if (u.includes("/api/inbox/timeline")) body = { threads: [] };
-        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
-      }),
-    );
-    const { loadAgents } = await import("./agents.js");
-    const root = document.createElement("div");
-
-    await loadAgents(root);
-
-    expect(root.textContent).not.toContain("直近イベント");
   });
 
   it("関係と使用量は .grid.two の2枚に畳む", async () => {

@@ -52,13 +52,11 @@ def test_non_markers_are_kept(content: str):
     assert is_state_marker(content) is False
 
 
-def test_both_sides_use_the_same_function():
-    """保存側と想起側が同じ判定を共有していること（片方だけ直す再発を防ぐ）。"""
-    from nous.application.chat.pipeline import memory_retriever
+def test_save_side_uses_the_same_function():
+    """保存側が domain の判定を共有していること（片方だけ直す再発を防ぐ）。"""
     from nous.application.memory.extraction import extractor as memory_extractor
 
     assert memory_extractor.is_state_marker is is_state_marker
-    assert memory_retriever._is_state_marker is is_state_marker
 
 
 # --- 保存側の関所 ---------------------------------------------------------

@@ -207,7 +207,7 @@ describe("設定タブの表示", () => {
   });
 
   it("チャットはペルソナを選べて、切り替えると設定を取り直す", async () => {
-    const { root, calls } = await open("チャット");
+    const { root, calls } = await open("ペルソナ設定");
     expect(calls.some((u) => u.includes("/api/personas/alpha/config"))).toBe(true);
     const sel = root.querySelector(".setbody select");
     expect(sel).not.toBeNull();
@@ -218,7 +218,7 @@ describe("設定タブの表示", () => {
   });
 
   it("保存先も選んだペルソナ（現在のペルソナに書き込まない）", async () => {
-    const { root, calls } = await open("チャット");
+    const { root, calls } = await open("ペルソナ設定");
     const sel = root.querySelector(".setbody select");
     sel.value = "beta";
     sel.dispatchEvent(new Event("change"));
@@ -234,7 +234,7 @@ describe("設定タブの表示", () => {
   });
 
   it("オブジェクト値も消さず JSON textarea で出し、派生値は出さない", async () => {
-    const { root } = await open("チャット");
+    const { root } = await open("ペルソナ設定");
     const ta = root.querySelector('.setbody textarea[data-json="1"]');
     expect(ta).not.toBeNull();
     expect(ta.getAttribute("data-key")).toBe("chat.custom_headers");
@@ -243,7 +243,7 @@ describe("設定タブの表示", () => {
   });
 
   it("チャットは接頭辞でグルーピングする（149 項目を平らに並べない）", async () => {
-    const { root } = await open("チャット");
+    const { root } = await open("ペルソナ設定");
     const heads = [...root.querySelectorAll(".setbody h3")].map((h) => h.textContent);
         expect(heads).toContain("基本");
   });
@@ -309,7 +309,7 @@ describe("設定の保存を壊さない（#235）", () => {
     vi.stubGlobal("fetch", stub);
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     expect(calls.some((c) => c.url.includes("/api/personas/alpha/config"))).toBe(true);
 
     const sel = root.querySelector(".setbody select");
@@ -350,7 +350,7 @@ describe("設定の保存を壊さない（#235）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const row = rowOf(root, "chat.custom_headers");
     const ta = row.querySelector('textarea[data-json="1"]');
     ta.value = "[oops";
@@ -377,7 +377,7 @@ describe("設定の保存を壊さない（#235）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const row = rowOf(root, "chat.custom_headers");
     row.querySelector("button").click();
     await ticks();
@@ -403,7 +403,7 @@ describe("設定の保存を壊さない（#235）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const row = rowOf(root, "chat.custom_headers");
     row.querySelector("button").click();
     await ticks();
@@ -569,7 +569,7 @@ describe("マスク形式と保存の型（#237）", () => {
   it("チャットの api_key は秘匿行（空欄）で、空なら送らず、実値なら送る", async () => {
     const { root, calls } = boot({ chat: { api_key: "sk-a****", temperature: 0.7 } });
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const row = rowOf(root, "chat.api_key");
     expect(row.querySelector(".badge").textContent).toBe("秘匿");
     const input = row.querySelector('[data-key="chat.api_key"]');
@@ -639,7 +639,7 @@ describe("マスク葉の消失を止める（#238）", () => {
 
   const openChat = async (root) => {
     await loadConfig(root);
-    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "チャット").click();
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "ペルソナ設定").click();
     await ticks();
     await ticks();
     return [...root.querySelectorAll(".setbody .frow")].find(
@@ -732,7 +732,7 @@ describe("保存後の権威値とマスク無し配列の削除（#238 4巡目�
 
   async function openChat(root) {
     await loadConfig(root);
-    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "チャット").click();
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "ペルソナ設定").click();
     await ticks();
     await ticks();
   }
@@ -821,7 +821,7 @@ describe("保存後の比較元は生きた正本（#239 5巡目）", () => {
 
   const openChat = async (root) => {
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
   };
 
   it("鍵を追加して保存した同じ行で、ヘッダーを削除して再保存させない", async () => {
@@ -951,7 +951,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const gets = () => calls.filter((c) => c.method === "GET" && c.url.includes("/api/personas/alpha/config")).length;
     expect(gets()).toBe(1);
 
@@ -1006,7 +1006,7 @@ describe("進行中の保存をまたぐ再読込（#239 6巡目）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const row = rowOf(root, "chat.custom_headers");
     const ta = row.querySelector('textarea[data-json="1"]');
     ta.value = JSON.stringify([{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }]);
@@ -1083,7 +1083,7 @@ describe("保存中に作り直された行（#239 7巡目）", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
 
     const added = [{ name: "hub", url: "http://x", headers: { Authorization: "sk-real" } }];
     rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
@@ -1196,7 +1196,7 @@ describe("再生成行の権威値同期と古い GET の破棄（#239 8巡目�
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
 
     rowOf(root, "chat.custom_headers").querySelector('textarea[data-json="1"]').value = JSON.stringify(added);
     rowOf(root, "chat.custom_headers").querySelector("button").click();
@@ -1323,7 +1323,7 @@ describe("checkbox の権威値同期と保存開始時の世代（#239 9巡目�
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    await openTab(root, "チャット");
+    await openTab(root, "ペルソナ設定");
     const box = () => rowOf(root, "chat.context_use_llm_summary").querySelector('[data-key="chat.context_use_llm_summary"]');
     expect(box().checked).toBe(true);
 
@@ -1424,7 +1424,7 @@ describe("SETTING_CHOICES の select", () => {
     );
     const root = document.createElement("div");
     await loadConfig(root);
-    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "チャット").click();
+    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "ペルソナ設定").click();
     await ticks();
     await ticks();
     const row = [...root.querySelectorAll(".setbody .frow")].find(
@@ -1441,109 +1441,5 @@ describe("SETTING_CHOICES の select", () => {
     const posts = calls.filter((c) => c.method !== "GET");
     expect(posts.length).toBe(1);
     expect(posts[0].body).toEqual({ voice_engine: "irodori" });
-  });
-});
-
-describe("承認セクション", () => {
-  const ticks = async () => {
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
-  };
-
-  function stubApproval(initial) {
-    const calls = [];
-    let policy = initial;
-    const stub = vi.fn(async (url, opts) => {
-      const u = String(url);
-      const method = opts?.method || "GET";
-      calls.push({ method, url: u, body: opts?.body ? JSON.parse(opts.body) : null });
-      if (u.includes("/api/approval/policy")) {
-        if (method === "PUT") policy = JSON.parse(opts.body);
-        return { ok: true, status: 200, text: async () => JSON.stringify(policy) };
-      }
-      if (u.includes("/api/settings")) return { ok: true, status: 200, text: async () => JSON.stringify({ settings: {} }) };
-      return { ok: true, status: 200, text: async () => JSON.stringify({}) };
-    });
-    return { stub, calls };
-  }
-
-  async function openApproval() {
-    state.personas = [];
-    state.persona = null;
-    const { stub, calls } = stubApproval({ allowAll: false, allowDirs: ["/root/workspace/Nous"] });
-    vi.stubGlobal("fetch", stub);
-    const root = document.createElement("div");
-    await loadConfig(root);
-    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "承認").click();
-    await ticks();
-    return { root, calls };
-  }
-
-  it("allowAll チェックと登録ディレクトリを出し、変更を PUT する", async () => {
-    const { root, calls } = await openApproval();
-    expect(root.textContent).toContain("/root/workspace/Nous");
-    const cb = root.querySelector('.setbody input[type="checkbox"]');
-    expect(cb.checked).toBe(false);
-    cb.checked = true;
-    cb.dispatchEvent(new Event("change"));
-    await ticks();
-    const put = calls.find((c) => c.method === "PUT");
-    expect(put.body).toEqual({ allowAll: true, allowDirs: ["/root/workspace/Nous"] });
-  });
-
-  it("絶対パスでないディレクトリはエラーを出して送らない", async () => {
-    const { root, calls } = await openApproval();
-    const input = root.querySelector('.setbody input[type="text"]');
-    input.value = "relative/path";
-    [...root.querySelectorAll(".setbody button")].find((b) => b.textContent === "追加").click();
-    await ticks();
-    expect(calls.some((c) => c.method === "PUT")).toBe(false);
-    expect(root.querySelector(".setbody .err").textContent).toContain("絶対パス");
-  });
-
-  it("説明文と placeholder を実態に合わせる", async () => {
-    const { root } = await openApproval();
-    expect(root.textContent).toContain("bash はコマンド内容を検査しない");
-    const input = root.querySelector('.setbody input[type="text"]');
-    expect(input.placeholder).toContain("/data/pi");
-  });
-
-  it("保存中はチェックボックスと追加/削除ボタンを無効化する", async () => {
-    state.personas = [];
-    state.persona = null;
-    let resolvePut;
-    const pending = new Promise((r) => {
-      resolvePut = r;
-    });
-    const stub = vi.fn(async (url, opts) => {
-      const u = String(url);
-      const method = opts?.method || "GET";
-      if (u.includes("/api/approval/policy")) {
-        if (method === "PUT") return pending;
-        return json({ allowAll: false, allowDirs: ["/data/pi"] });
-      }
-      if (u.includes("/api/settings")) return json({ settings: {} });
-      return json({});
-    });
-    vi.stubGlobal("fetch", stub);
-    const root = document.createElement("div");
-    await loadConfig(root);
-    [...root.querySelectorAll(".setnav button")].find((b) => b.textContent === "承認").click();
-    await ticks();
-    const cb = root.querySelector('.setbody input[type="checkbox"]');
-    const buttons = [...root.querySelectorAll(".setbody button")];
-    const addBtn = buttons.find((b) => b.textContent === "追加");
-    const delBtn = buttons.find((b) => b.textContent === "削除");
-    cb.checked = true;
-    cb.dispatchEvent(new Event("change"));
-    await ticks();
-    expect(cb.disabled).toBe(true);
-    expect(addBtn.disabled).toBe(true);
-    expect(delBtn.disabled).toBe(true);
-    resolvePut(json({ allowAll: true, allowDirs: ["/data/pi"] }));
-    await ticks();
-    expect(cb.disabled).toBe(false);
-    expect(addBtn.disabled).toBe(false);
-    expect(delBtn.disabled).toBe(false);
   });
 });

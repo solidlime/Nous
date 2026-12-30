@@ -1,9 +1,9 @@
 /* エージェントタブ。ペルソナ一覧 + 各自の最新状態。
  * 状態の正本は /api/v2/overview（既存 API）。ここでは表示だけ。
  * 器はモック prototype/webui-mock/index.html:402-468
- * （h2 + 直近イベントの .card + .grid.agents のカード群）に寄せている。
+ * （h2 + .grid.agents のカード群）。
  */
-import { del, el, emptyCard, get, post, refresh, render, skeleton, state, switchPersona } from "../lib/core.js";
+import { del, el, emptyCard, get, post, refresh, render, skeleton, state } from "../lib/core.js";
 import { displayName, faceSrc, mainName, nameInText, roleSuffix } from "../lib/chatmsg.js";
 import { trapFocus } from "../lib/focus-trap.js";
 import { openAgentSettings } from "../lib/agent-settings.js";
@@ -72,8 +72,6 @@ function agentCard(id, ov, agent = {}) {
       ["記憶", `${ov?.stats?.total_count ?? 0} 件`],
       ["Wiki", `${ov?.wiki?.pages ?? 0} 枚`],
     ]),
-    // 主操作は1つ（会話を開く）。4つのモーダルは副操作として小さく下に並べる。
-    el("div", { class: "agent-cta" }, el("button", { class: "btn primary-cta", type: "button", onclick: () => openDev(id) }, "会話を開く")),
     el(
       "div",
       { class: "actions sub" },
@@ -91,63 +89,6 @@ function agentCard(id, ov, agent = {}) {
         : null,
     ),
   );
-}
-
-function openDev(id) {
-  switchPersona(id);
-  if (location.hash === "#dev") refresh();
-  else location.hash = "#dev";
-}
-
-/* ---- 直近イベント（モック 404-409 の .card + .sysmsg）。
- * 口は既存の /api/inbox/timeline（timeline タブと同じもの）。新しい口は叩かない。
- * 取れない・空のときはこのカード自体を出さない。 ---- */
-function eventText(raw) {
-  if (!raw) return "";
-  try {
-    const d = JSON.parse(raw);
-    if (typeof d === "object" && d !== null)
-      return String(d.message ?? d.question ?? d.text ?? d.summary ?? "");
-    return String(d);
-  } catch {
-    return String(raw);
-  }
-}
-
-function eventLine(r) {
-  const t = String(r.created_at || "");
-  const hhmm = (/T(\d\d:\d\d)/.exec(t) || [])[1] || t.slice(0, 16);
-  const body = eventText(r.body_json);
-  // 直近イベントはタイムラインへの導線も兼ねる（文言は変えない）。
-  const openTimeline = () => (location.hash = "#timeline");
-  return el(
-    "div",
-    {
-      class: "sysmsg clickable",
-      role: "button",
-      tabindex: "0",
-      title: "タイムラインを開く",
-      onclick: openTimeline,
-      onkeydown: (e) => {
-        if (e.key === "Enter" || e.key === " ") openTimeline();
-      },
-    },
-    `${hhmm} ${displayName(r.sender_id)} → ${displayName(r.recipient_id)} ${r.kind || ""}${body ? `「${body}」` : ""}`.trim(),
-  );
-}
-
-function eventsCard(threads) {
-  const rows = [];
-  for (const t of threads || []) {
-    if (!Array.isArray(t)) continue;
-    for (const r of t) {
-      rows.push(r);
-      if (rows.length >= 3) break;
-    }
-    if (rows.length >= 3) break;
-  }
-  if (!rows.length) return null;
-  return el("section", { class: "card" }, el("h3", {}, "直近イベント"), ...rows.map(eventLine));
 }
 
 /* ---- カードのモーダル (記憶/状態/日記/設定)。モックの openModal と同じ4種。
@@ -434,9 +375,6 @@ export async function loadAgents(root) {
   // 計測は1人ずつ取る（一括の口が無い）。検索とツールはプロセス内の値なので
   // 再起動で 0 に戻る。そのことを画面に書くために scopes を一緒に返させている。
   const metrics = await Promise.all(ids.map((id) => get(`/api/metrics/${encodeURIComponent(id)}`)));
-  // 直近イベントは timeline タブと同じ口。取れない・空なら出さない（新しい口は叩かない）。
-  const tl = await get("/api/inbox/timeline");
-  const threads = tl.ok && Array.isArray(tl.data.threads) ? tl.data.threads : [];
   // モーダル用に残す (開くたびに取り直さない)。overview は persona 単位の正本。
   overviewById.clear();
   metaById.clear();
@@ -447,7 +385,6 @@ export async function loadAgents(root) {
   render(
     root,
     el("h2", {}, "エージェント"),
-    eventsCard(threads),
     el(
       "div",
       { class: "grid agents" },

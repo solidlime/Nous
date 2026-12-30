@@ -1,4 +1,4 @@
-/* 設定タブ。7セクション（一般/モデル/Wiki/チャット/スキル/プラグイン/システム）。
+/* 設定タブ。一般/モデル/Wiki/ペルソナ設定/エージェント/スキル/MCP/システム。
  * 正本は /api/settings（読み取り）と PUT /api/settings（書き込み）。
  * ペルソナ別のチャット設定だけは別系統（/api/personas/{persona}/config）。
  *
@@ -20,14 +20,12 @@ import { SETTING_CHOICES, SOURCE_LABELS, chatDesc, chatLabel, sectionLabel, sett
 
 const SECTIONS = [
   { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security"] },
-  { id: "approval", label: "承認", groups: [] },
   { id: "model", label: "モデル", groups: ["embedding", "reranker", "qdrant", "api_keys", "memory_enrichment", "search", "memory"] },
   { id: "wiki", label: "Wiki", groups: ["wiki"] },
-  { id: "chat", label: "チャット", groups: [] },
+  { id: "persona", label: "ペルソナ設定", groups: [] },
   { id: "agents", label: "エージェント", groups: [] },
   { id: "skills", label: "スキル", groups: [] },
   { id: "mcp", label: "MCP", groups: [] },
-  { id: "plugins", label: "プラグイン", groups: ["plugin"] },
   { id: "system", label: "システム", groups: ["irodori", "workers"] },
 ];
 
@@ -434,108 +432,6 @@ async function chatSection(host, isCurrent = () => true) {
   await draw();
 }
 
-async function approvalSection(host, isCurrent = () => true) {
-  const res = await get("/api/approval/policy");
-  if (!isCurrent()) return;
-  if (!res.ok) {
-    host.append(el("p", { class: "err" }, `承認ポリシーの取得に失敗した: ${res.error}`));
-    return;
-  }
-  let policy = { allowAll: !!res.data?.allowAll, allowDirs: [...(res.data?.allowDirs || [])] };
-  let saving = false;
-  const status = el("span", { class: "muted" });
-  const rows = el("div", {});
-  const input = el("input", { type: "text", class: "txt", placeholder: "/data/pi" });
-  const cb = el("input", { type: "checkbox" });
-  const addBtn = el("button", { class: "btn", type: "button" }, "追加");
-  const syncDisabled = () => {
-    cb.disabled = saving;
-    addBtn.disabled = saving;
-    for (const b of rows.querySelectorAll("button")) b.disabled = saving;
-  };
-  const save = async (next) => {
-    if (saving) return false;
-    saving = true;
-    syncDisabled();
-    try {
-      const r = await put("/api/approval/policy", next);
-      if (r.ok) {
-        policy = { allowAll: !!r.data?.allowAll, allowDirs: [...(r.data?.allowDirs || [])] };
-        status.className = "muted";
-        status.textContent = "保存した。";
-      } else {
-        status.className = "err";
-        status.textContent = `保存に失敗した: ${r.error}`;
-      }
-      return r.ok;
-    } finally {
-      saving = false;
-      syncDisabled();
-    }
-  };
-  const paint = () => {
-    render(
-      rows,
-      ...policy.allowDirs.map((d) =>
-        el(
-          "div",
-          { class: "skillrow" },
-          el("b", {}, d),
-          el(
-            "button",
-            {
-              class: "btn ghost",
-              type: "button",
-              onclick: async () => {
-                await save({ allowAll: policy.allowAll, allowDirs: policy.allowDirs.filter((x) => x !== d) });
-                paint();
-              },
-            },
-            "削除",
-          ),
-        ),
-      ),
-    );
-    syncDisabled();
-  };
-  cb.checked = policy.allowAll;
-  cb.addEventListener("change", async () => {
-    await save({ allowAll: cb.checked, allowDirs: policy.allowDirs });
-    cb.checked = policy.allowAll;
-    paint();
-  });
-  const add = async () => {
-    const dir = input.value.trim();
-    if (!dir.startsWith("/")) {
-      status.className = "err";
-      status.textContent = "絶対パスで入力すること（例: /data/pi）";
-      return;
-    }
-    if (await save({ allowAll: policy.allowAll, allowDirs: [...policy.allowDirs, dir] })) input.value = "";
-    paint();
-  };
-  addBtn.addEventListener("click", add);
-  host.append(
-    el(
-      "p",
-      { class: "muted" },
-      "ディレクトリを登録すると、そのディレクトリ配下を対象にしたファイル書き込み（write/edit）と、そのディレクトリを作業場所にした bash・delegate が承認なしになります。bash はコマンド内容を検査しないので、コマンド次第ではディレクトリ外にも触れます。",
-    ),
-    el(
-      "div",
-      { class: "frow" },
-      el("label", {}, "全許可"),
-      el("div", { class: "ctl" }, cb, " 全コマンド・全操作を承認なしで許可する（allowAll）"),
-    ),
-    el("h3", {}, "ディレクトリ単位の許可"),
-    rows,
-    el("div", { class: "frow" }, el("label", {}, "ディレクトリ"), el("div", { class: "ctl" }, input)),
-    addBtn,
-    el("div", {}, status),
-  );
-  paint();
-}
-
 // ---- システム: 診断と再読込状態 ----
 async function systemExtras() {
   const box = el("div", {});
@@ -598,7 +494,8 @@ export async function loadConfig(root) {
   const rootStore = new Map();
   for (const [section, keys] of Object.entries(setRes.data.settings || {})) {
     const id = groupOf(section);
-    (buckets[id] ||= []).push([section, keys]);
+    if (!buckets[id]) buckets[id] = [];
+    buckets[id].push([section, keys]);
     rootStore.set(section, new Map(Object.entries(keys).map(([k, meta]) => [k, meta?.value])));
   }
 
@@ -625,11 +522,7 @@ export async function loadConfig(root) {
     await settleSaves();
     if (myShow !== showSeq) return;
 
-    if (id === "approval") {
-      await approvalSection(pane, () => myShow === showSeq);
-      return;
-    }
-    if (id === "chat") {
+    if (id === "persona") {
       await chatSection(pane, () => myShow === showSeq);
       return;
     }
@@ -721,65 +614,6 @@ export async function loadConfig(root) {
         el("div", {}, status),
       );
       return;
-    }
-    if (id === "plugins") {
-      const box = el("div", {});
-      pane.append(box);
-      const paintExt = (items, statusEl) =>
-        render(
-          box,
-          el("h3", {}, "pi 拡張機能"),
-          el("p", { class: "muted" }, "バックエンド pi へのインストール/削除。反映には pi-web の再起動が要る場合がある。"),
-          ...items.map((x) =>
-            el(
-              "div",
-              { class: "skillrow" },
-              el("b", {}, x.source),
-              el("span", { class: "muted" }, x.path || ""),
-              el(
-                "button",
-                {
-                  class: "btn ghost",
-                  type: "button",
-                  onclick: async () => {
-                    if (!(await confirmAction(`${x.source} を削除する？pi から外れる。`))) return;
-                    const r = await del(`/api/pi-extensions?source=${encodeURIComponent(x.source)}&confirm=1`);
-                    statusEl.className = r.ok ? "muted" : "err";
-                    statusEl.textContent = r.ok ? `${x.source} を削除した。` : `失敗した: ${r.error}`;
-                    if (r.ok) paintExt(items.filter((y) => y.source !== x.source), statusEl);
-                  },
-                },
-                "削除",
-              ),
-            ),
-          ),
-        );
-      const extStatus = el("span", { class: "muted" });
-      const extRes = await get("/api/pi-extensions");
-      if (myShow !== showSeq) return;
-      paintExt(extRes.ok ? extRes.data?.extensions || [] : [], extStatus);
-      const srcIn = el("input", { type: "text", class: "txt", placeholder: "npm:@foo/bar / git:github.com/owner/repo / https://... / /abs/path" });
-      box.append(
-        el("div", { class: "frow" }, el("label", {}, "ソース"), el("div", { class: "ctl" }, srcIn)),
-        el(
-          "button",
-          {
-            class: "btn",
-            type: "button",
-            onclick: async () => {
-              const r = await post("/api/pi-extensions/install", { source: srcIn.value.trim() });
-              extStatus.className = r.ok ? "muted" : "err";
-              extStatus.textContent = r.ok ? `${srcIn.value.trim()} を入れた。${r.data?.note || ""}` : `失敗した: ${r.error}`;
-              if (r.ok) {
-                const again = await get("/api/pi-extensions");
-                if (again.ok && myShow === showSeq) paintExt(again.data?.extensions || [], extStatus);
-              }
-            },
-          },
-          "拡張をインストール",
-        ),
-        el("div", {}, extStatus),
-      );
     }
     const groups = buckets[id] || [];
     if (!groups.length) {

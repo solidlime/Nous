@@ -38,31 +38,13 @@ services:
       - "nas:host-gateway"
     environment:
       NOUS_QDRANT__URL: http://qdrant:6333
-      NOUS_CHAT_BACKEND: ${NOUS_CHAT_BACKEND:-pi}
       NOUS_PI_AGENT_DIR: ${NOUS_PI_AGENT_DIR:-/data/pi/agent}
       NOUS_PI_CWD: ${NOUS_PI_CWD:-/data/pi}
       NOUS_WIKI__ENABLED: "false"
-      NOUS_SANDBOX_ENABLED: "true"
-      NOUS_SANDBOX_MANAGER_URL: http://sandbox-manager:8080
-      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
       # G7 の「管理トークンから私的記憶へ迂回不可」はこれが空だと成立しない。
-      # 空鍵は dev pass-through（Bearer をペルソナ名として扱う）で、**共有コンテナから
-      # 誰でも任意ペルソナの記憶を読み書きできる**（#196 の実測: トークン無しで
-      # doll03 の記憶に POST 201、herta の wiki に 200）。既定値を持たせずに必須にする。
-      NOUS_API_KEY: ${NOUS_API_KEY:?set NOUS_API_KEY (shared sandbox needs auth)}
-      # dialog 往復の実測用（S5 フェーズ0）。スタック env は compose で参照しないと
-      # コンテナに渡らないので、ここで明示する（既定は空 = 道具を出さない）。
-      # これを忘れると、スタック env に 1 を入れても /proc/1/environ に現れず、
-      # 「probe が動かない」の原因が env かコードか切り分けられなくなる（実測で踏んだ）。
-      NOUS_PROBE_DIALOG: ${NOUS_PROBE_DIALOG:-}
-      # Scheduler（S6-2）と Inbox の自動処理（S6-3）。既定は本番より小さく。
-      NOUS_WORKERS__SCHEDULER_ENABLED: ${NOUS_WORKERS__SCHEDULER_ENABLED:-false}
-      NOUS_WORKERS__SCHEDULER_DAILY_WAKEUPS: ${NOUS_WORKERS__SCHEDULER_DAILY_WAKEUPS:-24}
-      NOUS_WORKERS__SCHEDULER_DAILY_TOKENS: ${NOUS_WORKERS__SCHEDULER_DAILY_TOKENS:-2000000}
-      NOUS_WORKERS__ACTIVITY_INTERVAL_SECONDS: ${NOUS_WORKERS__ACTIVITY_INTERVAL_SECONDS:-3600}
-      # 開発ワーカー（S6-4）の正本は共有 sandbox の workspace。ホストからは見えないので
-      # e2e はコンテナ内で docker exec して検証する。
-      NOUS_SHARED_ROOT: /data/shared
+      # 空鍵は dev pass-through（Bearer をペルソナ名として扱う）で、**誰でも任意ペルソナの
+      # 記憶を読み書きできる**（#196 の実測）。既定値を持たせずに必須にする。
+      NOUS_API_KEY: ${NOUS_API_KEY:?set NOUS_API_KEY}
       LANG: C.UTF-8
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:26262/health"]
@@ -70,51 +52,6 @@ services:
       timeout: 10s
       retries: 3
       start_period: 120s
-
-  sandbox-manager:
-    image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}
-    container_name: nous-s6test-sandbox-manager
-    command: ["python", "-m", "nous.services.sandbox_manager"]
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
-      - s6test-data:/data
-    networks:
-      - s6test-net
-    restart: unless-stopped
-    stop_grace_period: 30s
-    # Chromium 用に /dev/shm を広げる（コンテナ既定の 64MiB だとレンダラが落ちる）。
-    # --disable-dev-shm-usage でも逃げられるが、画像を伴うページで遅くなる。
-    shm_size: 1gb
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    ports:
-      # e2e を手元から回すためだけに公開する。本番スタックは expose のみ。
-      - "18081:8080"
-    environment:
-      NOUS_DATA_ROOT: /data
-      NOUS_SANDBOX_MANAGER_TOKEN: ${NOUS_SANDBOX_MANAGER_TOKEN:?set NOUS_SANDBOX_MANAGER_TOKEN}
-      SANDBOX_IMAGE: ${SANDBOX_IMAGE:-ghcr.io/solidlime/nous-sandbox:latest}
-      # 実ネットワーク名（service 側の別名 s6test-net ではなく name: の値）を渡す。
-      SANDBOX_NETWORK: nous-s6test-net
-      SANDBOX_ALLOWED_NETWORKS: nous-s6test-net
-      SANDBOX_SHARED_CONTAINER: nous-s6test-shared
-      SANDBOX_SHARED_GID: "2000"
-      SANDBOX_MEMORY: ${SANDBOX_MEMORY:-2g}
-      SANDBOX_IDLE_MINUTES: "30"
-      # 共有ブラウザ（S6-6 / G2）。lease を取ったときにこの実体を起こす。
-      # 常駐させないので、待っている間のメモリは払わない（実測 558MiB/1セッション）。
-      NOUS_BROWSER_EXECUTABLE: /usr/bin/chromium
-      # 認証 profile の置き場。profile 名ごとに分かれ、別 actor と混ざらない。
-      NOUS_BROWSER_PROFILE_ROOT: /data/browser-profiles
-      TZ: ${TZ:-Asia/Tokyo}
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
 
 volumes:
   # ホスト側ディレクトリの事前作成を要らなくする（本番の DATA_ROOT とは分離する）。

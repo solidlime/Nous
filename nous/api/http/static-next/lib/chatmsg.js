@@ -4,7 +4,6 @@
  * `あなた` / `エージェント` の2択しか無く、人形が複数居ると読めなかった。
  *
  * 3つの入口を同じ形に落とす:
- * - 履歴（`GET /api/chat/{p}/sessions/{id}`）→ `messageNode()`
  * - SSE の逐次（text_delta / thinking_delta / tool_call / tool_result）→ `node()` を掴んで `append*`
  * - ローカルの sysmsg / エラー → `systemNode()`
  *
@@ -353,7 +352,7 @@ export function imagesIn(result) {
   return out;
 }
 
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+const ANSI = new RegExp("\\u001b\\[[0-9;]*[A-Za-z]", "g");
 export const stripAnsi = (t) => String(t ?? "").replace(ANSI, "");
 
 /** 発言時刻のラベル。当日は HH:MM、別日は MM/DD HH:MM（カード #300）。

@@ -208,43 +208,6 @@ class TestRunHookExtraction:
 
         assert mock_process.await_count == 0
 
-    async def test_context_update_publishes_hud_updated(self):
-        """hook 抽出で context_update を適用したら Web チャットへ hud_updated を流す（#383）。"""
-        from nous.application.hooks.memory_extraction import run_hook_extraction
-
-        ctx = _mock_ctx(_settings())
-        result = _llm_result(context_update={"emotion": "happy", "emotion_intensity": 0.8})
-        hub = MagicMock()
-
-        with (
-            patch(
-                "nous.application.hooks.memory_extraction.MemoryLLM.process",
-                new=AsyncMock(return_value=result),
-            ),
-            patch("nous.application.chat.service.get_turn_hub", return_value=hub),
-        ):
-            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_hook_6")
-
-        hub.publish_synthetic.assert_called_once_with("herta", {"type": "hud_updated"})
-
-    async def test_empty_context_update_does_not_publish_hud_updated(self):
-        """context_update が空なら hud_updated を流さない（#383）。"""
-        from nous.application.hooks.memory_extraction import run_hook_extraction
-
-        ctx = _mock_ctx(_settings())
-        hub = MagicMock()
-
-        with (
-            patch(
-                "nous.application.hooks.memory_extraction.MemoryLLM.process",
-                new=AsyncMock(return_value=_llm_result(context_update={})),
-            ),
-            patch("nous.application.chat.service.get_turn_hub", return_value=hub),
-        ):
-            await run_hook_extraction(ctx, "herta", _turn_event(), "sess_hook_7")
-
-        hub.publish_synthetic.assert_not_called()
-
 
 # ---------------------------------------------------------------------------
 # ingest 配線（turn.completed 検出 → fire-and-forget）
@@ -314,22 +277,6 @@ class TestIngestTurnCompletedHook:
         }
         resp, mock_hook = self._post(body)
         assert resp.status_code == 200
-        assert mock_hook.await_count == 0
-
-    def test_session_stopped_does_not_run_hook(self):
-        """session.stopped は既存 _summarize_session_end 専用（二重保存防止）。"""
-        body = {
-            "session_id": "sess_t3",
-            "persona": "herta",
-            "events": [{"type": "session.stopped", "summary": "session ended"}],
-        }
-        with patch(
-            "nous.api.http.routers.events_ingest._summarize_session_end",
-            new=AsyncMock(),
-        ) as mock_summary:
-            resp, mock_hook = self._post(body)
-        assert resp.status_code == 200
-        assert mock_summary.await_count == 1
         assert mock_hook.await_count == 0
 
     def test_disabled_plugin_does_not_run_hook(self):

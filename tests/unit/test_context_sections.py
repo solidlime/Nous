@@ -1,5 +1,4 @@
-"""tests/unit/test_context_sections.py — _build_context_section の importance セクションと
-prompt.py の優先順位文面のテスト。"""
+"""tests/unit/test_context_sections.py — _build_context_section の各セクションのテスト。"""
 
 from __future__ import annotations
 
@@ -50,7 +49,7 @@ def _make_state():
 
 
 async def _build(ctx, state, compress_mode="auto"):
-    from nous.application.chat.pipeline.prepare import _build_context_section
+    from nous.application.memory.recall.context_loader import _build_context_section
 
     # 戻り値は (state_body, core_body)。本テストは平坦化した文字列で検査する
     state_body, core_body = await _build_context_section(ctx, state, compress_mode=compress_mode)
@@ -97,43 +96,6 @@ class TestTopImportanceSection:
         result = await _build(ctx, _make_state())
         assert "身体: " in result
         assert "重要:" not in result
-
-
-class TestPrecedenceBlock:
-    """PRECEDENCE_BLOCK にセッション事実・ユーザー指示の優先文面が含まれること。"""
-
-    def test_session_facts_ranked_second(self):
-        from nous.application.chat.prompt_blocks import PRECEDENCE_BLOCK
-
-        assert "現在のセッション内の事実" in PRECEDENCE_BLOCK
-        assert "ユーザーの明示的な指示" in PRECEDENCE_BLOCK
-        # セッション事実はキャラ厳守より上位
-        assert PRECEDENCE_BLOCK.index("セッション内の事実") < PRECEDENCE_BLOCK.index("キャラクター厳守")
-
-    def test_contradiction_rule_present(self):
-        from nous.application.chat.prompt_blocks import PRECEDENCE_BLOCK
-
-        assert "注入文脈を黙って信奉しない" in PRECEDENCE_BLOCK
-        assert "答えられない場合はそう伝えてよい" in PRECEDENCE_BLOCK
-
-
-class TestCharacterAdherenceConsistency:
-    """CHARACTER_ADHERENCE_BLOCK に注入データとの矛盾禁止文が含まれること。"""
-
-    def test_consistency_lines_present(self):
-        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK
-
-        # タグ名はリテラル <xx> で書かない（tag-pairing ガード §4.5 の誤検知防止）
-        for name in ("current_state", "core_memory", "recalled_memory", "recent_turns"):
-            assert name in CHARACTER_ADHERENCE_BLOCK
-        assert "矛盾しないこと" in CHARACTER_ADHERENCE_BLOCK
-        assert "列挙・読み上げはしない" in CHARACTER_ADHERENCE_BLOCK
-
-    def test_persona_format_still_works(self):
-        from nous.application.chat.prompt_blocks import CHARACTER_ADHERENCE_BLOCK
-
-        rendered = CHARACTER_ADHERENCE_BLOCK.format(persona="ヘルタ")
-        assert "ヘルタ" in rendered
 
 
 class TestBodyActionHint:

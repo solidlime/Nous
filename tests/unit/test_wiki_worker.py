@@ -20,11 +20,11 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from nous.application.chat.tools.schedule import AGENT_TASK_TAG, done_tags, due_agent_tasks
 from nous.application.wiki.journal import _TODO_TAG
 from nous.application.workers.wiki_worker import WikiWorker
 from nous.domain.memory.entities import Memory
 from nous.domain.memory.service import MemoryService
+from nous.domain.memory.tags import AGENT_TASK_TAG
 from nous.domain.shared.result import Failure, Success
 from nous.domain.shared.time_utils import get_now
 from nous.infrastructure.sqlite.connection import SQLiteConnection
@@ -2057,39 +2057,6 @@ class TestJournalTomorrow:
             worker._compile_journal(ctx, "test_ww", store, self._now)
             worker._compile_journal(ctx, "test_ww", store, self._now)
             assert len(self._tasks(ctx)) == 2
-            assert [t for t, _s, _d in _event_rows(conn) if t == "journal.tomorrow"] == ["journal.tomorrow"]
-        finally:
-            conn.close()
-
-    def test_due_agent_task_is_picked_up_by_scheduler(self, tmp_path) -> None:
-        """登録した予定は既存スケジューラ（ProspectiveWorker の照合）が期限ちょうどで拾える。"""
-        from nous.domain.memory.cue import parse_time_cues
-
-        conn, worker, ctx = self._setup(tmp_path, llm=[_BODY, _TOMORROW_JSON])
-        try:
-            worker._compile_journal(ctx, "test_ww", _store(tmp_path), self._now)
-            assert [m.content for m in due_agent_tasks(self._tasks(ctx), now=self._now)] == []
-            for task in self._tasks(ctx):
-                due = parse_time_cues(task)[0]
-                assert [m.key for m in due_agent_tasks([task], now=due)] == [task.key]
-        finally:
-            conn.close()
-
-    def test_done_task_is_not_scheduled_again(self, tmp_path) -> None:
-        """実行済み（_finish が agent:task を外した）の予定を再登録しない（journal:todo で防ぐ）。"""
-        conn, worker, ctx = self._setup(tmp_path, llm=[_BODY, _TOMORROW_JSON, _BODY, _TOMORROW_JSON])
-        try:
-            store = _store(tmp_path)
-            worker._compile_journal(ctx, "test_ww", store, self._now)
-            task = self._tasks(ctx)[0]
-            # 本番の _finish（prospective_worker.py:177-181）と同じ経路でタグを落とす。
-            ctx.memory_service.update_memory(task.key, tags=done_tags(task, None))
-            todo = ctx.memory_service.get_by_tags([_TODO_TAG])
-            assert isinstance(todo, Success)
-            assert all(AGENT_TASK_TAG not in m.tags for m in todo.value if m.key == task.key)
-            before = len(self._tasks(ctx))
-            worker._compile_journal(ctx, "test_ww", store, self._now)
-            assert len(self._tasks(ctx)) == before == 1
             assert [t for t, _s, _d in _event_rows(conn) if t == "journal.tomorrow"] == ["journal.tomorrow"]
         finally:
             conn.close()

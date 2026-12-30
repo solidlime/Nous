@@ -995,7 +995,7 @@ tr:hover td{background:rgba(235,235,245,.03)}
 
 /* housing 箱庭: 背景の上にチップ。名前とロールは頭上のネームプレート */
 .residence-bg{position:relative;border-radius:var(--radius-md);overflow:hidden;
-  background:url(assets/residence.webp) center/cover;min-height:560px;padding:0}
+  background:var(--bg-secondary) center/cover;min-height:560px;padding:0}
 .area{position:absolute;pointer-events:auto;cursor:move;border:1px dashed rgba(235,235,245,.16);
   border-radius:10px}
 .area:hover{border-color:rgba(0,122,255,.5)}

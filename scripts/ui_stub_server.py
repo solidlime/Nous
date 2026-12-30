@@ -622,32 +622,10 @@ class Handler(BaseHTTPRequestHandler):
             if persona:
                 return self._json(GRAPH)
 
-        if path.startswith("/api/chat/"):
-            persona, tail = self._persona("/api/chat")
-            if persona and tail:
-                if tail.startswith("avatar/"):
-                    if persona != PERSONA:
-                        return self._send(404, b"avatar not configured", "text/plain")
-                    if tail == "avatar/manifest":
-                        try:
-                            rig = json.loads((AVATAR_PACK / "rig.json").read_text(encoding="utf-8"))
-                        except (OSError, ValueError):
-                            return self._send(404, b"fixture rig missing", "text/plain")
-                        return self._json({"rig": rig, "version": "fixture"})
-                    if tail.startswith("avatar/files/"):
-                        rel = tail.removeprefix("avatar/files/")
-                        target = (AVATAR_PACK / rel).resolve()
-                        if not target.is_relative_to(AVATAR_PACK.resolve()) or target.suffix != ".png":
-                            return self._send(400, b"bad path", "text/plain")
-                        if not target.is_file():
-                            return self._send(404, b"not found", "text/plain")
-                        return self._send(200, target.read_bytes(), "image/png")
-                if tail == "config":
-                    return self._json(CHAT_CONFIG)
-                if tail == "sessions":
-                    return self._json({"sessions": SESSIONS})
-                if tail and tail.startswith("sessions/") and tail.count("/") == 1:
-                    return self._json(MESSAGES)
+        if path.startswith("/api/personas/"):
+            _persona, tail = self._persona("/api/personas")
+            if tail == "config":
+                return self._json(CHAT_CONFIG)
 
         if path.startswith("/api/wiki/"):
             rest = path.removeprefix("/api/wiki/").strip("/")

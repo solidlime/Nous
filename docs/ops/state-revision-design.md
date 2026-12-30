@@ -97,7 +97,7 @@ revision を使う。単純な変換（今の値 × 係数）なら要らない�
 
 ### 3.1 現状の配線
 
-`run_memory_llm`（`nous/application/chat/memory_extractor.py:360-417`）は直列:
+`run_memory_llm`（削除済み）は直列:
 
 1. `_save_extracted_facts`（:389）
 2. `_apply_context_update`（:401）

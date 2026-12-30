@@ -11,10 +11,8 @@ Nous のイメージタグがどう増え、どう戻すかの決まり。事故
 | `s5-next` / `s6-next` / `s7-next` | フェーズの検証タグ | 検証中の版 |
 | `<commit sha>` の先頭 8 桁（`e9bdf88f` など） | 不変。特定の版を指す | 追跡と切り戻しに使う |
 
-**選ぶのは `NOUS_IMAGE_TAG` ひとつ。** `docker-compose.yml` の `nous` と `sandbox-manager` は
-どちらも `image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}` を参照するので、
-この 1 変数で両方が一緒に動く。片方だけ古い版で動く状態は作らない
-（manager と nous の API が食い違うと sandbox の起動が失敗する）。
+**選ぶのは `NOUS_IMAGE_TAG` ひとつ。** `docker-compose.yml` の `nous` は
+`image: ghcr.io/solidlime/nous:${NOUS_IMAGE_TAG:-latest}` を参照する。
 
 ## 現在の状態（2026-12-05 時点の実測）
 
@@ -121,54 +119,6 @@ python3.12 /app/scripts/verify_deploy.py \
     --url http://127.0.0.1:26262 --persona herta \
     --expect-sha "$(git rev-parse HEAD)"
 ```
-
-### 承認ゲートが pi 側で効いているか（2026-12-04 実測）
-
-版とターンだけでは足りない。**道具が本当に止まるか**は別に踏む。まずテストスタック 83 で
-`bash` を要求するターンを回し、`GET /api/chat/herta/events` を購読して確かめた:
-
-```text
-data: {"type": "tool_call", "name": "bash", "input": {"command": "echo approval-probe"}}
-data: {"type": "dialog_request", "method": "confirm", "title": "実行してよい？ bash", ...}
-```
-
-- `POST /api/chat/herta/dialog` に `{"id": ..., "confirmed": true}` → 道具が実行され、
-  ターンの返答が `approval-probe` になった
-- 同じ手順で `confirmed: false` → 道具は実行されず、pi 側の結果は
-  **「ユーザーが承認しなかった（bash）」**。ターンは止まらず、拒否を踏まえて答える
-
-つまり `approval-gate.ts` は pi 経路で**発火し、両方向とも正しく効く**。
-（`tool_file_deny_*` / `tool_file_allow_*` という設定名はこのリポジトリには存在しない。
-ファイル道具の関門はこの承認ゲートが担う。）
-
-**本番（スタック 37 / `s8-e90df119`）でも同じ2方向を踏んだ**（2026-12-04 13:55 UTC）:
-
-- 拒否側: `id -u` を bash で要求 → `dialog_request` が `confirm` で出る → 誰も答えない
-  → `pi rpc dialog timeout persona=herta method=confirm`（橋の既定 120 秒）→ 道具は
-  実行されず、ターンは「実行が拒否された」と答えて完走した。**応答なしは deny** が本番でも成立。
-- 許可側: `echo ALLOW_OK_42` を要求 → SSE で `dialog_request` を受け、
-  `POST /api/chat/herta/dialog {"id":..., "confirmed": true}` → `{"resolved":true}` →
-  道具が実行され、ターンの返答が `ALLOW_OK_42` になった。
-
-「危険な道具が止まる」と「版が新しい」は別の性質なので、配備のたびに両方踏む。
-
-### Pi 経路が受け取っていない静的プロンプト（2026-12-04 実測・未解決）
-
-旧 `PromptBuildStep`（`nous/application/chat/pipeline/prompt.py`）は system プロンプトに
-次の静的ブロックを積む: `TOOL_USAGE_GUIDELINES` / `PRECEDENCE_BLOCK`（指示の優先順位）/
-`CHARACTER_ADHERENCE_BLOCK`（キャラ厳守）/ スキル一覧・発動中スキル本文 / `them` ブロック。
-
-**Pi 経路は `PromptBuildStep` を呼ばない。** `_pi_turn_events` は
-`agent.yaml` の `system_prompt` を `APPEND_SYSTEM.md` へ写すだけで
-（`pi_rpc_bridge.py:443` `_sync_persona_prompt`）、本番 herta の `agent.yaml` は
-**3行**（`あなたはヘルタ。観測と記録を担う。`）しか持たない。
-
-つまり上記のブロックは、旧経路を消す前から**本番の Pi 経路では一度も適用されていない**。
-これは削除の可否ではなく、既に起きている欠落として扱う。
-`retire_legacy_dashboard.py` の到達性検査は `prompt.py` をこの理由で「残骸」として
-報告するが、自動削除はしない（テストが守っている振る舞いが本番に届いていないため）。
-
-移植するか捨てるかを決めるまで、`prompt.py` は消さない。
 
 `latest` を本番の正として使わない。ビルドのたびに `latest` が動くと、
 「今動いているのは何か」が誰にも分からなくなる。実際 2026-12-02 時点で

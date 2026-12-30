@@ -37,7 +37,7 @@ README と `.next/types/app/api/**` の API 面。土台は `nous/api/http/stati
 | steer | 実装済み | `POST /api/chat/{p}/steer`（UI 接続済み） |
 | follow-up | 実装済み | `POST /api/chat/{p}/follow_up` + 入力履歴に積む |
 | `#` で別セッション/ペルソナ参照 | 対象外 | 文脈に他会話を混ぜる口がサーバー側に無い。S7-3（想起）の担当 |
-| 添付（画像・テキスト・PDF）+ プレビュー | 実装済み | サーバーは `application/pdf` まで受ける（`chat_management.py:32`）。UI は `dev.js` の `attachFile()` / チップに `accept()` だけ絞る。送信は `POST .../attachment/upload` で `workspace_path` を本文末に添える（添付の送りは legacy のみ、pi は警告して捨てる） |
+| 添付（画像・テキスト・PDF）+ プレビュー | 実装済み | サーバーは `application/pdf` まで受ける。UI は `dev.js` の `attachFile()` / チップに `accept()` だけ絞る。送信は `POST .../attachment/upload` で `workspace_path` を本文末に添える（添付の送りは legacy のみ、pi は警告して捨てる） |
 | 入力履歴（上下キー） | 実装済み | `sentLog` + `cursor`（キャレット位置で発火を限定） |
 | 複数行 | 実装済み | textarea + Ctrl/Cmd+Enter |
 | ドラッグ&ドロップ / ペースト画像 | 実装済み | `dev.js` の `dropzone` に `dragover` / `drop`、入力欄に `paste`。`DataTransfer` の `file` → `uploadAttachment()` |

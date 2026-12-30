@@ -1,25 +1,8 @@
-"""Memory panel wiring fixes: preliminary flag, saved-only SSE, keys, actions."""
+"""Memory panel wiring fixes: saved-only tracking, keys, actions."""
 
 from __future__ import annotations
 
-import json
-
 import pytest
-
-
-class TestPreliminaryFlag:
-    def test_sse_includes_preliminary(self):
-        from nous.application.chat.events import MemoryActivitySSE
-
-        sse = MemoryActivitySSE(retrieved=[{"content": "x"}], saved=[])
-        assert hasattr(sse, "preliminary")
-        payload = json.loads(sse.to_sse().split("data: ", 1)[1])
-        assert payload["type"] == "memory_activity"
-        assert payload["preliminary"] is False
-
-        pre = MemoryActivitySSE(retrieved=[{"content": "x"}], saved=[], preliminary=True)
-        payload2 = json.loads(pre.to_sse().split("data: ", 1)[1])
-        assert payload2["preliminary"] is True
 
 
 class TestSavedOnlyTracking:

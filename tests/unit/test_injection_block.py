@@ -12,7 +12,6 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from nous.application.chat.pipeline.context import ChatTurnContext
 from nous.application.memory.recall.injection import (
     BLOCK_INTRO,
     build_injection_block,
@@ -42,11 +41,6 @@ def _recent(content: str, key: str = "m1"):
 
 def _config(**kwargs) -> ChatConfig:
     return ChatConfig(persona=PERSONA, system_prompt="あなたは{persona}その人", enabled_skills=[], **kwargs)
-
-
-def _turn_ctx(**kwargs) -> ChatTurnContext:
-    turn_ctx = ChatTurnContext(session_id="s", user_message="やあ", **kwargs)
-    return turn_ctx
 
 
 # ---------------------------------------------------------------------------
@@ -559,9 +553,6 @@ async def test_api_injection_drops_relative_low_score(monkeypatch):
 
     async def _no_context(*args, **kwargs):
         return ("", "")
-
-    # prepare は context_loader から import するため、テスト順でパッチを取り込まないよう先に読み込む
-    import nous.application.chat.pipeline.prepare  # noqa: F401
 
     monkeypatch.setattr("nous.application.memory.recall.context_loader._build_context_section", _no_context)
     injection = await search_mod._build_injection(ctx, PERSONA, rows, [], config)

@@ -3,17 +3,13 @@
 
 背景(2026-12-01 の事故): Dockerfile は拡張を `/home/nous/.pi/agent/extensions/` に
 焼くが、実効の agentDir は `NOUS_PI_AGENT_DIR`(ホストマウント)なので、拡張が
-一度もロードされていないのに誰も気づかなかった。`/api/events/ingest` が 200 を
-返し続けても、それは「pi が拡張を読んだ」ことを意味しない。ここでは
-セッション JSONL を直接見て、nous の道具が実際にモデルへ渡ったことを確かめる。
+一度もロードされていないのに誰も気づかなかった。ここでは agentDir に拡張が
+配備されているかと、`--expect-sha` 指定時の `/health.build` を確かめる。
 
 使い方(イメージにも同梱しているので、コンテナ内から直接叩ける):
     docker exec nous python3.12 /app/scripts/verify_deploy.py \
-        --url http://127.0.0.1:26262 --persona herta
+        --url http://127.0.0.1:26262 --persona herta --expect-sha <sha>
     make verify-deploy   # repo から。agentDir が見えるホストでのみ動く(拡張の存在だけ確認)
-
-`--url` を渡すと実際に 1 ターン回し、**投入前から増えた分の**セッション記録に
-nous の道具呼び出しが現れるかを見る。既存の履歴では合格しない。
 
 終了コード: 0 = OK / 1 = 失敗(何が欠けているかを stderr に出す)。
 """
@@ -139,37 +135,6 @@ def session_baseline(agent_dir: Path, persona: str) -> tuple[Path | None, int]:
         return None, 0
 
 
-def run_turn(url: str, persona: str, session_id: str, timeout: float) -> int:
-    """1 ターン回して道具を呼ばせる。HTTP が通るだけでは足りないので本文も見る。"""
-    payload = {
-        "message": (
-            "memory_search を query=nous top_k=1 で1回だけ呼び、"
-            "返ってきた1件目の key を1行で答えよ。道具が無ければ NOTOOL とだけ答えよ。"
-        ),
-        "session_id": session_id,
-    }
-    headers = {"content-type": "application/json"}
-    # strict モード(general.api_key 設定時)では Bearer が要る。G6 の設計は
-    # 子プロセスへ NOUS_API_KEY を配る前提なので、同じ鍵をここでも使う。
-    api_key = os.environ.get("NOUS_API_KEY", "").strip()
-    if api_key:
-        headers["authorization"] = f"Bearer {api_key}"
-    request = urllib.request.Request(
-        f"{url.rstrip('/')}/api/chat/{persona}",
-        data=json.dumps(payload).encode(),
-        headers=headers,
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            response.read()
-            return int(response.status)
-    except urllib.error.HTTPError as exc:
-        return exc.code
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise SystemExit(_fail(f"ターン投入に失敗: {exc}")) from exc
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -178,10 +143,7 @@ def main() -> int:
         help="pi の実効 agentDir（既定: NOUS_PI_AGENT_DIR か /data/pi/agent）",
     )
     parser.add_argument("--persona", default=os.environ.get("NOUS_PERSONA", "herta"))
-    parser.add_argument("--url", default="", help="指定すると 1 ターン実際に回す")
-    parser.add_argument("--session-id", default="verify-deploy")
-    parser.add_argument("--timeout", type=float, default=180.0)
-    parser.add_argument("--wait", type=float, default=30.0, help="ターン後に JSONL を待つ秒数")
+    parser.add_argument("--url", default="", help="指定すると /health.build の照合に使う")
     parser.add_argument(
         "--expect-sha",
         default=os.environ.get("NOUS_EXPECT_SHA", ""),
@@ -192,67 +154,25 @@ def main() -> int:
     agent_dir = Path(args.agent_dir)
     print(f"agentDir: {agent_dir}")
 
-    # 版の照合を最初にやる。古いイメージでターンを回すと「動いた」ように見えて、
-    # 実は直したい修正が入っていない（2026-12-04 の見落とし）。
+    # 版の照合を最初にやる。古いイメージで動いていても気づけるように。
     if args.url and args.expect_sha:
         stale = check_build_sha(args.url, args.expect_sha)
         if stale:
             return _fail(stale)
         print(f"OK 版 {args.expect_sha[:12]}")
 
-    # 拡張はターン spawn 時にイメージから seed される。--url モードでは順序を守るため
-    # ここでは判定せず、ターンの後に見る（先に見ると初回デプロイで必ず偽 FAIL になる）。
-    if not args.url:
-        files = check_extensions(agent_dir)
-        print(f"OK 拡張 {len(files)} 件: {', '.join(files)}")
-    if not args.url:
-        # 拡張の存在だけ確認するモード（ターンを回さない）。履歴は参考として出すだけで、
-        # 合否には使わない — 過去の成功や他人のセッションで緑になってはいけない。
-        session = latest_session(agent_dir, args.persona)
-        if session is None:
-            print("SKIP ターン記録なし（--url を渡すと実際に 1 ターン回して検証する）")
-            return 0
-        count, calls = check_session_tools(session)
-        print(f"参考: 最新セッション {session.name} / nous 道具呼び出し {count} 件（合否には使わない）")
-        if calls:
-            print(f"参考: {', '.join(sorted(set(calls)))}")
+    files = check_extensions(agent_dir)
+    print(f"OK 拡張 {len(files)} 件: {', '.join(files)}")
+
+    session = latest_session(agent_dir, args.persona)
+    if session is None:
+        print("SKIP セッション記録なし")
         return 0
-
-    # ターン前の状態を控える。ここから増えた分だけを数える(過去の履歴で合格しない)。
-    baseline_path, baseline_size = session_baseline(agent_dir, args.persona)
-    if baseline_path is not None:
-        print(f"baseline: {baseline_path.name} ({baseline_size} bytes)")
-
-    status = run_turn(args.url, args.persona, args.session_id, args.timeout)
-    if status not in (200, 202):
-        hint = ""
-        if status == 401:
-            hint = (
-                "（strict モード: NOUS_API_KEY が実際の general.api_key と違う。"
-                "`docker exec -e NOUS_API_KEY=<現行鍵> …` で渡すか、回転後の鍵を確認する）"
-            )
-        return _fail(f"chat が {status} を返した{hint}")
-    print(f"OK ターン投入 ({status})")
-
-    import time
-
-    deadline = time.time() + args.wait
-    while time.time() < deadline:
-        session = latest_session(agent_dir, args.persona)
-        if session is not None:
-            offset = baseline_size if session == baseline_path else 0
-            count, calls = check_session_tools(session, offset)
-            if count:
-                print(f"OK {session.name} に nous 道具 {count} 件: {', '.join(sorted(set(calls)))}")
-                # ターンが走った = 拡張が seed され pi に読まれた、をここで確かめる。
-                seeded = check_extensions(agent_dir)
-                print(f"OK 拡張 {len(seeded)} 件: {', '.join(seeded)}")
-                return 0
-        time.sleep(2.0)
-    return _fail(
-        f"{args.wait}秒以内に nous 道具の呼び出しが現れない"
-        "（モデルが呼ばなかったか、道具が渡っていない。セッション JSONL を見ること）"
-    )
+    count, calls = check_session_tools(session)
+    print(f"参考: 最新セッション {session.name} / nous 道具呼び出し {count} 件（合否には使わない）")
+    if calls:
+        print(f"参考: {', '.join(sorted(set(calls)))}")
+    return 0
 
 
 if __name__ == "__main__":

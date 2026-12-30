@@ -32,7 +32,6 @@ ruff の結果は **0 件**だった。`F401`（未使用 import）は既に掃�
 | `nous/api/http/routers/_error_handlers.py` の `error_500` | `nous/` `tests/` で参照0。同じファイルの `error_from_result` が実際に使われている（`persona/item.py` 6箇所、`memory/memory.py` 2箇所）ので、そちらに寄せた |
 | `nous/api/http/routers/persona/persona_import_agents.py` の `settings_data_root` | 参照0。`get_settings().data_root` の1行ラッパーで、呼び元が直接 `get_settings()` を呼んでいる |
 | `nous/application/persona/registration.py` の `agent_defaults_dir` | 参照0。定数 `AGENT_DEFAULTS_DIR` を返すだけ。定数自体は `nous/domain/config/agent_yaml.py:106` で使われているので残した（定数は削らない） |
-| `nous/application/chat/pi_rpc_bridge.py` の `shutdown_bridge` | **これは死にコードではなかった**。下の「2. 配線を直したもの」を参照 |
 | `nous/api/http/static-next/lib/core.js` の `frag` | `static-next/` 全体で参照0（`el()` が同じ仕事をする）。旧 `static/` の `frag` は別スコープのローカル変数で無関係 |
 | `dock.js` の `saveDock` / `loadDock`、`group.js` の `HUMAN` / `groupRow` / `inboxText`、`markdown.js` の `inlineInto` | **export だけ外した**（関数は残した）。いずれも同じモジュール内で使われている。外に出していた必要が無いだけ |
 
@@ -45,11 +44,7 @@ ruff の結果は **0 件**だった。`F401`（未使用 import）は既に掃�
 
 | 対象 | 何が起きていたか | 直し方 |
 |---|---|---|
-| `nous/application/chat/pi_rpc_bridge.py:740` `shutdown_bridge()` | 定義はあるが**どこからも呼ばれていない**。`nous/main.py` の `_shutdown()` はワーカー停止と `AppContextRegistry.close_all_async()` だけを行っていたので、**サーバーを止めても pi RPC の子プロセスが残っていた** | `_shutdown()` の最後に `asyncio.run(shutdown_bridge())` を足した。例外隔離の try で囲み、失敗しても他工程を飛ばさない |
 | `nous/domain/memory/session_ids.py:28` `is_internal_session()` | 参照0。ただし同じ判定が `nous/infrastructure/sqlite/session_event_repo.py:182` で **SQL の `NOT LIKE` として手書き**されていた（`INTERNAL_SESSION_PREFIXES` を直接使っている）。関数は残し、定数と判定規則の正本であることを docstring で示す形にした | 削除しない（SQL 側で使えないだけで、判定規則の正本として意味がある） |
-
-固定したテスト: `tests/unit/test_shutdown_bridge.py`（2本）。
-**修正を戻すと赤になることを実測済み**（`git stash push nous/main.py` → 2 failed → `git stash pop`）。
 
 ## 3. 残したもの（意図的に残す）
 

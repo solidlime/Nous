@@ -51,12 +51,6 @@ from nous.api.mcp._tools_alias import (  # noqa: E402, F401
     _tool_memory_delete_alias,
     _tool_memory_list_aliases,
 )
-from nous.api.mcp._tools_approval import (  # noqa: E402, F401
-    _tool_approval,
-)
-from nous.api.mcp._tools_dev import (  # noqa: E402, F401
-    _tool_dev_workspace,
-)
 from nous.api.mcp._tools_helpers import (  # noqa: E402, F401
     _build_time_comment,
     _format_lightweight_response,
@@ -80,7 +74,6 @@ from nous.api.mcp._tools_memory import (  # noqa: E402, F401
     _tool_memory_update,
 )
 from nous.api.mcp._tools_persona import (  # noqa: E402, F401  # noqa: E402, F401
-    _tool_schedule_task,
     _tool_session_begin,
     _tool_update_context,
 )
@@ -117,9 +110,6 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_ls": _tool_wiki_ls,
     "wiki_grep": _tool_wiki_grep,
     "wiki_delete": _tool_wiki_delete,
-    "dev_workspace": _tool_dev_workspace,
-    "approval": _tool_approval,
-    "schedule_task": _tool_schedule_task,
 }
 
 
