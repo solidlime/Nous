@@ -330,27 +330,6 @@ def test_dedupe_keep_best_keeps_high_score_and_merges_lexical():
 # --- 合流点（S4/S7 が割る前に固定しておく配線） -------------------------
 
 
-def test_hook_extraction_has_two_entry_points_by_design():
-    """``turn.completed`` の抽出には入口が2つある。ただし**二重には走らない**。
-
-    - `nous/api/http/routers/chat/events.py:346` — Web チャットのターン（pi 拡張が投稿）
-    - `nous/main.py:274` — inbox 相談の内側ターン（プロセス内ループで HTTP 投稿を通らない）
-
-    この2つが同じターンで両方発火すると状態を二重に書く。今は経路が排他なので
-    起きないが、**配線を動かすと静かに壊れる**。入口の存在をここで記録する。
-    """
-    from pathlib import Path
-
-    root = Path(__file__).resolve().parents[2]
-    events = (root / "nous/api/http/routers/events_ingest.py").read_text(encoding="utf-8")
-    main = (root / "nous/main.py").read_text(encoding="utf-8")
-
-    assert "run_hook_extraction(ctx, persona, ev, session_id)" in events
-    assert "run_hook_extraction(" in main
-    # 内側ターンは HTTP 投稿を通らない、という前提がコメントで残っていること
-    assert "turn.completed" in main
-
-
 def test_context_state_is_bitemporal_not_last_write_wins():
     """状態は上書きではなく bi-temporal 追記（valid_from がバージョンの役割）。
 

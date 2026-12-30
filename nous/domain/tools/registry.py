@@ -62,27 +62,6 @@ class ToolSpec:
 
 
 TOOL_SPECS: Final[dict[str, ToolSpec]] = {
-    "image_generate": ToolSpec(
-        name="image_generate",
-        summary="ComfyUI で画像を生成する",
-        surfaces=frozenset({BUILTIN, HTTP}),
-        params={
-            BUILTIN: (
-                ToolParam("prompt", "string", required=True),
-                ToolParam("preset", "string", required=False),
-                ToolParam("n", "integer", required=False),
-                ToolParam("self_portrait", "boolean", required=False),
-                ToolParam("mode", "string", required=False),
-            ),
-            HTTP: (
-                ToolParam("prompt", "string", required=True),
-                ToolParam("preset", "string", required=False),
-                ToolParam("n", "integer", required=False),
-                ToolParam("self_portrait", "boolean", required=False),
-                ToolParam("mode", "string", required=False),
-            ),
-        },
-    ),
     "invoke_skill": ToolSpec(
         name="invoke_skill",
         summary="スキルを発動し、本文をセッションに常駐させる",
