@@ -50,7 +50,12 @@ def _removed_imports(tree: ast.AST) -> list[tuple[int, str]]:
 
 
 def test_no_removed_module_imports() -> None:
-    files = sorted(p for p in (REPO_ROOT / "nous").rglob("*.py") if "__pycache__" not in p.parts)
+    files = sorted(
+        p
+        for root in ("nous", "tests", "scripts")
+        for p in (REPO_ROOT / root).rglob("*.py")
+        if "__pycache__" not in p.parts
+    )
     assert len(files) > 100, f"走査対象が少なすぎる: {len(files)}"
 
     offenders: list[str] = []
