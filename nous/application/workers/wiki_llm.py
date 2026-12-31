@@ -22,8 +22,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: truncate 検出時・再試行時の予算倍率（指数にせず一律この倍率）。
-_truncation_retry_multiplier = 5
 #: 途切れを示す finish_reason（大小文字無視）。
 _TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
 
@@ -41,7 +39,6 @@ class WikiLLMMixin:
         _chat_config: object | None
         _last_llm: dict | None
         _llm_attempts: int
-        _max_tokens: int
 
         def _build_prompt(self, topic: str, memories: list[Memory], pages: list[WikiPage], now: datetime) -> str: ...
 
@@ -53,7 +50,7 @@ class WikiLLMMixin:
     def _ask_and_parse(
         self, topic: str, memories: list[Memory], pages: list[WikiPage], now: datetime
     ) -> tuple[dict[str, list[dict]] | None, str, int]:
-        """LLM 呼び出し + パース。空応答/切れ JSON は 1 回だけ予算を倍にして再試行。
+        """LLM 呼び出し + パース。空応答/切れ JSON は 1 回だけ同じ予算で再試行。
 
         reasoning モデルは思考トークンも max_tokens を食うため、長い応答が途中で切れて
         JSON が閉じないことがある（2026-11-09 の本番障害: char 4153 で Unterminated）。
@@ -112,7 +109,7 @@ class WikiLLMMixin:
         from nous.infrastructure.llm.text_utils import collect_text_with_usage
 
         provider: LLMProvider = get_provider(provider_name, api_key, model, base_url)
-        max_tokens = self._max_tokens * (_truncation_retry_multiplier if boost > 0 else 1)
+        max_tokens = self._cfg.max_tokens
         collected = asyncio.run(
             collect_text_with_usage(
                 provider,

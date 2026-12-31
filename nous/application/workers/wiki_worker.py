@@ -130,10 +130,8 @@ class WikiWorker(
     # lifecycle
     # ------------------------------------------------------------------
 
-    #: 1 サイクルで LLM を呼ぶ最大回数（2 回目は予算 2 倍）。
+    #: 1 サイクルで LLM を呼ぶ最大回数（空応答・切れ JSON 等の再試行込み）。
     _llm_attempts = 2
-    #: 1 回目の max_tokens。reasoning モデルでも本文を書き切れる余裕を取る。
-    _max_tokens = 16000
 
     @property
     def _retry_seconds(self) -> float:

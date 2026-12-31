@@ -347,6 +347,9 @@ class WikiConfig(BaseModel):
         return value
 
     topics_per_cycle: int = 2  # 1 cycle で編纂する topic 数
+    # 日記・トピック生成 1 回あたりの max_tokens。旧 16000 の 5 倍が既定
+    # （再試行の予算を増やさず、初回から書き切れるようにする）。
+    max_tokens: int = Field(default=80000, gt=0)
     # wiki ページからオントロジー関係（subject, predicate, object）を抽出する。
     relation_extract_enabled: bool = True
     relation_extract_pages_per_cycle: int = Field(default=8, ge=0, le=100)

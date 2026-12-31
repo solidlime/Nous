@@ -1,7 +1,7 @@
 """wiki/journal 生成の max_tokens 途切れ対策。
 
-finish_reason を収集し、途切れたら 5 倍予算で再試行する。再試行後も途切れたら
-日記は書かず副作用も走らせず、監査イベントに truncated を残す。
+finish_reason を収集し、既定の max_tokens（80000）で生成する。途切れたら同じ予算で再試行し、
+再試行後も途切れたら日記は書かず副作用も走らせず、監査イベントに truncated を残す。
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def _events(conn) -> list[tuple[str, str, dict]]:
     return [(r["event_type"], r["summary"], json.loads(r["detail"]) if r["detail"] else {}) for r in rows]
 
 
-def test_journal_retries_truncated_with_five_x_budget(tmp_path, monkeypatch) -> None:
+def test_journal_retries_truncated_with_default_max_tokens(tmp_path, monkeypatch) -> None:
     conn, _repo, worker, ctx = _setup(tmp_path, monkeypatch)
     budgets: list[int] = []
     responses = [
@@ -129,7 +129,7 @@ def test_journal_retries_truncated_with_five_x_budget(tmp_path, monkeypatch) -> 
     try:
         result = worker._compile_journal(ctx, PERSONA, store, NOW)
         assert result == ["a"]
-        assert budgets == [16000, 80000]
+        assert budgets == [80000, 80000]
         assert writes == [SLUG]
         page = store.read_page(SLUG)
         assert page.is_ok
@@ -165,7 +165,7 @@ def test_journal_double_truncation_writes_nothing(tmp_path, monkeypatch) -> None
     try:
         result = worker._compile_journal(ctx, PERSONA, store, NOW)
         assert result == []
-        assert budgets == [16000, 80000]
+        assert budgets == [80000, 80000]
         assert writes == []
         assert store.list_slugs() == []
         assert side_effects == []
@@ -216,11 +216,29 @@ def test_topic_ask_and_parse_retries_length_even_if_json_parses(tmp_path, monkey
     monkeypatch.setattr("nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect)
     try:
         worker._compile_persona(ctx, PERSONA)
-        assert budgets == [16000, 80000]
+        assert budgets == [80000, 80000]
         assert WikiStore(tmp_path, PERSONA).read_page("project-nous-memory").is_ok
         recovered = [(s, d) for _t, s, d in _events(conn) if s.startswith("recovered:")]
         assert len(recovered) == 1
         assert recovered[0][1]["max_tokens"] == 80000
         assert recovered[0][1]["finish_reason"] == "stop"
+    finally:
+        conn.close()
+
+
+def test_journal_uses_configured_max_tokens(tmp_path, monkeypatch) -> None:
+    conn, _repo, worker, ctx = _setup(tmp_path, monkeypatch)
+    worker._cfg = worker._cfg.model_copy(update={"max_tokens": 12345})
+    budgets: list[int] = []
+
+    async def fake_collect(_provider, **kwargs):
+        budgets.append(kwargs["max_tokens"])
+        return CollectedText(BODY, {"total_tokens": 1}, 0, "stop")
+
+    monkeypatch.setattr("nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect)
+    try:
+        result = worker._compile_journal(ctx, PERSONA, WikiStore(tmp_path, PERSONA), NOW)
+        assert result == ["a"]
+        assert budgets == [12345]
     finally:
         conn.close()

@@ -560,7 +560,7 @@ class TestTopicSelectionAfterArchive:
 
 
 class TestLlmRetry:
-    """空応答・切れ JSON は 1 回だけ予算を倍にして再試行する（2026-11-09 の本番障害）。"""
+    """空応答・切れ JSON は 1 回だけ同じ予算で再試行する（2026-11-09 の本番障害）。"""
 
     _PAGE = {
         "slug": "project-nous-memory",
@@ -588,7 +588,7 @@ class TestLlmRetry:
             resp = responses[len(seen) - 1]
             # 本番の _ask_llm と同じ計器を埋める（監査 detail の検証用）。
             worker._last_llm = {
-                "max_tokens": 16000 * (5 if boost > 0 else 1),
+                "max_tokens": 80000,
                 "text_len": len(resp or ""),
                 "stream_error": resp is None,
             }
@@ -601,7 +601,7 @@ class TestLlmRetry:
     def test_empty_response_retries_and_succeeds(self, tmp_path) -> None:
         conn, _w, seen = self._run(tmp_path, ["", _pages_json(self._PAGE)])
         try:
-            assert seen == [0, 1]  # 2 回目は予算 2 倍（boost=1）
+            assert seen == [0, 1]  # 2 回目の試行（boost=1）
             assert _store(tmp_path).read_page("project-nous-memory").is_ok
             assert not [s for _t, s, _d in _event_rows(conn) if s.startswith("error:")]
             # 再試行で救ったことが監査に残る（無言の回復を作らない）
@@ -670,8 +670,8 @@ class TestLlmRetry:
         finally:
             conn.close()
 
-    def test_bytes_budget_doubles_on_retry(self, tmp_path, monkeypatch) -> None:
-        """retry の boost が実際の max_tokens（16000→80000）まで届くことを固定する。"""
+    def test_max_tokens_default_80000_and_retry_same_budget(self, tmp_path, monkeypatch) -> None:
+        """既定 max_tokens は 80000 で、再試行も同じ予算を使うことを固定する。"""
         budgets: list[int] = []
         responses = ["", _pages_json(self._PAGE)]
 
@@ -693,7 +693,7 @@ class TestLlmRetry:
         worker._cfg = worker._cfg.model_copy(update={"api_key": "test-key", "journal_enabled": False})
         try:
             worker._compile_persona(SimpleNamespace(memory_repo=repo, connection=conn), "test_ww")
-            assert budgets == [16000, 80000]
+            assert budgets == [80000, 80000]
             assert _store(tmp_path).read_page("project-nous-memory").is_ok
         finally:
             conn.close()
