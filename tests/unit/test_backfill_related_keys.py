@@ -68,12 +68,8 @@ def test_existing_related_preserved() -> None:
 def test_max_related_caps_deterministically() -> None:
     mentions = {"a": ["e1", "e2", "e3"], "b": ["e1"], "c": ["e2"], "d": ["e3"]}
     existing = {"a": ["z"]}
-    out1 = mod.compute_related(
-        mentions, existing, top_k=8, max_df=200, min_score=0.5, max_related=2
-    )
-    out2 = mod.compute_related(
-        mentions, existing, top_k=8, max_df=200, min_score=0.5, max_related=2
-    )
+    out1 = mod.compute_related(mentions, existing, top_k=8, max_df=200, min_score=0.5, max_related=2)
+    out2 = mod.compute_related(mentions, existing, top_k=8, max_df=200, min_score=0.5, max_related=2)
     assert out1 == out2
     assert len(out1["a"]) == 2
     # scores equal (each shares one unique entity with N=4, df=2 -> same idf), key order breaks tie
@@ -104,8 +100,7 @@ def _make_db(path: Path) -> None:
         """
     )
     conn.executemany(
-        "INSERT INTO memories (key, content, related_keys, lifecycle_status, updated_at)"
-        " VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO memories (key, content, related_keys, lifecycle_status, updated_at) VALUES (?, ?, ?, ?, ?)",
         [
             ("m1", "one", "[]", "active", "2024-01-01T00:00:00Z"),
             ("m2", "two", "[]", "active", "2024-01-02T00:00:00Z"),
@@ -162,7 +157,6 @@ def test_cli_dry_run_exit_zero(tmp_path: Path, capsys: Any) -> None:
     stats = json.loads(capsys.readouterr().out)
     assert stats["applied"] is False
     assert stats["updated_rows"] == 0
-
 
 
 def test_no_cooccurrence_preserves_existing_related_keys() -> None:

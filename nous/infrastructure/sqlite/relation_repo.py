@@ -311,9 +311,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                             "UPDATE relation_facts SET evidence = ? WHERE id = ?",
                             (_dump_evidence(merged_ev), active["id"]),
                         )
-                        row = self._db.execute(
-                            "SELECT * FROM relation_facts WHERE id = ?", (active["id"],)
-                        ).fetchone()
+                        row = self._db.execute("SELECT * FROM relation_facts WHERE id = ?", (active["id"],)).fetchone()
                     data = self._fact_dict(row)
                     data["warnings"] = warnings
                     return Success(data)

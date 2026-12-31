@@ -100,13 +100,8 @@ def _setup(tmp_path, monkeypatch=None):
 
 
 def _events(conn) -> list[tuple[str, str, dict]]:
-    rows = conn.get_memory_db().execute(
-        "SELECT event_type, summary, detail FROM session_events ORDER BY id"
-    ).fetchall()
-    return [
-        (r["event_type"], r["summary"], json.loads(r["detail"]) if r["detail"] else {})
-        for r in rows
-    ]
+    rows = conn.get_memory_db().execute("SELECT event_type, summary, detail FROM session_events ORDER BY id").fetchall()
+    return [(r["event_type"], r["summary"], json.loads(r["detail"]) if r["detail"] else {}) for r in rows]
 
 
 def test_journal_retries_truncated_with_five_x_budget(tmp_path, monkeypatch) -> None:
@@ -121,9 +116,7 @@ def test_journal_retries_truncated_with_five_x_budget(tmp_path, monkeypatch) -> 
         budgets.append(kwargs["max_tokens"])
         return responses[len(budgets) - 1]
 
-    monkeypatch.setattr(
-        "nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect
-    )
+    monkeypatch.setattr("nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect)
     store = WikiStore(tmp_path, PERSONA)
     writes: list[str] = []
     orig_write = store.write_page
@@ -155,9 +148,7 @@ def test_journal_double_truncation_writes_nothing(tmp_path, monkeypatch) -> None
         budgets.append(kwargs["max_tokens"])
         return CollectedText("## 途中", {"total_tokens": 1}, 0, "length")
 
-    monkeypatch.setattr(
-        "nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect
-    )
+    monkeypatch.setattr("nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect)
     side_effects: list[str] = []
     worker._apply_journal_state = lambda *a, **k: side_effects.append("state")
     worker._schedule_tomorrow = lambda *a, **k: side_effects.append("tomorrow")
@@ -222,9 +213,7 @@ def test_topic_ask_and_parse_retries_length_even_if_json_parses(tmp_path, monkey
         budgets.append(kwargs["max_tokens"])
         return responses[len(budgets) - 1]
 
-    monkeypatch.setattr(
-        "nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect
-    )
+    monkeypatch.setattr("nous.infrastructure.llm.text_utils.collect_text_with_usage", fake_collect)
     try:
         worker._compile_persona(ctx, PERSONA)
         assert budgets == [16000, 80000]

@@ -30,15 +30,10 @@ def _compute(
     min_score: float = 0.5,
     max_related: int = 20,
 ) -> tuple[dict[str, list[str]], list[tuple[str, int, float]]]:
-    mentions: dict[str, list[str]] = {
-        key: list(dict.fromkeys(ents)) for key, ents in mentions_by_memory.items()
-    }
+    mentions: dict[str, list[str]] = {key: list(dict.fromkeys(ents)) for key, ents in mentions_by_memory.items()}
     n = len(mentions)
     if n == 0:
-        result = {
-            key: list(dict.fromkeys(existing_related.get(key, ())))
-            for key in existing_related
-        }
+        result = {key: list(dict.fromkeys(existing_related.get(key, ()))) for key in existing_related}
         return result, []
 
     entity_to_memories: dict[str, list[str]] = defaultdict(list)
@@ -137,13 +132,9 @@ def _parse_related(raw: object) -> list[str]:
 def load_inputs(
     conn: sqlite3.Connection,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    rows = conn.execute(
-        "SELECT key, related_keys FROM memories WHERE lifecycle_status = 'active'"
-    ).fetchall()
+    rows = conn.execute("SELECT key, related_keys FROM memories WHERE lifecycle_status = 'active'").fetchall()
     mentions_by_memory: dict[str, list[str]] = {row[0]: [] for row in rows}
-    existing_related: dict[str, list[str]] = {
-        row[0]: _parse_related(row[1]) for row in rows
-    }
+    existing_related: dict[str, list[str]] = {row[0]: _parse_related(row[1]) for row in rows}
     mention_rows = conn.execute(
         "SELECT me.memory_key, me.entity_id FROM memory_entities me "
         "JOIN memories m ON m.key = me.memory_key "
@@ -216,13 +207,8 @@ def run(
             "unique_edges": len(total_edges),
             "changed_rows": len(updates),
             "updated_rows": updated_rows,
-            "excluded_frequent_entities": sum(
-                1 for _e, df, _i in entity_stats if df > max_df
-            ),
-            "top_shared_entities": [
-                {"entity_id": e, "df": df, "idf": round(idf, 4)}
-                for e, df, idf in top_shared
-            ],
+            "excluded_frequent_entities": sum(1 for _e, df, _i in entity_stats if df > max_df),
+            "top_shared_entities": [{"entity_id": e, "df": df, "idf": round(idf, 4)} for e, df, idf in top_shared],
             "elapsed_sec": elapsed,
         }
     finally:
@@ -236,15 +222,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--db", required=True, help="Path to SQLite memory DB")
     parser.add_argument("--apply", action="store_true", help="Write changes (default: dry-run)")
     parser.add_argument("--top-k", type=int, default=8, help="Neighbours per memory (default 8)")
-    parser.add_argument(
-        "--max-df", type=int, default=200, help="Exclude entities with df above this (default 200)"
-    )
-    parser.add_argument(
-        "--min-score", type=float, default=0.5, help="Minimum score (default 0.5)"
-    )
-    parser.add_argument(
-        "--max-related", type=int, default=20, help="Maximum related_keys per memory (default 20)"
-    )
+    parser.add_argument("--max-df", type=int, default=200, help="Exclude entities with df above this (default 200)")
+    parser.add_argument("--min-score", type=float, default=0.5, help="Minimum score (default 0.5)")
+    parser.add_argument("--max-related", type=int, default=20, help="Maximum related_keys per memory (default 20)")
     args = parser.parse_args(argv)
     stats = run(
         args.db,
@@ -260,4 +240,3 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

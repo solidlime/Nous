@@ -444,9 +444,7 @@ def test_declare_relation_merge_active_true_unions_evidence(sqlite_conn):
     _declare_type(repo, "knows")
     first = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", evidence=["e1"])
     assert isinstance(first, Success)
-    merged = _declare(
-        repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2", "e1"], merge_active=True
-    )
+    merged = _declare(repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2", "e1"], merge_active=True)
     assert isinstance(merged, Success)
     assert merged.value["id"] == first.value["id"]
     assert merged.value["valid_from"] == first.value["valid_from"]
@@ -474,9 +472,9 @@ def test_declare_relation_merge_active_ignores_when_valid_to_given(sqlite_conn):
     assert isinstance(closed, Success)
     assert closed.value["id"] != first.value["id"]
     assert closed.value["valid_to"] == "2025-04-01T00:00:00+09:00"
-    rows = sqlite_conn.get_memory_db().execute(
-        "SELECT id, valid_to, evidence FROM relation_facts ORDER BY id"
-    ).fetchall()
+    rows = (
+        sqlite_conn.get_memory_db().execute("SELECT id, valid_to, evidence FROM relation_facts ORDER BY id").fetchall()
+    )
     assert len(rows) == 2
     assert rows[0]["id"] == first.value["id"]
     assert rows[0]["valid_to"] is None
@@ -489,9 +487,7 @@ def test_declare_relation_merge_active_true_ignores_closed_rows(sqlite_conn):
     _declare_type(repo, "knows")
     closed = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", valid_to="2025-02-01", evidence=["e1"])
     assert isinstance(closed, Success)
-    fresh = _declare(
-        repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2"], merge_active=True
-    )
+    fresh = _declare(repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2"], merge_active=True)
     assert isinstance(fresh, Success)
     assert fresh.value["id"] != closed.value["id"]
     assert fresh.value["valid_to"] is None
