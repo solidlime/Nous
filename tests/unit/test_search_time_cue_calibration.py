@@ -339,7 +339,8 @@ class TestCalibrationGate:
         assert result.is_ok
         assert isinstance(result, Success)
         assert [r.memory.key for r in result.value] == ["m"]
-        assert query.diagnostics.advisories == []
+        # other advisories (e.g. missing Sudachi dictionary in CI) are unrelated to calibration
+        assert not [a for a in query.diagnostics.advisories if a.code in (CALIBRATION_MISSING, CALIBRATION_STALE)]
         assert not [t for t in query.diagnostics.trace if t["stage"] == "calibration"]
 
     @pytest.mark.asyncio
