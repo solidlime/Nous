@@ -224,6 +224,33 @@ CREATE TABLE IF NOT EXISTS entity_alias (
     PRIMARY KEY (persona, canonical, alias)
 );
 CREATE INDEX IF NOT EXISTS idx_entity_alias_persona ON entity_alias(persona);
+
+-- #402/#403: クライアント宣言の型付き関係オントロジーと有効期間。
+-- 既存の entity_relations は legacy・読み取り専用のまま触らない。
+CREATE TABLE IF NOT EXISTS relation_types (
+    name          TEXT PRIMARY KEY,
+    inverse_of    TEXT,
+    transitive    INTEGER NOT NULL DEFAULT 0 CHECK (transitive IN (0, 1)),
+    functional    INTEGER NOT NULL DEFAULT 0 CHECK (functional IN (0, 1)),
+    symmetric     INTEGER NOT NULL DEFAULT 0 CHECK (symmetric IN (0, 1)),
+    domain_type   TEXT,
+    range_type    TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS relation_facts (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    subject     TEXT NOT NULL,
+    predicate   TEXT NOT NULL REFERENCES relation_types(name),
+    object      TEXT NOT NULL,
+    valid_from  TEXT NOT NULL,
+    valid_to    TEXT,
+    recorded_at TEXT NOT NULL,
+    UNIQUE (subject, predicate, object, valid_from),
+    CHECK (valid_to IS NULL OR valid_to > valid_from)
+);
+CREATE INDEX IF NOT EXISTS idx_relation_facts_subject ON relation_facts(subject);
+CREATE INDEX IF NOT EXISTS idx_relation_facts_object ON relation_facts(object);
+CREATE INDEX IF NOT EXISTS idx_relation_facts_predicate ON relation_facts(predicate);
 """
 
 _INVENTORY_SCHEMA = """\

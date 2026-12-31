@@ -77,6 +77,12 @@ from nous.api.mcp._tools_persona import (  # noqa: E402, F401  # noqa: E402, F40
     _tool_session_begin,
     _tool_update_context,
 )
+from nous.api.mcp._tools_relations import (  # noqa: E402, F401
+    _tool_memory_declare_relation,
+    _tool_memory_declare_relation_type,
+    _tool_memory_list_relation_types,
+    _tool_memory_query_relations,
+)
 from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
     _tool_wiki_delete,
     _tool_wiki_grep,
@@ -100,6 +106,10 @@ TOOL_DISPATCH: dict[str, Any] = {
     "memory_declare_alias": _tool_memory_declare_alias,
     "memory_list_aliases": _tool_memory_list_aliases,
     "memory_delete_alias": _tool_memory_delete_alias,
+    "memory_declare_relation_type": _tool_memory_declare_relation_type,
+    "memory_list_relation_types": _tool_memory_list_relation_types,
+    "memory_declare_relation": _tool_memory_declare_relation,
+    "memory_query_relations": _tool_memory_query_relations,
     "update_context": _tool_update_context,
     "item_add": _tool_item_add,
     "item_equip": _tool_item_equip,
@@ -355,6 +365,83 @@ def register_tools(mcp: MCPServer) -> None:
         """宣言済みの別名を削除する（alias 省略時は canonical の全別名を削除）。"""
         p = _resolve_persona()
         return _envelope_wrap(await _tool_memory_delete_alias(AppContextRegistry.get(p), p, entity=entity, alias=alias))
+
+    # memory_declare_relation_type / memory_list_relation_types / memory_declare_relation / memory_query_relations (#402/#403)
+    @_tool("memory_declare_relation_type")
+    async def memory_declare_relation_type(
+        name: str,
+        inverse_of: str | None = None,
+        transitive: bool = False,
+        functional: bool = False,
+        symmetric: bool = False,
+        domain_type: str | None = None,
+        range_type: str | None = None,
+    ) -> str:
+        """クライアント宣言の関係型（domain/range・逆関係・対称・推移性・関数性）を登録する。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_declare_relation_type(
+                AppContextRegistry.get(p),
+                p,
+                name=name,
+                inverse_of=inverse_of,
+                transitive=transitive,
+                functional=functional,
+                symmetric=symmetric,
+                domain_type=domain_type,
+                range_type=range_type,
+            )
+        )
+
+    @_tool("memory_list_relation_types")
+    async def memory_list_relation_types() -> str:
+        """宣言済みの関係型を一覧する。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_memory_list_relation_types(AppContextRegistry.get(p), p))
+
+    @_tool("memory_declare_relation")
+    async def memory_declare_relation(
+        subject: str,
+        predicate: str,
+        object: str,  # noqa: A002
+        valid_from: str | None = None,
+        valid_to: str | None = None,
+    ) -> str:
+        """有効期間付きの関係事実を宣言する（predicate は宣言済みの関係型）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_declare_relation(
+                AppContextRegistry.get(p),
+                p,
+                subject=subject,
+                predicate=predicate,
+                object=object,
+                valid_from=valid_from,
+                valid_to=valid_to,
+            )
+        )
+
+    @_tool("memory_query_relations")
+    async def memory_query_relations(
+        entity: str | None = None,
+        predicate: str | None = None,
+        as_of: str | None = None,
+        recorded_as_of: str | None = None,
+        depth: int = 1,
+    ) -> str:
+        """時点指定（as_of）つきで関係を検索する。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_query_relations(
+                AppContextRegistry.get(p),
+                p,
+                entity=entity,
+                predicate=predicate,
+                as_of=as_of,
+                recorded_as_of=recorded_as_of,
+                depth=depth,
+            )
+        )
 
     # update_context
     @_tool("update_context")

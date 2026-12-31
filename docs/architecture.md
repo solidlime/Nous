@@ -166,6 +166,10 @@ PostProcessStep（記憶抽出・状態更新）
 | | `memory_declare_alias` | クライアント宣言の別名を登録（正規化・上限検証） |
 | | `memory_list_aliases` | 宣言済みの別名一覧を返す |
 | | `memory_delete_alias` | 宣言済みの別名を削除 |
+| | `memory_declare_relation_type` | クライアント宣言の関係型を登録（inverse_of/symmetric/transitive/functional/domain/range） |
+| | `memory_list_relation_types` | 宣言済みの関係型一覧を返す |
+| | `memory_declare_relation` | 型付き関係を事実として登録（valid_from/valid_to で期間） |
+| | `memory_query_relations` | 関係を entity/predicate/as_of/recorded_as_of/depth で引く（derived は derived_from に根拠 fact id 付き） |
 | **コンテキスト** | `session_begin` | ペルソナ状態＋記憶概要（セッション開始時に第一呼出推奨） |
 | | `update_context` | 感情・体調・環境・関係性を更新 |
 | **アイテム** | `item_add` | インベントリに物理アイテムを追加 |

@@ -252,6 +252,71 @@ class TestSQLiteEntityRepository:
         assert "b" in related_ids_2
         assert "c" in related_ids_2
 
+    def test_get_entity_graph_depth2_no_duplicate_relations(self, entity_repo: SQLiteEntityRepository):
+        """depth>=2 でも同じ辺が relations に重複して入らない（三角形グラフ）"""
+        now = format_iso(get_now())
+        for eid in ("a", "b", "c"):
+            entity_repo.save_entity(Entity(id=eid, entity_type="person", first_seen=now, last_seen=now))
+        for src, dst in (("a", "b"), ("b", "c"), ("a", "c")):
+            entity_repo.save_relation(
+                EntityRelation(source_entity=src, target_entity=dst, relation_type="knows", created_at=now)
+            )
+
+        graph = entity_repo.get_entity_graph("a", depth=2)
+        assert graph.is_ok
+        rels = graph.value.relations
+        assert len(rels) == 3
+        assert len(rels) == len({(r.source_entity, r.target_entity, r.relation_type, r.memory_key) for r in rels})
+
+    def test_get_entity_graph_cycle_excludes_center(self, entity_repo: SQLiteEntityRepository):
+        """a↔b の循環でも center が related_entities に混入せず停止する"""
+        now = format_iso(get_now())
+        for eid in ("a", "b"):
+            entity_repo.save_entity(Entity(id=eid, entity_type="person", first_seen=now, last_seen=now))
+        entity_repo.save_relation(
+            EntityRelation(source_entity="a", target_entity="b", relation_type="knows", created_at=now)
+        )
+        entity_repo.save_relation(
+            EntityRelation(source_entity="b", target_entity="a", relation_type="knows", created_at=now)
+        )
+
+        graph = entity_repo.get_entity_graph("a", depth=5)
+        assert graph.is_ok
+        related_ids = {e.id for e in graph.value.related_entities}
+        assert "a" not in related_ids
+        assert related_ids == {"b"}
+
+    def test_get_entity_graph_relations_by_depth_boundary(self, entity_repo: SQLiteEntityRepository):
+        """depth=1 は距離2の辺(b-c)を含まず、depth=2 では含む"""
+        now = format_iso(get_now())
+        for eid in ("a", "b", "c"):
+            entity_repo.save_entity(Entity(id=eid, entity_type="person", first_seen=now, last_seen=now))
+        entity_repo.save_relation(
+            EntityRelation(source_entity="a", target_entity="b", relation_type="knows", created_at=now)
+        )
+        entity_repo.save_relation(
+            EntityRelation(source_entity="b", target_entity="c", relation_type="knows", created_at=now)
+        )
+
+        g1 = entity_repo.get_entity_graph("a", depth=1)
+        assert g1.is_ok
+        edges1 = {(r.source_entity, r.target_entity) for r in g1.value.relations}
+        assert edges1 == {("a", "b")}
+
+        g2 = entity_repo.get_entity_graph("a", depth=2)
+        assert g2.is_ok
+        edges2 = {(r.source_entity, r.target_entity) for r in g2.value.relations}
+        assert edges2 == {("a", "b"), ("b", "c")}
+
+    @pytest.mark.parametrize("bad_depth", [0, -1, True, False, "2", 1.5, 11])
+    def test_get_entity_graph_rejects_invalid_depth(self, entity_repo: SQLiteEntityRepository, bad_depth):
+        """depth は 1..10 の int のみ（bool や非 int も拒否）"""
+        now = format_iso(get_now())
+        entity_repo.save_entity(Entity(id="a", entity_type="person", first_seen=now, last_seen=now))
+        result = entity_repo.get_entity_graph("a", depth=bad_depth)  # type: ignore[arg-type]
+        assert not result.is_ok
+        assert "depth" in str(result.error)
+
     def test_get_entity_graph_nonexistent(self, entity_repo: SQLiteEntityRepository):
         result = entity_repo.get_entity_graph("nonexistent")
         assert not result.is_ok

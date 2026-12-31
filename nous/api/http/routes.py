@@ -12,6 +12,7 @@ from nous.api.http.routers import (
     register_persona_routes,
     register_persona_settings_routes,
     register_project_context_routes,
+    register_relation_routes,
     register_search_routes,
     register_session_events_routes,
     register_skills_routes,
@@ -27,6 +28,7 @@ def register_http_routes(mcp) -> None:
     register_mcp_server_routes(mcp)
     register_memory_routes(mcp)
     register_alias_routes(mcp)
+    register_relation_routes(mcp)
     register_search_routes(mcp)
     register_item_routes(mcp)
     register_admin_routes(mcp)

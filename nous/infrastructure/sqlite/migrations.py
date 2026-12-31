@@ -462,6 +462,62 @@ def _migrate_create_entity_alias_v17(
     db_conn.commit()
 
 
+def _migrate_create_ontology_v18(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Create ontology relation tables and indexes (idempotent)."""
+    db_conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS relation_types (
+            name          TEXT PRIMARY KEY,
+            inverse_of    TEXT,
+            transitive    INTEGER NOT NULL DEFAULT 0 CHECK (transitive IN (0, 1)),
+            functional    INTEGER NOT NULL DEFAULT 0 CHECK (functional IN (0, 1)),
+            symmetric     INTEGER NOT NULL DEFAULT 0 CHECK (symmetric IN (0, 1)),
+            domain_type   TEXT,
+            range_type    TEXT,
+            created_at    TEXT NOT NULL
+        )
+        """
+    )
+    db_conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS relation_facts (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            subject     TEXT NOT NULL,
+            predicate   TEXT NOT NULL REFERENCES relation_types(name),
+            object      TEXT NOT NULL,
+            valid_from  TEXT NOT NULL,
+            valid_to    TEXT,
+            recorded_at TEXT NOT NULL,
+            UNIQUE (subject, predicate, object, valid_from),
+            CHECK (valid_to IS NULL OR valid_to > valid_from)
+        )
+        """
+    )
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_relation_facts_subject ON relation_facts(subject)")
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_relation_facts_object ON relation_facts(object)")
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_relation_facts_predicate ON relation_facts(predicate)")
+    db_conn.commit()
+
+
+def _migrate_add_relation_type_symmetric_v19(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Add relation_types.symmetric to databases created by the old v18 schema."""
+    table = db_conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'relation_types'").fetchone()
+    if table is None:
+        return
+    columns = {row[1] for row in db_conn.execute("PRAGMA table_info(relation_types)").fetchall()}
+    if "symmetric" not in columns:
+        db_conn.execute(
+            "ALTER TABLE relation_types ADD COLUMN symmetric INTEGER NOT NULL DEFAULT 0 CHECK (symmetric IN (0, 1))"
+        )
+    db_conn.commit()
+
+
 MIGRATIONS = [
     (1, "Add last_consumed_at column to memories", _migrate_add_last_consumed_at),
     (2, "Backfill FTS5 index", _migrate_fts_backfill),
@@ -479,4 +535,6 @@ MIGRATIONS = [
     (15, "Backfill persona on pre-migration emotion_history/memory_blocks rows", _migrate_backfill_persona_v15),
     (16, "Add revision column to context_state", _migrate_add_context_state_revision_v16),
     (17, "Create entity_alias table", _migrate_create_entity_alias_v17),
+    (18, "Create ontology relation tables", _migrate_create_ontology_v18),
+    (19, "Add symmetric column to relation_types", _migrate_add_relation_type_symmetric_v19),
 ]

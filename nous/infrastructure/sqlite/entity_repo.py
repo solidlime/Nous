@@ -512,6 +512,10 @@ class SQLiteEntityRepository(SQLiteRepository):
     def get_entity_graph(self, entity_id: str, depth: int = 1) -> Result[EntityGraph, RepositoryError]:
         """Build a sub-graph centred on *entity_id* up to *depth* hops."""
         try:
+            if isinstance(depth, bool) or not isinstance(depth, int):
+                return Failure(RepositoryError("depth must be an integer"))
+            if depth < 1 or depth > 10:
+                return Failure(RepositoryError("depth must be between 1 and 10"))
             center_result = self.get_entity(entity_id)
             if isinstance(center_result, Failure):
                 return Failure(center_result.error)
@@ -519,32 +523,45 @@ class SQLiteEntityRepository(SQLiteRepository):
             if center is None:
                 return Failure(RepositoryError(f"Entity not found: {entity_id}"))
 
-            all_relations: list[EntityRelation] = []
-            related_ids: set[str] = set()
-            visited: set[str] = {entity_id}
-            frontier: set[str] = {entity_id}
-
-            for _ in range(depth):
-                next_frontier: set[str] = set()
-                for eid in frontier:
-                    rels_result = self.get_relations(eid)
-                    if isinstance(rels_result, Failure):
-                        continue
-                    for rel in rels_result.value:
-                        all_relations.append(rel)
-                        for neighbour in (rel.source_entity, rel.target_entity):
-                            if neighbour not in visited:
-                                related_ids.add(neighbour)
-                                next_frontier.add(neighbour)
-                                visited.add(neighbour)
-                frontier = next_frontier
-
-            # Collect related entities
-            related_entities: list[Entity] = []
-            for rid in related_ids:
-                ent_result = self.get_entity(rid)
-                if not isinstance(ent_result, Failure) and ent_result.value is not None:
-                    related_entities.append(ent_result.value)
+            # Undirected reachability via recursive CTE. UNION (not UNION ALL)
+            # absorbs cycles; (node, dist) pairs are bounded by the depth guard.
+            reach_cte = """
+                WITH RECURSIVE reach(node, dist) AS (
+                    SELECT ?, 0
+                    UNION
+                    SELECT CASE
+                        WHEN er.source_entity = reach.node THEN er.target_entity
+                        ELSE er.source_entity
+                    END, reach.dist + 1
+                    FROM reach
+                    JOIN entity_relations er
+                      ON er.source_entity = reach.node OR er.target_entity = reach.node
+                    WHERE reach.dist < ?
+                ),
+                nodes(node, dist) AS (
+                    SELECT node, MIN(dist) FROM reach GROUP BY node
+                )
+            """
+            related_entities = [
+                self._row_to_entity(r)
+                for r in self._db.execute(
+                    reach_cte  # nosec B608 -- static CTE, values bound via sqlite params
+                    + " SELECT e.* FROM entities e JOIN nodes n ON n.node = e.id "
+                    "WHERE n.dist BETWEEN 1 AND ? ORDER BY n.dist, e.id",
+                    (entity_id, depth, depth),
+                ).fetchall()
+            ]
+            all_relations = [
+                self._row_to_relation(r)
+                for r in self._db.execute(
+                    reach_cte  # nosec B608 -- static CTE, values bound via sqlite params
+                    + " SELECT DISTINCT er.* FROM entity_relations er "
+                    "JOIN nodes n ON n.dist < ? "
+                    "AND (er.source_entity = n.node OR er.target_entity = n.node) "
+                    "ORDER BY er.source_entity, er.target_entity, er.relation_type, er.memory_key",
+                    (entity_id, depth, depth),
+                ).fetchall()
+            ]
 
             # Collect memory keys
             mem_result = self.get_entity_memories(entity_id)

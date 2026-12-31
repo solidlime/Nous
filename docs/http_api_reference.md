@@ -414,6 +414,47 @@ Delete a memory by key.
 
 ---
 
+## Ontology Relations（型付き関係 + 時点 + 宣言スキーマ）
+
+関係型（スキーマ）と関係事実（期間付き）を別々に宣言する。サーバは推論を自動では走らせず、
+問い合わせ時に宣言済みの `inverse_of` / `transitive` を導出する（根拠 fact 付き）。
+MCP の `memory_declare_relation_type` / `memory_list_relation_types` /
+`memory_declare_relation` / `memory_query_relations` と同じリポジトリを使う。
+
+### `GET /api/memory/relation-types/{persona}`
+
+宣言済みの関係型一覧。`{"persona": ..., "relation_types": [...]}`
+
+### `POST /api/memory/relation-types/{persona}`
+
+関係型を宣言（同一フィールドの再宣言は冪等に成功、異なるフィールドなら 400）。
+body: `name` 必須、任意で `inverse_of` / `transitive` / `functional` / `symmetric`
+（bool、既定 false）/ `domain_type` / `range_type`。不正な body や未知キーは 400。
+`symmetric=true` は `inverse_of` が null または正規化後の `name` と同じ場合のみ許可。
+`functional=true` は `symmetric` / `transitive` / `inverse_of` と併用不可（`inverse_of` 先が functional の場合も 400）。
+逆関係は一意（既存型の逆を別の型が取る宣言は 400）。
+
+### `GET /api/memory/relations/{persona}`
+
+関係を検索。query: `entity`（subject または object）/ `predicate` / `as_of`（ISO 日付、その時点で有効なもの）/
+`recorded_as_of`（ISO 日付、その時点までに記録された fact のみ）/ `depth`（int、既定 1）。
+応答は `persona` / `facts` / `truncated` / `as_of` / `depth`。
+`facts` の各要素: `id`（直接 fact は int、導出は null）/ `subject` / `predicate` / `object` /
+`valid_from` / `valid_to` / `recorded_at` / `derived` / `derived_from`。
+`derived_from` は直接 fact では空配列、逆関係は元 fact の id 1 件、推移チェーンは経路上の元 fact id 列
+（重複除去・順序維持）。同一キーの候補は直接 fact → `derived_from` の短い順で決定的に採用する。
+導出の作業予算超過または行数上限超過で `truncated` が true。
+
+### `POST /api/memory/relations/{persona}`
+
+関係事実を登録（同一 `subject`/`predicate`/`object`/`valid_from` かつ同一 `valid_to` の再宣言は冪等に成功、
+`valid_to` が異なれば 400）。body: `subject` / `predicate` / `object` 必須、任意で `valid_from` / `valid_to`。
+未知キーは 400。`predicate` は宣言済み関係型に正規化される（未宣言なら 400）。
+`functional` な関係型では同一 `(subject, predicate)` の既存 fact と有効期間が重なれば 400
+（open 行の自動 close はしない）。
+
+---
+
 ## Knowledge Graph
 
 ### `GET /api/graph/{persona}`

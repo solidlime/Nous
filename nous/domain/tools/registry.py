@@ -300,6 +300,56 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             ),
         },
     ),
+    "memory_declare_relation_type": ToolSpec(
+        name="memory_declare_relation_type",
+        summary="クライアント宣言の関係型を登録する",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("name", "string", required=True),
+                ToolParam("inverse_of", "string|null", required=False),
+                ToolParam("transitive", "boolean", required=False),
+                ToolParam("functional", "boolean", required=False),
+                ToolParam("symmetric", "boolean", required=False),
+                ToolParam("domain_type", "string|null", required=False),
+                ToolParam("range_type", "string|null", required=False),
+            ),
+        },
+    ),
+    "memory_list_relation_types": ToolSpec(
+        name="memory_list_relation_types",
+        summary="宣言済みの関係型を一覧する",
+        surfaces=frozenset({MCP}),
+        params={MCP: ()},
+    ),
+    "memory_declare_relation": ToolSpec(
+        name="memory_declare_relation",
+        summary="有効期間付きの関係事実を宣言する",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("subject", "string", required=True),
+                ToolParam("predicate", "string", required=True),
+                ToolParam("object", "string", required=True),
+                ToolParam("valid_from", "string|null", required=False),
+                ToolParam("valid_to", "string|null", required=False),
+            ),
+        },
+    ),
+    "memory_query_relations": ToolSpec(
+        name="memory_query_relations",
+        summary="時点指定つきで関係を検索する",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("entity", "string|null", required=False),
+                ToolParam("predicate", "string|null", required=False),
+                ToolParam("as_of", "string|null", required=False),
+                ToolParam("recorded_as_of", "string|null", required=False),
+                ToolParam("depth", "integer", required=False),
+            ),
+        },
+    ),
     "memory_stats": ToolSpec(
         name="memory_stats",
         summary="記憶ストアの統計を返す",
