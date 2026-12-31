@@ -22,6 +22,15 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: truncate 検出時・再試行時の予算倍率（指数にせず一律この倍率）。
+_truncation_retry_multiplier = 5
+#: 途切れを示す finish_reason（大小文字無視）。
+_TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
+
+
+def _is_truncated_finish_reason(finish_reason: str | None) -> bool:
+    return (finish_reason or "").strip().lower() in _TRUNCATED_FINISH_REASONS
+
 
 class WikiLLMMixin:
     """LLM 呼び出しと応答パース（WikiWorker の mixin）。"""
@@ -53,7 +62,14 @@ class WikiLLMMixin:
         error = ""
         for attempt in range(self._llm_attempts):
             raw = self._ask_llm(topic, memories, pages, now, boost=attempt)
-            if raw is None:
+            last = self._last_llm or {}
+            if last.get("truncated"):
+                error = (
+                    f"llm response truncated for {topic} "
+                    f"(finish_reason={last.get('finish_reason', '')}, attempt {attempt + 1})"
+                )
+                logger.warning("WikiWorker: %s", error)
+            elif raw is None:
                 # collect_text は ErrorEvent で None、本文が無ければ "" を返す（区別できる）。
                 error = f"llm stream error for {topic} (attempt {attempt + 1})"
             elif not raw:
@@ -93,12 +109,12 @@ class WikiLLMMixin:
 
         from nous.infrastructure.llm.base import LLMMessage
         from nous.infrastructure.llm.factory import get_provider
-        from nous.infrastructure.llm.text_utils import collect_text
+        from nous.infrastructure.llm.text_utils import collect_text_with_usage
 
         provider: LLMProvider = get_provider(provider_name, api_key, model, base_url)
-        max_tokens = self._max_tokens * (2**boost)
-        text = asyncio.run(
-            collect_text(
+        max_tokens = self._max_tokens * (_truncation_retry_multiplier if boost > 0 else 1)
+        collected = asyncio.run(
+            collect_text_with_usage(
                 provider,
                 messages=[LLMMessage(role="user", content=prompt)],
                 system="",
@@ -107,13 +123,23 @@ class WikiLLMMixin:
                 max_tokens=max_tokens,
             )
         )
-        # 監査用の計器（attempt / 実際の予算 / 返ってきた本文長 / stream エラーか）。
+        finish_reason = collected.finish_reason or ""
+        truncated = _is_truncated_finish_reason(finish_reason)
+        text = collected.text
+        stream_error = text is None and not finish_reason
+        # 監査用の計器（attempt / 実際の予算 / 返ってきた本文長 / stream エラーか / 途切れか）。
         self._last_llm = {
             "max_tokens": max_tokens,
             "text_len": len(text or ""),
-            "stream_error": text is None,
+            "stream_error": stream_error,
+            "finish_reason": finish_reason,
+            "truncated": truncated,
         }
-        return text
+        if truncated:
+            return None
+        if stream_error:
+            return None
+        return text or ""
 
     def _parse_response(self, text: str) -> dict[str, list[dict]]:
         """LLM 応答 → ``{"pages": [...], "conflicts": [...], "questions": [...]}``。

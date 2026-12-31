@@ -6,12 +6,14 @@
 
 from __future__ import annotations
 
+import json
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from nous.domain.ontology import models as _models
 from nous.domain.ontology.models import (
     normalize_entity_id,
+    normalize_evidence,
     normalize_predicate,
     normalize_timestamp,
 )
@@ -48,6 +50,25 @@ def _limit(name: str) -> int:
         return local
     model_value = int(getattr(_models, name))
     return model_value if model_value != original else local
+
+
+def _parse_evidence(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    try:
+        return normalize_evidence(data)
+    except ValueError:
+        return []
+
+
+def _dump_evidence(values: list[str]) -> str:
+    return json.dumps(values, ensure_ascii=False)
 
 
 def _merge_ids(first: list[int], second: list[int]) -> list[int]:
@@ -101,6 +122,7 @@ class SQLiteRelationRepository(SQLiteRepository):
             "valid_from": row["valid_from"],
             "valid_to": row["valid_to"],
             "recorded_at": row["recorded_at"],
+            "evidence": _parse_evidence(row["evidence"]),
         }
 
     def declare_relation_type(
@@ -229,6 +251,8 @@ class SQLiteRelationRepository(SQLiteRepository):
         object: str,  # noqa: A002
         valid_from: str | None = None,
         valid_to: str | None = None,
+        evidence: list[str] | None = None,
+        merge_active: bool = False,
     ) -> Result[dict[str, Any], RepositoryError]:
         try:
             subj = normalize_entity_id(subject)
@@ -236,6 +260,7 @@ class SQLiteRelationRepository(SQLiteRepository):
             pred = normalize_predicate(predicate)
             vf = format_iso(get_now()) if valid_from is None else normalize_timestamp(valid_from)
             vt = None if valid_to is None else normalize_timestamp(valid_to)
+            ev = normalize_evidence(evidence)
             if vt is not None and vt <= vf:
                 return Failure(RepositoryError("valid_to must be after valid_from"))
 
@@ -271,13 +296,46 @@ class SQLiteRelationRepository(SQLiteRepository):
                         )
                     )
 
+            if merge_active and vt is None:
+                active = self._db.execute(
+                    "SELECT * FROM relation_facts "
+                    "WHERE subject = ? AND predicate = ? AND object = ? AND valid_to IS NULL",
+                    (subj, pred, obj),
+                ).fetchone()
+                if active is not None:
+                    active_ev = _parse_evidence(active["evidence"])
+                    merged_ev = normalize_evidence([*active_ev, *ev])
+                    row = active
+                    if merged_ev != active_ev:
+                        self._db.execute(
+                            "UPDATE relation_facts SET evidence = ? WHERE id = ?",
+                            (_dump_evidence(merged_ev), active["id"]),
+                        )
+                        row = self._db.execute(
+                            "SELECT * FROM relation_facts WHERE id = ?", (active["id"],)
+                        ).fetchone()
+                    data = self._fact_dict(row)
+                    data["warnings"] = warnings
+                    return Success(data)
+
             existing = self._db.execute(
                 "SELECT * FROM relation_facts WHERE subject = ? AND predicate = ? AND object = ? AND valid_from = ?",
                 (subj, pred, obj, vf),
             ).fetchone()
             if existing is not None:
                 if existing["valid_to"] == vt:
-                    data = self._fact_dict(existing)
+                    existing_ev = _parse_evidence(existing["evidence"])
+                    merged_ev = normalize_evidence([*existing_ev, *ev])
+                    row = existing
+                    if merged_ev != existing_ev:
+                        self._db.execute(
+                            "UPDATE relation_facts SET evidence = ? WHERE id = ?",
+                            (_dump_evidence(merged_ev), existing["id"]),
+                        )
+                        row = self._db.execute(
+                            "SELECT * FROM relation_facts WHERE id = ?", (existing["id"],)
+                        ).fetchone()
+                    data = self._fact_dict(row)
                     data["warnings"] = warnings
                     return Success(data)
                 return Failure(RepositoryError("relation fact already exists with different valid_to"))
@@ -300,9 +358,9 @@ class SQLiteRelationRepository(SQLiteRepository):
             recorded_at = format_iso(get_now())
             cursor = self._db.execute(
                 "INSERT INTO relation_facts "
-                "(subject, predicate, object, valid_from, valid_to, recorded_at) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (subj, pred, obj, vf, vt, recorded_at),
+                "(subject, predicate, object, valid_from, valid_to, recorded_at, evidence) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (subj, pred, obj, vf, vt, recorded_at, _dump_evidence(ev)),
             )
             row = self._db.execute("SELECT * FROM relation_facts WHERE id = ?", (cursor.lastrowid,)).fetchone()
             data = self._fact_dict(row)
@@ -350,7 +408,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                         trans_names.add(inv)
 
             sql = (
-                "SELECT id, subject, predicate, object, valid_from, valid_to, recorded_at "
+                "SELECT id, subject, predicate, object, valid_from, valid_to, recorded_at, evidence "
                 "FROM relation_facts WHERE valid_from <= ? AND (valid_to IS NULL OR valid_to > ?)"
             )
             params: list[str] = [t, t]
@@ -372,6 +430,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                     "valid_from": row["valid_from"],
                     "valid_to": row["valid_to"],
                     "recorded_at": row["recorded_at"],
+                    "evidence": _parse_evidence(row["evidence"]),
                     "derived": False,
                     "derived_from": [],
                 }
@@ -405,6 +464,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                     "valid_from": edge["valid_from"],
                     "valid_to": edge["valid_to"],
                     "recorded_at": edge["recorded_at"],
+                    "evidence": list(edge["evidence"]),
                     "derived": True,
                     "derived_from": list(edge["derived_from"]) if edge["derived"] else [edge["id"]],
                 }
@@ -417,7 +477,9 @@ class SQLiteRelationRepository(SQLiteRepository):
                     if edge["predicate"] in trans_names:
                         adjacency.setdefault((edge["predicate"], edge["subject"]), []).append(edge)
 
-                queue: deque[tuple[str, str, str, str, str | None, list[int], str, frozenset[str], int]] = deque()
+                queue: deque[tuple[str, str, str, str, str | None, list[int], str, frozenset[str], int, list[str]]] = (
+                    deque()
+                )
                 for edge in edges:
                     if edge["predicate"] in trans_names:
                         queue.append(
@@ -431,10 +493,11 @@ class SQLiteRelationRepository(SQLiteRepository):
                                 edge["recorded_at"],
                                 frozenset((edge["subject"], edge["object"])),
                                 0,
+                                list(edge["evidence"]),
                             )
                         )
                 while queue and not budget_exceeded:
-                    subj, pred, node, vf, vt, ids, rec, visited, hops = queue.popleft()
+                    subj, pred, node, vf, vt, ids, rec, visited, hops, ev = queue.popleft()
                     if hops >= depth:
                         continue
                     for nxt in adjacency.get((pred, node), []):
@@ -449,6 +512,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                             continue
                         nxt_ids = list(nxt["derived_from"]) if nxt["derived"] else [nxt["id"]]
                         new_ids = _merge_ids(ids, nxt_ids)
+                        new_ev = normalize_evidence([*ev, *nxt["evidence"]])
                         new_rec = rec if rec >= nxt["recorded_at"] else nxt["recorded_at"]
                         cand = {
                             "id": None,
@@ -458,6 +522,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                             "valid_from": nvf,
                             "valid_to": nvt,
                             "recorded_at": new_rec,
+                            "evidence": new_ev,
                             "derived": True,
                             "derived_from": new_ids,
                         }
@@ -474,6 +539,7 @@ class SQLiteRelationRepository(SQLiteRepository):
                                     new_rec,
                                     visited | {nxt["object"]},
                                     hops + 1,
+                                    new_ev,
                                 )
                             )
 
@@ -505,5 +571,38 @@ class SQLiteRelationRepository(SQLiteRepository):
                     "depth": depth,
                 }
             )
+        except Exception as exc:  # noqa: BLE001
+            return Failure(RepositoryError(str(exc)))
+
+    def get_extraction_hashes(self) -> Result[dict[str, str], RepositoryError]:
+        """source -> content_hash の抽出済みハッシュ一覧を返す。"""
+        try:
+            rows = self._db.execute(
+                "SELECT source, content_hash FROM relation_extraction_state ORDER BY source"
+            ).fetchall()
+            return Success({row["source"]: row["content_hash"] for row in rows})
+        except Exception as exc:  # noqa: BLE001
+            return Failure(RepositoryError(str(exc)))
+
+    def mark_extraction(
+        self,
+        source: str,
+        content_hash: str,
+        facts_added: int = 0,
+    ) -> Result[None, RepositoryError]:
+        """抽出済み source の content_hash を UPSERT する。"""
+        try:
+            if not isinstance(source, str) or not source.strip():
+                return Failure(RepositoryError("source must be a non-empty string"))
+            if not isinstance(content_hash, str) or not content_hash:
+                return Failure(RepositoryError("content_hash must be a non-empty string"))
+            self._db.execute(
+                "INSERT INTO relation_extraction_state (source, content_hash, extracted_at, facts_added) "
+                "VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(source) DO UPDATE SET content_hash = excluded.content_hash, "
+                "extracted_at = excluded.extracted_at, facts_added = excluded.facts_added",
+                (source, content_hash, format_iso(get_now()), int(facts_added)),
+            )
+            return Success(None)
         except Exception as exc:  # noqa: BLE001
             return Failure(RepositoryError(str(exc)))

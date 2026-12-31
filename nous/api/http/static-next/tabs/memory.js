@@ -14,7 +14,7 @@
  */
 import { apiToken, del, el, empty, emptyCard, ensurePersona, get, post, put, render, skeleton, state } from "../lib/core.js";
 import { attachTablist } from "../lib/tablist.js";
-import { FLASH_MS, edgeIndex, fitToCanvas, flashKeys, hitTest, nodeColor, nodeRadius, seedPositions, stepLayout } from "../lib/graph.js";
+import { FLASH_MS, edgeColor, edgeIndex, edgeLabel, edgeWidth, fitToCanvas, flashKeys, hitTest, nodeColor, nodeRadius, seedPositions, stepLayout } from "../lib/graph.js";
 
 const PER_PAGE = 20;
 
@@ -382,18 +382,26 @@ async function viewGraph(root, persona, ctx) {
     const now = performance.now();
     g2d.clearRect(0, 0, W, H);
 
-    // 辺。太さと色は固定（ノードの光を邪魔しない）。
-    g2d.strokeStyle = "rgba(122,162,255,0.18)";
-    g2d.lineWidth = 1;
-    g2d.beginPath();
+    // 辺。オントロジー辺は色・太さを変え、述語ラベルを中点に置く。
+    g2d.font = "10px sans-serif";
+    g2d.textAlign = "center";
+    g2d.textBaseline = "middle";
     for (const e of edges) {
       const a = pos[e.source];
       const b = pos[e.target];
       if (!a || !b) continue;
+      g2d.strokeStyle = edgeColor(e);
+      g2d.lineWidth = edgeWidth(e);
+      g2d.beginPath();
       g2d.moveTo(a.x, a.y);
       g2d.lineTo(b.x, b.y);
+      g2d.stroke();
+      const label = edgeLabel(e);
+      if (label) {
+        g2d.fillStyle = "rgba(200,190,255,0.75)";
+        g2d.fillText(label, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      }
     }
-    g2d.stroke();
 
     for (let i = 0; i < pos.length; i++) {
       const p = pos[i];
@@ -437,11 +445,33 @@ async function viewGraph(root, persona, ctx) {
     const n = nodes[i];
     flashUntil.set(i, performance.now() + FLASH_MS);
     wake();
-    detail.replaceChildren(
-      el("h3", {}, n.key),
-      el("p", {}, String(n.content || "（本文なし）")),
-      n.tags?.length ? el("p", { class: "muted" }, n.tags.join(" / ")) : null,
-    );
+    if (n.kind === "entity") {
+      const rels = edges
+        .filter((e) => e.type === "ontology" && (e.source === i || e.target === i))
+        .slice(0, 20);
+      const endpoint = (node) => (node?.key || "").replace(/^ent:/, "");
+      detail.replaceChildren(
+        el("h3", {}, String(n.label || n.key)),
+        el("p", { class: "muted" }, n.entity_type ? String(n.entity_type) : "種類不明"),
+        el(
+          "ul",
+          {},
+          ...rels.map((e) =>
+            el(
+              "li",
+              {},
+              `${endpoint(nodes[e.source])} —${String(e.relation ?? "")}→ ${endpoint(nodes[e.target])}`,
+            ),
+          ),
+        ),
+      );
+    } else {
+      detail.replaceChildren(
+        el("h3", {}, n.key),
+        el("p", {}, String(n.content || "（本文なし）")),
+        n.tags?.length ? el("p", { class: "muted" }, n.tags.join(" / ")) : null,
+      );
+    }
   });
 
   // 発火の購読。記憶の書込みに合わせてノードを光らせる。

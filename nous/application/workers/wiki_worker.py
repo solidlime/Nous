@@ -52,6 +52,7 @@ from nous.application.workers.wiki_prompt import (
     _WIKI_PROMPT,
     WikiPromptMixin,
 )
+from nous.application.workers.wiki_relations import RelationExtractionMixin
 from nous.domain.shared.result import Success
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.wiki.store import INDEX_SLUG
@@ -95,7 +96,15 @@ def _compile_lock(persona: str) -> threading.Lock:
         return _COMPILE_LOCKS.setdefault(persona, threading.Lock())
 
 
-class WikiWorker(WikiMaintenanceMixin, WikiPagesMixin, WikiLLMMixin, WikiPromptMixin, JournalMixin, ConflictsMixin):
+class WikiWorker(
+    WikiMaintenanceMixin,
+    WikiPagesMixin,
+    WikiLLMMixin,
+    RelationExtractionMixin,
+    WikiPromptMixin,
+    JournalMixin,
+    ConflictsMixin,
+):
     """wiki 編纂 worker（常駐 thread + graceful shutdown）。"""
 
     def __init__(self, settings: Settings) -> None:
@@ -332,15 +341,12 @@ class WikiWorker(WikiMaintenanceMixin, WikiPagesMixin, WikiLLMMixin, WikiPromptM
         finally:
             lock.release()
 
-    def _compile_persona_unlocked(self, ctx, persona: str) -> None:
-        from nous.domain.shared.time_utils import get_now
-        from nous.infrastructure.wiki.store import WikiStore
+    def _load_chat_config(self, ctx, persona: str) -> None:
+        """wiki 専用の鍵が無ければ、このペルソナのチャット設定（チャットタブの値）を使う。
 
-        now = get_now(self._cfg.run_at_tz)
-        store = WikiStore(self._settings.data_root, persona)
-        # wiki 専用の鍵が無ければ、このペルソナのチャット設定（チャットタブの値）を使う。
-        # チャットタブの保存は config.json に書くので、ctx.config（起動時の写し）より
-        # config.json を優先する（保存して再起動しなくても次のサイクルから反映される）。
+        チャットタブの保存は config.json に書くので、ctx.config（起動時の写し）より
+        config.json を優先する（保存して再起動しなくても次のサイクルから反映される）。
+        """
         self._chat_config = getattr(ctx, "config", None)
         try:
             from nous.domain.config.chat_config import ChatConfigFileRepository
@@ -348,6 +354,14 @@ class WikiWorker(WikiMaintenanceMixin, WikiPagesMixin, WikiLLMMixin, WikiPromptM
             self._chat_config = ChatConfigFileRepository(str(self._settings.data_root)).get(persona)
         except Exception:
             logger.debug("WikiWorker: chat config load failed for %s", persona, exc_info=True)
+
+    def _compile_persona_unlocked(self, ctx, persona: str) -> None:
+        from nous.domain.shared.time_utils import get_now
+        from nous.infrastructure.wiki.store import WikiStore
+
+        now = get_now(self._cfg.run_at_tz)
+        store = WikiStore(self._settings.data_root, persona)
+        self._load_chat_config(ctx, persona)
         # Zero Inbox: Wiki/日記が吸収済みの記憶を先に物理削除する（旧 archived の溜まり場を消す）。
         purged, purged_keys = self._purge_obsolete(ctx, persona)
         if purged:
@@ -390,6 +404,38 @@ class WikiWorker(WikiMaintenanceMixin, WikiPagesMixin, WikiLLMMixin, WikiPromptM
         repaired = self._repair_links(store)
         if repaired:
             logger.info("WikiWorker: persona=%s repaired %d pages with dangling links", persona, repaired)
+        try:
+            rel = self._extract_relations(ctx, persona, store, now)
+            if rel.get("pages", 0) > 0 or rel.get("errors", 0) > 0 or rel.get("aborted"):
+                detail = {
+                    "pages": rel["pages"],
+                    "facts": rel["facts"],
+                    "failed": rel["failed"],
+                    "errors": rel["errors"],
+                    "aborted": rel["aborted"],
+                    "remaining": rel["remaining"],
+                    **(self._last_llm or {}),
+                }
+                self._record_event(
+                    ctx,
+                    persona,
+                    f"relations extracted: {rel['pages']} pages, {rel['facts']} facts",
+                    detail,
+                    event_type="wiki.relations",
+                )
+                logger.info(
+                    "WikiWorker: persona=%s relations extracted pages=%d facts=%d failed=%d errors=%d aborted=%s remaining=%d",
+                    persona,
+                    rel["pages"],
+                    rel["facts"],
+                    rel["failed"],
+                    rel["errors"],
+                    rel["aborted"],
+                    rel["remaining"],
+                )
+        except Exception:
+            logger.exception("WikiWorker: relation extraction failed for persona=%s", persona)
+            self._record_event(ctx, persona, "error: relation extraction failed", None, event_type="wiki.relations")
         # 日記が取り込んだ源記憶も物理削除する（ページが正本）。
         self._delete_sources(ctx, persona, journal_sources, deleted_seen)
 

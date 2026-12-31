@@ -245,12 +245,20 @@ CREATE TABLE IF NOT EXISTS relation_facts (
     valid_from  TEXT NOT NULL,
     valid_to    TEXT,
     recorded_at TEXT NOT NULL,
+    evidence    TEXT NOT NULL DEFAULT '[]',
     UNIQUE (subject, predicate, object, valid_from),
     CHECK (valid_to IS NULL OR valid_to > valid_from)
 );
 CREATE INDEX IF NOT EXISTS idx_relation_facts_subject ON relation_facts(subject);
 CREATE INDEX IF NOT EXISTS idx_relation_facts_object ON relation_facts(object);
 CREATE INDEX IF NOT EXISTS idx_relation_facts_predicate ON relation_facts(predicate);
+-- #407: wiki 等のソースごとの抽出済み content_hash（再処理スキップ用）。
+CREATE TABLE IF NOT EXISTS relation_extraction_state (
+    source       TEXT PRIMARY KEY,
+    content_hash TEXT NOT NULL,
+    extracted_at TEXT NOT NULL,
+    facts_added  INTEGER NOT NULL DEFAULT 0
+);
 """
 
 _INVENTORY_SCHEMA = """\

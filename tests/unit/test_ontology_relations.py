@@ -7,14 +7,21 @@ import pytest
 from nous.domain.ontology import models
 from nous.domain.ontology.models import (
     MAX_ENTITY_LEN,
+    MAX_EVIDENCE_ITEMS,
+    MAX_EVIDENCE_LEN,
     normalize_entity_id,
+    normalize_evidence,
     normalize_predicate,
     normalize_timestamp,
 )
 from nous.domain.shared.result import Failure, Success
 from nous.infrastructure.sqlite import relation_repo as relation_repo_module
 from nous.infrastructure.sqlite.connection import SQLiteConnection
-from nous.infrastructure.sqlite.migrations import MIGRATIONS, run_migrations
+from nous.infrastructure.sqlite.migrations import (
+    MIGRATIONS,
+    _migrate_add_relation_evidence_v20,
+    run_migrations,
+)
 from nous.infrastructure.sqlite.relation_repo import SQLiteRelationRepository
 
 
@@ -300,6 +307,7 @@ def test_as_of_default_and_half_open_boundaries(sqlite_conn):
             "valid_from": "2025-01-01T00:00:00+09:00",
             "valid_to": "2025-02-01T00:00:00+09:00",
             "recorded_at": created.value["recorded_at"],
+            "evidence": [],
             "derived": False,
             "derived_from": [],
         }
@@ -418,6 +426,77 @@ def test_non_functional_allows_multiple_open_intervals(sqlite_conn):
     facts = _facts(repo, entity="alice", predicate="likes", as_of="2025-06-01")
     assert {f["object"] for f in facts} == {"tea", "coffee"}
     assert all(f["valid_to"] is None for f in facts)
+
+
+def test_declare_relation_merge_active_false_keeps_distinct_valid_from(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "knows")
+    first = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", evidence=["e1"])
+    second = _declare(repo, "a", "knows", "b", valid_from="2025-02-01", evidence=["e2"])
+    assert isinstance(first, Success) and isinstance(second, Success)
+    assert second.value["id"] != first.value["id"]
+    facts = _facts(repo, entity="a", predicate="knows", as_of="2025-06-01")
+    assert len(facts) == 2
+
+
+def test_declare_relation_merge_active_true_unions_evidence(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "knows")
+    first = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", evidence=["e1"])
+    assert isinstance(first, Success)
+    merged = _declare(
+        repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2", "e1"], merge_active=True
+    )
+    assert isinstance(merged, Success)
+    assert merged.value["id"] == first.value["id"]
+    assert merged.value["valid_from"] == first.value["valid_from"]
+    assert merged.value["evidence"] == ["e1", "e2"]
+    facts = _facts(repo, entity="a", predicate="knows", as_of="2025-06-01")
+    assert len(facts) == 1
+    assert facts[0]["evidence"] == ["e1", "e2"]
+
+
+def test_declare_relation_merge_active_ignores_when_valid_to_given(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "knows")
+    first = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", evidence=["e1"])
+    assert isinstance(first, Success)
+    closed = _declare(
+        repo,
+        "a",
+        "knows",
+        "b",
+        valid_from="2025-03-01",
+        valid_to="2025-04-01",
+        evidence=["e2"],
+        merge_active=True,
+    )
+    assert isinstance(closed, Success)
+    assert closed.value["id"] != first.value["id"]
+    assert closed.value["valid_to"] == "2025-04-01T00:00:00+09:00"
+    rows = sqlite_conn.get_memory_db().execute(
+        "SELECT id, valid_to, evidence FROM relation_facts ORDER BY id"
+    ).fetchall()
+    assert len(rows) == 2
+    assert rows[0]["id"] == first.value["id"]
+    assert rows[0]["valid_to"] is None
+    assert rows[0]["evidence"] == '["e1"]'
+    assert rows[1]["evidence"] == '["e2"]'
+
+
+def test_declare_relation_merge_active_true_ignores_closed_rows(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "knows")
+    closed = _declare(repo, "a", "knows", "b", valid_from="2025-01-01", valid_to="2025-02-01", evidence=["e1"])
+    assert isinstance(closed, Success)
+    fresh = _declare(
+        repo, "a", "knows", "b", valid_from="2025-03-01", evidence=["e2"], merge_active=True
+    )
+    assert isinstance(fresh, Success)
+    assert fresh.value["id"] != closed.value["id"]
+    assert fresh.value["valid_to"] is None
+    facts = _facts(repo, entity="a", predicate="knows", as_of="2025-06-01")
+    assert [f["evidence"] for f in facts] == [["e2"]]
 
 
 def test_declare_relation_idempotent_and_valid_to_conflict(sqlite_conn):
@@ -636,5 +715,158 @@ def test_migration_v19_is_idempotent_on_new_database(tmp_path):
         _migrate_add_relation_type_symmetric_v19(db, "new_db")
         cols = {r["name"] for r in db.execute("PRAGMA table_info(relation_types)").fetchall()}
         assert "symmetric" in cols
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# #407: evidence / 抽出状態
+# ---------------------------------------------------------------------------
+
+
+def test_normalize_evidence_strips_dedupes_and_caps():
+    assert normalize_evidence(None) == []
+    assert normalize_evidence([]) == []
+    assert normalize_evidence([" wiki:a ", "", "  ", "memory:k", "wiki:a"]) == ["wiki:a", "memory:k"]
+    long_item = "x" * (MAX_EVIDENCE_LEN + 50)
+    assert normalize_evidence([long_item]) == ["x" * MAX_EVIDENCE_LEN]
+    many = [f"wiki:{i}" for i in range(MAX_EVIDENCE_ITEMS + 5)]
+    assert normalize_evidence(many) == many[:MAX_EVIDENCE_ITEMS]
+    with pytest.raises(ValueError):
+        normalize_evidence([123])  # type: ignore[list-item]
+
+
+def test_evidence_saved_and_merged_on_duplicate(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "knows")
+    first = _declare(repo, "alice", "knows", "bob", valid_from="2025-01-01", evidence=[" wiki:a ", "", "wiki:a"])
+    assert isinstance(first, Success)
+    assert first.value["evidence"] == ["wiki:a"]
+
+    dup = _declare(repo, "alice", "knows", "bob", valid_from="2025-01-01", evidence=["memory:k", "wiki:a"])
+    assert isinstance(dup, Success)
+    assert dup.value["evidence"] == ["wiki:a", "memory:k"]
+
+    no_ev = _declare(repo, "alice", "knows", "bob", valid_from="2025-01-01")
+    assert isinstance(no_ev, Success)
+    assert no_ev.value["evidence"] == ["wiki:a", "memory:k"]
+
+    different_valid_to = _declare(repo, "alice", "knows", "bob", valid_from="2025-01-01", valid_to="2025-06-01")
+    assert isinstance(different_valid_to, Failure)
+
+    facts = _facts(repo, as_of="2025-06-01")
+    assert len(facts) == 1
+    assert facts[0]["evidence"] == ["wiki:a", "memory:k"]
+
+
+def test_derived_inverse_and_transitive_propagate_evidence(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    _declare_type(repo, "child")
+    _declare_type(repo, "parent", transitive=True, inverse_of="child")
+    _declare(repo, "a", "parent", "b", valid_from="2025-01-01", evidence=["wiki:a"])
+    _declare(repo, "b", "parent", "c", valid_from="2025-01-01", evidence=["wiki:b", "wiki:c"])
+
+    facts = _facts(repo, as_of="2025-06-01")
+    by_key = {(f["subject"], f["predicate"], f["object"]): f for f in facts}
+    assert by_key[("a", "parent", "b")]["evidence"] == ["wiki:a"]
+    assert by_key[("b", "child", "a")]["evidence"] == ["wiki:a"]
+    derived = by_key[("a", "parent", "c")]
+    assert derived["derived"] is True
+    assert set(derived["evidence"]) == {"wiki:a", "wiki:b", "wiki:c"}
+    inv_derived = by_key[("c", "child", "a")]
+    assert inv_derived["derived"] is True
+    assert set(inv_derived["evidence"]) == {"wiki:a", "wiki:b", "wiki:c"}
+
+
+def test_extraction_state_upsert(sqlite_conn):
+    repo = _repo(sqlite_conn)
+    res = repo.get_extraction_hashes()
+    assert isinstance(res, Success)
+    assert res.value == {}
+
+    assert isinstance(repo.mark_extraction("wiki:a", "hash1", 2), Success)
+    assert isinstance(repo.mark_extraction("wiki:b", "hash2"), Success)
+    first = repo.get_extraction_hashes()
+    assert isinstance(first, Success)
+    assert first.value == {"wiki:a": "hash1", "wiki:b": "hash2"}
+
+    assert isinstance(repo.mark_extraction("wiki:a", "hash1b", 5), Success)
+    db = sqlite_conn.get_memory_db()
+    rows = db.execute(
+        "SELECT source, content_hash, extracted_at, facts_added FROM relation_extraction_state"
+    ).fetchall()
+    by_source = {r["source"]: r for r in rows}
+    assert len(rows) == 2
+    assert by_source["wiki:a"]["content_hash"] == "hash1b"
+    assert by_source["wiki:a"]["facts_added"] == 5
+    assert by_source["wiki:a"]["extracted_at"].endswith("+09:00")
+    assert by_source["wiki:b"]["facts_added"] == 0
+
+    bad = repo.mark_extraction("", "hash")
+    assert isinstance(bad, Failure)
+
+
+def test_schema_has_evidence_and_extraction_state(tmp_path):
+    conn = SQLiteConnection(data_dir=str(tmp_path), persona="p407")
+    try:
+        conn.initialize_schema()
+        db = conn.get_memory_db()
+        cols = {r["name"] for r in db.execute("PRAGMA table_info(relation_facts)").fetchall()}
+        assert "evidence" in cols
+        names = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        assert "relation_extraction_state" in names
+        versions = db.execute("SELECT version FROM _migration_version WHERE version = 20").fetchall()
+        assert len(versions) == 1
+    finally:
+        conn.close()
+
+
+def test_migration_v20_upgrades_v19_database(tmp_path):
+    assert any(v == 20 for v, _, _ in MIGRATIONS)
+    conn = SQLiteConnection(data_dir=str(tmp_path), persona="legacy_v19")
+    try:
+        conn.initialize_schema()
+        db = conn.get_memory_db()
+        db.execute("DROP TABLE relation_facts")
+        db.execute("DROP TABLE relation_extraction_state")
+        db.execute(
+            """
+            CREATE TABLE relation_facts (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                subject     TEXT NOT NULL,
+                predicate   TEXT NOT NULL REFERENCES relation_types(name),
+                object      TEXT NOT NULL,
+                valid_from  TEXT NOT NULL,
+                valid_to    TEXT,
+                recorded_at TEXT NOT NULL,
+                UNIQUE (subject, predicate, object, valid_from),
+                CHECK (valid_to IS NULL OR valid_to > valid_from)
+            )
+            """
+        )
+        db.execute(
+            "INSERT INTO relation_types (name, inverse_of, transitive, functional, symmetric, created_at) "
+            "VALUES ('knows', NULL, 0, 0, 0, '2025-01-01T00:00:00+09:00')"
+        )
+        db.execute(
+            "INSERT INTO relation_facts (subject, predicate, object, valid_from, recorded_at) "
+            "VALUES ('a', 'knows', 'b', '2025-01-01T00:00:00+09:00', '2025-01-01T00:00:00+09:00')"
+        )
+        db.execute("DELETE FROM _migration_version WHERE version >= 20")
+        db.commit()
+
+        conn.initialize_schema()
+        cols = {r["name"] for r in db.execute("PRAGMA table_info(relation_facts)").fetchall()}
+        assert "evidence" in cols
+        names = {r["name"] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
+        assert "relation_extraction_state" in names
+        assert db.execute("SELECT version FROM _migration_version WHERE version = 20").fetchone() is not None
+        row = db.execute("SELECT evidence FROM relation_facts WHERE subject = 'a'").fetchone()
+        assert row["evidence"] == "[]"
+
+        # idempotent
+        _migrate_add_relation_evidence_v20(db, "legacy_v19")
+        _migrate_add_relation_evidence_v20(db, "legacy_v19")
+        assert db.execute("SELECT COUNT(*) FROM relation_facts").fetchone()[0] == 1
     finally:
         conn.close()

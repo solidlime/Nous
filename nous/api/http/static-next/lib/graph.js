@@ -12,6 +12,7 @@
 
 /** ノードの色。感情が付いていれば感情の色、無ければ既定。 */
 export function nodeColor(node) {
+  if (node?.kind === "entity") return "#7fd6c2";
   const emo = String(node?.emotion || "").toLowerCase();
   const table = {
     joy: "#e6c05a",
@@ -30,6 +31,11 @@ export function nodeColor(node) {
 /** ノードの半径。重要度で太らせるが、差が出すぎないよう 2.5〜5.5 に収める。
  *  これ以上小さくするとクリックが当たらない（ヒット判定は半径 + 8px）。 */
 export function nodeRadius(node) {
+  if (node?.kind === "entity") {
+    const raw = Number(node?.mention_count ?? 0);
+    const count = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    return 2.5 + Math.min(1, Math.log1p(count) / Math.log1p(100)) * 2.5;
+  }
   const imp = Number(node?.importance ?? 0.5);
   const clamped = Number.isFinite(imp) ? Math.min(1, Math.max(0, imp)) : 0.5;
   return 2.5 + clamped * 3;
@@ -142,9 +148,24 @@ export function edgeIndex(nodes, edges) {
     const s = at.get(e.source);
     const t = at.get(e.target);
     if (s === undefined || t === undefined || s === t) continue;
-    out.push({ source: s, target: t });
+    out.push({ ...e, source: s, target: t });
   }
   return out;
+}
+
+/** 辺の色。オントロジー辺だけ紫寄りで目立たせる。 */
+export function edgeColor(edge) {
+  return edge?.type === "ontology" ? "rgba(155,140,255,0.55)" : "rgba(122,162,255,0.18)";
+}
+
+/** 辺の太さ。オントロジー辺だけ太い。 */
+export function edgeWidth(edge) {
+  return edge?.type === "ontology" ? 1.6 : 1;
+}
+
+/** 辺のラベル。オントロジー辺は述語、それ以外は空。 */
+export function edgeLabel(edge) {
+  return edge?.type === "ontology" ? String(edge?.relation ?? "") : "";
 }
 
 /** クリック位置に一番近いノードの添字。半径 + 8px 以内だけ拾う。

@@ -79,12 +79,14 @@ class TestWorkerUsesChatConfig:
             captured.update(provider=provider, api_key=api_key, model=model, base_url=base_url)
             return _Provider()
 
-        async def _fake_collect_text(*args, **kwargs) -> str:
-            return "ok"
+        from nous.infrastructure.llm.text_utils import CollectedText
+
+        async def _fake_collect_text(*args, **kwargs) -> CollectedText:
+            return CollectedText("ok", None, 0, "stop")
 
         with (
             patch("nous.infrastructure.llm.factory.get_provider", _fake_get_provider),
-            patch("nous.infrastructure.llm.text_utils.collect_text", _fake_collect_text),
+            patch("nous.infrastructure.llm.text_utils.collect_text_with_usage", _fake_collect_text),
         ):
             assert worker._ask_text("prompt") == "ok"
 

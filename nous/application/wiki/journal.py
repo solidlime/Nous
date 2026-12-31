@@ -137,6 +137,7 @@ class JournalMixin:
         _settings: Settings
         _last_llm: dict | None
         _chat_config: object | None
+        _llm_attempts: int
         vector_enabled: bool
 
         def _record_event(
@@ -200,19 +201,48 @@ class JournalMixin:
             budget = self._cfg.max_page_bytes - _frontmatter_bytes(slug, title, sources, tag)
             definition = load_agent_yaml(self._settings.data_root, persona)
             persona_name = (definition.name if definition is not None else "") or persona
-            raw = self._ask_text(
-                self._build_journal_prompt(
-                    day,
-                    memories,
-                    store.list_pages(),
-                    now,
-                    persona=persona,
-                    persona_name=persona_name,
-                    activity=activity,
-                    max_bytes=budget,
-                    questions=questions,
-                )
+            prompt = self._build_journal_prompt(
+                day,
+                memories,
+                store.list_pages(),
+                now,
+                persona=persona,
+                persona_name=persona_name,
+                activity=activity,
+                max_bytes=budget,
+                questions=questions,
             )
+            raw: str | None = None
+            truncated = False
+            attempt = 0
+            for attempt in range(self._llm_attempts):
+                raw = self._ask_text(prompt, boost=attempt)
+                truncated = bool((self._last_llm or {}).get("truncated"))
+                if not truncated:
+                    break
+                if attempt + 1 < self._llm_attempts:
+                    logger.warning(
+                        "WikiWorker: journal %s truncated (finish_reason=%s, attempt %d) — retrying",
+                        slug,
+                        (self._last_llm or {}).get("finish_reason", ""),
+                        attempt + 1,
+                    )
+            if truncated:
+                last = self._last_llm or {}
+                reason = last.get("finish_reason", "")
+                self._record_event(
+                    ctx,
+                    persona,
+                    f"error: journal truncated {slug}: finish_reason={reason} (attempt {attempt + 1})",
+                    {
+                        "slug": slug,
+                        "day": day.isoformat(),
+                        "attempt": attempt,
+                        "finish_reason": reason,
+                        **last,
+                    },
+                )
+                return []
             body = _strip_code_fence(raw or "")
             if not body:
                 raise ValueError("llm returned no journal body")

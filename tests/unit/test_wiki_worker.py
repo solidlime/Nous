@@ -588,7 +588,7 @@ class TestLlmRetry:
             resp = responses[len(seen) - 1]
             # 本番の _ask_llm と同じ計器を埋める（監査 detail の検証用）。
             worker._last_llm = {
-                "max_tokens": 16000 * (2**boost),
+                "max_tokens": 16000 * (5 if boost > 0 else 1),
                 "text_len": len(resp or ""),
                 "stream_error": resp is None,
             }
@@ -608,7 +608,7 @@ class TestLlmRetry:
             recovered = [(s, d) for _t, s, d in _event_rows(conn) if s.startswith("recovered:")]
             assert len(recovered) == 1
             assert recovered[0][0] == "recovered: project-nous on attempt 2"
-            assert recovered[0][1]["max_tokens"] == 32000
+            assert recovered[0][1]["max_tokens"] == 80000
         finally:
             conn.close()
 
@@ -638,7 +638,7 @@ class TestLlmRetry:
             assert "llm stream error" in msg  # None は stream エラーとして区別
             # 監査 detail に「どの attempt で、いくつの予算で、何文字返ったか」が残る
             assert detail["attempt"] == 1
-            assert detail["max_tokens"] == 32000
+            assert detail["max_tokens"] == 80000
             assert detail["stream_error"] is True
             assert _store(tmp_path).list_pages() == []
         finally:
@@ -671,17 +671,18 @@ class TestLlmRetry:
             conn.close()
 
     def test_bytes_budget_doubles_on_retry(self, tmp_path, monkeypatch) -> None:
-        """retry の boost が実際の max_tokens（16000→32000）まで届くことを固定する。"""
+        """retry の boost が実際の max_tokens（16000→80000）まで届くことを固定する。"""
         budgets: list[int] = []
         responses = ["", _pages_json(self._PAGE)]
 
-        async def _fake_collect_text(_provider, **kwargs):
-            budgets.append(kwargs["max_tokens"])
-            return responses[len(budgets) - 1]
-
         import nous.infrastructure.llm.text_utils as text_utils
 
-        monkeypatch.setattr(text_utils, "collect_text", _fake_collect_text)
+        async def _fake_collect_text(_provider, **kwargs):
+            budgets.append(kwargs["max_tokens"])
+            resp = responses[len(budgets) - 1]
+            return text_utils.CollectedText(resp, None, 0, "stop")
+
+        monkeypatch.setattr(text_utils, "collect_text_with_usage", _fake_collect_text)
         conn = SQLiteConnection(data_dir=str(tmp_path), persona="test_ww")
         conn.initialize_schema()
         repo = SQLiteMemoryRepository(conn)
@@ -692,7 +693,7 @@ class TestLlmRetry:
         worker._cfg = worker._cfg.model_copy(update={"api_key": "test-key", "journal_enabled": False})
         try:
             worker._compile_persona(SimpleNamespace(memory_repo=repo, connection=conn), "test_ww")
-            assert budgets == [16000, 32000]
+            assert budgets == [16000, 80000]
             assert _store(tmp_path).read_page("project-nous-memory").is_ok
         finally:
             conn.close()

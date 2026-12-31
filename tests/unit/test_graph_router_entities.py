@@ -56,11 +56,13 @@ def graph_handler():
     return mcp.handlers["/api/graph/{persona}"]
 
 
-def _install_ctx(monkeypatch, memories: list, entity_repo: Any) -> None:
+def _install_ctx(monkeypatch, memories: list, entity_repo: Any, relation_repo: Any = None) -> None:
     ctx = SimpleNamespace(
         memory_repo=SimpleNamespace(find_recent=lambda limit: Success(memories)),
         entity_repo=entity_repo,
     )
+    if relation_repo is not None:
+        ctx.relation_repo = relation_repo
     monkeypatch.setattr(search_router, "_safe_get_context", lambda persona: ctx)
 
 
@@ -81,8 +83,8 @@ def _entity_repo(entities=None, relations=None, fail_entities=False, fail_relati
     )
 
 
-async def _json(graph_handler, monkeypatch, memories, repo):
-    _install_ctx(monkeypatch, memories, repo)
+async def _json(graph_handler, monkeypatch, memories, repo, relation_repo=None):
+    _install_ctx(monkeypatch, memories, repo, relation_repo)
     resp = await graph_handler(_FakeRequest())
     assert resp.status_code == 200
     import json
@@ -229,3 +231,129 @@ async def test_repo_failure_degrades_to_memory_only(graph_handler, monkeypatch):
     )
     assert not any(n.get("kind") == "entity" for n in data["nodes"])
     assert any(e["type"] == "tag" for e in data["edges"])
+
+
+# --- ontology layer (#410) -------------------------------------------------
+
+
+def _relation_repo(facts=None, fail=False):
+    def query_relations():
+        if fail:
+            raise RuntimeError("boom")
+        return Success({"facts": [dict(f) for f in (facts or [])], "truncated": False})
+
+    return SimpleNamespace(query_relations=query_relations)
+
+
+async def test_ontology_facts_add_nodes_and_edges(graph_handler, monkeypatch):
+    facts = [
+        {
+            "subject": "herta",
+            "predicate": "knows",
+            "object": "madam",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": None,
+            "evidence": ["m1"],
+            "derived": False,
+        },
+        {
+            # derived は描画しない
+            "subject": "madam",
+            "predicate": "knows",
+            "object": "herta",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": None,
+            "evidence": [],
+            "derived": True,
+        },
+        {
+            # self-loop は描画しない
+            "subject": "herta",
+            "predicate": "self",
+            "object": "herta",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": None,
+            "evidence": [],
+            "derived": False,
+        },
+    ]
+    data = await _json(
+        graph_handler,
+        monkeypatch,
+        [_mem("m1")],
+        _entity_repo(),
+        relation_repo=_relation_repo(facts),
+    )
+    ont = [e for e in data["edges"] if e["type"] == "ontology"]
+    assert len(ont) == 1
+    edge = ont[0]
+    assert edge["source"] == "ent:herta"
+    assert edge["target"] == "ent:madam"
+    assert edge["relation"] == "knows"
+    assert edge["evidence"] == ["m1"]
+    assert edge["valid_from"] == "2026-01-01T00:00:00Z"
+    keys = {n["key"] for n in data["nodes"] if n.get("kind") == "entity"}
+    assert keys == {"ent:herta", "ent:madam"}
+
+
+async def test_ontology_reuses_existing_entity_node(graph_handler, monkeypatch):
+    entities = [{"id": "herta", "label": "ヘルタ", "type": "person", "mention_count": 3, "memory_key": "m1"}]
+    facts = [
+        {
+            "subject": "herta",
+            "predicate": "knows",
+            "object": "madam",
+            "valid_from": "2026-01-01T00:00:00Z",
+            "valid_to": None,
+            "evidence": [],
+            "derived": False,
+        }
+    ]
+    data = await _json(
+        graph_handler,
+        monkeypatch,
+        [_mem("m1")],
+        _entity_repo(entities),
+        relation_repo=_relation_repo(facts),
+    )
+    herta = [n for n in data["nodes"] if n["key"] == "ent:herta"]
+    assert len(herta) == 1
+    assert herta[0]["label"] == "ヘルタ"
+    assert herta[0]["entity_type"] == "person"
+
+
+async def test_ontology_repo_exception_does_not_break_graph(graph_handler, monkeypatch):
+    data = await _json(
+        graph_handler,
+        monkeypatch,
+        [_mem("m1", tags=["t"]), _mem("m2", tags=["t"])],
+        _entity_repo(),
+        relation_repo=_relation_repo(fail=True),
+    )
+    assert not any(e["type"] == "ontology" for e in data["edges"])
+    assert any(e["type"] == "tag" for e in data["edges"])
+
+
+async def test_ontology_repo_failure_result_does_not_break_graph(graph_handler, monkeypatch):
+    from nous.domain.shared.result import Failure
+
+    repo = SimpleNamespace(query_relations=lambda: Failure(Exception("nope")))
+    data = await _json(
+        graph_handler,
+        monkeypatch,
+        [_mem("m1")],
+        _entity_repo(),
+        relation_repo=repo,
+    )
+    assert not any(e["type"] == "ontology" for e in data["edges"])
+
+
+async def test_no_relation_repo_keeps_entity_graph(graph_handler, monkeypatch):
+    data = await _json(
+        graph_handler,
+        monkeypatch,
+        [_mem("m1")],
+        _entity_repo([{"id": "a", "label": "A", "type": "x", "mention_count": 1, "memory_key": "m1"}]),
+    )
+    assert any(e["type"] == "mentions" for e in data["edges"])
+    assert not any(e["type"] == "ontology" for e in data["edges"])

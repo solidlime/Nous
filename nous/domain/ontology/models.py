@@ -19,6 +19,8 @@ MAX_QUERY_DEPTH = 5
 DEFAULT_QUERY_DEPTH = 1
 MAX_DERIVATION_WORK = 20000
 MAX_ENTITY_LEN = 200
+MAX_EVIDENCE_ITEMS = 20
+MAX_EVIDENCE_LEN = 300
 
 _JST = ZoneInfo("Asia/Tokyo")
 _PREDICATE_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -67,3 +69,21 @@ def normalize_timestamp(value: str) -> str:
         raise ValueError(msg) from exc
     dt = dt.replace(tzinfo=_JST) if dt.tzinfo is None else dt.astimezone(_JST)
     return format_iso(dt)
+
+
+def normalize_evidence(values: list[str] | None) -> list[str]:
+    """evidence を正規化する（strip・空除去・順序維持で重複除去・件数/長さ上限）。"""
+    if values is None:
+        return []
+    out: list[str] = []
+    for value in values:
+        if not isinstance(value, str):
+            msg = "evidence entries must be strings"
+            raise ValueError(msg)
+        item = value.strip()[:MAX_EVIDENCE_LEN]
+        if not item or item in out:
+            continue
+        out.append(item)
+        if len(out) >= MAX_EVIDENCE_ITEMS:
+            break
+    return out

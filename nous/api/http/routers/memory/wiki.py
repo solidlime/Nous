@@ -31,6 +31,7 @@ logger = get_logger(__name__)
 #: 手動再編纂のクールダウン（persona → monotonic 秒）。連打で LLM 費用を焼かないため。
 _RECOMPILE_COOLDOWN = 60.0
 _last_recompile: dict[str, float] = {}
+_last_relations: dict[str, float] = {}
 
 
 def _audit(ctx, persona: str, summary: str, detail: dict, *, event_type: str = "wiki.compiled") -> None:
@@ -242,6 +243,41 @@ def register_wiki_routes(mcp) -> None:
         threading.Thread(target=_run, daemon=True, name=f"wiki-dashboard-{persona}").start()
         _audit(ctx, persona, "recompile requested from dashboard", {"via": "dashboard"}, event_type="wiki.run")
         logger.info("wiki recompile accepted from dashboard for persona=%s", persona)
+        return JSONResponse({"accepted": True, "persona": persona}, status_code=202)
+
+    @mcp.custom_route("/api/wiki/{persona}/_relations", methods=["POST"])
+    async def wiki_relations(request: Request) -> JSONResponse:
+        """ダッシュボードからの手動関係抽出（プラグイン鍵なし・クールダウン付き）。"""
+        import time
+
+        persona = request.path_params["persona"]
+        ctx = _safe_get_context(persona)
+        if ctx is None:
+            return api_error(404, "Persona not found")
+        if not ctx.settings.wiki.enabled:
+            return api_error(409, "wiki worker is disabled (NOUS_WIKI__ENABLED=false)")
+        if not ctx.settings.wiki.relation_extract_enabled:
+            return api_error(409, "relation extraction is disabled (NOUS_WIKI__RELATION_EXTRACT_ENABLED=false)")
+        now = time.monotonic()
+        last = _last_relations.get(persona, 0.0)
+        if now - last < _RECOMPILE_COOLDOWN:
+            wait = int(_RECOMPILE_COOLDOWN - (now - last)) + 1
+            return api_error(
+                429, f"relations already requested; retry in {wait}s", code="RATE_LIMITED", retry_after=wait
+            )
+        _last_relations[persona] = now
+
+        def _run() -> None:
+            try:
+                from nous.application.workers.wiki_worker import WikiWorker
+
+                WikiWorker(ctx.settings)._extract_relations_persona(ctx, persona)
+            except Exception:
+                logger.exception("wiki dashboard relations failed for persona=%s", persona)
+
+        threading.Thread(target=_run, daemon=True, name=f"wiki-relations-{persona}").start()
+        _audit(ctx, persona, "relations requested from dashboard", {"via": "dashboard"}, event_type="wiki.relations")
+        logger.info("wiki relations accepted from dashboard for persona=%s", persona)
         return JSONResponse({"accepted": True, "persona": persona}, status_code=202)
 
     # GET / PUT / DELETE を 1 つの Route に載せる: 同一 path を複数回 custom_route すると

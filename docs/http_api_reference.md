@@ -550,6 +550,12 @@ Activity タブの上部に 1 行で出る。
 手動再編纂（202）。ダッシュボードからはプラグイン鍵なしで呼べる代わりに persona 単位 60 秒の
 クールダウンがある。外部からの `POST /api/wiki/run/{persona}` は plugin API key 必須。
 
+### `POST /api/wiki/{persona}/_relations`
+
+手動のオントロジー関係抽出（202）。wiki ページから (subject, predicate, object) を LLM で抽出する。
+ダッシュボードからはプラグイン鍵なしで呼べる代わりに persona 単位 60 秒のクールダウンがある。
+wiki 無効・`NOUS_WIKI__RELATION_EXTRACT_ENABLED=false` の場合は 409。
+
 ---
 
 ---

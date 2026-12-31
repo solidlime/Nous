@@ -347,6 +347,9 @@ class WikiConfig(BaseModel):
         return value
 
     topics_per_cycle: int = 2  # 1 cycle で編纂する topic 数
+    # wiki ページからオントロジー関係（subject, predicate, object）を抽出する。
+    relation_extract_enabled: bool = True
+    relation_extract_pages_per_cycle: int = Field(default=8, ge=0, le=100)
     # 日記（当日 JST の記憶を 1 ページに）。専用ストレージは作らない（wiki ページ）。
     journal_enabled: bool = True
     journal_max_sources: int = 60  # 日記 1 ページの材料上限

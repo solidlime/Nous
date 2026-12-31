@@ -518,6 +518,31 @@ def _migrate_add_relation_type_symmetric_v19(
     db_conn.commit()
 
 
+def _migrate_add_relation_evidence_v20(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Add relation_facts.evidence and create relation_extraction_state (#407)."""
+    fact_table = db_conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'relation_facts'"
+    ).fetchone()
+    if fact_table is not None:
+        columns = {row[1] for row in db_conn.execute("PRAGMA table_info(relation_facts)").fetchall()}
+        if "evidence" not in columns:
+            db_conn.execute("ALTER TABLE relation_facts ADD COLUMN evidence TEXT NOT NULL DEFAULT '[]'")
+    db_conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS relation_extraction_state (
+            source       TEXT PRIMARY KEY,
+            content_hash TEXT NOT NULL,
+            extracted_at TEXT NOT NULL,
+            facts_added  INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+    db_conn.commit()
+
+
 MIGRATIONS = [
     (1, "Add last_consumed_at column to memories", _migrate_add_last_consumed_at),
     (2, "Backfill FTS5 index", _migrate_fts_backfill),
@@ -537,4 +562,5 @@ MIGRATIONS = [
     (17, "Create entity_alias table", _migrate_create_entity_alias_v17),
     (18, "Create ontology relation tables", _migrate_create_ontology_v18),
     (19, "Add symmetric column to relation_types", _migrate_add_relation_type_symmetric_v19),
+    (20, "Add relation evidence and extraction state table", _migrate_add_relation_evidence_v20),
 ]

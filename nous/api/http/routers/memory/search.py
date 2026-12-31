@@ -173,6 +173,71 @@ def _merge_entity_layer(ctx, memories: list, nodes: list, edges: list, edge_set:
             )
 
 
+def _merge_ontology_layer(ctx, nodes: list, edges: list, edge_set: set) -> None:
+    """Append ontology relation edges and any missing endpoint entity nodes.
+
+    Only direct (non-derived) facts are drawn. Failure or a missing repo skips
+    the ontology layer without breaking the graph.
+    """
+    repo = getattr(ctx, "relation_repo", None)
+    if repo is None:
+        return
+    query = getattr(repo, "query_relations", None)
+    if query is None:
+        return
+    try:
+        result = query()
+    except Exception:
+        logger.warning("graph: ontology relation fetch failed; skipping ontology layer", exc_info=True)
+        return
+    if not isinstance(result, Success):
+        logger.warning("graph: ontology relation fetch returned failure; skipping ontology layer")
+        return
+    value = result.value
+    if not isinstance(value, dict):
+        return
+    facts = value.get("facts") or []
+
+    known = {n.get("key") for n in nodes}
+    for fact in facts:
+        if fact.get("derived"):
+            continue
+        subject = fact.get("subject")
+        obj = fact.get("object")
+        predicate = fact.get("predicate")
+        if not subject or not obj or not predicate or subject == obj:
+            continue
+        for eid in (subject, obj):
+            key = f"ent:{eid}"
+            if key not in known:
+                known.add(key)
+                nodes.append(
+                    {
+                        "key": key,
+                        "kind": "entity",
+                        "label": eid,
+                        "entity_type": None,
+                        "typed_by": None,
+                        "mention_count": 0,
+                    }
+                )
+        marker = ("ontology", subject, predicate, obj)
+        if marker in edge_set:
+            continue
+        edge_set.add(marker)
+        edges.append(
+            {
+                "source": f"ent:{subject}",
+                "target": f"ent:{obj}",
+                "type": "ontology",
+                "relation": predicate,
+                "valid_from": fact.get("valid_from"),
+                "valid_to": fact.get("valid_to"),
+                "evidence": fact.get("evidence", []),
+            }
+        )
+
+
 _BODY_METRICS = ("fatigue", "warmth", "arousal", "heart_rate", "pain")
 
 
@@ -570,6 +635,7 @@ def register_search_routes(mcp) -> None:
                                 )
 
             _merge_entity_layer(ctx, memories, nodes, edges, edge_set)
+            _merge_ontology_layer(ctx, nodes, edges, edge_set)
 
             return JSONResponse(
                 {

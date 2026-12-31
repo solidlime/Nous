@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   FLASH_MS,
+  edgeColor,
   edgeIndex,
+  edgeLabel,
+  edgeWidth,
   flashKeys,
   hitTest,
   nodeColor,
@@ -29,6 +32,14 @@ describe("nodeRadius", () => {
   it("重要度が無ければ 0.5 として扱う", () => {
     expect(nodeRadius({})).toBe(nodeRadius({ importance: 0.5 }));
   });
+
+  it("エンティティは mention_count で緩く太る", () => {
+    expect(nodeRadius({ kind: "entity", mention_count: 100 })).toBeGreaterThan(
+      nodeRadius({ kind: "entity", mention_count: 1 }),
+    );
+    expect(nodeRadius({ kind: "entity", mention_count: 100 })).toBeCloseTo(5.0);
+    expect(nodeRadius({ kind: "entity" })).toBeCloseTo(2.5);
+  });
 });
 
 describe("nodeColor", () => {
@@ -43,6 +54,10 @@ describe("nodeColor", () => {
 
   it("大文字でも引く", () => {
     expect(nodeColor({ emotion: "JOY" })).toBe(nodeColor({ emotion: "joy" }));
+  });
+
+  it("エンティティは記憶と違う色", () => {
+    expect(nodeColor({ kind: "entity" })).not.toBe(nodeColor({}));
   });
 });
 
@@ -203,6 +218,32 @@ describe("edgeIndex", () => {
       { source: "a", target: "b" },
     ];
     expect(edgeIndex(nodes, e)).toHaveLength(2);
+  });
+
+  it("辺のメタデータを保持する", () => {
+    const out = edgeIndex(nodes, [
+      { source: "a", target: "b", type: "ontology", relation: "knows", evidence: ["m1"] },
+    ]);
+    expect(out[0]).toMatchObject({
+      source: 0,
+      target: 1,
+      type: "ontology",
+      relation: "knows",
+      evidence: ["m1"],
+    });
+  });
+});
+
+describe("edge styling", () => {
+  it("ontology 辺は色・太さが違う", () => {
+    expect(edgeColor({ type: "ontology" })).not.toBe(edgeColor({ type: "tag" }));
+    expect(edgeWidth({ type: "ontology" })).toBeGreaterThan(edgeWidth({}));
+  });
+
+  it("ラベルは ontology 辺の述語だけ", () => {
+    expect(edgeLabel({ type: "ontology", relation: "knows" })).toBe("knows");
+    expect(edgeLabel({ type: "tag", tag: "x" })).toBe("");
+    expect(edgeLabel(null)).toBe("");
   });
 });
 

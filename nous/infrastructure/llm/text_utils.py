@@ -31,6 +31,7 @@ class CollectedText(NamedTuple):
     text: str | None
     usage: dict | None
     thinking_chars: int
+    finish_reason: str = ""
 
 
 async def collect_text(
@@ -94,6 +95,7 @@ async def collect_text_with_usage(
     parts: list[str] = []
     usage: dict | None = None
     thinking_chars = 0
+    finish_reason = ""
     if tools is None:
         stream = provider.stream(
             messages=messages,
@@ -121,4 +123,5 @@ async def collect_text_with_usage(
             return CollectedText(None, None, 0)
         elif isinstance(event, DoneEvent):
             usage = event.usage
-    return CollectedText("".join(parts) if parts else None, usage, thinking_chars)
+            finish_reason = event.finish_reason or ""
+    return CollectedText("".join(parts) if parts else None, usage, thinking_chars, finish_reason)
