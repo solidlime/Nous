@@ -23,6 +23,84 @@ async function page(persona, slug) {
   return get(`/api/wiki/${encodeURIComponent(persona)}/${encodeURIComponent(slug)}`);
 }
 
+/** updated を JST の `YYYY-MM-DD HH:mm` に整形する。タイムゾーン付きならそのまま、無ければ UTC 扱い。 */
+function formatUpdated(updated) {
+  const s = String(updated ?? "").trim();
+  if (!s) return "";
+  const iso = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(s) ? s : `${s.replace(" ", "T")}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return s;
+  const jst = new Date(d.getTime() + 9 * 3600 * 1000);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${jst.getUTCFullYear()}-${p(jst.getUTCMonth() + 1)}-${p(jst.getUTCDate())} ${p(jst.getUTCHours())}:${p(jst.getUTCMinutes())}`;
+}
+
+// テキストノードだけを辿って [[slug]] / [[slug|別名]] を .wiki-link ボタンへ。
+// コード・リンクの中は変換しない。innerHTML は使わない。
+const WIKILINK_SKIP = new Set(["CODE", "PRE", "A", "SCRIPT", "STYLE"]);
+const WIKILINK_RE = /\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]/g;
+
+function replaceWikilinks(node, titleFor, open) {
+  for (const child of [...node.childNodes]) {
+    if (child.nodeType === 3) {
+      const s = child.nodeValue || "";
+      if (!s.includes("[[")) continue;
+      WIKILINK_RE.lastIndex = 0;
+      let last = 0;
+      let frag = null;
+      for (let m = WIKILINK_RE.exec(s); m; m = WIKILINK_RE.exec(s)) {
+        if (!frag) frag = document.createDocumentFragment();
+        if (m.index > last) frag.append(document.createTextNode(s.slice(last, m.index)));
+        const slug = m[1].trim();
+        const alias = (m[2] || "").trim();
+        if (slug) {
+          frag.append(
+            el(
+              "button",
+              { class: "wiki-link", type: "button", "data-slug": slug, onclick: () => open(slug) },
+              alias || titleFor(slug) || slug,
+            ),
+          );
+        } else {
+          frag.append(document.createTextNode(m[0]));
+        }
+        last = m.index + m[0].length;
+      }
+      if (frag) {
+        if (last < s.length) frag.append(document.createTextNode(s.slice(last)));
+        child.replaceWith(frag);
+      }
+    } else if (child.nodeType === 1 && !WIKILINK_SKIP.has(child.tagName)) {
+      replaceWikilinks(child, titleFor, open);
+    }
+  }
+}
+
+/** 本文に h2/h3 が2つ以上あれば目次を作り、見出しへ一意 id を振る。 */
+function buildToc(frag, headings) {
+  if (headings.length < 2) return null;
+  const list = el("div", { class: "wiki-toc-list" });
+  headings.forEach((h, i) => {
+    const id = `wiki-sec-${i + 1}`;
+    h.id = id;
+    list.append(
+      el(
+        "button",
+        {
+          class: `wiki-toc-item lv${h.tagName === "H3" ? 3 : 2}`,
+          type: "button",
+          "data-target": id,
+          onclick: () => {
+            if (typeof h.scrollIntoView === "function") h.scrollIntoView({ behavior: "smooth", block: "start" });
+          },
+        },
+        h.textContent,
+      ),
+    );
+  });
+  return el("details", { class: "wiki-toc", open: true }, el("summary", {}, "目次"), list);
+}
+
 /** 日記の自動生成スイッチ。実体は settings の wiki.journal_enabled（hot_reload）。 */
 function journalToggleRow() {
   const note = el("span", { class: "muted" }, "");
@@ -62,11 +140,23 @@ export async function loadWiki(root) {
   if (!res.ok) return render(root, el("p", { class: "err" }, `Wiki の取得に失敗した: ${res.error}`));
 
   const pages = res.data.pages || [];
+  const pageBySlug = new Map();
+  const titles = new Map();
+  for (const p of pages) {
+    if (!p?.slug) continue;
+    pageBySlug.set(p.slug, p);
+    titles.set(p.slug, p.title || p.slug);
+  }
+  const titleFor = (slug) => titles.get(slug) || slug;
+
   const list = el("div", { class: "wiki-list", id: "wiki-list" });
+  const title = el("h3", { class: "wiki-title" }, "ページを選ぶ");
+  const meta = el("div", { class: "wiki-meta" });
+  const head = el("div", { class: "wiki-head" }, title, meta);
+  const tocBox = el("div", { class: "wiki-toc-box" });
   const body = el("div", { class: "wiki-body" });
-  const title = el("h3", {}, "ページを選ぶ");
   // 未選択のあいだは .idle で grid の stretch を切る（一覧の高さまで伸びる空箱を防ぐ。#306）。
-  const pageCard = el("div", { class: "card wiki-page idle" }, title, body);
+  const pageCard = el("div", { class: "card wiki-page idle" }, head, tocBox, body);
   // 検索。モックの #wiki-search と同じく一覧だけ畳む。本文は触らないので選択は壊れない。
   // カテゴリ見出しに一致したらそのグループ全体を出す。
   const search = el("input", {
@@ -90,17 +180,88 @@ export async function loadWiki(root) {
     }
   });
 
+  let openSeq = 0;
   const open = async (slug) => {
+    const seq = ++openSeq;
     pageCard.classList.remove("idle");
-    title.textContent = slug;
+    title.textContent = titleFor(slug);
+    meta.replaceChildren();
+    tocBox.replaceChildren();
+    pageCard.querySelector(".wiki-related")?.remove();
     body.textContent = "読み込み中…";
     const one = await page(persona, slug);
+    if (seq !== openSeq) return;
     if (!one.ok) {
       body.textContent = `取得に失敗した: ${one.error}`;
       return;
     }
+    const data = one.data || {};
+    const pageTitle = data.title || titleFor(slug) || slug;
+    titles.set(slug, pageTitle);
+    title.textContent = pageTitle;
+
+    // メタ行: 更新・カテゴリ・プロジェクト・出典件数・slug（補助）。
+    const metaItems = [];
+    const updated = formatUpdated(data.updated);
+    if (updated) metaItems.push(el("span", { class: "wiki-updated" }, `更新 ${updated}`));
+    const category = data.category || pageBySlug.get(slug)?.category;
+    if (category) metaItems.push(el("span", { class: "wiki-cat" }, CATEGORY_LABELS[category] || String(category)));
+    if (data.project) metaItems.push(el("span", { class: "wiki-proj" }, String(data.project)));
+    const sources = Array.isArray(data.sources) ? data.sources.filter((s) => s != null) : [];
+    if (sources.length) metaItems.push(el("span", { class: "wiki-src-count" }, `出典 ${sources.length}件`));
+    metaItems.push(el("span", { class: "wiki-slug" }, slug));
+    meta.replaceChildren(...metaItems);
+
     // 本文は Markdown。renderMarkdown は innerHTML を使わないのでここが XSS の閉じ込め先。
-    body.replaceChildren(renderMarkdown(one.data.content ?? one.data.body ?? JSON.stringify(one.data, null, 2)));
+    const raw = data.content ?? data.body ?? JSON.stringify(data, null, 2);
+    const frag = renderMarkdown(raw);
+    const first = frag.firstElementChild;
+    if (first && first.tagName === "H1" && first.textContent.trim() === pageTitle.trim()) first.remove();
+    replaceWikilinks(frag, titleFor, open);
+    const toc = buildToc(frag, [...frag.querySelectorAll("h2, h3")]);
+    if (toc) tocBox.replaceChildren(toc);
+    body.replaceChildren(frag);
+
+    // 関連ページと出典。空なら何も出さない。
+    const related = el("div", { class: "wiki-related" });
+    if (sources.length) {
+      related.append(
+        el(
+          "details",
+          { class: "wiki-sources" },
+          el("summary", {}, `出典 ${sources.length}件`),
+          el("ul", {}, sources.map((s) => el("li", {}, String(s)))),
+        ),
+      );
+    }
+    const chips = (heading, slugs) => {
+      const ids = slugs
+        .map((s) => (typeof s === "string" ? s : s?.slug))
+        .filter((s) => typeof s === "string" && s);
+      if (!ids.length) return;
+      related.append(
+        el(
+          "div",
+          { class: "wiki-related-group" },
+          el("h4", {}, heading),
+          el(
+            "div",
+            { class: "wiki-chips" },
+            ids.map((s) =>
+              el(
+                "button",
+                { class: "wiki-chip", type: "button", "data-slug": s, onclick: () => open(s) },
+                titleFor(s),
+              ),
+            ),
+          ),
+        ),
+      );
+    };
+    chips("関連ページ", Array.isArray(data.links) ? data.links : []);
+    chips("このページを参照", Array.isArray(data.backlinks) ? data.backlinks : []);
+    if (related.childNodes.length) pageCard.append(related);
+
     for (const b of list.querySelectorAll(".wiki-item")) b.classList.toggle("sel", b.dataset.slug === slug);
   };
 
@@ -143,3 +304,4 @@ export async function loadWiki(root) {
       : el("p", { class: "muted" }, "ページがまだ無い。"),
   );
 }
+

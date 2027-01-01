@@ -497,7 +497,7 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 /* ---- Wiki ---- */
 .wiki-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; }
-.wiki-list { display: flex; flex-direction: column; gap: 12px; }
+.wiki-list { display: flex; flex-direction: column; gap: 12px; max-height: 72vh; overflow-y: auto; }
 .wiki-group { display: flex; flex-direction: column; gap: 4px; }
 .wiki-group-title { margin: 0; font-size: 12px; font-weight: 600; color: var(--muted); }
 
@@ -513,9 +513,49 @@ h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 }
 
 .wiki-item:hover, .wiki-item.sel { background: var(--glass-hover); color: var(--fg); }
-.wiki-body { white-space: pre-wrap; max-height: 70vh; overflow: auto; }
+.wiki-body { white-space: normal; max-height: 70vh; overflow: auto; max-width: 74ch; font-size: 14px; line-height: 1.8; color: var(--fg); overflow-wrap: break-word; }
+.wiki-body > :first-child:is(.md-h, .md-p, .md-list, .md-pre, .md-quote, .md-scroll, .md-hr) { margin-top: 0; }
+.wiki-body > :last-child:is(.md-h, .md-p, .md-list, .md-pre, .md-quote, .md-scroll, .md-hr) { margin-bottom: 0; }
+.wiki-body .md-h { margin: 1.2em 0 .45em; line-height: 1.35; color: var(--fg); }
+.wiki-body h1.md-h { font-size: 22px; margin-top: 0; }
+.wiki-body h2.md-h { font-size: 18px; margin: 1.4em 0 .5em; padding-bottom: .25em; border-bottom: 1px solid var(--line); }
+.wiki-body h3.md-h { font-size: 15.5px; margin: 1.2em 0 .4em; }
+.wiki-body h4.md-h, .wiki-body h5.md-h, .wiki-body h6.md-h { font-size: 14px; margin: 1em 0 .3em; color: var(--text-secondary); }
+.wiki-body .md-p { margin: .7em 0; }
+.wiki-body .md-list { margin: .6em 0; padding-left: 22px; }
+.wiki-body .md-list li { margin: .25em 0; }
+.wiki-body .md-quote { margin: .9em 0; padding: .1em 0 .1em 12px; border-left: 3px solid var(--line); color: var(--text-secondary); }
+.wiki-body .md-pre { margin: .9em 0; padding: 10px 12px; font-size: 12.5px; line-height: 1.6; }
+.wiki-body .md-code { font-size: 12.5px; }
+.wiki-body .md-scroll { margin: .9em 0; max-width: 100%; }
+.wiki-body .md-table { font-size: 12.5px; }
+.wiki-body .md-hr { margin: 1.4em 0; }
 /* 未選択の本文カードは一覧の高さまで伸ばさない（#306）。 */
+.wiki-page { min-width: 0; }
 .wiki-page.idle { align-self: start; }
+.wiki-page.idle .wiki-head { margin: 0; padding: 0; border: 0; }
+.wiki-head { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.wiki-head .wiki-title { margin: 0; font-size: 20px; line-height: 1.35; color: var(--fg); overflow-wrap: anywhere; }
+.wiki-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 11.5px; color: var(--muted); }
+.wiki-meta:empty { display: none; }
+.wiki-meta .wiki-cat, .wiki-meta .wiki-proj { color: var(--text-secondary); }
+.wiki-meta .wiki-slug { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; opacity: .75; overflow-wrap: anywhere; }
+.wiki-toc { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-secondary); font-size: 12.5px; }
+.wiki-toc summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); }
+.wiki-toc-list { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 30vh; overflow-y: auto; }
+.wiki-toc-item { text-align: left; padding: 3px 6px; border: 0; border-radius: 4px; background: none; color: var(--text-secondary); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+.wiki-toc-item.lv3 { padding-left: 18px; font-size: 12px; }
+.wiki-toc-item:hover { background: var(--glass-hover); color: var(--fg); }
+.wiki-link { display: inline; padding: 0 2px; border: 0; border-radius: 3px; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.wiki-link:hover { background: var(--glass-hover); }
+.wiki-related { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); max-width: 74ch; }
+.wiki-related-group h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.wiki-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wiki-chip { max-width: 100%; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg-secondary); color: var(--text-secondary); font: inherit; font-size: 12px; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.wiki-chip:hover { background: var(--glass-hover); color: var(--fg); }
+.wiki-sources { font-size: 12px; color: var(--muted); }
+.wiki-sources summary { cursor: pointer; }
+.wiki-sources ul { margin: 6px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 
 /* ---- 設定 ---- */
 .settings-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 14px; }
@@ -1690,12 +1730,21 @@ main .panel[data-panel="equipment"] .frow .ctl input{flex:0 1 560px;max-width:56
   .frow .ctl > :is(input, select, textarea) { padding: 3px 5px; font-size: 10.5px; border-radius: 6px; }
   .ctl input[type="checkbox"], .tl-filter-check input[type="checkbox"] { width: 16px; height: 16px; }
   .wiki-item { padding: 4px 6px; font-size: 10.5px; }
-  .wiki-body { font-size: 11px; }
+  .card .wiki-head .wiki-title { font-size: 16px; }
+  .wiki-list { max-height: 40vh; }
+  .wiki-body { font-size: 13px; max-width: 100%; max-height: none; overflow: visible; }
+  .wiki-body h1.md-h { font-size: 18px; }
+  .wiki-body h2.md-h { font-size: 15.5px; }
+  .wiki-body h3.md-h { font-size: 14px; }
   .wiki-body h4 { font-size: 12px; margin: 6px 0 3px; }
-  .wiki-body p { margin: 3px 0; }
-  .wiki-body ul { margin: 3px 0 3px 14px; }
-  .wiki-body li { margin: 1px 0; }
-  .wiki-body code { font-size: 9.5px; }
+  .wiki-body .md-p { margin: 5px 0; }
+  .wiki-body .md-list { margin: 4px 0; padding-left: 16px; }
+  .wiki-body .md-list li { margin: 1px 0; }
+  .wiki-body .md-code { font-size: 11px; }
+  .wiki-body .md-pre { font-size: 11px; padding: 8px; }
+  .wiki-toc { font-size: 11.5px; padding: 6px 8px; }
+  .wiki-related { max-width: 100%; }
+  .wiki-chip { font-size: 11px; padding: 4px 8px; }
   .ftree { font-size: 10.5px; }
   .ftree ul { padding-left: 10px; margin-left: 3px; }
   .ftnode { padding: 1px 4px; }

@@ -218,3 +218,253 @@ describe("loadWiki の未選択状態", () => {
   });
 });
 
+
+/* 人間向けの Wiki 表示: ページヘッダ・目次・wikilink・関連ページ。 */
+function stubWiki(pages, pageData = {}) {
+  return vi.fn(async (url) => {
+    const u = String(url);
+    const body = u.includes("/api/personas")
+      ? { personas: ["herta"] }
+      : u.includes("/api/wiki/herta/")
+        ? pageData
+        : { pages };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  });
+}
+
+describe("loadWiki のページヘッダ", () => {
+  it("選択時に slug ではなくページタイトルを見出しに出す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubWiki([{ slug: "ops", title: "運用規約" }], {
+        content: "本文",
+        title: "運用規約",
+        updated: "2026-12-31T14:06:00Z",
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-title").textContent).toBe("運用規約");
+    expect(root.querySelector(".wiki-meta").textContent).toContain("2026-12-31 23:06");
+  });
+
+  it("stub の形（pages 一覧 + {content} のみ）でも一覧タイトルへフォールバックする", async () => {
+    vi.stubGlobal("fetch", stubOnePage("本文だけ"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-title").textContent).toBe("運用規約");
+    expect(root.querySelector(".wiki-body").textContent).toContain("本文だけ");
+    expect(root.querySelector(".wiki-related")).toBeNull();
+  });
+});
+
+describe("loadWiki の目次", () => {
+  it("## 見出しが2つ以上なら目次を出し、見出し id と対応する", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubWiki([{ slug: "ops", title: "運用規約" }], {
+        content: "## はじめに\n\n本文\n\n## 詳細\n\n続き",
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    const toc = root.querySelector(".wiki-toc");
+    expect(toc).not.toBeNull();
+    const items = [...toc.querySelectorAll("button")];
+    const heads = [...root.querySelectorAll(".wiki-body h2")];
+    expect(items).toHaveLength(2);
+    expect(heads.map((h) => h.id)).toEqual([items[0].dataset.target, items[1].dataset.target]);
+    expect(new Set(heads.map((h) => h.id)).size).toBe(2);
+  });
+
+  it("見出しが1つだけなら目次を出さない", async () => {
+    vi.stubGlobal("fetch", stubOnePage("## 見出し\n\n本文です"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-toc")).toBeNull();
+  });
+});
+
+describe("loadWiki の wikilink", () => {
+  it("[[other-slug]] が .wiki-link になりクリックで開く。コード内は変換しない", async () => {
+    const calls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        calls.push(u);
+        const body = u.includes("/api/personas")
+          ? { personas: ["herta"] }
+          : u.includes("/api/wiki/herta/other-slug")
+            ? { content: "リンク先の本文" }
+            : u.includes("/api/wiki/herta/")
+              ? { content: "参照 [[other-slug]]\n\n`[[other-slug]]`\n\n```\n[[other-slug]]\n```" }
+              : {
+                  pages: [
+                    { slug: "ops", title: "運用規約" },
+                    { slug: "other-slug", title: "別ページ" },
+                  ],
+                };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    const links = root.querySelectorAll(".wiki-body .wiki-link");
+    expect(links).toHaveLength(1);
+    expect(links[0].textContent).toBe("別ページ");
+    links[0].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.some((u) => u.includes("/api/wiki/herta/other-slug"))).toBe(true);
+    expect(root.querySelector(".wiki-body").textContent).toContain("リンク先の本文");
+  });
+});
+
+describe("loadWiki の関連ページ", () => {
+  it("links / backlinks がボタンとして出てクリックで開ける", async () => {
+    const calls = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        calls.push(u);
+        const body = u.includes("/api/personas")
+          ? { personas: ["herta"] }
+          : u.includes("/api/wiki/herta/other")
+            ? { content: "関連先の本文" }
+            : u.includes("/api/wiki/herta/")
+              ? { content: "本文", links: ["other"], backlinks: ["src"] }
+              : {
+                  pages: [
+                    { slug: "ops", title: "運用規約" },
+                    { slug: "other", title: "関連先" },
+                    { slug: "src", title: "参照元" },
+                  ],
+                };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    const related = root.querySelector(".wiki-related");
+    expect(related).not.toBeNull();
+    const chips = [...related.querySelectorAll("button")];
+    expect(chips.map((b) => b.textContent)).toEqual(["関連先", "参照元"]);
+    chips[0].click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls.some((u) => u.includes("/api/wiki/herta/other"))).toBe(true);
+    expect(root.querySelector(".wiki-body").textContent).toContain("関連先の本文");
+  });
+
+  it("links / backlinks が空なら出さない", async () => {
+    vi.stubGlobal("fetch", stubOnePage("本文"));
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-related")).toBeNull();
+  });
+});
+
+describe("loadWiki の先頭 H1 重複", () => {
+  it("先頭 H1 がページタイトルと同じなら本文から消す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubWiki([{ slug: "ops", title: "運用規約" }], {
+        content: "# 運用規約\n\n本文です",
+        title: "運用規約",
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-body h1")).toBeNull();
+    expect(root.querySelector(".wiki-body").textContent).toContain("本文です");
+  });
+
+  it("タイトルと違う H1 は残す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubWiki([{ slug: "ops", title: "運用規約" }], {
+        content: "# 別の見出し\n\n本文です",
+        title: "運用規約",
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(root.querySelector(".wiki-body h1").textContent).toBe("別の見出し");
+  });
+});
+
+
+describe("loadWiki の wikilink 安全策", () => {
+  it("Markdown リンク内の [[...]] は変換せず、HTML 断片も要素にしない", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stubWiki(
+        [{ slug: "ops", title: "運用規約" }, { slug: "other-slug", title: "別ページ" }],
+        { content: "[x](https://example/[[other-slug]])\n\n[[<img src=x onerror=1>]] と [[other-slug|<b>x</b>]]" },
+      ),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="ops"]').click();
+    await new Promise((r) => setTimeout(r, 0));
+    const body = root.querySelector(".wiki-body");
+    expect(body.querySelector("img")).toBeNull();
+    expect(body.querySelector("b")).toBeNull();
+    const links = [...body.querySelectorAll(".wiki-link")];
+    expect(links).toHaveLength(2);
+    expect(links[0].textContent).toBe("<img src=x onerror=1>");
+    expect(links[1].textContent).toBe("<b>x</b>");
+    // リンク内の [[other-slug]] はリンクの href のまま残り、wiki-link にはならない。
+    expect(body.querySelector("a.md-a").getAttribute("href")).toBe("https://example/[[other-slug]]");
+  });
+
+  it("素早く複数ページを開いても遅い応答が後勝ちしない", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const u = String(url);
+        let body;
+        if (u.includes("/api/personas")) body = { personas: ["herta"] };
+        else if (u.includes("/api/wiki/herta/slow")) {
+          await new Promise((r) => setTimeout(r, 30));
+          body = { content: "遅い本文" };
+        } else if (u.includes("/api/wiki/herta/fast")) body = { content: "速い本文" };
+        else
+          body = {
+            pages: [
+              { slug: "slow", title: "遅いページ" },
+              { slug: "fast", title: "速いページ" },
+            ],
+          };
+        return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+      }),
+    );
+    const root = document.createElement("div");
+    await loadWiki(root);
+    root.querySelector('[data-slug="slow"]').click();
+    root.querySelector('[data-slug="fast"]').click();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(root.querySelector(".wiki-body").textContent).toContain("速い本文");
+    expect(root.querySelector(".wiki-body").textContent).not.toContain("遅い本文");
+    expect(root.querySelector(".wiki-title").textContent).toBe("速いページ");
+  });
+});
+
