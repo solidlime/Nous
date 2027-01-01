@@ -11,9 +11,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from nous.domain.search.diagnostics import RERANKER_FAILED
+from nous.domain.search.diagnostics import (
+    GRAPH_FILTER_TRUNCATED,
+    GRAPH_FILTER_UNAVAILABLE,
+    RERANKER_FAILED,
+)
 from nous.domain.search.token_kind_gate import DEFAULT_INJECTION_MAX_BM25, bar_for_tokens
-from nous.domain.shared.result import Success
+from nous.domain.shared.result import Failure, Success
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -71,6 +75,81 @@ class GraphMixin:
 
         tokens = [t for t in fts_tokenize.tokenize_for_fts(query_text).split() if t]
         return bar_for_tokens(tokens, bars)
+
+    def _related_memory_keys(self, key: str, query: SearchQuery | None = None) -> set[str]:
+        """Directly linked/co-entity neighbor keys for *key* (empty when unavailable)."""
+        repo = self._link_repo or (getattr(self._entity_service, "repo", None) if self._entity_service else None)
+        if repo is None or not hasattr(repo, "get_links_for_keys"):
+            if query is not None:
+                query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, "link repo unavailable; graph filter empty")
+            return set()
+        try:
+            links = repo.get_links_for_keys([key])
+            return {lnk.target_key for lnk in links if lnk.source_key == key} | {
+                lnk.source_key for lnk in links if lnk.target_key == key
+            }
+        except Exception as exc:
+            logger.debug("related memory filter failed for %s", key, exc_info=True)
+            if query is not None:
+                query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, f"related memory filter failed: {exc}")
+            return set()
+
+    def _entity_memory_keys(self, entity: str, query: SearchQuery | None = None) -> set[str]:
+        """Memory keys linked to an entity resolved by exact id first, then partial matches."""
+        repo = self._link_repo or (getattr(self._entity_service, "repo", None) if self._entity_service else None)
+        if repo is None or not hasattr(repo, "get_entity_memories"):
+            if query is not None:
+                query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, "entity repo unavailable; graph filter empty")
+            return set()
+        name = entity.strip().lower()
+        if not name:
+            return set()
+        ids: list[str] = []
+
+        def add_id(eid: str) -> None:
+            if eid and eid not in ids:
+                ids.append(eid)
+
+        try:
+            if hasattr(repo, "get_entity"):
+                exact = repo.get_entity(name)
+                if isinstance(exact, Failure):
+                    if query is not None:
+                        query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, str(exact.error))
+                    return set()
+                if isinstance(exact, Success) and exact.value is not None:
+                    add_id(exact.value.id)
+            if hasattr(repo, "find_entities"):
+                found = repo.find_entities(entity.strip(), limit=20)
+                if isinstance(found, Failure):
+                    if query is not None:
+                        query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, f"entity lookup failed: {found.error}")
+                elif isinstance(found, Success):
+                    for ent in found.value:
+                        add_id(ent.id)
+            keys: set[str] = set()
+            failures = 0
+            for eid in ids:
+                mem = repo.get_entity_memories(eid, limit=500)
+                if isinstance(mem, Failure):
+                    failures += 1
+                    continue
+                if isinstance(mem, Success):
+                    if len(mem.value) >= 500 and query is not None:
+                        query.diagnostics.add_advisory(
+                            GRAPH_FILTER_TRUNCATED, f"entity {eid} memory list truncated at 500"
+                        )
+                    keys.update(mem.value)
+            if ids and failures == len(ids) and query is not None:
+                query.diagnostics.add_advisory(
+                    GRAPH_FILTER_UNAVAILABLE, "get_entity_memories failed; graph filter empty"
+                )
+            return keys
+        except Exception as exc:
+            logger.debug("entity filter failed for %s", entity, exc_info=True)
+            if query is not None:
+                query.diagnostics.add_advisory(GRAPH_FILTER_UNAVAILABLE, f"entity filter failed: {exc}")
+            return set()
 
     def _entity_linked_memory_keys(self, query: SearchQuery) -> set[str]:
         """query text の entity に紐づく memory key 集合（entity boost の共有部品）。

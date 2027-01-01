@@ -151,6 +151,16 @@ CREATE TABLE IF NOT EXISTS search_log (
     searched_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_search_log_time ON search_log(searched_at DESC);
+CREATE TABLE IF NOT EXISTS memory_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    query TEXT,
+    key TEXT,
+    kind TEXT NOT NULL CHECK(kind IN ('useful','stale','duplicate','missing','zero_hit')),
+    note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_memory_feedback_created_at ON memory_feedback(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_feedback_kind ON memory_feedback(kind);
 CREATE INDEX IF NOT EXISTS idx_memories_updated_at ON memories(updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memories_created_at ON memories(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_memory_strength_strength ON memory_strength(strength);

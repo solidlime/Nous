@@ -214,6 +214,12 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         filtered = self._filter_by_min_importance(filtered, query.min_importance)
         filtered = self._filter_by_kind(filtered, query.kind)
         filtered = self._filter_by_tags(filtered, query.tags)
+        if query.related_to_key:
+            related_keys = self._related_memory_keys(query.related_to_key, query)
+            filtered = [r for r in filtered if r.memory.key in related_keys]
+        if query.entity:
+            entity_keys = self._entity_memory_keys(query.entity, query)
+            filtered = [r for r in filtered if r.memory.key in entity_keys]
         effective_valid_at = query.valid_at if query.valid_at is not None else get_now()
         filtered = self._filter_by_valid_at(filtered, effective_valid_at)
         # 状態マーカーは記憶ではない（#215）。保存側で止めているが、それ以前の行が
@@ -243,6 +249,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             mode,
             query.top_k,
             tuple(query.tags) if query.tags else None,
+            query.related_to_key,
+            query.entity,
             query.date_range,
             query.min_importance,
             query.kind,
@@ -775,6 +783,13 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         ranked.sort(key=lambda r: r.score, reverse=True)
         return ranked
 
+    @staticmethod
+    def _filtered_fetch_limit(query: SearchQuery) -> int:
+        """Expand candidate pool when post-filter graph constraints can drop rows."""
+        if query.related_to_key or query.entity:
+            return min(max(query.top_k * 3, 15), 60)
+        return query.top_k
+
     def _keyword_search(
         self, query: SearchQuery, date_from=None, date_to=None
     ) -> Result[list[SearchResult], SearchError]:
@@ -783,7 +798,11 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if not query.text.strip() and query.tags and self._memory_repo is not None:
             return self._tag_only_search(query)
         result = self._keyword.search(
-            query.text, limit=query.top_k, date_from=date_from, date_to=date_to, tags=query.tags
+            query.text,
+            limit=self._filtered_fetch_limit(query),
+            date_from=date_from,
+            date_to=date_to,
+            tags=query.tags,
         )
         self._add_tokenizer_advisory_if_unavailable(query)
         if isinstance(result, Failure):
@@ -809,7 +828,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         results = self._to_search_results([(m, 0.0) for m in result.value], "keyword")
         if query.sort == "updated_at":
             results.sort(key=lambda r: r.memory.updated_at, reverse=True)
-        return Success(results[: query.top_k])
+        return Success(results[: self._filtered_fetch_limit(query)])
 
     def _block_search_available(self) -> bool:
         """実際の semantic アダプタが block 検索を実装しているか（mock を除外）。"""
@@ -880,7 +899,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             if self._block_search_available()
             else None
         )
-        result = await self._semantic.search(query.text, limit=query.top_k, date_from=date_from, date_to=date_to)
+        result = await self._semantic.search(
+            query.text, limit=self._filtered_fetch_limit(query), date_from=date_from, date_to=date_to
+        )
         block_pairs = await block_task if block_task is not None else None
         if isinstance(result, Failure):
             self._add_semantic_failure_advisory(query)
@@ -1002,7 +1023,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if query.decision_enabled and query.max_hops > 1:
             # decision + multi-hop は「広げてから判定」: 除かれる対象も候補に含める。
             fetch_k = min(max(query.top_k * 6, 30), 120)
-        elif query.rank_policy is not None:
+        elif query.rank_policy is not None or query.related_to_key or query.entity:
             fetch_k = min(max(query.top_k * 3, 15), 60)
         else:
             fetch_k = query.top_k

@@ -66,9 +66,12 @@ from nous.api.mcp._tools_item import (  # noqa: E402, F401
 )
 from nous.api.mcp._tools_memory import (  # noqa: E402, F401
     MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
+    _tool_memory_changes,
     _tool_memory_create,
     _tool_memory_delete,
+    _tool_memory_feedback,
     _tool_memory_read,
+    _tool_memory_read_many,
     _tool_memory_search,
     _tool_memory_stats,
     _tool_memory_update,
@@ -77,6 +80,7 @@ from nous.api.mcp._tools_persona import (  # noqa: E402, F401  # noqa: E402, F40
     _tool_session_begin,
     _tool_update_context,
 )
+from nous.api.mcp._tools_recall import _tool_recall  # noqa: E402, F401
 from nous.api.mcp._tools_relations import (  # noqa: E402, F401
     _tool_memory_declare_relation,
     _tool_memory_declare_relation_type,
@@ -87,7 +91,9 @@ from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
     _tool_wiki_delete,
     _tool_wiki_grep,
     _tool_wiki_ls,
+    _tool_wiki_outline,
     _tool_wiki_read,
+    _tool_wiki_search,
     _tool_wiki_write,
 )
 
@@ -102,6 +108,10 @@ TOOL_DISPATCH: dict[str, Any] = {
     "memory_update": _tool_memory_update,
     "memory_delete": _tool_memory_delete,
     "memory_search": _tool_memory_search,
+    "memory_read_many": _tool_memory_read_many,
+    "memory_changes": _tool_memory_changes,
+    "memory_feedback": _tool_memory_feedback,
+    "recall": _tool_recall,
     "memory_stats": _tool_memory_stats,
     "memory_declare_alias": _tool_memory_declare_alias,
     "memory_list_aliases": _tool_memory_list_aliases,
@@ -120,6 +130,8 @@ TOOL_DISPATCH: dict[str, Any] = {
     "wiki_ls": _tool_wiki_ls,
     "wiki_grep": _tool_wiki_grep,
     "wiki_delete": _tool_wiki_delete,
+    "wiki_outline": _tool_wiki_outline,
+    "wiki_search": _tool_wiki_search,
 }
 
 
@@ -302,6 +314,10 @@ def register_tools(mcp: MCPServer) -> None:
         hops: int | None = None,
         request_id: str | None = None,
         trace: bool = False,
+        snippet_chars: int | None = None,
+        related_to_key: str | None = None,
+        entity: str | None = None,
+        why: bool = False,
     ) -> str:
         """ハイブリッド検索で記憶を検索。会話が過去の出来事に言及したとき、またはあなたやユーザーについての文脈が必要なときに使用せよ。
         返るのは記憶（事実・発話単位）だけ。編集済みトピック（まとめ wiki）は wiki_ls / wiki_read / wiki_grep を使い分けよ。
@@ -334,6 +350,80 @@ def register_tools(mcp: MCPServer) -> None:
                 hops=hops,
                 request_id=request_id,
                 trace=trace,
+                snippet_chars=snippet_chars,
+                related_to_key=related_to_key,
+                entity=entity,
+                why=why,
+            )
+        )
+
+    # memory_read_many (#413)
+    @_tool("memory_read_many")
+    async def memory_read_many(keys: list[str]) -> str:
+        """複数の記憶を key 指定でまとめて読む（最大50件、入力順、missing も返す）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_memory_read_many(AppContextRegistry.get(p), p, keys=keys))
+
+    # memory_changes (#415)
+    @_tool("memory_changes")
+    async def memory_changes(
+        since: str,
+        project: str | None = None,
+        kinds: list[str] | None = None,
+        limit: int = 100,
+        cursor: str | None = None,
+    ) -> str:
+        """since（ISO-8601）以降に更新/作成された記憶・wiki・未解決問いの差分フィード。tombstone も含む。
+        cursor: 前ページの next_cursor を渡すと重複・欠落なく継続できる。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_changes(
+                AppContextRegistry.get(p),
+                p,
+                since=since,
+                project=project,
+                kinds=kinds,
+                limit=limit,
+                cursor=cursor,
+            )
+        )
+
+    # memory_feedback (#416)
+    @_tool("memory_feedback")
+    async def memory_feedback(
+        query: str | None = None,
+        key: str | None = None,
+        kind: str = "useful",
+        note: str | None = None,
+    ) -> str:
+        """検索フィードバックを記録する。kind: useful/stale/duplicate/missing/zero_hit。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_memory_feedback(AppContextRegistry.get(p), p, query=query, key=key, kind=kind, note=note)
+        )
+
+    # recall (#412)
+    @_tool("recall")
+    async def recall(
+        query: str,
+        project: str | None = None,
+        budget_chars: int = 2000,
+        sources: list[str] | None = None,
+        top_k: int = 5,
+        offset: int = 0,
+    ) -> str:
+        """記憶・wiki・関係・未解決問いを横断検索する（budget_chars 予算でページング）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_recall(
+                AppContextRegistry.get(p),
+                p,
+                query=query,
+                project=project,
+                budget_chars=budget_chars,
+                sources=sources,
+                top_k=top_k,
+                offset=offset,
             )
         )
 
@@ -546,10 +636,25 @@ def register_tools(mcp: MCPServer) -> None:
 
     # wiki_read
     @_tool("wiki_read")
-    async def wiki_read(slug: str) -> str:
-        """wiki ページを slug で読む（本文 + title/project/links）。記憶の整理先のまとめ wiki。"""
+    async def wiki_read(slug: str, section: str | None = None) -> str:
+        """wiki ページを slug で読む（本文 + title/project/links/backlinks）。
+        section: 見出しの anchor かテキスト。指定するとそのセクションだけ返す。"""
         p = _resolve_persona()
-        return _envelope_wrap(await _tool_wiki_read(AppContextRegistry.get(p), p, slug=slug))
+        return _envelope_wrap(await _tool_wiki_read(AppContextRegistry.get(p), p, slug=slug, section=section))
+
+    @_tool("wiki_outline")
+    async def wiki_outline(slug: str) -> str:
+        """wiki ページの見出し一覧（level/text/anchor/chars）と総文字数を返す。"""
+        p = _resolve_persona()
+        return _envelope_wrap(await _tool_wiki_outline(AppContextRegistry.get(p), p, slug=slug))
+
+    @_tool("wiki_search")
+    async def wiki_search(query: str, project: str | None = None, limit: int = 3) -> str:
+        """wiki ページを検索する（title/heading/body のヒットと見出しを返す）。"""
+        p = _resolve_persona()
+        return _envelope_wrap(
+            await _tool_wiki_search(AppContextRegistry.get(p), p, query=query, project=project, limit=limit)
+        )
 
     # wiki_ls
     @_tool("wiki_ls")

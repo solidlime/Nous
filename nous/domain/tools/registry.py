@@ -208,6 +208,56 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             ),
         },
     ),
+    "memory_read_many": ToolSpec(
+        name="memory_read_many",
+        summary="複数の記憶を key 指定でまとめて読む（最大50件、入力順、missing も返す）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (ToolParam("keys", "array<string>", required=True),),
+        },
+    ),
+    "memory_changes": ToolSpec(
+        name="memory_changes",
+        summary="since（ISO-8601）以降に更新/作成された記憶・wiki・未解決問いの差分フィード（tombstone 含む）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("since", "string", required=True),
+                ToolParam("project", "string|null", required=False),
+                ToolParam("kinds", "array<string>|null", required=False),
+                ToolParam("limit", "integer", required=False),
+                ToolParam("cursor", "string|null", required=False),
+            ),
+        },
+    ),
+    "memory_feedback": ToolSpec(
+        name="memory_feedback",
+        summary="検索フィードバックを記録する（useful/stale/duplicate/missing/zero_hit）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("query", "string|null", required=False),
+                ToolParam("key", "string|null", required=False),
+                ToolParam("kind", "string", required=False),
+                ToolParam("note", "string|null", required=False),
+            ),
+        },
+    ),
+    "recall": ToolSpec(
+        name="recall",
+        summary="記憶・wiki・関係・未解決問いを横断検索する（budget_chars 予算でページング）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("query", "string", required=True),
+                ToolParam("project", "string|null", required=False),
+                ToolParam("budget_chars", "integer", required=False),
+                ToolParam("sources", "array<string>|null", required=False),
+                ToolParam("top_k", "integer", required=False),
+                ToolParam("offset", "integer", required=False),
+            ),
+        },
+    ),
     "memory_read": ToolSpec(
         name="memory_read",
         summary="記憶を key 指定または一覧で読む",
@@ -244,6 +294,10 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
                 ToolParam("hops", "integer|null", required=False),
                 ToolParam("request_id", "string|null", required=False),
                 ToolParam("trace", "boolean", required=False),
+                ToolParam("snippet_chars", "integer|null", required=False),
+                ToolParam("related_to_key", "string|null", required=False),
+                ToolParam("entity", "string|null", required=False),
+                ToolParam("why", "boolean", required=False),
             ),
             BUILTIN: (
                 ToolParam("query", "string", required=True),
@@ -519,10 +573,33 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     ),
     "wiki_read": ToolSpec(
         name="wiki_read",
-        summary="まとめ wiki のページを slug で読む（本文 + title/project/links）",
+        summary="まとめ wiki のページを slug で読む（本文 + title/project/links/backlinks。section 指定で見出しセクションだけ）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("slug", "string", required=True),
+                ToolParam("section", "string|null", required=False),
+            ),
+        },
+    ),
+    "wiki_outline": ToolSpec(
+        name="wiki_outline",
+        summary="まとめ wiki のページの見出し一覧（level/text/anchor/chars）と総文字数を返す",
         surfaces=frozenset({MCP}),
         params={
             MCP: (ToolParam("slug", "string", required=True),),
+        },
+    ),
+    "wiki_search": ToolSpec(
+        name="wiki_search",
+        summary="まとめ wiki のページを検索する（title/heading/body ヒットと一致見出しを返す）",
+        surfaces=frozenset({MCP}),
+        params={
+            MCP: (
+                ToolParam("query", "string", required=True),
+                ToolParam("project", "string|null", required=False),
+                ToolParam("limit", "integer", required=False),
+            ),
         },
     ),
     "wiki_write": ToolSpec(

@@ -543,6 +543,28 @@ def _migrate_add_relation_evidence_v20(
     db_conn.commit()
 
 
+def _migrate_create_memory_feedback_v21(
+    db_conn: sqlite3.Connection,
+    persona: str,  # noqa: ARG001
+) -> None:
+    """Create append-only memory_feedback log table (#416)."""
+    db_conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS memory_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            query TEXT,
+            key TEXT,
+            kind TEXT NOT NULL CHECK(kind IN ('useful','stale','duplicate','missing','zero_hit')),
+            note TEXT
+        )
+        """
+    )
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_feedback_created_at ON memory_feedback(created_at DESC)")
+    db_conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_feedback_kind ON memory_feedback(kind)")
+    db_conn.commit()
+
+
 MIGRATIONS = [
     (1, "Add last_consumed_at column to memories", _migrate_add_last_consumed_at),
     (2, "Backfill FTS5 index", _migrate_fts_backfill),
@@ -563,4 +585,5 @@ MIGRATIONS = [
     (18, "Create ontology relation tables", _migrate_create_ontology_v18),
     (19, "Add symmetric column to relation_types", _migrate_add_relation_type_symmetric_v19),
     (20, "Add relation evidence and extraction state table", _migrate_add_relation_evidence_v20),
+    (21, "Create memory_feedback log table", _migrate_create_memory_feedback_v21),
 ]

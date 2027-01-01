@@ -213,3 +213,44 @@ class TestLegacySchemaInit:
         assert "superseded_by" in cols
         indexes = [r["name"] for r in mem.execute("PRAGMA index_list(memories)").fetchall()]
         assert "idx_memories_superseded_by" in indexes
+
+
+class TestMigrationV21:
+    """v21 migration: memory_feedback table upgrade and idempotence."""
+
+    def test_upgrade_existing_db_and_run_twice(self, tmp_db: sqlite3.Connection) -> None:
+        from nous.infrastructure.sqlite.migrations import run_migrations
+
+        tmp_db.execute("CREATE TABLE _migration_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
+        for version in range(1, 21):
+            tmp_db.execute(
+                "INSERT INTO _migration_version(version, applied_at) VALUES (?, ?)",
+                (version, "2026-01-01T00:00:00+00:00"),
+            )
+        tmp_db.commit()
+        tables = {r["name"] for r in tmp_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "memory_feedback" not in tables
+
+        run_migrations(tmp_db, "test_persona")
+        tables = {r["name"] for r in tmp_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "memory_feedback" in tables
+        indexes = {r["name"] for r in tmp_db.execute("SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
+        assert "idx_memory_feedback_created_at" in indexes
+        assert "idx_memory_feedback_kind" in indexes
+        tmp_db.execute(
+            "INSERT INTO memory_feedback (created_at, query, key, kind, note) VALUES (?, ?, ?, ?, ?)",
+            ("2026-01-01T00:00:00+00:00", "q", "k", "useful", None),
+        )
+        tmp_db.commit()
+
+        run_migrations(tmp_db, "test_persona")
+        count = tmp_db.execute("SELECT COUNT(*) FROM memory_feedback").fetchone()[0]
+        assert count == 1
+
+    def test_v21_direct_call_idempotent(self, tmp_db: sqlite3.Connection) -> None:
+        from nous.infrastructure.sqlite.migrations import _migrate_create_memory_feedback_v21
+
+        _migrate_create_memory_feedback_v21(tmp_db, "test_persona")
+        _migrate_create_memory_feedback_v21(tmp_db, "test_persona")
+        tables = {r["name"] for r in tmp_db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert "memory_feedback" in tables

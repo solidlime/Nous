@@ -413,6 +413,79 @@ class MemoryCrudMixin:
         ).fetchall()
         return Success([self._row_to_memory(r) for r in rows])
 
+    def find_changes_since(
+        self,
+        since_iso: str,
+        project: str | None = None,
+        limit: int = 100,
+        before_ts: str | None = None,
+        before_key: str | None = None,
+    ) -> Result[list[Memory], RepositoryError]:
+        """Rows created or updated since *since_iso*, including tombstoned rows.
+
+        Keyset pagination uses (before_ts, before_key) in DESC time, ASC key order.
+        """
+        try:
+            params: list[Any] = [since_iso, since_iso]
+            ts_expr = "COALESCE(updated_at, created_at)"
+            where = f"(julianday({ts_expr}) >= julianday(?) OR julianday(created_at) >= julianday(?))"
+            if project:
+                where += " AND tags LIKE ?"
+                params.append(f'%"project:{project}"%')
+            if before_ts is not None and before_key is not None:
+                where += (
+                    f" AND (julianday({ts_expr}) < julianday(?) OR (julianday({ts_expr}) = julianday(?) AND key > ?))"
+                )
+                params.extend([before_ts, before_ts, before_key])
+            params.append(limit + 1)
+            rows = self._db.execute(
+                f"SELECT * FROM memories WHERE {where}"  # noqa: S608 — where is internal, values bound
+                f" ORDER BY {ts_expr} DESC, key ASC LIMIT ?",
+                tuple(params),
+            ).fetchall()
+            return Success([self._row_to_memory(r) for r in rows])
+        except Exception as e:
+            logger.error("Failed to query memory changes: %s", e)
+            return Failure(RepositoryError(str(e)))
+
+    def find_open_questions(
+        self,
+        project: str | None = None,
+        since_iso: str | None = None,
+        limit: int | None = None,
+        before_ts: str | None = None,
+        before_key: str | None = None,
+    ) -> Result[list[Memory], RepositoryError]:
+        """SQL-filtered active open-question memories (newest first, key ASC tiebreak)."""
+        try:
+            ts_expr = "COALESCE(updated_at, created_at)"
+            conditions = [self._active_where(), "tags LIKE ?", "source_context LIKE ?"]
+            params: list[Any] = ['%"open-question"%', "open-question:%"]
+            if project:
+                conditions.append("tags LIKE ?")
+                params.append(f'%"project:{project}"%')
+            if since_iso is not None:
+                conditions.append(f"(julianday({ts_expr}) >= julianday(?) OR julianday(created_at) >= julianday(?))")
+                params.extend([since_iso, since_iso])
+            if before_ts is not None and before_key is not None:
+                conditions.append(
+                    f"(julianday({ts_expr}) < julianday(?) OR (julianday({ts_expr}) = julianday(?) AND key > ?))"
+                )
+                params.extend([before_ts, before_ts, before_key])
+            sql = (
+                "SELECT * FROM memories WHERE "
+                + " AND ".join(conditions)  # noqa: S608 — internal conditions
+                + f" ORDER BY {ts_expr} DESC, key ASC"
+            )
+            if limit is not None:
+                sql += " LIMIT ?"
+                params.append(limit)
+            rows = self._db.execute(sql, tuple(params)).fetchall()
+            return Success([self._row_to_memory(r) for r in rows])
+        except Exception as e:
+            logger.error("Failed to query open questions: %s", e)
+            return Failure(RepositoryError(str(e)))
+
     def tombstone(self, key: str) -> Result[None, RepositoryError]:
         """Logically delete a memory by setting lifecycle_status to 'tombstoned'."""
         try:

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from nous.application.wiki.agent import build_outline
 from nous.domain.shared.result import Success
 from nous.domain.value_objects import normalize_project_slug
 from nous.infrastructure.logging.structured import get_logger
@@ -95,16 +96,31 @@ async def search_wiki_pages(
                 scores[slug] += PROJECT_PAGE_BOOST
 
     ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)[:limit]
-    return [
-        {
+    results: list[dict[str, Any]] = []
+    for slug, score in ranked:
+        page = pages_by_slug[slug]
+        item: dict[str, Any] = {
             "slug": slug,
-            "title": pages_by_slug[slug].title,
-            "project": pages_by_slug[slug].project,
-            "excerpt": _excerpt(pages_by_slug[slug].body),
+            "title": page.title,
+            "project": page.project,
+            "excerpt": _excerpt(page.body),
             "score": round(min(1.0, max(0.0, score)), 4),
         }
-        for slug, score in ranked
-    ]
+        item.update(_match_meta(page, query, terms))
+        results.append(item)
+    return results
+
+
+def _match_meta(page: Any, query: str, terms: list[str]) -> dict[str, Any]:
+    """ヒット位置（title / heading / body）と一致見出しを返す。"""
+    q = query.strip().casefold()
+    if q and q in page.title.casefold():
+        return {"matched_in": "title"}
+    for heading in build_outline(page.body):
+        text = heading["text"].casefold()
+        if q in text or any(term in text for term in terms):
+            return {"matched_in": "heading", "heading": heading["text"]}
+    return {"matched_in": "body"}
 
 
 def _query_terms(query: str) -> list[str]:

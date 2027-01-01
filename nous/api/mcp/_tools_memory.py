@@ -2,19 +2,28 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from nous.api.mcp._envelope import ToolErrorCode, tool_error, tool_ok
-from nous.api.mcp._tools_helpers import tool_called_audited
-from nous.application.wiki.questions import close_open_questions, delete_memories, is_open_question, question_key_of
+from nous.api.mcp._tools_helpers import _truncate_snippet, tool_called_audited
+from nous.application.wiki.questions import (
+    close_open_questions,
+    delete_memories,
+    find_open_questions,
+    is_open_question,
+    question_key_of,
+)
 from nous.domain.search.diagnostics import SearchDiagnostics
 from nous.domain.search.engine import SearchQuery, SearchResult
 from nous.domain.search.policy import RankPolicy
 from nous.domain.shared.errors import DuplicateMemoryError
 from nous.domain.shared.result import Failure, Success
 from nous.domain.shared.time_utils import format_iso, relative_time_str
-from nous.domain.value_objects import _VALID_EMOTIONS, ensure_project_tag, normalize_importance
+from nous.domain.value_objects import _VALID_EMOTIONS, ensure_project_tag, normalize_importance, normalize_project_slug
 
 # Default recency boost for memory_search (RRF recency bonus multiplier).
 # Single source of truth — tools.py schema default references this.
@@ -379,6 +388,95 @@ async def _tool_memory_delete(
     return f"Error: {result.error}"
 
 
+def _memory_why(
+    ctx: AppContext,
+    query_obj: SearchQuery,
+    hits: list[SearchResult],
+) -> list[dict]:
+    """Compact matched-signal explanations + graph path for a bounded hit list."""
+    from nous.domain.search.time_cue import extract_time_cue
+
+    cue = extract_time_cue(query_obj.text)
+    repo = getattr(ctx, "entity_repo", None)
+    related_key = query_obj.related_to_key
+    entity_name = query_obj.entity
+    related_neighbors: set[str] = set()
+    related_entities: set[str] = set()
+    resolved_entities: list[str] = []
+
+    def _entities_of(key: str) -> set[str]:
+        if repo is None or not hasattr(repo, "get_memory_entities"):
+            return set()
+        try:
+            res = repo.get_memory_entities(key)
+            if isinstance(res, Success):
+                return {e.id for e in res.value}
+        except Exception:
+            logger.debug("why: get_memory_entities failed for %s", key, exc_info=True)
+        return set()
+
+    if related_key and repo is not None:
+        try:
+            if hasattr(repo, "get_links_for_keys"):
+                related_neighbors = {
+                    lnk.target_key if lnk.source_key == related_key else lnk.source_key
+                    for lnk in repo.get_links_for_keys([related_key])
+                    if related_key in (lnk.source_key, lnk.target_key)
+                }
+        except Exception:
+            logger.debug("why: get_links_for_keys failed", exc_info=True)
+        related_entities = _entities_of(related_key)
+
+    if entity_name and repo is not None:
+        try:
+            if hasattr(repo, "get_entity"):
+                exact = repo.get_entity(entity_name.strip().lower())
+                if isinstance(exact, Success) and exact.value is not None:
+                    resolved_entities.append(exact.value.id)
+            if hasattr(repo, "find_entities"):
+                found = repo.find_entities(entity_name.strip(), limit=20)
+                if isinstance(found, Success):
+                    for ent in found.value:
+                        if ent.id not in resolved_entities:
+                            resolved_entities.append(ent.id)
+        except Exception:
+            logger.debug("why: entity resolution failed", exc_info=True)
+
+    out: list[dict] = []
+    for sr in hits:
+        m = sr.memory
+        source = sr.source or ""
+        parts = set(source.split(","))
+        signals: list[str] = []
+        if source == "hybrid" or "semantic" in parts:
+            signals.append("semantic")
+        if source == "hybrid" or parts & {"keyword", "fts"}:
+            signals.append("keyword")
+        if cue is not None:
+            ts = getattr(m, "episodic_time", None) or getattr(m, "created_at", None) or getattr(m, "updated_at", None)
+            if isinstance(ts, datetime):
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=UTC)
+                if (cue.start is None or ts >= cue.start) and (cue.end is None or ts <= cue.end):
+                    signals.append("time_cue")
+        graph_path = None
+        if related_key and m.key in related_neighbors:
+            shared = sorted(related_entities & _entities_of(m.key))
+            graph_path = f"{related_key} → {shared[0]} → {m.key}" if shared else f"{related_key} → {m.key}"
+        if entity_name and resolved_entities:
+            mem_entities = _entities_of(m.key)
+            matched = next((eid for eid in resolved_entities if eid in mem_entities), None)
+            if matched:
+                graph_path = f"{entity_name} → {matched} → {m.key}"
+        if graph_path or (getattr(sr, "graph_boost", None) or 0) > 0:
+            signals.append("graph")
+        why_entry: dict = {"signals": signals or [source or "keyword"]}
+        if graph_path:
+            why_entry["graph_path"] = graph_path
+        out.append(why_entry)
+    return out
+
+
 async def _tool_memory_search(
     ctx: AppContext,
     persona: str,
@@ -399,6 +497,10 @@ async def _tool_memory_search(
     hops: int | None = None,
     request_id: str | None = None,
     trace: bool = False,
+    snippet_chars: int | None = None,
+    related_to_key: str | None = None,
+    entity: str | None = None,
+    why: bool = False,
 ) -> str:
     """Search memories with hybrid retrieval. sort: "updated_at" 指定で更新日時降順（最新優先）"""
 
@@ -414,6 +516,11 @@ async def _tool_memory_search(
     if top_k is not None and (top_k < 1 or top_k > 200):
         return _err("top_k must be between 1 and 200")
     top_k = min(top_k or 5, 200)
+    snippet_limit = None
+    if snippet_chars is not None and snippet_chars > 0:
+        snippet_limit = max(32, min(4000, int(snippet_chars)))
+    related_to_key = (related_to_key or "").strip() or None
+    entity = (entity or "").strip() or None
     # audit:M7 — weight presets replace hand-tuned per-call weights
     # v4.x 互換: 個別重みは v5 で削除。使われたら旧経路として警告する。
     if profile is None and (
@@ -474,6 +581,8 @@ async def _tool_memory_search(
         text=query,
         top_k=top_k,
         tags=tags,
+        related_to_key=related_to_key,
+        entity=entity,
         date_range=date_range,
         min_importance=min_importance,
         emotion=emotion,
@@ -522,6 +631,17 @@ async def _tool_memory_search(
         )
         count_result = ctx.memory_service.count_memories()
         total_count = count_result.value if isinstance(count_result, Success) else 0
+        # Zero-hit feedback: best-effort, distinguishes clean empty from degraded failure.
+        try:
+            codes = sorted({a.code for a in search_query.diagnostics.advisories})
+            note = "diagnostics=" + (",".join(codes) if codes else "clean")
+            repo = getattr(ctx, "memory_repo", None)
+            if repo is not None and hasattr(repo, "record_memory_feedback"):
+                repo.record_memory_feedback(query=query, key=None, kind="zero_hit", note=note)
+            if hasattr(ctx, "memory_service") and hasattr(ctx.memory_service, "log_search"):
+                ctx.memory_service.log_search(query, "hybrid", 0)
+        except Exception:
+            logger.debug("zero_hit feedback logging failed", exc_info=True)
         # audit M3 — metamemory: an empty hit is “I don't find this”, which is
         # distinct from returning something irrelevant. stored_total lets the
         # caller tell “nothing stored at all” from “not in what I know”.
@@ -541,12 +661,18 @@ async def _tool_memory_search(
     scores = [sr.score for sr in result.value]
     max_score = max(scores) if scores else 0.0
 
+    why_entries = _memory_why(ctx, search_query, result.value) if why else None
     memories: list[dict] = []
-    for sr in result.value:
+    for idx, sr in enumerate(result.value):
         m = sr.memory
+        content = m.content
+        truncated = False
+        if snippet_limit is not None and len((content or "").replace("\n", " ")) > snippet_limit:
+            content = _truncate_snippet(content or "", snippet_limit, m.key)
+            truncated = True
         entry: dict = {
             "key": m.key,
-            "content": m.content,
+            "content": content,
             "importance": m.importance,
             "tags": m.tags,
             "emotion": m.emotion,
@@ -558,8 +684,12 @@ async def _tool_memory_search(
             # age is anchored on created_at (updated_at refreshes on edits)
             "age": relative_time_str(m.created_at) if getattr(m, "created_at", None) else None,
         }
+        if truncated:
+            entry["content_truncated"] = True
         if sr.similarity_flag:
             entry["similarity_flag"] = True
+        if why_entries is not None:
+            entry["why"] = why_entries[idx]
         memories.append(entry)
     await ctx.event_bus.publish(
         "tool.called",
@@ -576,6 +706,356 @@ async def _tool_memory_search(
     total_count = count_result.value if isinstance(count_result, Success) else len(result.value)
     # wiki は別ファミリ（wiki_ls/wiki_read/wiki_grep）の責務 — ここには混ぜない。
     return tool_ok({"memories": memories, "total_count": total_count, **_diag_fields(search_query)})
+
+
+async def _tool_memory_read_many(ctx: AppContext, persona: str, keys: list[str]) -> str:
+    """Batch-read memories by key, preserving input order (#413)."""
+    if not keys:
+        return tool_ok({"memories": [], "missing": []})
+    if len(keys) > 50:
+        return _err("keys must contain at most 50 items")
+    ordered = list(dict.fromkeys(str(k).strip() for k in keys if str(k).strip()))
+    repo = getattr(ctx, "memory_repo", None)
+    if repo is None or not hasattr(repo, "find_by_keys"):
+        return tool_error(ToolErrorCode.INTERNAL, "memory repository unavailable")
+    result = repo.find_by_keys(ordered)
+    if isinstance(result, Failure):
+        return tool_error(ToolErrorCode.INTERNAL, str(result.error))
+    found = result.value if isinstance(result, Success) else {}
+    memories: list[dict] = []
+    missing: list[str] = []
+    for key in ordered:
+        m = found.get(key)
+        if m is None or getattr(m, "lifecycle_status", "active") == "tombstoned":
+            missing.append(key)
+            continue
+        memories.append(
+            {
+                "key": m.key,
+                "content": m.content,
+                "importance": m.importance,
+                "emotion": m.emotion,
+                "tags": m.tags,
+                "created_at": format_iso(m.created_at) if getattr(m, "created_at", None) else None,
+                "updated_at": format_iso(m.updated_at) if getattr(m, "updated_at", None) else None,
+            }
+        )
+    return tool_ok({"memories": memories, "missing": missing})
+
+
+def _parse_since(value: str) -> datetime:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("since is required (ISO-8601)")
+    text = value.strip()
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    dt = datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _encode_changes_cursor(kind_state: dict[str, list[str] | None]) -> str:
+    raw = json.dumps({"v": 1, "kinds": kind_state}, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_changes_cursor(cursor: str) -> dict[str, list[str] | None]:
+    try:
+        padded = cursor + "=" * ((4 - len(cursor) % 4) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode()).decode())
+    except Exception as exc:
+        raise ValueError("cursor is not valid") from exc
+    if not isinstance(data, dict) or data.get("v") != 1 or not isinstance(data.get("kinds"), dict):
+        raise ValueError("unsupported cursor format")
+    out: dict[str, list[str] | None] = {}
+    for key, value in data["kinds"].items():
+        if value is None:
+            out[str(key)] = None
+        elif isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+            out[str(key)] = [value[0], value[1]]
+        else:
+            raise ValueError("invalid cursor state")
+    return out
+
+
+async def _tool_memory_changes(
+    ctx: AppContext,
+    persona: str,
+    since: str,
+    project: str | None = None,
+    kinds: list[str] | None = None,
+    limit: int = 100,
+    cursor: str | None = None,
+) -> str:
+    """Delta feed of memory/wiki/open-question changes since *since* (#415)."""
+    try:
+        since_dt = _parse_since(since)
+    except (ValueError, TypeError) as exc:
+        return _err(f"invalid since (expected ISO-8601 date/datetime): {exc}")
+    if limit < 1:
+        return _err("limit must be >= 1")
+    limit = min(int(limit), 500)
+    allowed_kinds = {"memory", "wiki", "question"}
+    kinds = list(dict.fromkeys(kinds)) if kinds is not None else ["memory", "wiki", "question"]
+    bad = [k for k in kinds if k not in allowed_kinds]
+    if bad:
+        return _err(f"unknown kinds: {bad}; allowed: {sorted(allowed_kinds)}")
+    slug = None
+    if project:
+        slug = normalize_project_slug(project)
+        if not slug:
+            return _err("invalid project")
+    try:
+        cursor_state = _decode_changes_cursor(cursor) if cursor else None
+    except ValueError as exc:
+        return _err(f"invalid cursor: {exc}")
+
+    def cursor_mode(kind: str) -> tuple[str, list[str] | None]:
+        if cursor_state is None or kind not in cursor_state:
+            return "new", None
+        value = cursor_state[kind]
+        if value is None:
+            return "done", None
+        return "more", value
+
+    since_iso = since_dt.isoformat()
+    now_dt = datetime.now(UTC)
+    now_iso = now_dt.isoformat()
+    kind_state: dict[str, list[str] | None] = {}
+    tail_timestamps: list[str] = []
+    has_more = False
+
+    memories: list[dict] = []
+    if "memory" in kinds:
+        mode, before = cursor_mode("memory")
+        if mode == "done":
+            kind_state["memory"] = None
+        else:
+            repo = getattr(ctx, "memory_repo", None)
+            if repo is None or not hasattr(repo, "find_changes_since"):
+                return tool_error(ToolErrorCode.INTERNAL, "find_changes_since unavailable")
+            kwargs: dict = {"project": slug, "limit": limit}
+            if before is not None:
+                kwargs.update(before_ts=before[0], before_key=before[1])
+            result = repo.find_changes_since(since_iso, **kwargs)
+            if isinstance(result, Failure):
+                return tool_error(ToolErrorCode.INTERNAL, str(result.error))
+            rows = result.value
+            if len(rows) > limit:
+                has_more = True
+                rows = rows[:limit]
+            last_state: list[str] | None = None
+            for m in rows:
+                updated = getattr(m, "updated_at", None) or getattr(m, "created_at", None)
+                created = getattr(m, "created_at", None)
+                ts_iso = format_iso(updated) if updated else since_iso
+                state = getattr(m, "lifecycle_status", "active") or "active"
+                tombstoned = state == "tombstoned"
+                change = "tombstoned" if tombstoned else ("created" if created and created >= since_dt else "updated")
+                mem_project = next((t.split(":", 1)[1] for t in (m.tags or []) if t.startswith("project:")), None)
+                memories.append(
+                    {
+                        "key": m.key,
+                        "snippet": None if tombstoned else _truncate_snippet(m.content or "", 300, m.key),
+                        "importance": m.importance,
+                        "tags": m.tags,
+                        "created_at": format_iso(created) if created else None,
+                        "updated_at": format_iso(updated) if updated else None,
+                        "project": mem_project,
+                        "state": state,
+                        "change": change,
+                        "deleted": tombstoned,
+                    }
+                )
+                last_state = [ts_iso, m.key]
+                tail_timestamps.append(ts_iso)
+            kind_state["memory"] = last_state
+
+    wiki_pages: list[dict] = []
+    if "wiki" in kinds:
+        mode, before = cursor_mode("wiki")
+        if mode == "done":
+            kind_state["wiki"] = None
+        else:
+            before_dt = None
+            before_slug = ""
+            if before is not None:
+                try:
+                    before_dt = _parse_since(before[0])
+                except ValueError:
+                    return _err("invalid cursor timestamp")
+                before_slug = before[1]
+            last_state = None
+            try:
+                from nous.infrastructure.wiki.store import WikiStore
+
+                store = WikiStore(ctx.settings.data_root, persona)
+                pages = []
+                for page in store.list_pages():
+                    if slug and normalize_project_slug(page.project) != slug:
+                        continue
+                    if not page.updated:
+                        continue
+                    try:
+                        updated_dt = _parse_since(page.updated)
+                    except ValueError:
+                        continue
+                    if updated_dt < since_dt:
+                        continue
+                    if before_dt is not None and not (
+                        updated_dt < before_dt or (updated_dt == before_dt and page.slug > before_slug)
+                    ):
+                        continue
+                    pages.append((updated_dt, page))
+                pages.sort(key=lambda pair: (-pair[0].timestamp(), pair[1].slug))
+                if len(pages) > limit:
+                    has_more = True
+                    pages = pages[:limit]
+                for updated_dt, page in pages:
+                    wiki_pages.append(
+                        {
+                            "slug": page.slug,
+                            "title": page.title,
+                            "project": page.project,
+                            "tags": list(page.tags),
+                            "updated": page.updated,
+                            "links_count": len(page.links),
+                            "state": "active",
+                            "change": "updated",
+                        }
+                    )
+                    ts_iso = format_iso(updated_dt)
+                    last_state = [ts_iso, page.slug]
+                    tail_timestamps.append(ts_iso)
+            except Exception:
+                logger.warning("memory_changes: wiki scan failed", exc_info=True)
+                last_state = before
+            kind_state["wiki"] = last_state
+
+    open_questions: list[dict] = []
+    if "question" in kinds:
+        mode, before = cursor_mode("question")
+        if mode == "done":
+            kind_state["question"] = None
+        else:
+            before_dt = None
+            before_key = ""
+            if before is not None:
+                try:
+                    before_dt = _parse_since(before[0])
+                except ValueError:
+                    return _err("invalid cursor timestamp")
+                before_key = before[1]
+            questions = []
+            repo = getattr(ctx, "memory_repo", None)
+            if repo is not None and hasattr(repo, "find_open_questions"):
+                qkwargs: dict = {"project": slug, "since_iso": since_iso, "limit": limit + 1}
+                if before is not None:
+                    qkwargs.update(before_ts=before[0], before_key=before[1])
+                qres = repo.find_open_questions(**qkwargs)
+                if isinstance(qres, Success):
+                    questions = qres.value
+                else:
+                    logger.warning("memory_changes: open questions failed: %s", getattr(qres, "error", "unknown"))
+            else:
+                try:
+                    questions = find_open_questions(ctx)
+                except Exception:
+                    logger.warning("memory_changes: open questions failed", exc_info=True)
+                    questions = []
+            matched = []
+            for m in questions:
+                if slug and f"project:{slug}" not in (m.tags or []):
+                    continue
+                created = getattr(m, "created_at", None)
+                updated = getattr(m, "updated_at", None)
+                ts = updated or created
+                if ts is not None:
+                    if ts.tzinfo is None:
+                        ts = ts.replace(tzinfo=UTC)
+                    if ts < since_dt:
+                        continue
+                    if before_dt is not None and not (ts < before_dt or (ts == before_dt and m.key > before_key)):
+                        continue
+                matched.append((ts or since_dt, m))
+            matched.sort(key=lambda pair: (-pair[0].timestamp(), pair[1].key))
+            if len(matched) > limit:
+                has_more = True
+                matched = matched[:limit]
+            last_state = None
+            for ts, m in matched:
+                created = getattr(m, "created_at", None)
+                change = "created" if created and created >= since_dt else "updated"
+                q_project = next((t.split(":", 1)[1] for t in (m.tags or []) if t.startswith("project:")), None)
+                open_questions.append(
+                    {
+                        "key": m.key,
+                        "snippet": _truncate_snippet(m.content or "", 300, m.key),
+                        "question_key": question_key_of(m),
+                        "tags": m.tags,
+                        "project": q_project,
+                        "state": getattr(m, "lifecycle_status", "active") or "active",
+                        "change": change,
+                        "created_at": format_iso(created) if created else None,
+                        "updated_at": format_iso(ts) if ts else None,
+                    }
+                )
+                ts_iso = format_iso(ts)
+                last_state = [ts_iso, m.key]
+                tail_timestamps.append(ts_iso)
+            kind_state["question"] = last_state
+
+    next_since = min(tail_timestamps) if has_more and tail_timestamps else now_iso
+    next_cursor = _encode_changes_cursor(kind_state) if has_more else None
+    return tool_ok(
+        {
+            "since": since_iso,
+            "now": now_iso,
+            "memories": memories,
+            "wiki_pages": wiki_pages,
+            "open_questions": open_questions,
+            "counts": {
+                "memories": len(memories),
+                "wiki_pages": len(wiki_pages),
+                "open_questions": len(open_questions),
+            },
+            "has_more": has_more,
+            "next_since": next_since,
+            "next_cursor": next_cursor,
+        }
+    )
+
+
+_FEEDBACK_KINDS = frozenset({"useful", "stale", "duplicate", "missing", "zero_hit"})
+
+
+async def _tool_memory_feedback(
+    ctx: AppContext,
+    persona: str,
+    query: str | None = None,
+    key: str | None = None,
+    kind: str = "useful",
+    note: str | None = None,
+) -> str:
+    """Append a feedback record for recall quality (#416)."""
+    if kind not in _FEEDBACK_KINDS:
+        return _err(f"kind must be one of {sorted(_FEEDBACK_KINDS)}")
+    q = (query or "").strip() or None
+    if q is not None:
+        q = q[:2000]
+    k = (key or "").strip() or None
+    if not q and not k:
+        return _err("query or key is required")
+    if note is not None:
+        note = str(note)[:1000]
+    repo = getattr(ctx, "memory_repo", None)
+    if repo is None or not hasattr(repo, "record_memory_feedback"):
+        return tool_error(ToolErrorCode.INTERNAL, "memory repository unavailable")
+    result = repo.record_memory_feedback(q, k, kind, note)
+    if isinstance(result, Failure):
+        return tool_error(ToolErrorCode.INTERNAL, str(result.error))
+    return tool_ok({"id": result.value, "query": q, "key": k, "kind": kind})
 
 
 async def _tool_memory_stats(ctx: AppContext, persona: str, top_n: int = 20) -> str:

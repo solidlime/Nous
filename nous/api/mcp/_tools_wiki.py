@@ -10,7 +10,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from nous.api.mcp._envelope import ToolErrorCode, tool_error, tool_ok
+from nous.application.wiki.agent import build_outline, extract_section
 from nous.application.wiki.categories import categorize
+from nous.application.wiki.search import search_wiki_pages
 from nous.domain.shared.result import Failure, Success
 from nous.infrastructure.wiki.store import WikiStore
 
@@ -23,6 +25,9 @@ LS_DEFAULT_LIMIT = 50
 #: wiki_grep の既定件数上限（行単位ヒット）。
 GREP_DEFAULT_LIMIT = 50
 GREP_MAX_LIMIT = 200
+
+#: wiki_search の既定件数。
+SEARCH_DEFAULT_LIMIT = 3
 
 
 def _store(ctx: AppContext, persona: str) -> WikiStore:
@@ -44,13 +49,61 @@ def _page_dict(page: Any, persona: str | None = None) -> dict[str, Any]:
     return data
 
 
-async def _tool_wiki_read(ctx: AppContext, persona: str, slug: str) -> str:
-    """wiki ページを slug で読む。"""
+def _backlinks(store: WikiStore, slug: str) -> list[str]:
+    """slug へ [[link]] を張っているページの slug（一覧走査の既存パターン）。"""
+    return sorted(p.slug for p in store.list_pages() if p.slug != slug and slug in p.links)
+
+
+async def _tool_wiki_read(ctx: AppContext, persona: str, slug: str, section: str | None = None) -> str:
+    """wiki ページを slug で読む。section 指定時は見出しセクションだけを返す。"""
+    store = _store(ctx, persona)
+    result = store.read_page(slug)
+    if isinstance(result, Failure):
+        return tool_error(ToolErrorCode.NOT_FOUND, f"wiki page not found: {slug}")
+    page = result.value
+    meta: dict[str, Any] = {k: v for k, v in _page_dict(page).items() if k != "sources"}
+    meta["backlinks"] = _backlinks(store, slug)
+    if section is None:
+        return tool_ok(page.body, **meta)
+    found = extract_section(page.body, section)
+    if found is None:
+        return tool_error(
+            ToolErrorCode.NOT_FOUND,
+            f"section not found: {section}",
+            available=[h["anchor"] for h in build_outline(page.body)],
+        )
+    meta["section"] = {k: found[k] for k in ("level", "text", "anchor")}
+    return tool_ok(found["body"], **meta)
+
+
+async def _tool_wiki_outline(ctx: AppContext, persona: str, slug: str) -> str:
+    """wiki ページの見出しアウトライン（level/text/anchor/chars）を返す。"""
     result = _store(ctx, persona).read_page(slug)
     if isinstance(result, Failure):
         return tool_error(ToolErrorCode.NOT_FOUND, f"wiki page not found: {slug}")
     page = result.value
-    return tool_ok(page.body, **{k: v for k, v in _page_dict(page).items() if k != "sources"})
+    return tool_ok(
+        {
+            "slug": page.slug,
+            "title": page.title,
+            "headings": build_outline(page.body),
+            "total_chars": len(page.body),
+        }
+    )
+
+
+async def _tool_wiki_search(
+    ctx: AppContext,
+    persona: str,
+    query: str,
+    project: str | None = None,
+    limit: int = SEARCH_DEFAULT_LIMIT,
+) -> str:
+    """wiki ページを検索する（search_wiki_pages の Qdrant + ファイル TF フォールバック）。"""
+    if not query.strip():
+        return tool_error(ToolErrorCode.VALIDATION_ERROR, "query must not be empty")
+    hits = await search_wiki_pages(ctx, persona, query, limit=max(1, limit), project=project)
+    return tool_ok(hits, total=len(hits), query=query)
 
 
 async def _tool_wiki_ls(
@@ -147,4 +200,11 @@ async def _tool_wiki_grep(ctx: AppContext, persona: str, pattern: str, limit: in
     return tool_ok(items, total=len(items), pattern=pattern)
 
 
-__all__ = ["_tool_wiki_grep", "_tool_wiki_ls", "_tool_wiki_read", "_tool_wiki_write"]
+__all__ = [
+    "_tool_wiki_grep",
+    "_tool_wiki_ls",
+    "_tool_wiki_outline",
+    "_tool_wiki_read",
+    "_tool_wiki_search",
+    "_tool_wiki_write",
+]

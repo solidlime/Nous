@@ -20,6 +20,8 @@ TOKENIZER_UNAVAILABLE = "tokenizer_unavailable"
 CALIBRATION_MISSING = "calibration_missing"
 CALIBRATION_STALE = "calibration_stale"
 BLOCK_INDEX_PARTIAL = "block_index_partial"
+GRAPH_FILTER_UNAVAILABLE = "graph_filter_unavailable"
+GRAPH_FILTER_TRUNCATED = "graph_filter_truncated"
 
 
 @dataclass(frozen=True)

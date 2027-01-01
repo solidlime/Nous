@@ -120,6 +120,27 @@ class MemoryStatsMixin:
             logger.error("Failed to log search: %s", e)
             return Failure(RepositoryError(str(e)))
 
+    def record_memory_feedback(
+        self, query: str | None, key: str | None, kind: str, note: str | None = None
+    ) -> Result[int, RepositoryError]:
+        """Append a feedback/zero-hit row (#416)."""
+        from nous.domain.shared.time_utils import format_iso, get_now
+
+        if query is not None:
+            query = query[:2000]
+        if note is not None:
+            note = note[:1000]
+        try:
+            cur = self._db.execute(
+                "INSERT INTO memory_feedback (created_at, query, key, kind, note) VALUES (?, ?, ?, ?, ?)",
+                (format_iso(get_now()), query, key, kind, note),
+            )
+            self._db.commit()
+            return Success(int(cur.lastrowid))
+        except Exception as e:
+            logger.error("Failed to record memory feedback: %s", e)
+            return Failure(RepositoryError(str(e)))
+
     def get_recent_searches(self, limit: int = 5) -> Result[list[dict], RepositoryError]:
         """Get recent search queries."""
         rows = self._db.execute(

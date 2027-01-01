@@ -59,6 +59,8 @@ class SearchQuery:
     mode: str = "hybrid"
     top_k: int = 5
     tags: list[str] | None = None
+    related_to_key: str | None = None  # graph filter: direct link/co-entity neighbors
+    entity: str | None = None  # graph filter: memories linked to resolved entity
     date_range: str | None = None
     min_importance: float | None = None
     emotion: str | None = None

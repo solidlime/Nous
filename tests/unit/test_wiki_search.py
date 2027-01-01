@@ -110,3 +110,16 @@ def test_excerpt_truncation_has_ellipsis_and_boundary():
     out = _excerpt(body)
     assert len(out) <= 200
     assert out.endswith("…")
+
+
+async def test_search_marks_matched_in_title_heading_body(tmp_path):
+    store = WikiStore(tmp_path, PERSONA)
+    store.write_page("title-hit", "見出し語のページ", "## 概要\n何か。")
+    store.write_page("heading-hit", "無関係な題", "## 見出し語セクション\n本文。")
+    store.write_page("body-hit", "別の題", "## 概要\n本文に見出し語がある。")
+
+    by_title = {h["slug"]: h for h in await search_wiki_pages(_ctx(tmp_path), PERSONA, "見出し語", limit=5)}
+    assert by_title["title-hit"]["matched_in"] == "title"
+    assert by_title["heading-hit"]["matched_in"] == "heading"
+    assert by_title["heading-hit"]["heading"] == "見出し語セクション"
+    assert by_title["body-hit"]["matched_in"] == "body"
