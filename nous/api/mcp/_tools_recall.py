@@ -358,10 +358,10 @@ async def _tool_recall(
             added += 1
 
     total_candidates = len(items)
-    page = items[offset:]
+    page_items = items[offset:]
     returned: list[dict[str, Any]] = []
     used = 0
-    for item in page:
+    for item in page_items:
         cost = _item_chars(item)
         # Always make progress: the first item on a page is returned even if it alone exceeds the budget.
         if returned and used + cost > budget_chars:

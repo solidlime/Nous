@@ -516,7 +516,6 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         },
         divergence="MCP 面のみ valence / arousal / appearance を持つ（v3.x 互換フィールド）。",
     ),
-
     "wiki_read": ToolSpec(
         name="wiki_read",
         summary="まとめ wiki のページを slug で読む（本文 + title/project/links/backlinks。section 指定で見出しセクションだけ）",

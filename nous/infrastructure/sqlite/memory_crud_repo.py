@@ -439,7 +439,7 @@ class MemoryCrudMixin:
                 params.extend([before_ts, before_ts, before_key])
             params.append(limit + 1)
             rows = self._db.execute(
-                f"SELECT * FROM memories WHERE {where}"  # noqa: S608 — where is internal, values bound
+                f"SELECT * FROM memories WHERE {where}"  # noqa: S608  # nosec B608 — where is internal, values bound
                 f" ORDER BY {ts_expr} DESC, key ASC LIMIT ?",
                 tuple(params),
             ).fetchall()
@@ -473,8 +473,8 @@ class MemoryCrudMixin:
                 )
                 params.extend([before_ts, before_ts, before_key])
             sql = (
-                "SELECT * FROM memories WHERE "
-                + " AND ".join(conditions)  # noqa: S608 — internal conditions
+                "SELECT * FROM memories WHERE "  # nosec B608 — internal conditions
+                + " AND ".join(conditions)  # noqa: S608
                 + f" ORDER BY {ts_expr} DESC, key ASC"
             )
             if limit is not None:

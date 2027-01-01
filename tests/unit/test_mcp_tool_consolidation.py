@@ -101,9 +101,7 @@ async def test_memory_relation_declare_type_and_declare_route():
     ctx.relation_repo.declare_relation_type.assert_called_once()
 
     declared = _payload(
-        await _tool_memory_relation(
-            ctx, "p", action="declare", subject="herta", predicate="mentor_of", object="alice"
-        )
+        await _tool_memory_relation(ctx, "p", action="declare", subject="herta", predicate="mentor_of", object="alice")
     )
     assert declared["ok"] is True
     ctx.relation_repo.declare_relation.assert_called_once()
@@ -135,9 +133,7 @@ async def test_item_manage_add_unequip_and_search_route():
 
 @pytest.mark.asyncio
 async def test_wiki_search_dispatch_routes_modes(monkeypatch):
-    monkeypatch.setattr(
-        wiki_mod, "_tool_wiki_search", AsyncMock(return_value='{"ok": true, "mode": "semantic"}')
-    )
+    monkeypatch.setattr(wiki_mod, "_tool_wiki_search", AsyncMock(return_value='{"ok": true, "mode": "semantic"}'))
     grep_mock = AsyncMock(return_value='{"ok": true, "mode": "grep"}')
     monkeypatch.setattr(wiki_mod, "_tool_wiki_grep", grep_mock)
     monkeypatch.setattr(wiki_mod, "_tool_wiki_ls", AsyncMock(return_value='{"ok": true, "mode": "list"}'))

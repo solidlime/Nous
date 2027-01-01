@@ -324,7 +324,11 @@ def _is_item_write_tool(name: str, tool_input: dict | None = None) -> bool:
     bare = name.split("__")[-1]
     if bare == "item_search":
         return False
-    if bare == "item_manage" and isinstance(tool_input, dict) and str(tool_input.get("action") or "").strip().lower() == "search":
+    if (
+        bare == "item_manage"
+        and isinstance(tool_input, dict)
+        and str(tool_input.get("action") or "").strip().lower() == "search"
+    ):
         return False
     return bare.startswith("item_")
 
