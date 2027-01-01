@@ -30,6 +30,13 @@ NOUS_EVENTS = ROOT / "pi" / "extensions" / "nous-events.ts"
 #: 実測（2026-12-04）: `pi -p` に道具名を挙げさせて確認。
 _PI_BUILTIN_EQUIVALENTS: frozenset[str] = frozenset({"web_search", "fetch_content"})
 
+#: 旧 builtin ツールを、Pi 経路で公開している統合 MCP ツールが担う対応表。
+_COVERED_BY_MCP_ACTION: dict[str, str] = {
+    "item_add": "item_manage",
+    "item_equip": "item_manage",
+    "item_search": "item_manage",
+}
+
 #: Pi が**道具以外の機構**で担うもの。値はその機構の説明。
 _COVERED_BY_PI_MECHANISM: dict[str, str] = {
     # Pi は agentDir/skills と cwd/.pi/skills の SKILL.md を読み、name と
@@ -87,6 +94,7 @@ def test_every_legacy_tool_reaches_pi_or_is_a_known_gap() -> None:
     reachable = (
         _mcp_tools_from_extension()
         | _PI_BUILTIN_EQUIVALENTS
+        | set(_COVERED_BY_MCP_ACTION)
         | set(_COVERED_BY_PI_MECHANISM)
         | _DIES_WITH_LEGACY_PIPELINE
     )
@@ -106,6 +114,12 @@ def test_covered_by_pi_mechanism_are_not_also_mcp_tools() -> None:
     assert not doubled, f"別機構で担うのに MCP にも載っている（どちらかを消す）: {doubled}"
 
 
+def test_covered_by_mcp_action_targets_are_exposed() -> None:
+    """統合先として書いた MCP ツールが、実際に Pi 経路で公開されているか。"""
+    missing = sorted(set(_COVERED_BY_MCP_ACTION.values()) - _mcp_tools_from_extension())
+    assert not missing, f"対応表の統合先が MCP_TOOLS に無い: {missing}"
+
+
 def test_known_gaps_are_still_gaps() -> None:
     """``_KNOWN_GAPS`` に書いた欠けが、実はもう届くようになっていないか。
 
@@ -114,6 +128,7 @@ def test_known_gaps_are_still_gaps() -> None:
     reachable = (
         _mcp_tools_from_extension()
         | _PI_BUILTIN_EQUIVALENTS
+        | set(_COVERED_BY_MCP_ACTION)
         | set(_COVERED_BY_PI_MECHANISM)
         | _DIES_WITH_LEGACY_PIPELINE
     )

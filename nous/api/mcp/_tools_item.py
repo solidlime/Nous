@@ -5,12 +5,54 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from nous.api.mcp._envelope import ToolErrorCode, tool_error
 from nous.domain.shared.result import Failure, Success
 
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from nous.application.use_cases import AppContext
+
+
+async def _tool_item_manage(
+    ctx: AppContext,
+    persona: str,
+    action: str,
+    item_name: str = "",
+    category: str | None = None,
+    description: str | None = None,
+    quantity: int = 1,
+    tags: list[str] | None = None,
+    equipment: dict | None = None,
+    auto_add: bool = False,
+    query: str | None = None,
+    slots: list[str] | None = None,
+) -> str:
+    """Unified inventory tool: action=add|equip|unequip|search."""
+    act = (action or "").strip().lower()
+    if act == "add":
+        if not item_name:
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "item_name required for add")
+        return await _tool_item_add(
+            ctx,
+            persona,
+            item_name=item_name,
+            category=category,
+            description=description,
+            quantity=quantity,
+            tags=tags,
+        )
+    if act == "equip":
+        if not equipment:
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "equipment required for equip")
+        return await _tool_item_equip(ctx, persona, equipment=equipment, auto_add=auto_add)
+    if act == "unequip":
+        if not slots:
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "slots required for unequip")
+        return await _tool_item_unequip(ctx, persona, slots=slots)
+    if act == "search":
+        return await _tool_item_search(ctx, persona, query=query, category=category)
+    return tool_error(ToolErrorCode.VALIDATION_ERROR, "action must be one of: add, equip, unequip, search")
 
 
 async def _tool_item_add(

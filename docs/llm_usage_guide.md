@@ -6,23 +6,29 @@
 
 ## Overview / 概要
 
-Memory MCP exposes **13 MCP tools** that give AI agents persistent, searchable long-term memory.
+Memory MCP exposes **20 MCP tools** that give AI agents persistent, searchable long-term memory.
 Call these tools proactively — do not wait for the user to ask.
 
 | Tool | Purpose |
 |------|---------|
 | `session_begin()` | Load persona state, recent memories, and stats at session start (v4.0 の正式入口) |
-| `session_begin()` | Deprecated — `session_begin()` の別名（v4.x 互換。セッション副作用を持つ） |
 | `memory_create(content, ...)` | Create a new memory |
-| `memory_read(memory_key, ...)` | Read a memory by key or list recent |
+| `memory_read(memory_key/keys, ...)` | Read a memory by key, list recent, or batch-read with keys |
 | `memory_update(memory_key, ...)` | Update existing memory |
 | `memory_delete(memory_key, ...)` | Delete (tombstone) a memory |
-| `memory_search(query, ...)` | Semantic / keyword / hybrid memory search. `sort="updated_at"` で更新日時降順（最新優先） |
+| `memory_search(query, ...)` | Semantic / keyword / hybrid memory search. `sort="updated_at"` で更新日時降順、snippet_chars/why/related_to_key/entity 対応 |
 | `memory_stats(top_n)` | Memory statistics and distributions |
+| `recall(query, ...)` | Cross-source recall (memory/wiki/relation/open question) with budget/offset/why |
+| `memory_changes(since, ...)` | Incremental changes feed with cursor |
+| `memory_feedback(...)` | Record useful/stale/duplicate/missing/zero_hit feedback |
+| `memory_alias(action, ...)` | Declare/list/delete aliases |
+| `memory_relation(action, ...)` | Declare/list relation types or declare relations |
+| `memory_query_relations(...)` | Query relations as_of/depth |
 | `update_context(...)` | Update emotion, physical state, user info in real time |
-| `item_add / item_equip / item_unequip / item_search` | Manage physical inventory and equipment (4 tools) |
+| `item_manage(action, ...)` | Manage inventory/equipment (add/equip/unequip/search) |
+| `wiki_read/wiki_outline/wiki_search/wiki_write/wiki_delete` | Read, outline, search (mode=auto/semantic/grep/list), write, delete wiki pages |
 
-上記 13 は Nous 本体が提供する MCP ツール。次の 2 つは **外部 MCP サーバー**（`mcp_servers` 設定）経由で生える別サーバーのツールで、Nous の `TOOL_DISPATCH` には含まれない（設定しない限り使えない）:
+上記 20 は Nous 本体が提供する MCP ツール。次の 2 つは **外部 MCP サーバー**（`mcp_servers` 設定）経由で生える別サーバーのツールで、Nous の `TOOL_DISPATCH` には含まれない（設定しない限り使えない）:
 
 | Tool | Purpose |
 |------|---------|
@@ -249,29 +255,29 @@ session_begin()
 
 ## 7. Inventory Management / インベントリ管理
 
-Use the `item_*` tools for managing **the LLM/persona's own physical items** (clothing, accessories, etc.).
+Use the `item_manage(action=...)` tool for managing **the LLM/persona's own physical items** (clothing, accessories, etc.).
 This tool tracks what **the assistant itself** wears and carries — not the user's belongings.
 
 ```python
 # Add item to inventory
-item_add(item_name="blue linen shirt", category="clothing")
+item_manage(action="add", item_name="blue linen shirt", category="clothing")
 
-# Equip items — v4.0: 未登録アイテムは自動生成されない（item_add で先に登録するか auto_add=True）
-item_equip(equipment={
+# Equip items — v4.0: 未登録アイテムは自動生成されない（item_manage(action="add") で先に登録するか auto_add=True）
+item_manage(action="equip", equipment={
     "top": "blue linen shirt",
     "bottom": "white trousers",
     "shoes": "canvas sneakers"
 })
 
 # Unequip specific slots
-item_unequip(slots=["outer", "accessories"])
+item_manage(action="unequip", slots=["outer", "accessories"])
 
 # Search inventory
-item_search(category="clothing")
-item_search(query="hat")
+item_manage(action="search", category="clothing")
+item_manage(action="search", query="hat")
 
 # 装備の履歴を参照するツールは無い（装備変更は event_bus の tool.called として記録され、
-# 現在の装備は item_search() と session_begin() の EQUIPMENT 欄で確認する）
+# 現在の装備は item_manage(action="search") と session_begin() の EQUIPMENT 欄で確認する）
 ```
 
 **Valid equipment slots**: `top`, `bottom`, `shoes`, `outer`, `accessories`, `head`
@@ -308,8 +314,8 @@ You have persistent memory via MCP tools. Use them autonomously — never wait t
 → `update_context(user_info={"preferred_address": "..."})`
 
 **Track persona items** (the assistant's own equipment):
-→ `item_equip(equipment={"top": "...", "accessories": "..."})`
-→ `item_add(item_name="...", category="clothing")`
+→ `item_manage(action="equip", equipment={"top": "...", "accessories": "..."})`
+→ `item_manage(action="add", item_name="...", category="clothing")`
 
 Importance: 0.9+ life events · 0.7 preferences · 0.5 context · 0.2 trivia
 Emotions: joy sadness anger fear surprise disgust love neutral anticipation trust anxiety excitement frustration nostalgia pride shame guilt loneliness contentment curiosity awe relief
@@ -336,8 +342,8 @@ Never ask "should I remember this?" — just do it.
 → `update_context(user_info={"preferred_address": "..."})`
 
 **所持品・装備を記録** — 自分の持ち物・着ているものが変わったとき:
-→ `item_equip(equipment={"top": "...", "accessories": "..."})`
-→ `item_add(item_name="...", category="clothing")`
+→ `item_manage(action="equip", equipment={"top": "...", "accessories": "..."})`
+→ `item_manage(action="add", item_name="...", category="clothing")`
 
 重要度: 0.9+ 人生の出来事 · 0.7 好み · 0.5 文脈 · 0.2 雑談
 感情: joy sadness anger fear surprise disgust love neutral anticipation trust anxiety excitement frustration nostalgia pride shame guilt loneliness contentment curiosity awe relief
@@ -557,8 +563,8 @@ update_context(emotion="joy", emotion_intensity=0.8)
 update_context(user_info={"name": "...", "preferred_address": "..."})
 
 # Items
-item_equip(equipment={"top": "...", "accessories": "..."})
-item_search(category="clothing")
+item_manage(action="equip", equipment={"top": "...", "accessories": "..."})
+item_manage(action="search", category="clothing")
 
 # External MCP servers (via MCP client, not Nous built-in)
 # playwright__browser_navigate(url="https://example.com")

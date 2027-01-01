@@ -71,6 +71,56 @@ async def _tool_memory_declare_relation(
     return _err(str(result.error))
 
 
+async def _tool_memory_relation(
+    ctx: AppContext,
+    persona: str,
+    action: str,
+    name: str | None = None,
+    inverse_of: str | None = None,
+    transitive: bool = False,
+    functional: bool = False,
+    symmetric: bool = False,
+    domain_type: str | None = None,
+    range_type: str | None = None,
+    subject: str | None = None,
+    predicate: str | None = None,
+    object: str | None = None,  # noqa: A002
+    valid_from: str | None = None,
+    valid_to: str | None = None,
+) -> str:
+    """Unified relation management tool: action=declare_type|list_types|declare."""
+    act = (action or "").strip().lower()
+    if act == "declare_type":
+        if not name:
+            return _err("name is required for declare_type")
+        return await _tool_memory_declare_relation_type(
+            ctx,
+            persona,
+            name=name,
+            inverse_of=inverse_of,
+            transitive=transitive,
+            functional=functional,
+            symmetric=symmetric,
+            domain_type=domain_type,
+            range_type=range_type,
+        )
+    if act == "list_types":
+        return await _tool_memory_list_relation_types(ctx, persona)
+    if act == "declare":
+        if not subject or not predicate or not object:
+            return _err("subject, predicate and object are required for declare")
+        return await _tool_memory_declare_relation(
+            ctx,
+            persona,
+            subject=subject,
+            predicate=predicate,
+            object=object,
+            valid_from=valid_from,
+            valid_to=valid_to,
+        )
+    return _err("action must be one of: declare_type, list_types, declare")
+
+
 async def _tool_memory_query_relations(
     ctx: AppContext,
     persona: str,

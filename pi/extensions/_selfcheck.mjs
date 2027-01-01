@@ -189,11 +189,11 @@ for (const [endpoint, expect] of [
     console.error("FAIL mcpHeaders no key: " + JSON.stringify(noKey)); fail++;
   }
 }
-// 直接見せるのは `MEMORY_TOOLS`(10本)のうち記憶・状態・所持品の7本だけ（計画書 12.5.9）。
+// 直接見せるのは記憶・状態・所持品の5本だけ（計画書 12.5.9）。
 // `invoke_skill` は pi ネイティブ、`move` は update_context(environment=…) が移動として扱い、
 // `image_generate` はダッシュボードのチャット専用で MCP 面に出さない(#277)。
-// #307: 外部 MCP 面を 7 本に縮小 (get_context / schedule_task / dev_workspace は出さない)。
-const expectTools = "item_add,item_equip,item_search,memory_create,memory_search,memory_update,update_context";
+// #307: 外部 MCP 面を縮小し、所持品は item_manage(action=...) に統合。
+const expectTools = "item_manage,memory_create,memory_search,memory_update,update_context";
 if ([...MCP_TOOLS].sort().join(",") !== expectTools) {
   console.error("FAIL MCP_TOOLS: " + [...MCP_TOOLS].sort().join(",")); fail++;
 }

@@ -133,6 +133,56 @@ async def _tool_wiki_ls(
     return tool_ok(items, total=len(pages))
 
 
+async def _tool_wiki_search_dispatch(
+    ctx: AppContext,
+    persona: str,
+    query: str | None = None,
+    mode: str = "auto",
+    project: str | None = None,
+    tag: str | None = None,
+    category: str | None = None,
+    limit: int | None = None,
+) -> str:
+    """Unified wiki find: mode=auto|semantic|grep|list."""
+    m = (mode or "auto").strip().lower()
+    if m == "search":
+        m = "semantic"
+    if m == "auto":
+        m = "semantic" if query and query.strip() else "list"
+    if m == "semantic":
+        if not query or not query.strip():
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "query must not be empty for semantic search")
+        if tag or category:
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "tag/category are only supported with mode='list'")
+        return await _tool_wiki_search(
+            ctx, persona, query, project=project, limit=limit if limit is not None else SEARCH_DEFAULT_LIMIT
+        )
+    if m == "grep":
+        if not query or not query.strip():
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "query (regex pattern) must not be empty for grep")
+        if tag or category:
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "tag/category are only supported with mode='list'")
+        return await _tool_wiki_grep(
+            ctx,
+            persona,
+            query,
+            limit=limit if limit is not None else GREP_DEFAULT_LIMIT,
+            project=project,
+        )
+    if m == "list":
+        if query and query.strip():
+            return tool_error(ToolErrorCode.VALIDATION_ERROR, "query is not supported with mode='list'")
+        return await _tool_wiki_ls(
+            ctx,
+            persona,
+            project=project,
+            tag=tag,
+            category=category,
+            limit=limit if limit is not None else LS_DEFAULT_LIMIT,
+        )
+    return tool_error(ToolErrorCode.VALIDATION_ERROR, "mode must be one of: auto, semantic, grep, list")
+
+
 async def _tool_wiki_delete(ctx: AppContext, persona: str, slug: str) -> str:
     """wiki ページを削除する（``index`` は拒否、索引も落とす）。
 
@@ -183,7 +233,13 @@ async def _tool_wiki_write(
     return tool_ok({"slug": page.slug, "title": page.title, "project": page.project}, **{})
 
 
-async def _tool_wiki_grep(ctx: AppContext, persona: str, pattern: str, limit: int = GREP_DEFAULT_LIMIT) -> str:
+async def _tool_wiki_grep(
+    ctx: AppContext,
+    persona: str,
+    pattern: str,
+    limit: int = GREP_DEFAULT_LIMIT,
+    project: str | None = None,
+) -> str:
     """wiki 本文を行単位の正規表現で grep する（slug・行番号・行テキストを返す）。
 
     意味検索では取り逃がす「字面が一致しないと嘘になる」照合用。
@@ -193,7 +249,7 @@ async def _tool_wiki_grep(ctx: AppContext, persona: str, pattern: str, limit: in
         return tool_error(ToolErrorCode.VALIDATION_ERROR, "pattern must not be empty")
     capped = max(1, min(limit, GREP_MAX_LIMIT))
     try:
-        hits = _store(ctx, persona).grep(pattern, limit=capped)
+        hits = _store(ctx, persona).grep(pattern, limit=capped, project=project)
     except Exception as exc:  # invalid regex は WikiStoreError
         return tool_error(ToolErrorCode.VALIDATION_ERROR, f"{exc}")
     items = [{"slug": slug, "line": line_no, "text": text} for slug, line_no, text in hits]
@@ -206,5 +262,6 @@ __all__ = [
     "_tool_wiki_outline",
     "_tool_wiki_read",
     "_tool_wiki_search",
+    "_tool_wiki_search_dispatch",
     "_tool_wiki_write",
 ]

@@ -239,7 +239,7 @@ interface RecallConfig {
 }
 
 // nous の MCP からモデルへ直接見せる道具。チャット経路の `MEMORY_TOOLS` のうち、
-// 記憶・状態・所持品の7本。`dev_workspace` / `schedule_task` / `get_context` は
+// 記憶・状態・所持品の5本。`dev_workspace` / `schedule_task` / `get_context` は
 // 外部 MCP 面に出さない(#307)。
 // `invoke_skill` は pi ネイティブのスキル機構が担い、`move` は
 // `update_context(environment=…)` が移動として扱う。`image_generate` はダッシュボードの
@@ -250,9 +250,7 @@ export const MCP_TOOLS = [
   "memory_search",
   "memory_update",
   "update_context",
-  "item_add",
-  "item_equip",
-  "item_search",
+  "item_manage",
 ] as const;
 
 /**

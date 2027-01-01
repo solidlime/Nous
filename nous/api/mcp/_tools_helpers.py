@@ -412,9 +412,11 @@ def _format_lightweight_response(
     # ── wiki 上位層（#18）: ページ数のみ。本文は wiki_read() で引く ──
     # 予算超過時は末尾から切り捨てられるため、必ず先頭側に置く。
     if wiki_page_count and project_name:
-        lines.append(f"📚 wiki: {wiki_page_count} pages (project:{project_name}) — wiki_ls() / wiki_read()")
+        lines.append(
+            f"📚 wiki: {wiki_page_count} pages (project:{project_name}) — wiki_search(mode='list') / wiki_read()"
+        )
 
-    # ── 未解決の問い（#55）: 最大 1 件。続きは wiki_grep で引く ──
+    # ── 未解決の問い（#55）: 最大 1 件。続きは wiki_search(mode='grep') で引く ──
     if open_question:
         lines.append(f"❓ 未確認の矛盾: {open_question}")
 

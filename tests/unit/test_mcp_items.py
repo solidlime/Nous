@@ -73,13 +73,13 @@ class TestItemTools:
     async def test_item_add(self, registered_tools):
         tools, ctx, _ = registered_tools
         ctx.equipment_service.add_item.return_value = Success(None)
-        item_tool = tools["item_add"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(item_name="red shoes", category="shoes")
+            result = await item_tool(action="add", item_name="red shoes", category="shoes")
         assert "added" in result.lower()
         ctx.equipment_service.add_item.assert_called_once_with(
             "red shoes", category="shoes", description=None, quantity=1, tags=None
@@ -89,13 +89,13 @@ class TestItemTools:
     async def test_item_equip(self, registered_tools):
         tools, ctx, _ = registered_tools
         ctx.equipment_service.equip.return_value = Success(None)
-        item_tool = tools["item_equip"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(equipment={"top": "red dress"})
+            result = await item_tool(action="equip", equipment={"top": "red dress"})
         assert "Equipped" in result
         # audit M9-b: LLM 面の auto_add 既定は False（幻アイテムを生成しない）
         ctx.equipment_service.equip.assert_called_once_with({"top": "red dress"}, False)
@@ -105,13 +105,13 @@ class TestItemTools:
         """LLM が auto_add=true を明示した時だけ自動追加を許可する (audit M9-b)。"""
         tools, ctx, _ = registered_tools
         ctx.equipment_service.equip.return_value = Success(None)
-        item_tool = tools["item_equip"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(equipment={"top": "red dress"}, auto_add=True)
+            result = await item_tool(action="equip", equipment={"top": "red dress"}, auto_add=True)
         assert "Equipped" in result
         ctx.equipment_service.equip.assert_called_once_with({"top": "red dress"}, True)
 
@@ -120,13 +120,13 @@ class TestItemTools:
         """equip 成功時、appearance 再計算を Service 層の単一経路に委譲する (audit C2)."""
         tools, ctx, _ = registered_tools
         ctx.equipment_service.equip.return_value = Success({"top": "red dress"})
-        item_tool = tools["item_equip"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(equipment={"top": "red dress"})
+            result = await item_tool(action="equip", equipment={"top": "red dress"})
         assert "Equipped" in result
         ctx.equipment_service.recompute_appearance.assert_called_once_with(ctx.persona_service, "test_persona")
 
@@ -135,13 +135,13 @@ class TestItemTools:
         """unequip 成功時も appearance を再計算する (audit C2/L4)."""
         tools, ctx, _ = registered_tools
         ctx.equipment_service.unequip.return_value = Success(None)
-        item_tool = tools["item_unequip"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(slots=["top"])
+            result = await item_tool(action="unequip", slots=["top"])
         assert "Unequipped" in result
         ctx.equipment_service.recompute_appearance.assert_called_once_with(ctx.persona_service, "test_persona")
 
@@ -153,13 +153,13 @@ class TestItemTools:
 
         tools, ctx, _ = registered_tools
         ctx.equipment_service.equip.return_value = Failure(DomainError("slot full"))
-        item_tool = tools["item_equip"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(equipment={"top": "red dress"})
+            result = await item_tool(action="equip", equipment={"top": "red dress"})
         assert json.loads(result)["ok"] is False
         ctx.persona_service.update_state.assert_not_called()
 
@@ -171,23 +171,23 @@ class TestItemTools:
         item_obj.category = "shoes"
         item_obj.quantity = 1
         ctx.equipment_service.search_items.return_value = Success([item_obj])
-        item_tool = tools["item_search"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(query="shoes")
+            result = await item_tool(action="search", query="shoes")
         assert "red shoes" in result
 
     @pytest.mark.asyncio
     async def test_item_add_missing_name(self, registered_tools):
         tools, ctx, _ = registered_tools
-        item_tool = tools["item_add"]
+        item_tool = tools["item_manage"]
         with (
             patch("nous.api.mcp.tools.AppContextRegistry") as mock_reg_cls,
             patch("nous.api.mcp.tools.get_current_persona", return_value="test_persona"),
         ):
             mock_reg_cls.get.return_value = ctx
-            result = await item_tool(item_name="")
+            result = await item_tool(action="add", item_name="")
         assert json.loads(result)["ok"] is False

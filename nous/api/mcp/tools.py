@@ -47,6 +47,7 @@ def _envelope_wrap(result: object) -> str:
 
 # ── Re-export core implementations from sub-modules ──
 from nous.api.mcp._tools_alias import (  # noqa: E402, F401
+    _tool_memory_alias,
     _tool_memory_declare_alias,
     _tool_memory_delete_alias,
     _tool_memory_list_aliases,
@@ -61,6 +62,7 @@ from nous.api.mcp._tools_helpers import (  # noqa: E402, F401
 from nous.api.mcp._tools_item import (  # noqa: E402, F401
     _tool_item_add,
     _tool_item_equip,
+    _tool_item_manage,
     _tool_item_search,
     _tool_item_unequip,
 )
@@ -71,6 +73,7 @@ from nous.api.mcp._tools_memory import (  # noqa: E402, F401
     _tool_memory_delete,
     _tool_memory_feedback,
     _tool_memory_read,
+    _tool_memory_read_entry,
     _tool_memory_read_many,
     _tool_memory_search,
     _tool_memory_stats,
@@ -86,6 +89,7 @@ from nous.api.mcp._tools_relations import (  # noqa: E402, F401
     _tool_memory_declare_relation_type,
     _tool_memory_list_relation_types,
     _tool_memory_query_relations,
+    _tool_memory_relation,
 )
 from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
     _tool_wiki_delete,
@@ -94,6 +98,7 @@ from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
     _tool_wiki_outline,
     _tool_wiki_read,
     _tool_wiki_search,
+    _tool_wiki_search_dispatch,
     _tool_wiki_write,
 )
 
@@ -104,34 +109,24 @@ from nous.api.mcp._tools_wiki import (  # noqa: E402, F401
 TOOL_DISPATCH: dict[str, Any] = {
     "session_begin": _tool_session_begin,
     "memory_create": _tool_memory_create,
-    "memory_read": _tool_memory_read,
+    "memory_read": _tool_memory_read_entry,
     "memory_update": _tool_memory_update,
     "memory_delete": _tool_memory_delete,
     "memory_search": _tool_memory_search,
-    "memory_read_many": _tool_memory_read_many,
     "memory_changes": _tool_memory_changes,
     "memory_feedback": _tool_memory_feedback,
     "recall": _tool_recall,
     "memory_stats": _tool_memory_stats,
-    "memory_declare_alias": _tool_memory_declare_alias,
-    "memory_list_aliases": _tool_memory_list_aliases,
-    "memory_delete_alias": _tool_memory_delete_alias,
-    "memory_declare_relation_type": _tool_memory_declare_relation_type,
-    "memory_list_relation_types": _tool_memory_list_relation_types,
-    "memory_declare_relation": _tool_memory_declare_relation,
+    "memory_alias": _tool_memory_alias,
+    "memory_relation": _tool_memory_relation,
     "memory_query_relations": _tool_memory_query_relations,
     "update_context": _tool_update_context,
-    "item_add": _tool_item_add,
-    "item_equip": _tool_item_equip,
-    "item_search": _tool_item_search,
-    "item_unequip": _tool_item_unequip,
+    "item_manage": _tool_item_manage,
     "wiki_read": _tool_wiki_read,
     "wiki_write": _tool_wiki_write,
-    "wiki_ls": _tool_wiki_ls,
-    "wiki_grep": _tool_wiki_grep,
     "wiki_delete": _tool_wiki_delete,
     "wiki_outline": _tool_wiki_outline,
-    "wiki_search": _tool_wiki_search,
+    "wiki_search": _tool_wiki_search_dispatch,
 }
 
 
@@ -229,17 +224,20 @@ def register_tools(mcp: MCPServer) -> None:
     @_tool("memory_read")
     async def memory_read(
         memory_key: str | None = None,
+        keys: list[str] | None = None,
         limit: int = 10,
         offset: int = 0,
         key: str | None = None,
     ) -> str:
-        """Read a memory by key, or list most recent if key omitted. Use limit/offset for pagination.
-        key は memory_key のエイリアス。"""
+        """Read a memory by key, list most recent if key omitted, or batch-read with keys (max 50).
+        keys 指定時は入力順の一括読み出し（missing 付き）。key は memory_key のエイリアス。"""
         if key and not memory_key:
             memory_key = key
         p = _resolve_persona()
         return _envelope_wrap(
-            await _tool_memory_read(AppContextRegistry.get(p), p, memory_key=memory_key, limit=limit, offset=offset)
+            await _tool_memory_read_entry(
+                AppContextRegistry.get(p), p, memory_key=memory_key, keys=keys, limit=limit, offset=offset
+            )
         )
 
     # memory_update
@@ -320,7 +318,7 @@ def register_tools(mcp: MCPServer) -> None:
         why: bool = False,
     ) -> str:
         """ハイブリッド検索で記憶を検索。会話が過去の出来事に言及したとき、またはあなたやユーザーについての文脈が必要なときに使用せよ。
-        返るのは記憶（事実・発話単位）だけ。編集済みトピック（まとめ wiki）は wiki_ls / wiki_read / wiki_grep を使い分けよ。
+        返るのは記憶（事実・発話単位）だけ。編集済みトピック（まとめ wiki）は wiki_search / wiki_read / wiki_outline を使い分けよ。
         date_range: "7d","30d","昨日"。
         profile: 重みプリセット — "recent"（最新優先）/ "deep"（関連度優先）。指定時は個別重みを上書き（監査 M7）。
         importance_weight/recency_weight: RRF スコアリングのブースト値 (0.0-1.0)。通常は指定せず profile を使え。
@@ -356,13 +354,6 @@ def register_tools(mcp: MCPServer) -> None:
                 why=why,
             )
         )
-
-    # memory_read_many (#413)
-    @_tool("memory_read_many")
-    async def memory_read_many(keys: list[str]) -> str:
-        """複数の記憶を key 指定でまとめて読む（最大50件、入力順、missing も返す）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_memory_read_many(AppContextRegistry.get(p), p, keys=keys))
 
     # memory_changes (#415)
     @_tool("memory_changes")
@@ -434,45 +425,46 @@ def register_tools(mcp: MCPServer) -> None:
         p = _resolve_persona()
         return _envelope_wrap(await _tool_memory_stats(AppContextRegistry.get(p), p, top_n=top_n))
 
-    # memory_declare_alias / memory_list_aliases / memory_delete_alias (#394)
-    @_tool("memory_declare_alias")
-    async def memory_declare_alias(entity: str, aliases: list[str]) -> str:
-        """クライアント宣言の別名（canonical と aliases）を登録する。サーバーは抽出も推論もしない。
-        検索時、クエリに含まれる alias/canonical から FTS の OR 拡張語を足す。"""
+    # memory_alias (consolidated: declare/list/delete)
+    @_tool("memory_alias")
+    async def memory_alias(
+        action: str,
+        entity: str | None = None,
+        aliases: list[str] | None = None,
+        alias: str | None = None,
+    ) -> str:
+        """宣言的別名の統合ツール。action=declare（entity, aliases）/ list（entity 任意）/ delete（entity, alias 任意）。"""
         p = _resolve_persona()
         return _envelope_wrap(
-            await _tool_memory_declare_alias(AppContextRegistry.get(p), p, entity=entity, aliases=aliases)
+            await _tool_memory_alias(
+                AppContextRegistry.get(p), p, action=action, entity=entity, aliases=aliases, alias=alias
+            )
         )
 
-    @_tool("memory_list_aliases")
-    async def memory_list_aliases(entity: str | None = None) -> str:
-        """宣言済みの別名を一覧する（entity 指定で canonical を絞り込み）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_memory_list_aliases(AppContextRegistry.get(p), p, entity=entity))
-
-    @_tool("memory_delete_alias")
-    async def memory_delete_alias(entity: str, alias: str | None = None) -> str:
-        """宣言済みの別名を削除する（alias 省略時は canonical の全別名を削除）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_memory_delete_alias(AppContextRegistry.get(p), p, entity=entity, alias=alias))
-
-    # memory_declare_relation_type / memory_list_relation_types / memory_declare_relation / memory_query_relations (#402/#403)
-    @_tool("memory_declare_relation_type")
-    async def memory_declare_relation_type(
-        name: str,
+    # memory_relation (consolidated: declare_type/list_types/declare) + memory_query_relations
+    @_tool("memory_relation")
+    async def memory_relation(
+        action: str,
+        name: str | None = None,
         inverse_of: str | None = None,
         transitive: bool = False,
         functional: bool = False,
         symmetric: bool = False,
         domain_type: str | None = None,
         range_type: str | None = None,
+        subject: str | None = None,
+        predicate: str | None = None,
+        object: str | None = None,  # noqa: A002
+        valid_from: str | None = None,
+        valid_to: str | None = None,
     ) -> str:
-        """クライアント宣言の関係型（domain/range・逆関係・対称・推移性・関数性）を登録する。"""
+        """関係管理の統合ツール。action=declare_type（name, inverse_of, transitive, functional, symmetric, domain_type, range_type）/ list_types / declare（subject, predicate, object, valid_from, valid_to）。検索は memory_query_relations。"""
         p = _resolve_persona()
         return _envelope_wrap(
-            await _tool_memory_declare_relation_type(
+            await _tool_memory_relation(
                 AppContextRegistry.get(p),
                 p,
+                action=action,
                 name=name,
                 inverse_of=inverse_of,
                 transitive=transitive,
@@ -480,29 +472,6 @@ def register_tools(mcp: MCPServer) -> None:
                 symmetric=symmetric,
                 domain_type=domain_type,
                 range_type=range_type,
-            )
-        )
-
-    @_tool("memory_list_relation_types")
-    async def memory_list_relation_types() -> str:
-        """宣言済みの関係型を一覧する。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_memory_list_relation_types(AppContextRegistry.get(p), p))
-
-    @_tool("memory_declare_relation")
-    async def memory_declare_relation(
-        subject: str,
-        predicate: str,
-        object: str,  # noqa: A002
-        valid_from: str | None = None,
-        valid_to: str | None = None,
-    ) -> str:
-        """有効期間付きの関係事実を宣言する（predicate は宣言済みの関係型）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_memory_declare_relation(
-                AppContextRegistry.get(p),
-                p,
                 subject=subject,
                 predicate=predicate,
                 object=object,
@@ -586,53 +555,38 @@ def register_tools(mcp: MCPServer) -> None:
         )
         return _envelope_wrap(r)
 
-    # ── Item tools (split from unified item) ──
-
-    @_tool("item_add")
-    async def item_add(
+    # ── Item tools (consolidated) ──
+    @_tool("item_manage")
+    async def item_manage(
+        action: str,
         item_name: str = "",
         category: str | None = None,
         description: str | None = None,
         quantity: int = 1,
         tags: list[str] | None = None,
+        equipment: dict | None = None,
+        auto_add: bool = False,
+        query: str | None = None,
+        slots: list[str] | None = None,
     ) -> str:
-        """アイテムをインベントリに追加。item_name必須。category/description/quantity/tags指定可。"""
+        """インベントリ統合ツール。action=add（item_name, category, description, quantity, tags）/ equip（equipment, auto_add; 既定 auto_add=false）/ unequip（slots）/ search（query, category）。"""
         p = _resolve_persona()
         return _envelope_wrap(
-            await _tool_item_add(
+            await _tool_item_manage(
                 AppContextRegistry.get(p),
                 p,
+                action=action,
                 item_name=item_name,
                 category=category,
                 description=description,
                 quantity=quantity,
                 tags=tags,
+                equipment=equipment,
+                auto_add=auto_add,
+                query=query,
+                slots=slots,
             )
         )
-
-    # item_equip (audit M9-b: auto_add 既定 false（v4.0 変更）— LLM が明示的に true を渡した時だけ自動生成)
-    @_tool("item_equip")
-    async def item_equip(equipment: dict | None = None, auto_add: bool = False) -> str:
-        """装備スロットにアイテムをセット。equipment: {"top": "白いドレス"} など。
-        auto_add 既定 false（v4.0 変更）: 未登録アイテムは自動追加しない。必要なら auto_add=true を明示せよ。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_item_equip(AppContextRegistry.get(p), p, equipment=equipment, auto_add=auto_add)
-        )
-
-    @_tool("item_search")
-    async def item_search(query: str | None = None, category: str | None = None) -> str:
-        """インベントリを検索。query（部分一致）またはcategoryで絞り込み。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_item_search(AppContextRegistry.get(p), p, query=query, category=category))
-
-    # item_unequip (audit L4: HTTP-only capability exposed on the MCP surface)
-    @_tool("item_unequip")
-    async def item_unequip(slots: list[str]) -> str:
-        """Unequip one or more equipment slots (e.g. ["top"] or ["top", "shoes"]).
-        Valid slots match the equipment system; appearance is rebuilt automatically."""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_item_unequip(AppContextRegistry.get(p), p, slots=slots))
 
     # wiki_read
     @_tool("wiki_read")
@@ -649,28 +603,27 @@ def register_tools(mcp: MCPServer) -> None:
         return _envelope_wrap(await _tool_wiki_outline(AppContextRegistry.get(p), p, slug=slug))
 
     @_tool("wiki_search")
-    async def wiki_search(query: str, project: str | None = None, limit: int = 3) -> str:
-        """wiki ページを検索する（title/heading/body のヒットと見出しを返す）。"""
-        p = _resolve_persona()
-        return _envelope_wrap(
-            await _tool_wiki_search(AppContextRegistry.get(p), p, query=query, project=project, limit=limit)
-        )
-
-    # wiki_ls
-    @_tool("wiki_ls")
-    async def wiki_ls(
+    async def wiki_search(
+        query: str | None = None,
+        mode: str = "auto",
         project: str | None = None,
         tag: str | None = None,
         category: str | None = None,
-        limit: int = 50,
+        limit: int | None = None,
     ) -> str:
-        """wiki ページの一覧（slug/title/project/tags/category/updated）。
-
-        project / tag / category で絞り込み（category は journal / project / persona / other）。
-        """
+        """wiki を検索・一覧する統合ツール。mode=auto（query 有りで semantic、無しで list）/ semantic（query 意味検索; project, limit）/ grep（query を正規表現として本文 grep）/ list（project, tag, category で一覧）。"""
         p = _resolve_persona()
         return _envelope_wrap(
-            await _tool_wiki_ls(AppContextRegistry.get(p), p, project=project, tag=tag, category=category, limit=limit)
+            await _tool_wiki_search_dispatch(
+                AppContextRegistry.get(p),
+                p,
+                query=query,
+                mode=mode,
+                project=project,
+                tag=tag,
+                category=category,
+                limit=limit,
+            )
         )
 
     # wiki_write
@@ -690,13 +643,6 @@ def register_tools(mcp: MCPServer) -> None:
                 AppContextRegistry.get(p), p, slug=slug, title=title, body=body, project=project, sources=sources
             )
         )
-
-    # wiki_grep
-    @_tool("wiki_grep")
-    async def wiki_grep(pattern: str, limit: int = 50) -> str:
-        """wiki 本文を行単位の正規表現で grep する。意味検索で取り逃す字面一致の照合用。"""
-        p = _resolve_persona()
-        return _envelope_wrap(await _tool_wiki_grep(AppContextRegistry.get(p), p, pattern=pattern, limit=limit))
 
     # wiki_delete
     @_tool("wiki_delete")

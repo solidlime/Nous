@@ -390,16 +390,22 @@ class WikiStore:
     # search / links
     # ------------------------------------------------------------------
 
-    def grep(self, pattern: str, limit: int = 50) -> list[tuple[str, int, str]]:
+    def grep(self, pattern: str, limit: int = 50, project: str | None = None) -> list[tuple[str, int, str]]:
         """本文を行単位で regex 検索する（index.md を含む）。"""
         hits: list[tuple[str, int, str]] = []
         try:
             regex = re.compile(pattern, re.IGNORECASE)
         except re.error as exc:
             raise WikiStoreError(f"invalid pattern: {exc}") from exc
+        allowed: set[str] | None = None
+        if project:
+            wanted = project.lower()
+            allowed = {p.slug for p in self.list_pages() if (p.project or "").lower() == wanted}
         for slug in self.list_slugs():
             if slug == INDEX_SLUG:
                 continue  # 目次は本文の要約の写しなので grep 対象外
+            if allowed is not None and slug not in allowed:
+                continue
             result = self.read_page(slug)
             if not isinstance(result, Success):
                 continue
@@ -541,14 +547,14 @@ class WikiStore:
             label = f"{page.title}" + (f" ({page.project})" if page.project else "")
             rows.append(f"- [[{page.slug}]] — {label}: {summary}")
         if len(pages) > len(shown):
-            rows.append(f"- … +{len(pages) - len(shown)} more pages (wiki_ls で全件)")
+            rows.append(f"- … +{len(pages) - len(shown)} more pages (wiki_search(mode='list') で全件)")
         if journals:
             rows += ["", "## 日記", ""]
             for page in sorted(journals, key=lambda p: p.slug, reverse=True)[:MAX_INDEX_JOURNALS]:
                 rows.append(f"- [[{page.slug}]] — {page.title}")
             rest = len(journals) - MAX_INDEX_JOURNALS
             if rest > 0:
-                rows.append(f"- … 他 {rest} 日分（wiki_ls で全件）")
+                rows.append(f"- … 他 {rest} 日分（wiki_search(mode='list') で全件）")
         rows.append("")
         try:
             path = self.root / f"{INDEX_SLUG}.md"

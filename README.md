@@ -172,26 +172,28 @@ WebUI は `http://localhost:26262/` にあります。9 つのタブはすべて
 
 ## MCP ツール
 
-18 個のツールをフラット名で公開しています。`tools/list` で同じ一覧が取れます。
+20 個のツールをフラット名で公開しています。`tools/list` で同じ一覧が取れます。
 
 | カテゴリ | ツール | 説明 |
 |---|---|---|
 | **記憶** | `memory_create` | 記憶を作成（重要度・タグ・種類・感情） |
-| | `memory_read` | キー指定、または最新の記憶を一覧 |
+| | `memory_read` | キー指定・最新一覧・keys の一括読み出し |
 | | `memory_update` | 既存の記憶を上書き |
 | | `memory_delete` | 論理削除（tombstone を残す） |
-| | `memory_search` | ハイブリッド検索 |
+| | `memory_search` | ハイブリッド検索（snippet/why/related フィルタ） |
 | | `memory_stats` | 総数・タグ分布・感情分布 |
+| | `recall` | memory/wiki/relation/open question の統合検索 |
+| | `memory_changes` | since 以降の差分フィード（cursor 継続） |
+| | `memory_feedback` | 検索フィードバックの記録 |
+| | `memory_alias` | 別名の宣言・一覧・削除（action 統合） |
+| | `memory_relation` | 関係型・関係宣言（action 統合） |
+| | `memory_query_relations` | 関係の検索（as_of/depth） |
 | **コンテキスト** | `session_begin` | セッション開始時の状態＋記憶概要（最初に呼ぶ） |
-| | `get_context` | `session_begin` の互換別名 |
 | | `update_context` | 感情・体調・環境・関係性の更新 |
-| **アイテム** | `item_add` | 持ち物の追加 |
-| | `item_equip` | 装備スロットに装備（外見に反映） |
-| | `item_unequip` | 装備を外す |
-| | `item_search` | 持ち物の検索 |
-| **Wiki** | `wiki_read` | ページ本文とメタデータ |
-| | `wiki_ls` | ページ一覧（プロジェクト・タグ・カテゴリ絞り込み） |
-| | `wiki_grep` | 本文の正規表現検索 |
+| **アイテム** | `item_manage` | 持ち物の追加・装備・装備解除・検索（action 統合） |
+| **Wiki** | `wiki_read` | ページ本文とメタデータ（section 指定可） |
+| | `wiki_outline` | 見出し一覧と総文字数 |
+| | `wiki_search` | wiki の検索・一覧（mode=auto/semantic/grep/list） |
 | | `wiki_write` | ページ作成（`sources` に出典の記憶キーを書く） |
 | | `wiki_delete` | ページ削除（`index` は保護） |
 
@@ -222,7 +224,7 @@ Cross-encoder reranker（`japanese-reranker-xsmall-v2`）も同梱していま�
 
 ### ペルソナの状態
 
-感情は Ebbinghaus 型の減衰、身体値は種別ごとの減衰を持ちます。「一晩寝たら疲労が抜けている」ような変化を、セッション開始時の経過時間から計算します。装備を変えると外見の記述が再構築され、`item_equip` の結果がそのままプロフィールに反映されます。
+感情は Ebbinghaus 型の減衰、身体値は種別ごとの減衰を持ちます。「一晩寝たら疲労が抜けている」ような変化を、セッション開始時の経過時間から計算します。装備を変えると外見の記述が再構築され、`item_manage(action="equip")` の結果がそのままプロフィールに反映されます。
 
 ---
 

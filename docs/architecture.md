@@ -158,31 +158,27 @@ PostProcessStep（記憶抽出・状態更新）
 | カテゴリ | ツール名 | 説明 |
 |----------|----------|------|
 | **記憶** | `memory_create` | 永続記憶を作成（importance/tags/kind/emotion付き） |
-| | `memory_read` | キー指定または最新リスト取得 |
+| | `memory_read` | キー指定・最新リスト取得・keys 指定の一括読み出し |
 | | `memory_update` | 既存記憶を上書き更新 |
 | | `memory_delete` | 論理削除（tombstone） |
 | | `memory_search` | ハイブリッド検索（ベクトル+キーワード+RRFスコアリング） |
 | | `memory_stats` | 統計（総数/タグ分布/感情分布） |
-| | `memory_declare_alias` | クライアント宣言の別名を登録（正規化・上限検証） |
-| | `memory_list_aliases` | 宣言済みの別名一覧を返す |
-| | `memory_delete_alias` | 宣言済みの別名を削除 |
-| | `memory_declare_relation_type` | クライアント宣言の関係型を登録（inverse_of/symmetric/transitive/functional/domain/range） |
-| | `memory_list_relation_types` | 宣言済みの関係型一覧を返す |
-| | `memory_declare_relation` | 型付き関係を事実として登録（valid_from/valid_to で期間） |
+| | `recall` | memory/wiki/relation/open question の統合検索（budget_chars/offset/why） |
+| | `memory_changes` | since 以降の記憶・wiki・未解決問いの差分フィード（tombstone/cursor） |
+| | `memory_feedback` | 検索フィードバック（useful/stale/duplicate/missing/zero_hit）記録 |
+| | `memory_alias` | 宣言的別名の統合管理（action=declare/list/delete） |
+| | `memory_relation` | 関係型の登録・一覧と関係宣言の統合管理（action=declare_type/list_types/declare） |
 | | `memory_query_relations` | 関係を entity/predicate/as_of/recorded_as_of/depth で引く（derived は derived_from に根拠 fact id 付き） |
 | **コンテキスト** | `session_begin` | ペルソナ状態＋記憶概要（セッション開始時に第一呼出推奨） |
 | | `update_context` | 感情・体調・環境・関係性を更新 |
-| **アイテム** | `item_add` | インベントリに物理アイテムを追加 |
-| | `item_equip` | 装備スロットにセット |
-| | `item_unequip` | 装備スロットを外す（外見は自動再構築） |
-| | `item_search` | インベントリ検索 |
-| **Wiki** | `wiki_read` | slug 指定でページ本文＋メタを読む |
-| | `wiki_ls` | ページ一覧（project / tag / category 絞り込み） |
-| | `wiki_grep` | 本文を行単位の正規表現で grep |
+| **アイテム** | `item_manage` | 所持アイテムの統合管理（action=add/equip/unequip/search） |
+| **Wiki** | `wiki_read` | slug 指定でページ本文＋メタを読む（section 指定可） |
+| | `wiki_outline` | ページの見出し一覧（level/text/anchor/chars）と総文字数 |
+| | `wiki_search` | wiki の統合検索（mode=auto/semantic/grep/list） |
 | | `wiki_write` | ページを書く（slug 規約 `project-<slug>-<topic>` / `<persona>-<topic>`、`sources` に根拠記憶 key） |
 | | `wiki_delete` | ページ削除（`index` は拒否、検索索引からも削除） |
 
-`inbox` / `kanban_*` / `image_generate` / `approval` / `dev_workspace` / `schedule_task` / `get_context` は MCP 面に出さない（`inbox` と `kanban_*` は外部クライアントから使うと連携が取れないため、`image_generate` はダッシュボードのチャット経路だけで使うため、`approval` / `dev_workspace` / `schedule_task` は外部から叩けると危険または誤用になるため、`get_context` は `session_begin` に統合したため。#307）。
+MCP 面は 20 ツール。`inbox` / `kanban_*` / `image_generate` / `approval` / `dev_workspace` / `schedule_task` / `get_context` は MCP 面に出さない（`inbox` と `kanban_*` は外部クライアントから使うと連携が取れないため、`image_generate` はダッシュボードのチャット経路だけで使うため、`approval` / `dev_workspace` / `schedule_task` は外部から叩けると危険または誤用になるため、`get_context` は `session_begin` に統合したため。#307）。
 
 MCP として公開しないチャット組み込みツール（`invoke_skill` / `list_skills` / `move` / `search_tools`）は `nous/application/chat/tools/` にあり、チャット経路でのみ使う。ただし Pi 経路では次の**別機構**が担う（`tests/meta/test_pi_tool_surface_parity.py` が固定）:
 

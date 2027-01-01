@@ -418,8 +418,7 @@ Delete a memory by key.
 
 関係型（スキーマ）と関係事実（期間付き）を別々に宣言する。サーバは推論を自動では走らせず、
 問い合わせ時に宣言済みの `inverse_of` / `transitive` を導出する（根拠 fact 付き）。
-MCP の `memory_declare_relation_type` / `memory_list_relation_types` /
-`memory_declare_relation` / `memory_query_relations` と同じリポジトリを使う。
+MCP の `memory_relation(action=...)` / `memory_query_relations` と同じリポジトリを使う。
 
 ### `GET /api/memory/relation-types/{persona}`
 

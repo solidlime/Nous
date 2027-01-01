@@ -704,7 +704,7 @@ async def _tool_memory_search(
     )
     count_result = ctx.memory_service.count_memories()
     total_count = count_result.value if isinstance(count_result, Success) else len(result.value)
-    # wiki は別ファミリ（wiki_ls/wiki_read/wiki_grep）の責務 — ここには混ぜない。
+    # wiki は別ファミリ（wiki_search/wiki_read/wiki_outline）の責務 — ここには混ぜない。
     return tool_ok({"memories": memories, "total_count": total_count, **_diag_fields(search_query)})
 
 
@@ -741,6 +741,22 @@ async def _tool_memory_read_many(ctx: AppContext, persona: str, keys: list[str])
             }
         )
     return tool_ok({"memories": memories, "missing": missing})
+
+
+async def _tool_memory_read_entry(
+    ctx: AppContext,
+    persona: str,
+    memory_key: str | None = None,
+    keys: list[str] | None = None,
+    limit: int = 10,
+    offset: int = 0,
+) -> str:
+    """Unified memory read: single/list when keys is absent, batch when keys is given."""
+    if memory_key and keys is not None:
+        return tool_error(ToolErrorCode.VALIDATION_ERROR, "memory_key and keys are mutually exclusive")
+    if keys is not None:
+        return await _tool_memory_read_many(ctx, persona, keys)
+    return await _tool_memory_read(ctx, persona, memory_key=memory_key, limit=limit, offset=offset)
 
 
 def _parse_since(value: str) -> datetime:

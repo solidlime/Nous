@@ -48,6 +48,25 @@ async def _tool_memory_declare_alias(
     return _err(str(result.error))
 
 
+async def _tool_memory_alias(
+    ctx: AppContext,
+    persona: str,
+    action: str,
+    entity: str | None = None,
+    aliases: list[str] | None = None,
+    alias: str | None = None,
+) -> str:
+    """Unified alias tool: action=declare|list|delete."""
+    act = (action or "").strip().lower()
+    if act == "declare":
+        return await _tool_memory_declare_alias(ctx, persona, entity=entity or "", aliases=aliases)
+    if act == "list":
+        return await _tool_memory_list_aliases(ctx, persona, entity=entity)
+    if act == "delete":
+        return await _tool_memory_delete_alias(ctx, persona, entity=entity or "", alias=alias)
+    return _err("action must be one of: declare, list, delete")
+
+
 async def _tool_memory_list_aliases(
     ctx: AppContext,
     persona: str,

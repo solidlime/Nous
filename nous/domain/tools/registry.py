@@ -82,15 +82,8 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     "item_add": ToolSpec(
         name="item_add",
         summary="所持アイテムを追加する",
-        surfaces=frozenset({MCP, BUILTIN, HTTP}),
+        surfaces=frozenset({BUILTIN, HTTP}),
         params={
-            MCP: (
-                ToolParam("item_name", "string", required=False),
-                ToolParam("category", "string|null", required=False),
-                ToolParam("description", "string|null", required=False),
-                ToolParam("quantity", "integer", required=False),
-                ToolParam("tags", "array<string>|null", required=False),
-            ),
             BUILTIN: (
                 ToolParam("item_name", "string", required=True),
                 ToolParam("category", "string", required=False),
@@ -106,17 +99,13 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
                 ToolParam("tags", "array", required=False),
             ),
         },
-        divergence="builtin 面は item_name を必須にして LLM に明示させる。MCP 面は既定 '' で、ツール内部のバリデーションに委ねる。",
+        divergence="",
     ),
     "item_equip": ToolSpec(
         name="item_equip",
         summary="アイテムを装備する（外見を再計算する）",
-        surfaces=frozenset({MCP, BUILTIN, HTTP}),
+        surfaces=frozenset({BUILTIN, HTTP}),
         params={
-            MCP: (
-                ToolParam("equipment", "object|null", required=False),
-                ToolParam("auto_add", "boolean", required=False),
-            ),
             BUILTIN: (
                 ToolParam("equipment", "object", required=True),
                 ToolParam("auto_add", "boolean", required=False),
@@ -126,17 +115,13 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
                 ToolParam("auto_add", "boolean", required=False),
             ),
         },
-        divergence="builtin 面は equipment を必須にして LLM に明示させる。MCP 面は既定 None。",
+        divergence="",
     ),
     "item_search": ToolSpec(
         name="item_search",
         summary="所持アイテムを検索する",
-        surfaces=frozenset({MCP, BUILTIN, HTTP}),
+        surfaces=frozenset({BUILTIN, HTTP}),
         params={
-            MCP: (
-                ToolParam("query", "string|null", required=False),
-                ToolParam("category", "string|null", required=False),
-            ),
             BUILTIN: (
                 ToolParam("query", "string", required=False),
                 ToolParam("category", "string", required=False),
@@ -148,12 +133,23 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         },
         divergence="",
     ),
-    "item_unequip": ToolSpec(
-        name="item_unequip",
-        summary="指定スロットの装備を外す",
+    "item_manage": ToolSpec(
+        name="item_manage",
+        summary="所持アイテムの追加・装備・装備解除・検索を action で行う統合ツール",
         surfaces=frozenset({MCP}),
         params={
-            MCP: (ToolParam("slots", "array<string>", required=True),),
+            MCP: (
+                ToolParam("action", "string", required=True),
+                ToolParam("item_name", "string", required=False),
+                ToolParam("category", "string|null", required=False),
+                ToolParam("description", "string|null", required=False),
+                ToolParam("quantity", "integer", required=False),
+                ToolParam("tags", "array<string>|null", required=False),
+                ToolParam("equipment", "object|null", required=False),
+                ToolParam("auto_add", "boolean", required=False),
+                ToolParam("query", "string|null", required=False),
+                ToolParam("slots", "array<string>|null", required=False),
+            ),
         },
     ),
     "list_skills": ToolSpec(
@@ -208,14 +204,6 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
             ),
         },
     ),
-    "memory_read_many": ToolSpec(
-        name="memory_read_many",
-        summary="複数の記憶を key 指定でまとめて読む（最大50件、入力順、missing も返す）",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (ToolParam("keys", "array<string>", required=True),),
-        },
-    ),
     "memory_changes": ToolSpec(
         name="memory_changes",
         summary="since（ISO-8601）以降に更新/作成された記憶・wiki・未解決問いの差分フィード（tombstone 含む）",
@@ -265,6 +253,7 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         params={
             MCP: (
                 ToolParam("memory_key", "string|null", required=False),
+                ToolParam("keys", "array<string>|null", required=False),
                 ToolParam("limit", "integer", required=False),
                 ToolParam("offset", "integer", required=False),
                 ToolParam("key", "string|null", required=False),
@@ -273,7 +262,7 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     ),
     "memory_search": ToolSpec(
         name="memory_search",
-        summary="記憶（事実・発話単位）をハイブリッド検索する（意味検索 + キーワード検索）。編集済みトピックは wiki_ls/wiki_read/wiki_grep 側の責務。",
+        summary="記憶（事実・発話単位）をハイブリッド検索する（意味検索 + キーワード検索）。編集済みトピックは wiki_outline/wiki_read/wiki_search 側の責務。",
         surfaces=frozenset({MCP, BUILTIN, HTTP}),
         params={
             MCP: (
@@ -324,67 +313,36 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         },
         divergence="MCP 面のみ importance_weight / recency_weight / profile / kind / decision / hops / request_id を持つ（検索スコア調整と Jev 判定ゲートの制御は API 利用者向けで、組込 LLM には露出させない）。",
     ),
-    "memory_declare_alias": ToolSpec(
-        name="memory_declare_alias",
-        summary="クライアント宣言の別名を登録する（サーバーは抽出も推論もしない）",
+    "memory_alias": ToolSpec(
+        name="memory_alias",
+        summary="宣言的別名の登録・一覧・削除を action で行う統合ツール（サーバーは抽出も推論もしない）",
         surfaces=frozenset({MCP}),
         params={
             MCP: (
-                ToolParam("entity", "string", required=True),
-                ToolParam("aliases", "array<string>", required=True),
-            ),
-        },
-    ),
-    "memory_list_aliases": ToolSpec(
-        name="memory_list_aliases",
-        summary="宣言済みの別名を一覧する",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (ToolParam("entity", "string|null", required=False),),
-        },
-    ),
-    "memory_delete_alias": ToolSpec(
-        name="memory_delete_alias",
-        summary="宣言済みの別名を削除する",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("entity", "string", required=True),
+                ToolParam("action", "string", required=True),
+                ToolParam("entity", "string|null", required=False),
+                ToolParam("aliases", "array<string>|null", required=False),
                 ToolParam("alias", "string|null", required=False),
             ),
         },
     ),
-    "memory_declare_relation_type": ToolSpec(
-        name="memory_declare_relation_type",
-        summary="クライアント宣言の関係型を登録する",
+    "memory_relation": ToolSpec(
+        name="memory_relation",
+        summary="関係型の登録・一覧と関係事実の宣言を action で行う統合ツール",
         surfaces=frozenset({MCP}),
         params={
             MCP: (
-                ToolParam("name", "string", required=True),
+                ToolParam("action", "string", required=True),
+                ToolParam("name", "string|null", required=False),
                 ToolParam("inverse_of", "string|null", required=False),
                 ToolParam("transitive", "boolean", required=False),
                 ToolParam("functional", "boolean", required=False),
                 ToolParam("symmetric", "boolean", required=False),
                 ToolParam("domain_type", "string|null", required=False),
                 ToolParam("range_type", "string|null", required=False),
-            ),
-        },
-    ),
-    "memory_list_relation_types": ToolSpec(
-        name="memory_list_relation_types",
-        summary="宣言済みの関係型を一覧する",
-        surfaces=frozenset({MCP}),
-        params={MCP: ()},
-    ),
-    "memory_declare_relation": ToolSpec(
-        name="memory_declare_relation",
-        summary="有効期間付きの関係事実を宣言する",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("subject", "string", required=True),
-                ToolParam("predicate", "string", required=True),
-                ToolParam("object", "string", required=True),
+                ToolParam("subject", "string|null", required=False),
+                ToolParam("predicate", "string|null", required=False),
+                ToolParam("object", "string|null", required=False),
                 ToolParam("valid_from", "string|null", required=False),
                 ToolParam("valid_to", "string|null", required=False),
             ),
@@ -558,19 +516,7 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
         },
         divergence="MCP 面のみ valence / arousal / appearance を持つ（v3.x 互換フィールド）。",
     ),
-    "wiki_ls": ToolSpec(
-        name="wiki_ls",
-        summary="まとめ wiki のページ一覧（slug/title/project/tags/category/更新日時）を返す。tag=journal または category=journal で日記一覧。記憶単位の検索は memory_search。",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("project", "string|null", required=False),
-                ToolParam("tag", "string|null", required=False),
-                ToolParam("category", "string|null", required=False),
-                ToolParam("limit", "integer", required=False),
-            ),
-        },
-    ),
+
     "wiki_read": ToolSpec(
         name="wiki_read",
         summary="まとめ wiki のページを slug で読む（本文 + title/project/links/backlinks。section 指定で見出しセクションだけ）",
@@ -592,13 +538,16 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
     ),
     "wiki_search": ToolSpec(
         name="wiki_search",
-        summary="まとめ wiki のページを検索する（title/heading/body ヒットと一致見出しを返す）",
+        summary="まとめ wiki を検索・一覧する統合ツール。mode=semantic（title/heading/body 検索）/ grep（本文正規表現）/ list（一覧・tag/category 絞り込み）。",
         surfaces=frozenset({MCP}),
         params={
             MCP: (
-                ToolParam("query", "string", required=True),
+                ToolParam("query", "string|null", required=False),
+                ToolParam("mode", "string", required=False),
                 ToolParam("project", "string|null", required=False),
-                ToolParam("limit", "integer", required=False),
+                ToolParam("tag", "string|null", required=False),
+                ToolParam("category", "string|null", required=False),
+                ToolParam("limit", "integer|null", required=False),
             ),
         },
     ),
@@ -613,17 +562,6 @@ TOOL_SPECS: Final[dict[str, ToolSpec]] = {
                 ToolParam("body", "string", required=True),
                 ToolParam("project", "string|null", required=False),
                 ToolParam("sources", "array<string>|null", required=False),
-            ),
-        },
-    ),
-    "wiki_grep": ToolSpec(
-        name="wiki_grep",
-        summary="まとめ wiki の本文を行単位の正規表現で grep する（意味検索で取り逃す字面一致の照合用。意味検索は memory_search）",
-        surfaces=frozenset({MCP}),
-        params={
-            MCP: (
-                ToolParam("pattern", "string", required=True),
-                ToolParam("limit", "integer", required=False),
             ),
         },
     ),

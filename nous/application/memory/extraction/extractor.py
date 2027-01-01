@@ -317,9 +317,16 @@ _STATE_TEXT_KEYS = {
 # environment/physical_state/mental_state の抽出側適用が丸ごと skip される（安全側に倒している）。
 
 
-def _is_item_write_tool(name: str) -> bool:
-    """inventory を変化させる item_* ツールか（Web 直名と pi の mcp__<server>__item_* 両方）。item_search は read-only なので除外。"""
-    return (name.startswith("item_") or name.split("__")[-1].startswith("item_")) and not name.endswith("item_search")
+def _is_item_write_tool(name: str, tool_input: dict | None = None) -> bool:
+    """inventory を変化させる item_* ツールか（Web 直名と pi の mcp__<server>__item_* 両方）。
+    item_search と item_manage(action=search) は read-only なので除外。
+    pi 経路は action の値が来ないため、item_manage は安全側（write）に倒す。"""
+    bare = name.split("__")[-1]
+    if bare == "item_search":
+        return False
+    if bare == "item_manage" and isinstance(tool_input, dict) and str(tool_input.get("action") or "").strip().lower() == "search":
+        return False
+    return bare.startswith("item_")
 
 
 def _context_update_skips(tool_calls_log: list[dict] | None) -> tuple[bool, bool, bool, bool, bool]:
@@ -351,7 +358,7 @@ def _context_update_skips(tool_calls_log: list[dict] | None) -> tuple[bool, bool
                 skip_state_text = True
             if any(k.startswith("user_") for k in tool_input):
                 skip_user_info = True
-        elif isinstance(name, str) and _is_item_write_tool(name):
+        elif isinstance(name, str) and _is_item_write_tool(name, tool_input):
             skip_inventory = True
     return skip_emotion, skip_body, skip_state_text, skip_user_info, skip_inventory
 
@@ -367,7 +374,9 @@ def item_tools_used(tool_calls_log: list[dict] | None) -> bool:
         if not isinstance(entry, dict):
             continue
         name = entry.get("name") or entry.get("tool") or ""
-        if isinstance(name, str) and _is_item_write_tool(name):
+        raw_input = entry.get("input")
+        tool_input = raw_input if isinstance(raw_input, dict) else None
+        if isinstance(name, str) and _is_item_write_tool(name, tool_input):
             return True
     return False
 

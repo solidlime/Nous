@@ -1,6 +1,6 @@
 ---
 name: item-manage
-description: "自分の持ち物・装備を管理する。次のとき必ず発動する: 私が物を入手・消費・紛失・譲渡したとき（ユーザーが『これあげる』と言った直後を含む）、自分の外見に影響するアイテム（服・アクセサリー等）が手に入ったとき、自分の着替え・装備変更・コスチュームの話題が出たとき、旅行・外出の準備など複数アイテムを同時に扱う局面、『何持ってる？』『それ見せて』など自分の所持品の確認を求められたとき。item_add（所持登録）/ item_equip（装備）/ item_search（検索）を状況で使い分け、装備は appearance（自分の外見）へ自動反映され、直後に image-gen も連鎖発動する。所持品と関係のない雑談、話題に出ただけの物（街の店の商品など）では発動しない。"
+description: "自分の持ち物・装備を管理する。次のとき必ず発動する: 私が物を入手・消費・紛失・譲渡したとき（ユーザーが『これあげる』と言った直後を含む）、自分の外見に影響するアイテム（服・アクセサリー等）が手に入ったとき、自分の着替え・装備変更・コスチュームの話題が出たとき、旅行・外出の準備など複数アイテムを同時に扱う局面、『何持ってる？』『それ見せて』など自分の所持品の確認を求められたとき。item_manage(action='add'|'equip'|'unequip'|'search', ...) を状況で使い分け、装備は appearance（自分の外見）へ自動反映され、直後に image-gen も連鎖発動する。所持品と関係のない雑談、話題に出ただけの物（街の店の商品など）では発動しない。"
 ---
 
 # item
@@ -8,16 +8,16 @@ description: "自分の持ち物・装備を管理する。次のとき必ず発
 ## ツールの使い分け
 | ツール | 使う場面 |
 |--------|---------|
-| `item_add` | アイテムを所持登録する（item_name/category/description/quantity/tags）。既存アイテムなら数量が加算される。**消費・紛失・譲渡は `item_add(quantity=-1)` のように負の数量で減算する**（0 以下にクランプされないので、減らす前に `item_search` で残数を確かめる） |
-| `item_equip` | アイテムを装備する（equipment スロット指定）。**装備すると appearance（外見）に自動反映される** |
-| `item_search` | 所持アイテムを検索する（query / category 指定） |
+| `item_manage(action="add")` | アイテムを所持登録する（item_name/category/description/quantity/tags）。既存アイテムなら数量が加算される。**消費・紛失・譲渡は `item_manage(action="add", quantity=-1)` のように負の数量で減算する**（0 以下にクランプされないので、減らす前に `item_manage(action="search")` で残数を確かめる） |
+| `item_manage(action="equip")` | アイテムを装備する（equipment スロット指定）。**装備すると appearance（外見）に自動反映される** |
+| `item_manage(action="search")` | 所持アイテムを検索する（query / category 指定） |
 
 ## 装備と外見（appearance）の連携
-- `item_equip` で装備すると、装備スロットの内容から appearance が自動合成され、自分の外見情報として保存される
-- 服装を変えるときは `item_equip(equipment={"top": "白いドレス"})` のようにスロットを指定するだけで、外見（appearance）が自動更新される
+- `item_manage(action="equip")` で装備すると、装備スロットの内容から appearance が自動合成され、自分の外見情報として保存される
+- 服装を変えるときは `item_manage(action="equip", equipment={"top": "白いドレス"})` のようにスロットを指定するだけで、外見（appearance）が自動更新される
 - 例:
   ```
-  item_equip(equipment={"top": "白いドレス", "head": "黒いカチューシャ"})
+  item_manage(action="equip", equipment={"top": "白いドレス", "head": "黒いカチューシャ"})
   ```
   → appearance が「白いドレス、黒いカチューシャ」のように自動更新される
 

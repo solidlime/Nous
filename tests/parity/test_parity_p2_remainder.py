@@ -40,8 +40,9 @@ async def test_item_unequip_on_mcp_surface_rebuilds_appearance():
     from nous.api.mcp import _tools_item
     from nous.api.mcp import tools as mcp_tools
 
-    assert "item_unequip" in mcp_tools.TOOL_DISPATCH
-    assert mcp_tools.TOOL_DISPATCH["item_unequip"] is _tools_item._tool_item_unequip
+    assert "item_manage" in mcp_tools.TOOL_DISPATCH
+    assert "item_unequip" not in mcp_tools.TOOL_DISPATCH
+    assert mcp_tools.TOOL_DISPATCH["item_manage"] is _tools_item._tool_item_manage
 
     ctx = MagicMock()
     ctx.equipment_service.unequip.return_value = Success(None)
