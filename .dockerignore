@@ -10,6 +10,9 @@
 tests/
 test_*.py
 *_test.py
+*.test.js
+*.test.ts
+*.test.tsx
 
 # Development
 .vscode/
@@ -18,6 +21,12 @@ test_*.py
 .agent/
 .spec/
 .opencode/
+.claude/
+.codegraph/
+.benchmarks/
+node_modules/
+MagicMock/
+*.zip
 
 # Env files (secrets — keep out of image)
 .env

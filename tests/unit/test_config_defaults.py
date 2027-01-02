@@ -47,7 +47,7 @@ def test_undefined_and_meta_keys_excluded():
 def test_api_keys_are_blank():
     fields = _do_get_config_defaults()["fields"]
     api_keys = [k for k in fields if k == "api_key" or k.endswith("_api_key")]
-    assert api_keys  # provider.api_key + brain/item/image_caption
+    assert api_keys  # provider.api_key + brain/item
     for k in api_keys:
         assert fields[k]["default"] == "", k
 

@@ -104,3 +104,75 @@ def test_portable_export_redacts_secrets(tmp_path, data_root):
     assert not any(n.startswith("qdrant/") for n in names)
     assert config["general"]["api_key"] == "***redacted***"
     assert config["general"]["log_level"] == "INFO"
+
+
+def _make_backup(br, data_root: Path, tmp_path: Path) -> Path:
+    out = tmp_path / "backups"
+    assert br.main(["backup", "--data-root", str(data_root), "--out", str(out), "--no-qdrant"]) == 0
+    return next(out.glob("nous-backup-*"))
+
+
+@pytest.mark.parametrize("mutation", ["abs_sqlite", "dotdot_sqlite", "bad_persona_wiki"])
+def test_traversal_manifest_rejected(tmp_path, data_root, mutation):
+    br = _load_script()
+    backup = _make_backup(br, data_root, tmp_path)
+    mpath = backup / "manifest.json"
+    manifest = json.loads(mpath.read_text(encoding="utf-8"))
+    if mutation == "abs_sqlite":
+        manifest["sqlite"]["/etc/passwd"] = manifest["sqlite"].pop("herta/db/memory.sqlite")
+    elif mutation == "dotdot_sqlite":
+        manifest["sqlite"]["../escape/db/memory.sqlite"] = manifest["sqlite"].pop("herta/db/memory.sqlite")
+    else:
+        manifest["wiki"]["../evil"] = manifest["wiki"].pop("herta")
+    mpath.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert br.main(["verify", "--backup", str(backup)]) == 1
+    target = tmp_path / f"restored-{mutation}"
+    assert (
+        br.main(["restore", "--backup", str(backup), "--data-root", str(target), "--force", "--allow-unverified"]) == 1
+    )
+    assert not (tmp_path / "escape").exists()
+    assert not (tmp_path / "evil").exists()
+
+
+def test_tampered_backup_needs_allow_unverified(tmp_path, data_root):
+    br = _load_script()
+    backup = _make_backup(br, data_root, tmp_path)
+    target = tmp_path / "target"
+    assert br.main(["restore", "--backup", str(backup), "--data-root", str(target)]) == 0
+
+    (backup / "wiki" / "herta" / "topics" / "nous.md").write_text("tampered", encoding="utf-8")
+    # --force は「既存データの上書き」専用。検証 NG のままでは強行しない
+    assert br.main(["restore", "--backup", str(backup), "--data-root", str(target), "--force"]) == 1
+    assert (
+        br.main(["restore", "--backup", str(backup), "--data-root", str(target), "--force", "--allow-unverified"]) == 0
+    )
+
+
+def test_backup_dir_and_config_permissions(tmp_path, data_root):
+    br = _load_script()
+    backup = _make_backup(br, data_root, tmp_path)
+    assert backup.stat().st_mode & 0o777 == 0o700
+    cfg = backup / "config" / "config_overrides.json"
+    assert cfg.stat().st_mode & 0o777 == 0o600
+
+    target = tmp_path / "target-perm"
+    assert br.main(["restore", "--backup", str(backup), "--data-root", str(target), "--with-config"]) == 0
+    restored = target / "config" / "config_overrides.json"
+    assert restored.stat().st_mode & 0o777 == 0o600
+
+
+def test_redact_authorization_bearer_and_cookie():
+    br = _load_script()
+    payload = {
+        "headers": {"Authorization": "Bearer sk-secret", "X-Trace": "Bearer sk-other"},
+        "cookie": "session=abc",
+        "list": ["Bearer sk-list"],
+        "keep": "plain",
+    }
+    out = br.redact(payload)
+    assert out["headers"]["Authorization"] == "***redacted***"
+    assert out["headers"]["X-Trace"] == "***redacted***"
+    assert out["cookie"] == "***redacted***"
+    assert out["list"] == ["***redacted***"]
+    assert out["keep"] == "plain"

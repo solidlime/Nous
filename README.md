@@ -21,7 +21,7 @@ Nous は MCP クライアント（Claude Code・Claude Desktop・自作エージ
 会話が終わっても残る記憶、人格ごとに分かれた記憶、感情や体調と結びついた記憶を、ローカルの SQLite と Qdrant に置きます。
 外部サービスに預けないので、データは自分のマシンから出ません。
 
-画面は同梱の WebUI（`http://localhost:26262`）で完結します。上のスクリーンショットは開発用のデモデータを入れた状態の Memories タブです。
+画面は同梱の WebUI（`http://localhost:26262`）で完結します。上のスクリーンショットは開発用のデモデータを入れた状態の Memories ビューです。
 
 ---
 
@@ -61,19 +61,15 @@ Nous は MCP クライアント（Claude Code・Claude Desktop・自作エージ
 
 毎日 23:00（JST）に `WikiWorker` が動き、その日の記憶から日記ページを作り、トピックごとの Wiki ページにまとめます。編纂で見つかった矛盾と未解決の問いは記録され、次回以降の材料になります。元の記憶は消さずに `archived` へ移すので、要約と原文の両方を辿れます。
 
-### チャットもできる
-
-WebUI の Chat タブは OpenAI 互換 API に繋がるチャット画面です。ストリーミング（SSE）で返し、会話中にサーバー側のツールを呼び、生成した記憶をサイドパネルに随時表示します。音声合成と画像生成のアダプタも同梱しています。
-
 ---
 
 ## クイックスタート
 
-Docker と Docker Compose があれば 2 コマンドで動きます。
+Docker と Docker Compose があれば 2 コマンドで動きます。`docker-compose.yml` は `NOUS_API_KEY` を必須にしているので、`.env` に鍵を入れてください。
 
 ```bash
-cp .env.example .env      # DATA_ROOT と TZ を必要なら書き換える
-docker compose up -d      # Qdrant + Nous が起動する
+cp .env.example .env      # NOUS_API_KEY（必須）と DATA_ROOT・TZ を書き換える
+docker compose up -d      # Qdrant + Nous + mcp-hub が起動する
 ```
 
 起動したらブラウザで <http://localhost:26262> を開いてください。
@@ -82,15 +78,18 @@ docker compose up -d      # Qdrant + Nous が起動する
 
 ```bash
 curl -s http://localhost:26262/health
-# {"status":"ok","version":"4.0.1","qdrant":"connected"}
+# {"status":"ok","version":"5.0.0","qdrant":"connected"}
 ```
 
-`docker-compose.yml` は 2 サービス構成です。
+`docker-compose.yml` は 3 サービス構成です。
 
 | サービス | イメージ | 役割 |
 |---|---|---|
 | `nous` | `ghcr.io/solidlime/nous:latest` | MCP サーバー + WebUI（ポート 26262） |
-| `qdrant` | `qdrant/qdrant:v1.19.0` | ベクトルストア（ポート 6333/6334） |
+| `qdrant` | `qdrant/qdrant:v1.19.0` | ベクトルストア（ポート 6333/6334、認証なし） |
+| `mcp-hub` | `ghcr.io/solidlime/mcp-hub:latest` | MCP 集約ハブ（ポート 26263、`/var/run/docker.sock` をマウント） |
+
+> **セキュリティ注意（Compose）**: `NOUS_API_KEY` は `docker-compose.yml` の `\${NOUS_API_KEY:?...}` で必須（未設定・空文字で deploy が止まる）。`qdrant`（6333/6334）は認証が無く、`mcp-hub`（26263）は `/var/run/docker.sock` をマウントした `:latest` イメージなので、インターネットへ直接公開せずファイアウォールや LAN 隔離で保護してください。
 
 データは `${DATA_ROOT}/data` に永続化されます（`DATA_ROOT` は親ディレクトリ、既定は `.` なので実体は `./data`）。
 
@@ -146,19 +145,15 @@ curl -X POST http://localhost:26262/mcp \
 
 ## WebUI の画面
 
-WebUI は `http://localhost:26262/` にあります。9 つのタブはすべて同じペルソナを切り替えて見ます。
+WebUI は `http://localhost:26262/` にあります。5 つのビューはすべて同じペルソナを切り替えて見ます。
 
-| タブ | 内容 |
+| ビュー | 内容 |
 |---|---|
-| **Overview** | プロフィール、関係性、感情と体調、装備スロット |
-| **Memories** | 記憶統計、タグ分布、直近 7 日の推移 |
-| **Wiki** | 編纂済みページの閲覧・編集・再編纂・履歴 |
-| **Projects** | `project:<slug>` タグ付き記憶の一覧 |
-| **Chat** | ストリーミングチャット、記憶の自動取り込み、会話設定 |
-| **Activity** | セッション中のツール呼び出し・検索・保存のログ |
-| **Settings** | 全設定項目（LLM・検索・TTS・画像生成・Wiki・セキュリティ） |
-| **Timeline** | 記憶を感情色で並べる時系列ビュー |
-| **Graph** | 記憶とタグの知識グラフ。発火モードで検索伝播を可視化 |
+| **エージェント** | ペルソナのプロフィール・関係性・感情と体調・装備 |
+| **記憶** | 記憶の検索・統計・タグ分布・推移 |
+| **装備** | 装備スロットの管理 |
+| **Wiki** | 編纂済みページの閲覧・編集・履歴 |
+| **設定** | 全設定項目（LLM・検索・TTS・Wiki・セキュリティ） |
 
 <div align="center">
 
@@ -197,8 +192,6 @@ WebUI は `http://localhost:26262/` にあります。9 つのタブはすべて
 | | `wiki_write` | ページ作成（`sources` に出典の記憶キーを書く） |
 | | `wiki_delete` | ページ削除（`index` は保護） |
 
-チャット経路だけで使う組み込みツール（`move` / `invoke_skill` / `list_skills` / `search_tools` / `image_generate`）は MCP には出していません。
-
 ---
 
 ## 記憶のしくみ
@@ -212,8 +205,6 @@ WebUI は `http://localhost:26262/` にあります。9 つのタブはすべて
 - **OR フォールバック**: 全語一致が取れないときに、トークン種別ごとの bm25 バーを通った候補だけを足す
 
 Cross-encoder reranker（`japanese-reranker-xsmall-v2`）も同梱していますが、既定では無効です。部分 rerank は RRF の順位を壊すという実測結果があり、有効化は `NOUS_SEARCH__RERANK_ENABLED=true` を明示したときだけです。
-
-チャット経路では、同じターンで既に注入した記憶を検索結果から外します。同じ記憶を二度読ませないためです。
 
 ### 記憶の整合性
 
@@ -244,42 +235,33 @@ MCP クライアント / WebUI
    ┌────┴──────────────┬───────────────┐
    ▼                   ▼               ▼
 domain/            application/    infrastructure/
-記憶・ペルソナ      チャットパイプライン  SQLite (WAL)
+記憶・ペルソナ      フック・worker     SQLite (WAL)
 検索・装備          WikiWorker       Qdrant
-                                   LLM / TTS / 画像生成
+                                   LLM
 ```
 
 | 層 | 中身 |
 |---|---|
 | `nous/api/` | MCP ツール定義、REST ルーター、HTML テンプレート、静的ファイル |
 | `nous/domain/` | 記憶・ペルソナ・検索・装備のモデルとサービス |
-| `nous/application/` | チャットパイプライン（準備→推論→圧縮→保存）、バックグラウンドワーカー |
-| `nous/infrastructure/` | SQLite・Qdrant・埋め込み・LLM・音声・画像の各アダプタ |
+| `nous/application/` | 記憶抽出フック、WikiWorker などのバックグラウンド処理 |
+| `nous/infrastructure/` | SQLite・Qdrant・埋め込み・LLM の各アダプタ |
 | `nous/config/` | Pydantic による設定（環境変数と WebUI の両方から） |
 
-技術スタックは Python 3.12 / Starlette / SQLite (WAL) / Qdrant / Pydantic v2 / structlog、フロントエンドは素の JavaScript（`window.Nous` 名前空間）と CSS レイヤーです。ビルド工程はありません。
-
-チャット 1 ターンの流れ:
-
-```text
-ユーザー → SSE ルーター → コンテキスト読込 → 記憶検索（ハイブリッド）
-        → プロンプト構築（キャッシュ対応）→ LLM 推論
-        → ツール呼び出し（memory_search / update_context / invoke_skill …）
-        → ストリーミング応答 → 要約・圧縮 → 記憶の保存 → Qdrant へ索引
-```
+技術スタックは Python 3.12 / Starlette / SQLite (WAL) / Qdrant / Pydantic v2 / structlog、フロントエンドは素の JavaScript（ES modules）と CSS です。
 
 ---
 
 ## 設定
 
-環境変数はすべて `NOUS_` 接頭辞で、Pydantic の入れ子は `__` で区切ります。WebUI の Settings タブから変更した値はデータディレクトリ内に保存され、`docker-compose.yml` の環境変数より優先されます。
+環境変数はすべて `NOUS_` 接頭辞で、Pydantic の入れ子は `__` で区切ります。WebUI の設定ビューから変更した値はデータディレクトリ内に保存され、`docker-compose.yml` の環境変数より優先されます。
 
 | 変数 | 既定値 | 説明 |
 |---|---|---|
 | `NOUS_DATA_ROOT` | `./data` | 全データの保存先 |
 | `NOUS_SERVER__PORT` | `26262` | HTTP ポート |
 | `NOUS_SERVER__HOST` | `0.0.0.0` | バインドアドレス |
-| `NOUS_API_KEY` | 空 | HTTP Bearer の鍵。空は開発用の素通し |
+| `NOUS_API_KEY` | 空（compose では `:?` で必須） | HTTP Bearer の鍵。空は直接起動時の開発用素通しのみ |
 | `NOUS_CORS_ALLOWED_ORIGINS` | localhost のみ | CORS 許可オリジン |
 | `NOUS_QDRANT__URL` | `http://localhost:6333` | Qdrant の接続先 |
 | `NOUS_EMBEDDING__MODEL` | `mochiya98/ruri-v3-70m-onnx` | 埋め込みモデル |
@@ -352,7 +334,7 @@ lint は ruff（E, F, W, I, N, UP, B, A, SIM, TCH）、型検査は mypy、セ�
 | [docs/backup_restore.md](docs/backup_restore.md) | バックアップと復元 |
 | [docs/sandbox.md](docs/sandbox.md) | サンドボックス実行（オプション） |
 | [docs/claude_desktop_setup.md](docs/claude_desktop_setup.md) | Claude Desktop の設定手順 |
-| [docs/releases/v4.0.1.md](docs/releases/v4.0.1.md) | 最新リリースの変更点 |
+| [docs/releases/v5.0.0.md](docs/releases/v5.0.0.md) | 最新リリースの変更点 |
 | [docs/decisions/](docs/decisions/) | 設計判断の記録（ADR） |
 
 ---

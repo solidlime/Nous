@@ -25,12 +25,14 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sqlite3
 import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -41,6 +43,9 @@ from typing import Any, NoReturn
 FORMAT_BACKUP = "nous-backup/1"
 FORMAT_PORTABLE = "nous-portable/1"
 SECRET_HINTS = ("api_key", "apikey", "token", "password", "secret")
+SECRET_KEY_HINTS = ("authorization", "bearer", "cookie")
+_PERSONA_NAME_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_BEARER_VALUE_RE = re.compile(r"^Bearer\s+\S+", re.IGNORECASE)
 # 除外対象（バックアップに含めないもの）。理由も一緒に manifest に残す。
 EXCLUDED = {
     "cache/": "再取得可能なモデルキャッシュ",
@@ -87,9 +92,38 @@ def discover_personas(data_root: Path) -> list[str]:
     return sorted(d.name for d in base.iterdir() if d.is_dir() and (d / "db" / "memory.sqlite").exists())
 
 
+def _safe_join(root: Path, *parts: str) -> Path:
+    """root 配下に収まるパスだけを返す（絶対パス・..・symlink 脱出を拒否）。"""
+    root_resolved = root.resolve()
+    candidate = root_resolved
+    for part in parts:
+        p = Path(part)
+        if p.is_absolute() or any(seg == ".." for seg in p.parts):
+            raise ValueError(f"危険なパス要素: {part!r}")
+        candidate = candidate / p
+    resolved = candidate.resolve()
+    if not resolved.is_relative_to(root_resolved):
+        raise ValueError(f"root 外を指すパス: {candidate}")
+    return resolved
+
+
+def _is_valid_persona(name: object) -> bool:
+    return isinstance(name, str) and bool(_PERSONA_NAME_RE.match(name))
+
+
+def _validate_persona(name: object) -> str:
+    if not _is_valid_persona(name):
+        raise ValueError(f"不正なペルソナ名: {name!r}")
+    return str(name)
+
+
 def is_secret_key(key: str) -> bool:
     low = key.lower()
-    return any(h in low for h in SECRET_HINTS)
+    return any(h in low for h in SECRET_HINTS) or any(h in low for h in SECRET_KEY_HINTS)
+
+
+def _is_secret_value(value: Any) -> bool:
+    return isinstance(value, str) and bool(_BEARER_VALUE_RE.match(value.strip()))
 
 
 def redact(value: Any) -> Any:
@@ -100,6 +134,8 @@ def redact(value: Any) -> Any:
         }
     if isinstance(value, list):
         return [redact(v) for v in value]
+    if _is_secret_value(value):
+        return "***redacted***"
     return value
 
 
@@ -211,8 +247,15 @@ def _clean_stale_tmp(wiki_dir: Path) -> int:
 # ----------------------------------------------------------------------
 
 
+def _validate_http_url(url: str) -> str:
+    scheme = urllib.parse.urlparse(url).scheme
+    if scheme not in ("http", "https"):
+        raise ValueError(f"不正な Qdrant URL スキーム ({url}): http/https のみ許可")
+    return url
+
+
 def qdrant_url(explicit: str | None) -> str:
-    return explicit or os.environ.get("NOUS_QDRANT__URL") or "http://localhost:6333"
+    return _validate_http_url(explicit or os.environ.get("NOUS_QDRANT__URL") or "http://localhost:6333")
 
 
 def qdrant_api_key(explicit: str | None) -> str | None:
@@ -220,11 +263,12 @@ def qdrant_api_key(explicit: str | None) -> str | None:
 
 
 def _qdrant_request(base: str, path: str, api_key: str | None, method: str = "GET", timeout: int = 60) -> Any:
-    req = urllib.request.Request(base.rstrip("/") + path, method=method)
+    url = _validate_http_url(base.rstrip("/") + path)
+    req = urllib.request.Request(url, method=method)
     if api_key:
         req.add_header("api-key", api_key)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310 - operator-supplied http(s) URL
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310 — scheme validated above
             body = resp.read()
     except (urllib.error.URLError, OSError) as e:
         raise ConnectionError(f"qdrant request failed {path}: {e}") from e
@@ -235,11 +279,12 @@ def _qdrant_request(base: str, path: str, api_key: str | None, method: str = "GE
 
 
 def _qdrant_download(base: str, path: str, api_key: str | None, dst: Path, timeout: int = 1800) -> None:
-    req = urllib.request.Request(base.rstrip("/") + path, method="GET")
+    url = _validate_http_url(base.rstrip("/") + path)
+    req = urllib.request.Request(url, method="GET")
     if api_key:
         req.add_header("api-key", api_key)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, open(dst, "wb") as f:  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(req, timeout=timeout) as resp, open(dst, "wb") as f:  # noqa: S310  # nosec B310 — scheme validated above
             shutil.copyfileobj(resp, f, 1 << 20)
     except (urllib.error.URLError, OSError) as e:
         raise ConnectionError(f"qdrant snapshot download failed {path}: {e}") from e
@@ -322,6 +367,12 @@ def cmd_backup(args: argparse.Namespace) -> int:
     if not personas:
         log(f"ERROR: {data_root}/persona/*/db/memory.sqlite が無い（バックアップ対象なし）")
         return 1
+    try:
+        for p in personas:
+            _validate_persona(p)
+    except ValueError as e:
+        log(f"ERROR: {e}")
+        return 1
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dest = Path(args.out).resolve() / f"nous-backup-{stamp}"
@@ -329,6 +380,7 @@ def cmd_backup(args: argparse.Namespace) -> int:
         log(f"ERROR: {dest} は既に存在する")
         return 1
     dest.mkdir(parents=True)
+    os.chmod(dest, 0o700)
 
     manifest: dict[str, Any] = {
         "format": FORMAT_BACKUP,
@@ -364,7 +416,8 @@ def cmd_backup(args: argparse.Namespace) -> int:
         if overrides.is_file():
             target = dest / "config" / "config_overrides.json"
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(overrides, target)
+            shutil.copyfile(overrides, target)
+            os.chmod(target, 0o600)
             manifest["config"] = {"file": "config/config_overrides.json", "sha256": sha256_file(target)}
             log("  config: config_overrides.json（API キーを含む。--no-config で除外できる）")
         else:
@@ -399,10 +452,55 @@ def cmd_backup(args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------
 
 
-def _verify_dir(backup: Path, manifest: dict[str, Any]) -> bool:
+def _manifest_path_problems(backup: Path, manifest: dict[str, Any]) -> list[str]:
+    """manifest に含まれるパスが backup 配下に収まるかを検証する。"""
     problems: list[str] = []
+    for p in manifest.get("personas", []):
+        if not _is_valid_persona(p):
+            problems.append(f"unsafe persona: {p!r}")
+    for rel in manifest.get("sqlite", {}):
+        parts = rel.split("/")
+        if len(parts) < 2 or not _is_valid_persona(parts[0]):
+            problems.append(f"unsafe persona path: sqlite/{rel}")
+            continue
+        try:
+            _safe_join(backup, "sqlite", rel)
+        except ValueError as e:
+            problems.append(f"unsafe path: sqlite/{rel} ({e})")
+    for persona, info in manifest.get("wiki", {}).items():
+        if not _is_valid_persona(persona):
+            problems.append(f"unsafe persona: wiki/{persona}")
+            continue
+        for rel in info.get("files", {}):
+            try:
+                _safe_join(backup, "wiki", persona, rel)
+            except ValueError as e:
+                problems.append(f"unsafe path: wiki/{persona}/{rel} ({e})")
+    if manifest.get("config"):
+        rel = manifest["config"]["file"]
+        try:
+            _safe_join(backup, rel)
+        except ValueError as e:
+            problems.append(f"config: {rel} が不正なパス ({e})")
+    for info in manifest.get("qdrant", {}).get("collections", {}).values():
+        rel = info["file"]
+        try:
+            _safe_join(backup, rel)
+        except ValueError as e:
+            problems.append(f"unsafe path: {rel} ({e})")
+    return problems
+
+
+def _verify_dir(backup: Path, manifest: dict[str, Any]) -> bool:
+    problems = _manifest_path_problems(backup, manifest)
     for rel, info in manifest.get("sqlite", {}).items():
-        path = backup / "sqlite" / rel
+        parts = rel.split("/")
+        if len(parts) < 2 or not _is_valid_persona(parts[0]):
+            continue
+        try:
+            path = _safe_join(backup, "sqlite", rel)
+        except ValueError:
+            continue
         if not path.is_file():
             problems.append(f"missing: sqlite/{rel}")
             continue
@@ -412,23 +510,36 @@ def _verify_dir(backup: Path, manifest: dict[str, Any]) -> bool:
         if integrity != "ok":
             problems.append(f"integrity: sqlite/{rel} -> {integrity}")
     for persona, info in manifest.get("wiki", {}).items():
+        if not _is_valid_persona(persona):
+            continue
         for rel, digest in info.get("files", {}).items():
-            path = backup / "wiki" / persona / rel
+            try:
+                path = _safe_join(backup, "wiki", persona, rel)
+            except ValueError:
+                continue
             if not path.is_file():
                 problems.append(f"missing: wiki/{persona}/{rel}")
             elif sha256_file(path) != digest:
                 problems.append(f"sha256 mismatch: wiki/{persona}/{rel}")
     if manifest.get("config"):
         rel = manifest["config"]["file"]
-        path = backup / rel
-        if not path.is_file() or sha256_file(path) != manifest["config"]["sha256"]:
-            problems.append(f"config: {rel} が欠落または破損")
+        try:
+            path = _safe_join(backup, rel)
+        except ValueError:
+            pass
+        else:
+            if not path.is_file() or sha256_file(path) != manifest["config"]["sha256"]:
+                problems.append(f"config: {rel} が欠落または破損")
     for info in manifest.get("qdrant", {}).get("collections", {}).values():
-        path = backup / info["file"]
+        rel = info["file"]
+        try:
+            path = _safe_join(backup, rel)
+        except ValueError:
+            continue
         if not path.is_file():
-            problems.append(f"missing: {info['file']}")
+            problems.append(f"missing: {rel}")
         elif sha256_file(path) != info["sha256"]:
-            problems.append(f"sha256 mismatch: {info['file']}")
+            problems.append(f"sha256 mismatch: {rel}")
 
     if problems:
         for p in problems:
@@ -465,74 +576,104 @@ def cmd_restore(args: argparse.Namespace) -> int:
     backup = Path(args.backup).resolve()
     data_root = Path(args.data_root).resolve()
     manifest = load_manifest(backup / "manifest.json")
+    path_problems = _manifest_path_problems(backup, manifest)
+    if path_problems:
+        for p in path_problems:
+            log(f"  NG: {p}")
+        log("ERROR: manifest に危険なパスが含まれるため復元しない")
+        return 1
     if not _verify_dir(backup, manifest):
-        if not args.force:
-            log("ERROR: バックアップが検証を通らない。--force で強行しない限り復元しない")
+        if not args.allow_unverified:
+            log("ERROR: バックアップが検証を通らない。--allow-unverified を明示しない限り復元しない")
             return 1
-        log("WARNING: 検証 NG のまま復元する（--force）")
+        log("WARNING: 検証 NG のまま復元する（--allow-unverified）")
 
     personas = [p for p in manifest["personas"] if not args.persona or p in args.persona]
     if not personas:
         log("ERROR: 復元対象のペルソナが無い")
         return 1
 
+    try:
+        for persona in personas:
+            _validate_persona(persona)
+        sqlite_plan = {
+            persona: [
+                (
+                    rel.split("/", 1)[1],
+                    _safe_join(backup, "sqlite", rel),
+                    _safe_join(data_root, "persona", persona, rel.split("/", 1)[1]),
+                )
+                for rel in manifest["sqlite"]
+                if rel.startswith(persona + "/")
+            ]
+            for persona in personas
+        }
+        wiki_src = {p: _safe_join(backup, "wiki", p) for p in personas if manifest["wiki"].get(p)}
+        wiki_dst = {p: _safe_join(data_root, "persona", p, "wiki") for p in wiki_src}
+        config_src = (
+            _safe_join(backup, manifest["config"]["file"]) if args.with_config and manifest.get("config") else None
+        )
+        config_dst = _safe_join(data_root, "config", "config_overrides.json") if config_src else None
+        qdrant_src = (
+            {
+                name: _safe_join(backup, info["file"])
+                for name, info in manifest.get("qdrant", {}).get("collections", {}).items()
+                if not (args.persona and not any(name.endswith("_" + p) for p in args.persona))
+            }
+            if args.with_qdrant
+            else {}
+        )
+    except ValueError as e:
+        log(f"ERROR: manifest または data-root のパスが不正: {e}")
+        return 1
+
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     conflicts = [
         target
         for persona in personas
-        for target in (
-            [
-                data_root / "persona" / persona / rel.split("/", 1)[1]
-                for rel in manifest["sqlite"]
-                if rel.startswith(persona + "/")
-            ]
-            + ([data_root / "persona" / persona / "wiki"] if manifest["wiki"].get(persona) else [])
-        )
+        for target in [dst for _, _, dst in sqlite_plan[persona]] + ([wiki_dst[persona]] if persona in wiki_dst else [])
         if target.exists()
     ]
     if conflicts and not args.force:
         for path in conflicts:
             log(f"  exists: {path}")
-        log("ERROR: 復元先に既存データがある。--force を付けると `_pre_restore_<ts>` へ退避してから上書きする")
+        log("ERROR: 復元先に既存データがある。--force を付けると _pre_restore_<ts> へ退避してから上書きする")
         return 1
 
     for persona in personas:
-        pdir = data_root / "persona" / persona
-        safety = pdir / f"_pre_restore_{stamp}"
-        for rel in [r for r in manifest["sqlite"] if r.startswith(persona + "/")]:
-            name = rel.split("/", 1)[1]
+        safety = data_root / "persona" / persona / f"_pre_restore_{stamp}"
+        for name, src, dst in sqlite_plan[persona]:
             for suffix in ("", "-wal", "-shm", "-journal"):
-                current = pdir / (name + suffix)
+                current = dst.parent / (dst.name + suffix)
                 if current.exists():
                     _move_aside(current, safety / (name + suffix))
-            (pdir / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(backup / "sqlite" / rel, pdir / name)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
             log(f"  restored: persona/{persona}/{name}")
-        wiki_info = manifest["wiki"].get(persona)
-        if wiki_info:
-            target = pdir / "wiki"
+        if persona in wiki_src:
+            target = wiki_dst[persona]
             if target.exists():
                 _move_aside(target, safety / "wiki")
-            shutil.copytree(backup / "wiki" / persona, target)
+            shutil.copytree(wiki_src[persona], target)
             _clean_stale_tmp(target)
-            log(f"  restored: persona/{persona}/wiki ({wiki_info['pages']} pages)")
+            log(f"  restored: persona/{persona}/wiki ({manifest['wiki'][persona]['pages']} pages)")
 
-    if args.with_config and manifest.get("config"):
-        target = data_root / "config" / "config_overrides.json"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            shutil.copy2(target, target.with_name(f"config_overrides.json.pre_restore_{stamp}"))
-        shutil.copy2(backup / manifest["config"]["file"], target)
+    if config_src and config_dst:
+        config_dst.parent.mkdir(parents=True, exist_ok=True)
+        if config_dst.exists():
+            prev = config_dst.with_name(f"config_overrides.json.pre_restore_{stamp}")
+            shutil.copyfile(config_dst, prev)
+            os.chmod(prev, 0o600)
+        shutil.copyfile(config_src, config_dst)
+        os.chmod(config_dst, 0o600)
         log("  restored: config/config_overrides.json")
 
     if args.with_qdrant:
         base = args.qdrant_url or manifest["qdrant"].get("url") or qdrant_url(None)
         key = qdrant_api_key(args.qdrant_api_key)
-        for name, info in manifest["qdrant"].get("collections", {}).items():
-            if args.persona and not any(name.endswith("_" + p) for p in args.persona):
-                continue
+        for name, path in qdrant_src.items():
             try:
-                restore_qdrant_snapshot(base, key, name, backup / info["file"])
+                restore_qdrant_snapshot(base, key, name, path)
                 log(f"  restored: qdrant {name}")
             except Exception as e:  # noqa: BLE001 - 失敗してもファイル層の復元は確定済み
                 log(f"  WARNING: qdrant {name} の復元に失敗: {e}")
@@ -596,6 +737,12 @@ def cmd_export(args: argparse.Namespace) -> int:
     personas = args.persona or discover_personas(data_root)
     if not personas:
         log("ERROR: 対象ペルソナなし")
+        return 1
+    try:
+        for p in personas:
+            _validate_persona(p)
+    except ValueError as e:
+        log(f"ERROR: {e}")
         return 1
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -681,6 +828,11 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--qdrant-url", default=None)
     r.add_argument("--qdrant-api-key", default=None)
     r.add_argument("--force", action="store_true", help="既存データを _pre_restore_<ts> へ退避して上書き")
+    r.add_argument(
+        "--allow-unverified",
+        action="store_true",
+        help="検証 NG（改竄・破損）でも復元を強行する。--force だけでは強行しない",
+    )
     r.set_defaults(func=cmd_restore)
 
     e = sub.add_parser("export", help="ポータブルエクスポート（wiki md + memories JSONL + 伏字 config）")

@@ -6,6 +6,9 @@ services:
   qdrant:
     image: qdrant/qdrant:v1.19.0
     container_name: qdrant
+    # WARNING (#8): Qdrant has NO authentication. Anyone who can reach 6333/6334
+    # can read/write every vector collection. Keep this port off the public internet
+    # (LAN-only or firewall-restricted) even though it is published here for local ops.
     ports:
       - "6333:6333"
       - "6334:6334"
@@ -67,6 +70,9 @@ services:
   mcp-hub:
     image: ghcr.io/solidlime/mcp-hub:latest
     restart: unless-stopped
+    # WARNING (#8): mcp-hub mounts /var/run/docker.sock below (root-equivalent on the
+    # host) and runs the mutable :latest tag. Exposing 26263 beyond a trusted LAN is
+    # a host compromise risk — firewall / LAN isolation is mandatory.
     ports:
       - "26263:26263"
     networks:

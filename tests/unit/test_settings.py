@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -195,3 +196,23 @@ class TestPersonaName:
         for bad in ("../etc", "a/b", "", " has space"):
             with pytest.raises(ValueError):
                 s.persona_path(bad)
+
+
+class TestDataRootValidation:
+    """data_root は非空の文字列（または Path）のみ受ける。
+
+    MagicMock が通ると data/persona/<MagicMock ...>/ が実データ領域に作られる。
+    """
+
+    def test_accepts_str_and_path(self, tmp_path):
+        assert Settings(data_root=str(tmp_path)).data_root == str(tmp_path)
+        assert Settings(data_root=tmp_path).data_root == str(tmp_path)
+
+    def test_rejects_magicmock(self):
+        with pytest.raises(ValueError):
+            Settings(data_root=MagicMock())
+
+    @pytest.mark.parametrize("bad", ["", "   "])
+    def test_rejects_empty(self, bad):
+        with pytest.raises(ValueError):
+            Settings(data_root=bad)

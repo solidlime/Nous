@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -44,8 +45,11 @@ def check_build_sha(url: str, expected: str) -> str | None:
     `unknown` は「sha が焼かれていないイメージ」= 判定不能。ここで通すと
     同じ見落としが再発するので失敗にする。
     """
+    target = f"{url.rstrip('/')}/health"
+    if urllib.parse.urlparse(target).scheme not in ("http", "https"):
+        return f"不正な URL スキーム ({url}): http/https のみ許可"
     try:
-        with urllib.request.urlopen(f"{url.rstrip('/')}/health", timeout=10) as resp:
+        with urllib.request.urlopen(target, timeout=10) as resp:  # nosec B310 — scheme validated above
             body = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, json.JSONDecodeError) as exc:
         return f"/health を読めない ({url}): {exc}"

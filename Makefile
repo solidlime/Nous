@@ -38,6 +38,6 @@ coverage-fail:
 	uv run pytest --cov=nous --cov-fail-under=70 --cov-report=term --ignore=tests/contracts
 
 bandit:
-	uv run bandit -r nous/ -ll
+	uv run bandit -r nous/ scripts/backup_restore.py scripts/verify_deploy.py -ll
 
 ci: lint typecheck test-all contract bandit coverage-fail docs-sync docs-drift search-quality-smoke

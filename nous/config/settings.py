@@ -624,6 +624,15 @@ class Settings(BaseSettings):
             self.cors.allowed_origins = parsed
         return self
 
+    @field_validator("data_root", mode="before")
+    @classmethod
+    def validate_data_root(cls, v: object) -> str:
+        if isinstance(v, Path):
+            return str(v)
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError(f"data_root は非空の文字列でなければならない: {v!r}")
+        return v
+
     @field_validator("timezone")
     @classmethod
     def validate_timezone(cls, v: str) -> str:

@@ -475,7 +475,7 @@ Memory relationship graph for visualization (nodes + edges).
 
 ## Import / Export（削除済み — d7）
 
-> `POST /api/import/{persona}`・`GET /api/export/{persona}`・`POST /api/import-conversation/{persona}` は削除済み。
+> `POST /api/import/{persona}`・`GET /api/export/{persona}` は削除済み。
 
 ---
 
