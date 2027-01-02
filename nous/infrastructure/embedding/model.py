@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
+from collections import OrderedDict
 
 import numpy as np
 import onnxruntime
@@ -46,6 +48,10 @@ class EmbeddingModel(OnnxBaseModel):
         # トークナイザはモデルファミリごとに設定で明示する（ruri-v3 系は
         # tokenizer.json が共通なので 30m/70m で同一）。
         self._tok_name: str = self.config.tokenizer
+        self._reload_gen: int = 0
+        self._query_cache: OrderedDict[tuple[int, str, int | None, str], np.ndarray] = OrderedDict()
+        self._query_cache_lock = threading.Lock()
+        self._query_cache_max = 64
 
     # ------------------------------------------------------------------
     # Public sync API
@@ -70,6 +76,17 @@ class EmbeddingModel(OnnxBaseModel):
         assert self._session is not None
         assert self._tokenizer is not None
 
+        gen = 0
+        cache_key: tuple[int, str, int | None, str] | None = None
+        if is_query:
+            with self._query_cache_lock:
+                gen = self._reload_gen
+                cache_key = (gen, self.config.model, self.config.dimensions, text)
+                cached = self._query_cache.get(cache_key)
+                if cached is not None:
+                    self._query_cache.move_to_end(cache_key)
+                    return cached.copy()
+
         prefix = _QUERY_PREFIX if is_query else _DOCUMENT_PREFIX
         prefixed = f"{prefix}{text}"
 
@@ -86,6 +103,13 @@ class EmbeddingModel(OnnxBaseModel):
         emb = self._pool(hidden, attention_mask)  # (1, dim)
         result = emb[0]  # 1D
         assert isinstance(result, np.ndarray)
+        if cache_key is not None:
+            with self._query_cache_lock:
+                if self._reload_gen == gen:
+                    self._query_cache[cache_key] = result.copy()
+                    self._query_cache.move_to_end(cache_key)
+                    while len(self._query_cache) > self._query_cache_max:
+                        self._query_cache.popitem(last=False)
         return result
 
     def encode_batch(
@@ -99,6 +123,8 @@ class EmbeddingModel(OnnxBaseModel):
         Splits input into chunks of ``self.config.batch_size`` to limit
         memory usage during ONNX inference.
         """
+        if is_query and len(texts) == 1:
+            return self.encode(texts[0], is_query=True)[np.newaxis, :]
         self._ensure_loaded()
         assert self._session is not None
         assert self._tokenizer is not None
@@ -192,6 +218,9 @@ class EmbeddingModel(OnnxBaseModel):
             self._session = None
             self._tokenizer = None
             self._dimension = None
+            with self._query_cache_lock:
+                self._reload_gen += 1
+                self._query_cache.clear()
 
             try:
                 self._load_model()
@@ -212,6 +241,9 @@ class EmbeddingModel(OnnxBaseModel):
                 self._dimension = old_dimension
                 self.config.model = old_name
                 self.config.device = old_device
+                with self._query_cache_lock:
+                    self._reload_gen += 1
+                    self._query_cache.clear()
                 runtime_status.report(
                     "embedding",
                     loaded=old_session is not None,

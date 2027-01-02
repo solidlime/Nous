@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import inspect
 import math
+import threading
+import weakref
+from collections import OrderedDict
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -479,7 +484,16 @@ async def _build_context_section(
                 # 相対閾値の比較基準もこの「直近N件の候補集合」内で完結する。
                 candidates = [r for r in reflection_result.value if r.content][:20]
                 by_content = {r.content: r for r in candidates}
-                insights = _select_reflection_insights(ctx, effective_query, [r.content for r in candidates], config)
+                _ref_persona = getattr(state, "persona", None)
+                if not isinstance(_ref_persona, str) or not _ref_persona.strip():
+                    _ref_persona = getattr(ctx, "persona", "")
+                insights = await _select_reflection_insights_async(
+                    ctx,
+                    _ref_persona if isinstance(_ref_persona, str) else "",
+                    effective_query,
+                    candidates,
+                    config,
+                )
                 for text in insights:
                     clean = _sanitize_text(text)
                     if clean:
@@ -556,6 +570,146 @@ def _reflection_injection_margin(ctx, config: ChatConfig | None = None) -> float
         return float(getattr(_reflection_config(ctx, config), "reflection_injection_margin", 0.08))
     except (TypeError, ValueError):
         return 0.08
+
+
+_REFLECTION_VEC_CACHE: weakref.WeakKeyDictionary[Any, OrderedDict[tuple[int, str, int | None, str], Any]] = (
+    weakref.WeakKeyDictionary()
+)
+_REFLECTION_VEC_CACHE_LOCK = threading.Lock()
+_REFLECTION_VEC_CACHE_MAX = 256
+
+
+def _embedding_cache_identity(embedding: Any) -> tuple[int, str, int | None]:
+    raw_gen = getattr(embedding, "_reload_gen", 0)
+    reload_gen = raw_gen if isinstance(raw_gen, int) and not isinstance(raw_gen, bool) else 0
+    cfg = getattr(embedding, "config", None)
+    model_name = getattr(cfg, "model", "")
+    dims = getattr(cfg, "dimensions", None)
+    return (
+        reload_gen,
+        model_name if isinstance(model_name, str) else "",
+        dims if isinstance(dims, int) and not isinstance(dims, bool) else None,
+    )
+
+
+async def _select_reflection_insights_async(
+    ctx,
+    persona: str,
+    query: str,
+    candidates: list[Any],
+    config: ChatConfig | None = None,
+) -> list[str]:
+    """reflection 注入候補を非同期に選択する（Qdrant 既存ベクトル優先 + 有界キャッシュ）。
+
+    NAS CPU 上で毎ターン 20 件を同期再エンコードするとイベントループが数秒〜十数秒止まり
+    Pi の recall タイムアウトを踏むため、1) Qdrant の保存済みベクトルを一括取得し、
+    2) 未格納分は embedding 単位の有界 LRU キャッシュを引き、3) それでも欠けるユニーク
+    本文だけを非同期バッチ encode する。
+    """
+    if not candidates:
+        return []
+    contents = [r.content for r in candidates]
+    threshold = _reflection_similarity_threshold(ctx, config)
+    if threshold <= 0.0 or not query.strip():
+        return contents[:3]
+    embedding = getattr(ctx, "_embedding", None)
+    if embedding is None:
+        return contents[:3]
+    try:
+        import numpy as np
+
+        margin = _reflection_injection_margin(ctx, config)
+        if inspect.iscoroutinefunction(getattr(embedding, "async_encode", None)):
+            q_raw = await embedding.async_encode(query, is_query=True)
+        else:
+            q_raw = embedding.encode(query, is_query=True)
+        q_vec = np.asarray(q_raw, dtype=float)
+        if q_vec.ndim != 1 or q_vec.size == 0:
+            return contents[:3]
+
+        stored_by_key: dict[str, Any] = {}
+        vs = getattr(ctx, "_vector_store", None)
+        if (
+            vs is not None
+            and inspect.iscoroutinefunction(getattr(vs, "retrieve_vectors", None))
+            and isinstance(persona, str)
+            and persona.strip()
+        ):
+            keys = list(dict.fromkeys(k for r in candidates if isinstance((k := getattr(r, "key", None)), str) and k))
+            if keys:
+                vres = None
+                try:
+                    vres = await vs.retrieve_vectors(persona, keys)
+                except Exception:
+                    logger.debug("reflection stored vector fetch failed", exc_info=True)
+                if isinstance(vres, Success) and isinstance(vres.value, dict):
+                    for k, v in vres.value.items():
+                        try:
+                            arr = np.asarray(v, dtype=float)
+                        except (TypeError, ValueError):
+                            continue
+                        if arr.shape == q_vec.shape:
+                            stored_by_key[k] = arr
+
+        reload_gen, model_id, dims = _embedding_cache_identity(embedding)
+        vec_by_index: dict[int, Any] = {}
+        missing_indices: list[int] = []
+        with _REFLECTION_VEC_CACHE_LOCK:
+            try:
+                cache = _REFLECTION_VEC_CACHE.get(embedding)
+            except TypeError:
+                cache = None
+            for i, r in enumerate(candidates):
+                k = getattr(r, "key", None)
+                if isinstance(k, str) and k in stored_by_key:
+                    vec_by_index[i] = stored_by_key[k]
+                    continue
+                cache_key = (reload_gen, model_id, dims, r.content)
+                cached = cache.get(cache_key) if cache is not None else None
+                if cache is not None and cached is not None and cached.shape == q_vec.shape:
+                    cache.move_to_end(cache_key)
+                    vec_by_index[i] = cached
+                else:
+                    missing_indices.append(i)
+
+        missing_contents = list(dict.fromkeys(candidates[i].content for i in missing_indices))
+        if missing_contents:
+            if inspect.iscoroutinefunction(getattr(embedding, "async_encode_batch", None)):
+                raw_batch = await embedding.async_encode_batch(missing_contents, is_query=False)
+                encoded_list = [np.asarray(row, dtype=float) for row in raw_batch]
+            else:
+                encoded_list = [np.asarray(embedding.encode(c), dtype=float) for c in missing_contents]
+            encoded_by_content = dict(zip(missing_contents, encoded_list, strict=True))
+            with _REFLECTION_VEC_CACHE_LOCK, contextlib.suppress(TypeError):
+                cache = _REFLECTION_VEC_CACHE.get(embedding)
+                if cache is None:
+                    cache = OrderedDict()
+                    _REFLECTION_VEC_CACHE[embedding] = cache
+                for c, arr in encoded_by_content.items():
+                    if arr.shape == q_vec.shape:
+                        ck = (reload_gen, model_id, dims, c)
+                        cache[ck] = arr
+                        cache.move_to_end(ck)
+                while len(cache) > _REFLECTION_VEC_CACHE_MAX:
+                    cache.popitem(last=False)
+            for i in missing_indices:
+                vec_by_index[i] = encoded_by_content[candidates[i].content]
+
+        sims = [float(np.dot(q_vec, vec_by_index[i])) for i in range(len(candidates))]
+        logger.debug(
+            "reflection injection sims=%s (floor=%s, margin=%s, qdrant=%d, encoded=%d)",
+            [round(s, 4) for s in sims],
+            threshold,
+            margin,
+            len(stored_by_key),
+            len(missing_contents),
+        )
+        max_sim = max(sims)
+        kept = [c for c, s in zip(contents, sims, strict=False) if s >= threshold and s >= max_sim - margin]
+        return kept[:3]
+    except Exception as e:
+        logger.debug("reflection similarity check failed: %s", e)
+        return contents[:3]
 
 
 def _select_reflection_insights(ctx, query: str, contents: list[str], config: ChatConfig | None = None) -> list[str]:

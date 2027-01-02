@@ -226,3 +226,56 @@ class TestEmbeddingDefaults:
 
     def test_dimensions_none_allowed(self):
         assert EmbeddingConfig(dimensions=None).dimensions is None
+
+
+# ---------------------------------------------------------------------------
+# Query embedding cache
+# ---------------------------------------------------------------------------
+
+
+class TestQueryEmbeddingCache:
+    def _loaded_model(self, dimensions: int | None = 256) -> EmbeddingModel:
+        model = EmbeddingModel(EmbeddingConfig(dimensions=dimensions))
+        tok = _FakeTokenizer()
+        sess = MagicMock()
+        sess.run.return_value = [_hidden(batch=1, seq=5)]
+        model._tokenizer = tok  # type: ignore[assignment]
+        model._session = sess
+        model._dimension = dimensions or GRAPH_DIM
+        return model
+
+    def test_repeated_query_encode_hits_cache_and_returns_copy(self):
+        model = self._loaded_model()
+        first = model.encode("同じクエリ", is_query=True)
+        first[0] = 999.0
+        second = model.encode("同じクエリ", is_query=True)
+
+        assert model._session.run.call_count == 1  # type: ignore[union-attr]
+        assert second[0] != 999.0
+
+    def test_encode_batch_single_query_shares_cache(self):
+        model = self._loaded_model()
+        single = model.encode("共有クエリ", is_query=True)
+        batch = model.encode_batch(["共有クエリ"], is_query=True)
+
+        assert model._session.run.call_count == 1  # type: ignore[union-attr]
+        assert batch.shape == (1, 256)
+        np.testing.assert_allclose(batch[0], single, atol=1e-6)
+
+    def test_document_encode_bypasses_query_cache(self):
+        model = self._loaded_model()
+        model.encode("文書テキスト", is_query=False)
+        model.encode("文書テキスト", is_query=False)
+
+        assert model._session.run.call_count == 2  # type: ignore[union-attr]
+
+    def test_reload_model_clears_query_cache(self):
+        model = self._loaded_model()
+        model.encode("消えるクエリ", is_query=True)
+        assert len(model._query_cache) == 1
+
+        with _LoadPatches():
+            res = model.reload_model()
+
+        assert res["status"] == "ready"
+        assert len(model._query_cache) == 0

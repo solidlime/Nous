@@ -235,3 +235,127 @@ class TestPerRequestConfigWins:
         assert "related" in section
         assert "unrelated" in section
         assert not ctx._embedding.encode.called
+
+
+class _AsyncFakeEmbedding:
+    def __init__(self, vecs: dict[str, np.ndarray], *, model: str = "m1", dimensions: int | None = 2):
+        self.vecs = vecs
+        self.config = SimpleNamespace(model=model, dimensions=dimensions)
+        self.async_encode_calls: list[tuple[str, bool]] = []
+        self.async_batch_calls: list[tuple[list[str], bool]] = []
+
+    async def async_encode(self, text: str, *, is_query: bool = False) -> np.ndarray:
+        self.async_encode_calls.append((text, is_query))
+        return self.vecs[text]
+
+    async def async_encode_batch(self, texts: list[str], *, is_query: bool = False) -> list[np.ndarray]:
+        self.async_batch_calls.append((list(texts), is_query))
+        return [self.vecs[t] for t in texts]
+
+
+class _AsyncFakeVectorStore:
+    def __init__(self, result):
+        self.result = result
+        self.calls: list[tuple[str, list[str]]] = []
+
+    async def retrieve_vectors(self, persona: str, keys: list[str]):
+        self.calls.append((persona, list(keys)))
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+class TestReflectionInjectionAsync:
+    @pytest.mark.asyncio
+    async def test_qdrant_hit_skips_document_encoding(self):
+        from nous.application.memory.recall.context_loader import _select_reflection_insights_async
+
+        refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
+        emb = _AsyncFakeEmbedding({"q": np.array([1.0, 0.0])})
+        vs = _AsyncFakeVectorStore(Success({"r1": np.array([1.0, 0.0]), "r2": np.array([0.0, 1.0])}))
+        ctx = SimpleNamespace(_embedding=emb, _vector_store=vs, _config=ChatConfig())
+
+        kept = await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+
+        assert kept == ["related"]
+        assert emb.async_encode_calls == [("q", True)]
+        assert emb.async_batch_calls == []
+        assert vs.calls == [("herta", ["r1", "r2"])]
+
+    @pytest.mark.asyncio
+    async def test_partial_miss_encodes_only_missing_and_caches(self):
+        from nous.application.memory.recall.context_loader import _select_reflection_insights_async
+
+        refs = [_mem("r1", "from_qdrant"), _mem("r2", "missing_a"), _mem("r3", "missing_a")]
+        emb = _AsyncFakeEmbedding(
+            {
+                "q": np.array([1.0, 0.0]),
+                "missing_a": np.array([0.95, 0.0]),
+            }
+        )
+        vs = _AsyncFakeVectorStore(Success({"r1": np.array([1.0, 0.0])}))
+        ctx = SimpleNamespace(_embedding=emb, _vector_store=vs, _config=ChatConfig())
+
+        first = await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+        second = await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+
+        assert first == ["from_qdrant", "missing_a", "missing_a"]
+        assert second == ["from_qdrant", "missing_a", "missing_a"]
+        assert emb.async_batch_calls == [(["missing_a"], False)]
+
+    @pytest.mark.asyncio
+    async def test_dimension_mismatch_falls_back_to_encoding(self):
+        from nous.application.memory.recall.context_loader import _select_reflection_insights_async
+
+        refs = [_mem("r1", "bad_dim")]
+        emb = _AsyncFakeEmbedding({"q": np.array([1.0, 0.0]), "bad_dim": np.array([1.0, 0.0])})
+        vs = _AsyncFakeVectorStore(Success({"r1": np.array([1.0, 0.0, 0.0])}))
+        ctx = SimpleNamespace(_embedding=emb, _vector_store=vs, _config=ChatConfig())
+
+        kept = await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+
+        assert kept == ["bad_dim"]
+        assert emb.async_batch_calls == [(["bad_dim"], False)]
+
+    @pytest.mark.asyncio
+    async def test_qdrant_failure_or_exception_falls_back_to_batch_encode(self):
+        from nous.application.memory.recall.context_loader import _select_reflection_insights_async
+        from nous.domain.shared.result import Failure
+
+        refs = [_mem("r1", "related"), _mem("r2", "unrelated")]
+        for err_result in (Failure("down"), RuntimeError("boom")):
+            emb = _AsyncFakeEmbedding(
+                {
+                    "q": np.array([1.0, 0.0]),
+                    "related": np.array([1.0, 0.0]),
+                    "unrelated": np.array([0.0, 1.0]),
+                }
+            )
+            vs = _AsyncFakeVectorStore(err_result)
+            ctx = SimpleNamespace(_embedding=emb, _vector_store=vs, _config=ChatConfig())
+
+            kept = await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+
+            assert kept == ["related"]
+            assert emb.async_batch_calls == [(["related", "unrelated"], False)]
+
+    @pytest.mark.asyncio
+    async def test_model_or_dim_change_invalidates_reflection_cache(self):
+        from nous.application.memory.recall.context_loader import _select_reflection_insights_async
+
+        refs = [_mem("r1", "cached_item")]
+        emb = _AsyncFakeEmbedding(
+            {"q": np.array([1.0, 0.0]), "cached_item": np.array([1.0, 0.0])}, model="m1", dimensions=2
+        )
+        vs = _AsyncFakeVectorStore(Success({}))
+        ctx = SimpleNamespace(_embedding=emb, _vector_store=vs, _config=ChatConfig())
+
+        await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+        emb.config.model = "m2"
+        await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+        emb.config.dimensions = 3
+        emb.vecs["q"] = np.array([1.0, 0.0, 0.0])
+        emb.vecs["cached_item"] = np.array([1.0, 0.0, 0.0])
+        await _select_reflection_insights_async(ctx, "herta", "q", refs, ChatConfig())
+
+        assert len(emb.async_batch_calls) == 3
