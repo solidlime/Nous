@@ -91,6 +91,43 @@ class MemoryStatsMixin:
         ).fetchall()
         return Success([self._row_to_memory(r) for r in rows])
 
+    def get_by_tag_groups(
+        self,
+        groups: list[list[str]],
+        include_consumed: bool = False,
+    ) -> Result[dict[tuple[str, ...], list[Memory]], RepositoryError]:
+        """Fetch multiple AND-tag groups in a single SQLite scan.
+
+        Returns a mapping keyed by ``tuple(group)`` preserving ``updated_at DESC``
+        order within each group.
+        """
+        valid_groups = [tuple(t for t in g if t) for g in groups if g and any(g)]
+        if not valid_groups:
+            return Success({})
+        or_clauses: list[str] = []
+        params: list[str] = []
+        for grp in valid_groups:
+            and_clause = " AND ".join("tags LIKE ?" for _ in grp)
+            or_clauses.append(f"({and_clause})")
+            params.extend(f'%"{t}"%' for t in grp)
+        all_conditions = [self._active_where(), f"({' OR '.join(or_clauses)})"]
+        if not include_consumed:
+            all_conditions.append("last_consumed_at IS NULL")
+        where = " AND ".join(all_conditions)
+        # pi-lens-ignore: python-sql-injection -- where built from internal constants; values bound via params
+        rows = self._db.execute(
+            f"SELECT * FROM memories WHERE {where} ORDER BY updated_at DESC",  # nosec B608
+            params,
+        ).fetchall()
+        out: dict[tuple[str, ...], list[Memory]] = {grp: [] for grp in valid_groups}
+        for row in rows:
+            mem = self._row_to_memory(row)
+            mem_tags = set(mem.tags or ())
+            for grp in valid_groups:
+                if all(t in mem_tags for t in grp):
+                    out[grp].append(mem)
+        return Success(out)
+
     # ------------------------------------------------------------------
     # Smart recent + Search log + Gap alert
     # ------------------------------------------------------------------

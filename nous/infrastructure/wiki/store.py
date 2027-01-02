@@ -60,6 +60,17 @@ HISTORY_DIRNAME = "_history"
 #: 1 ページにつき保持するリビジョン数（古いものから捨てる）。
 MAX_REVISIONS = 20
 
+_PAGE_CACHE_LOCK = threading.Lock()
+_PAGE_CACHE: dict[Path, tuple[int, int, WikiPage]] = {}
+_PAGE_CACHE_MAX = 2048
+
+
+def clear_wiki_page_cache() -> None:
+    """Clear the process-local wiki page stat cache (for tests)."""
+    with _PAGE_CACHE_LOCK:
+        _PAGE_CACHE.clear()
+
+
 #: per-(root, persona, slug) history lock. meta lock guards the dict itself.
 _HISTORY_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
 _HISTORY_LOCKS_GUARD = threading.Lock()
@@ -300,13 +311,34 @@ class WikiStore:
             path = self._path_for(slug)
         except WikiStoreError as exc:
             return Failure(exc)
+        cache_key = path.resolve()
         try:
-            raw = path.read_text(encoding="utf-8")
+            st = path.stat()
         except FileNotFoundError:
+            with _PAGE_CACHE_LOCK:
+                _PAGE_CACHE.pop(cache_key, None)
             return Failure(WikiStoreError(f"wiki page not found: {slug}"))
         except OSError as exc:
             return Failure(WikiStoreError(f"cannot read {slug}: {exc}"))
-        return Success(parse_page(slug, raw))
+        stamp = (st.st_mtime_ns, st.st_size)
+        with _PAGE_CACHE_LOCK:
+            cached = _PAGE_CACHE.get(cache_key)
+            if cached is not None and (cached[0], cached[1]) == stamp:
+                return Success(cached[2])
+        try:
+            raw = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            with _PAGE_CACHE_LOCK:
+                _PAGE_CACHE.pop(cache_key, None)
+            return Failure(WikiStoreError(f"wiki page not found: {slug}"))
+        except OSError as exc:
+            return Failure(WikiStoreError(f"cannot read {slug}: {exc}"))
+        page = parse_page(slug, raw)
+        with _PAGE_CACHE_LOCK:
+            if len(_PAGE_CACHE) >= _PAGE_CACHE_MAX and cache_key not in _PAGE_CACHE:
+                _PAGE_CACHE.pop(next(iter(_PAGE_CACHE)))
+            _PAGE_CACHE[cache_key] = (stamp[0], stamp[1], page)
+        return Success(page)
 
     def list_pages(self, include_index: bool = False) -> list[WikiPage]:
         pages: list[WikiPage] = []
@@ -372,6 +404,8 @@ class WikiStore:
         except (OSError, WikiStoreError) as exc:
             logger.error("Wiki write failed for %s: %s", slug, exc)
             return Failure(WikiStoreError(f"cannot write {slug}: {exc}"))
+        with _PAGE_CACHE_LOCK:
+            _PAGE_CACHE.pop(path.resolve(), None)
         if created:
             try:
                 self._push_history(slug, rendered, "create")
@@ -403,6 +437,8 @@ class WikiStore:
             return Failure(WikiStoreError(f"wiki page not found: {slug}"))
         except OSError as exc:
             return Failure(WikiStoreError(f"cannot delete {slug}: {exc}"))
+        with _PAGE_CACHE_LOCK:
+            _PAGE_CACHE.pop(path.resolve(), None)
         self.rebuild_index()
         return Success(None)
 

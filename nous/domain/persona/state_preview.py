@@ -41,6 +41,7 @@ class StatePreview:
     state: PersonaState
     drift_reason: str | None = None
     decay_note: str = ""
+    emotion_history: tuple[EmotionRecord, ...] | None = None
 
 
 def _aware(dt: datetime, tz: tzinfo | None) -> datetime:
@@ -124,4 +125,9 @@ def preview_state_at(
             preview.environment = decision.place
             drift_reason = decision.reason
 
-    return StatePreview(state=preview, drift_reason=drift_reason, decay_note=decay_note)
+    return StatePreview(
+        state=preview,
+        drift_reason=drift_reason,
+        decay_note=decay_note,
+        emotion_history=tuple(emotion_history) if emotion_history is not None else None,
+    )

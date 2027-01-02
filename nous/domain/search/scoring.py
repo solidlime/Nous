@@ -21,12 +21,37 @@ if TYPE_CHECKING:
 _DECISION_TIME_FLOOR = 0.5
 
 
-def _query_terms(text: str, limit: int = 8) -> list[str]:
-    """クエリの実質語（2 文字以上、重複除去、最大 limit 件）を返す。
+def _is_kanji_char(ch: str) -> bool:
+    return "\u4e00" <= ch <= "\u9fff"
 
-    rank_policy の被覆率項用。日本語は空白区切りが無いので、記号区切りで
-    分割できた語だけで評価する（無理な分解はしない）。
+
+def _query_terms(text: str, limit: int = 8) -> list[str]:
+    """クエリの実質語（2 文字以上または漢字1文字、重複除去、最大 limit 件）を返す。
+
+    Sudachi が使える環境では ``query_terms_for_fts`` で形態素分割した実質語を返す。
+    未導入・空結果時は記号区切りで分割する従来のフォールバックへ落とす。
     """
+    try:
+        from nous.infrastructure.sqlite import fts_tokenize  # noqa: PLC0415 — lazy Sudachi
+
+        if fts_tokenize._get_tokenizer() is not None:
+            sudachi_terms = fts_tokenize.query_terms_for_fts(text)
+            skip_aux: frozenset[str] = fts_tokenize._KEEP_AUX_LEMMAS
+            if sudachi_terms:
+                out: list[str] = []
+                for word in sudachi_terms:
+                    lowered = word.strip().lower()
+                    if not lowered or lowered in out or lowered in skip_aux:
+                        continue
+                    if len(lowered) >= 2 or (len(lowered) == 1 and _is_kanji_char(lowered)):
+                        out.append(lowered)
+                    if len(out) >= limit:
+                        break
+                if out:
+                    return out
+    except Exception:  # noqa: BLE001 — Sudachi 異常時は記号分割にフォールバック
+        pass
+
     raw: list[str] = []
     buf: list[str] = []
     for ch in text:

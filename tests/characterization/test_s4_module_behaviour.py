@@ -258,10 +258,12 @@ def test_topic_of_page_uses_the_same_mapping_as_topic_of():
 # --- search engine -------------------------------------------------------
 
 
-def test_query_terms_keeps_alnum_runs_of_two_or_more():
-    """日本語は空白で切れないので、記号区切りの塊だけで評価する（無理な分解はしない）。"""
+def test_query_terms_keeps_alnum_runs_of_two_or_more(monkeypatch):
+    """Sudachi 未導入時のフォールバック: 記号区切りの塊だけで評価する。"""
     from nous.domain.search.engine import _query_terms
+    from nous.infrastructure.sqlite import fts_tokenize
 
+    monkeypatch.setattr(fts_tokenize, "_get_tokenizer", lambda: None)
     assert _query_terms("Herta space station 記憶の想起 Herta") == [
         "herta",
         "space",

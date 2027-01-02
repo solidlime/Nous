@@ -28,7 +28,7 @@ const TIMEOUT_MS = 8000;
 const POST_RETRY_DELAY_MS = 300;
 const RECALL_TIMEOUT_MS = 6000;
 // 短すぎる発話（「進めて」等）は語彙が足りず無関係な記憶を引くので、projectSlug を足して検索する。
-const MIN_QUERY_CHARS = 20;
+const MIN_QUERY_CHARS = 8;
 // 注入する wiki ページの上限（生記憶より少なくする — ページは本文が長い）。
 const WIKI_TOP_K = 2;
 const MAX_QUERY = 300; // recall クエリとして nous に送る上限字数
@@ -522,7 +522,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
   async function fetchRecall(query: string, limit: number, project: string): Promise<unknown> {
     const base = new URL(config.endpoint).origin;
     const suffix = project ? `&project=${encodeURIComponent(project)}` : "";
-    const url = `${base}/api/search/${encodeURIComponent(config.persona)}?q=${encodeURIComponent(query)}&limit=${limit}&inject=1${suffix}`;
+    const url = `${base}/api/search/${encodeURIComponent(config.persona)}?q=${encodeURIComponent(query)}&limit=${limit}&inject=1&include_graph=0${suffix}`;
     const res = await fetch(url, {
       headers: { authorization: `Bearer ${config.searchApiKey}` },
       signal: AbortSignal.timeout(RECALL_TIMEOUT_MS),

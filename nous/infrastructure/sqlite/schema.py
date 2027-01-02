@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS memory_entities (
     role TEXT DEFAULT 'mentioned',
     PRIMARY KEY (memory_key, entity_id)
 );
+CREATE INDEX IF NOT EXISTS idx_memory_entities_entity ON memory_entities(entity_id);
 
 CREATE TABLE IF NOT EXISTS memory_versions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

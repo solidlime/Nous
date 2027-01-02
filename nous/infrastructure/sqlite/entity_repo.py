@@ -472,15 +472,15 @@ class SQLiteEntityRepository(SQLiteRepository):
             ids = [r["id"] for r in id_rows]
             if not ids:
                 return []
-            # Stage 2: fetch memory_key-bearing rows for the visible set.
+            # Stage 2: fetch memory_key-bearing rows for the visible set within requested memories.
             id_placeholders = ", ".join("?" for _ in ids)
             rows = self._db.execute(
                 "SELECT e.id, e.id AS label, e.entity_type AS type, e.mention_count, e.metadata, me.memory_key "  # nosec B608 -- IN-list is "?" placeholders; values bound via sqlite params
                 "FROM memory_entities me "
                 "JOIN entities e ON e.id = me.entity_id "
-                f"WHERE me.entity_id IN ({id_placeholders}) "
+                f"WHERE me.entity_id IN ({id_placeholders}) AND me.memory_key IN ({placeholders}) "
                 "ORDER BY e.mention_count DESC, e.id",
-                (*ids,),
+                (*ids, *memory_keys),
             ).fetchall()
             return [dict(r) for r in rows]
         except Exception as e:

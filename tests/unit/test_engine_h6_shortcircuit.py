@@ -52,16 +52,17 @@ def _engine_with_adjusters() -> tuple[SearchEngine, MagicMock, MagicMock, MagicM
 
 @pytest.mark.asyncio
 async def test_rank_policy_path_uses_graph_signal_and_skips_reranker():
-    """rank_policy 経路: entity/PPR は graph 信号の計算に使われ（called）、
-    置換型の reranker のみ skip される。"""
+    """rank_policy 経路: entity/PPR は graph 信号の計算に使われ、
+    rerank_override=False で reranker を明示スキップできる。"""
     engine, entity_service, reranker, link_repo = _engine_with_adjusters()
-    result = await engine.search(SearchQuery(text="alice の話", top_k=5, rank_policy=RankPolicy()))
+    result = await engine.search(
+        SearchQuery(text="alice の話", top_k=5, rank_policy=RankPolicy(), rerank_override=False)
+    )
     assert result.is_ok
     # graph 信号（entity match + PPR）は composite 統合のため計算される
     entity_service.extractor.extract.assert_called_once()
     entity_service.find_related_memories.assert_called_once()
     link_repo.get_links_for_keys.assert_called_once()
-    # reranker は score 置換型のため rank_policy 経路では skip 継続
     reranker.rerank.assert_not_called()
 
 

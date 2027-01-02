@@ -91,6 +91,7 @@ def _percentile(sorted_values: list[float], percentile: float) -> float:
 def calibrate_from_embeddings(
     vectors: Sequence[Sequence[float]],
     *,
+    query_vectors: Sequence[Sequence[float]] | None = None,
     mode: str = "percentile",
     percentile: float = 95.0,
     z: float = 3.0,
@@ -101,6 +102,9 @@ def calibrate_from_embeddings(
     dimensions: int | None = None,
 ) -> CalibrationArtifact:
     """埋め込みベクトル群のランダムなペア（i != j）のコサインを null 分布として較正する。
+
+    ``query_vectors``（``vectors`` と同長）を渡すと、実検索と同じ非対称分布
+    （query_vectors[i] × vectors[j]）で null 分布を計測する。
 
     ``mode``:
       - ``percentile``: null の percentile 分位。
@@ -113,6 +117,8 @@ def calibrate_from_embeddings(
     n = len(vectors)
     if n < 2:
         raise ValueError("calibration requires at least 2 vectors")
+    if query_vectors is not None and len(query_vectors) != n:
+        raise ValueError("query_vectors must have the same length as vectors")
     if max_pairs < 1:
         raise ValueError("max_pairs must be >= 1")
 
@@ -123,7 +129,8 @@ def calibrate_from_embeddings(
         j = rng.randrange(n - 1)
         if j >= i:
             j += 1
-        cosines.append(_cosine(vectors[i], vectors[j]))
+        left = query_vectors[i] if query_vectors is not None else vectors[i]
+        cosines.append(_cosine(left, vectors[j]))
 
     null_mean = sum(cosines) / len(cosines)
     variance = sum((v - null_mean) ** 2 for v in cosines) / len(cosines)
@@ -160,10 +167,29 @@ def default_calibration_path(settings) -> Path:
     return Path(settings.data_root) / "calibration" / "semantic_floor.json"
 
 
+def contrast_normalize_cosine(cosine: float, artifact: CalibrationArtifact | None) -> float:
+    """Stretch cosine against calibrated ``null_mean`` so unrelated noise maps near 0."""
+    if artifact is None or not (0.0 < artifact.null_mean < 0.95):
+        return float(cosine)
+    return max(0.0, min(1.0, (float(cosine) - artifact.null_mean) / (1.0 - artifact.null_mean)))
+
+
 def save_calibration(path: str | Path, artifact: CalibrationArtifact) -> Path:
+    import os
+    import tempfile
+
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(artifact.to_dict(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(artifact.to_dict(), ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+        os.replace(tmp_name, p)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
     return p
 
 

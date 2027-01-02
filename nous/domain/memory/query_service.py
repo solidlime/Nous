@@ -154,6 +154,12 @@ class MemoryQueryService:
         """Get memories that contain ALL specified tags."""
         return self._repo.get_by_tags(tags, include_consumed=include_consumed)
 
+    def get_by_tag_groups(
+        self, groups: list[list[str]], include_consumed: bool = False
+    ) -> Result[dict[tuple[str, ...], list[Memory]], DomainError]:
+        """Fetch multiple AND-tag groups in a single query."""
+        return self._repo.get_by_tag_groups(groups, include_consumed=include_consumed)
+
     def get_memory_history(self, key: str) -> Result[list[dict], DomainError]:
         """Get version history for a memory."""
         return self._repo.get_versions(key)

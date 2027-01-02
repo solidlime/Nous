@@ -104,7 +104,8 @@ async def test_all_terms_bonus_boosts_to_one():
     assert result.is_ok
     scores = {r.memory.key: r.score for r in result.value}
     assert scores["hit"] == 1.0  # 全語一致 → 正規化上限
-    assert scores["miss"] == 0.9  # 部分一致は BM25 スコアのまま
+    # 部分一致（1/2 語一致）は 0.35 + 0.65 * (1/2) = 0.675 で割り引く。
+    assert scores["miss"] == pytest.approx(0.9 * (0.35 + 0.65 * 0.5))
     assert result.value[0].memory.key == "hit"  # boost で先頭
 
 

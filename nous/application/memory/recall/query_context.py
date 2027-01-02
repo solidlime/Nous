@@ -55,6 +55,17 @@ _JP_TURN_CONTEXT_CUES = (
     "どう",
     "そっち",
     "同じ",
+    "もっと",
+    "あと",
+    "他に",
+    "ほかに",
+    "それも",
+    "これも",
+    "いける",
+    "上げられ",
+    "あげられ",
+    "できる",
+    "いいね",
 )
 _EN_TURN_CONTEXT_RE = re.compile(r"\b(?:it|that|this|continue|next)\b", re.IGNORECASE)
 _STOPWORDS = {
@@ -120,7 +131,17 @@ def expand_query_with_recent_turns(query: str, recent_events: list, *, max_terms
     seen: set[str] = set()
     terms: list[str] = []
     for text in user_turns[-2:]:
-        for raw in _PUNCT_RE.split(text):
+        candidates: list[str] | None = None
+        try:
+            from nous.infrastructure.sqlite import fts_tokenize  # noqa: PLC0415 — lazy Sudachi
+
+            if fts_tokenize._get_tokenizer() is not None:
+                candidates = fts_tokenize.query_terms_for_fts(text)
+        except Exception:  # noqa: BLE001 — Sudachi 異常時は句読点分割へフォールバック
+            candidates = None
+        if not candidates:
+            candidates = _PUNCT_RE.split(text)
+        for raw in candidates:
             token = raw.strip()
             if len(token) < 2:
                 continue

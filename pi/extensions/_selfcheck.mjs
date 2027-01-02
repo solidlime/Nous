@@ -116,6 +116,8 @@ if (parseInjection({ injection: "" }).includes("<current_state>")) { console.err
 const shortCases = [
   { prompt: "進めて", proj: "nous", expect: "進めて nous" },
   { prompt: "進めて", proj: "", expect: "進めて" },
+  { prompt: "検索精度を上げたい", proj: "nous", expect: "検索精度を上げたい" },
+  { prompt: "いいね。検索精度もあげられそう？", proj: "nous", expect: "いいね。検索精度もあげられそう？" },
   { prompt: "この モジュールの 検索精度を 上げたい のだが", proj: "nous", expect: "この モジュールの 検索精度を 上げたい のだが" },
   { prompt: "   ", proj: "nous", expect: "" },
 ];

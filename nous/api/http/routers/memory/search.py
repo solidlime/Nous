@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import dataclasses
 import json
 import time
 from collections import defaultdict
@@ -26,6 +28,17 @@ logger = get_logger(__name__)
 
 # decision クエリパラメータ（0/1/true/false）の真値集合（最小パース）。
 _TRUTHY_VALUES = frozenset({"1", "true", "on", "yes"})
+_FALSY_VALUES = frozenset({"0", "false", "off", "no"})
+
+
+def _parse_optional_flag(value: str | None) -> bool | None:
+    norm = (value or "").strip().lower()
+    if norm in _TRUTHY_VALUES:
+        return True
+    if norm in _FALSY_VALUES:
+        return False
+    return None
+
 
 #: project タグ保持の記憶への相対ブースト。合成スコアは非正規化（実測 1.0-2.6 程度）なので
 #: 加算ではなく乗算 1.25 倍。同点付近の並びを入れ替えるが、スコア差 25% を覆さない。
@@ -59,6 +72,31 @@ def apply_project_boost(rows: list[dict], project: str) -> list[dict]:
     return sorted(
         boosted,
         key=lambda r: final_rank_key(float(r.get("score") or 0.0), r.get("time_weight")),
+        reverse=True,
+    )
+
+
+def _apply_project_boost_results(rows: list, project: str) -> list:
+    """Apply ``PROJECT_MEMORY_BOOST`` to SearchResult objects before injection slicing."""
+    if not project:
+        return rows
+    tag = f"project:{project}"
+    boosted: list = []
+    hit = False
+    for r in rows:
+        tags = getattr(getattr(r, "memory", None), "tags", None) or []
+        if isinstance(tags, list) and tag in tags:
+            boosted.append(
+                dataclasses.replace(r, score=round(float(getattr(r, "score", 0.0) or 0.0) * PROJECT_MEMORY_BOOST, 4))
+            )
+            hit = True
+        else:
+            boosted.append(r)
+    if not hit:
+        return rows
+    return sorted(
+        boosted,
+        key=lambda r: final_rank_key(float(getattr(r, "score", 0.0) or 0.0), getattr(r, "time_weight", None)),
         reverse=True,
     )
 
@@ -328,6 +366,7 @@ async def _build_injection(
     project: str = "",
     query: str = "",
     preview: StatePreview | None = None,
+    max_memories: int | None = None,
 ) -> str:
     """チャットと同じ整形で注入ブロックを組み立てる（pi 拡張がそのまま載せる）。
 
@@ -394,6 +433,7 @@ async def _build_injection(
             config=config,
             project=project or None,
             query_text=query,
+            emotion_history=effective_preview.emotion_history if effective_preview is not None else None,
         )
 
     open_questions = build_curiosity_queue(ctx, project=project or None, query_text=query)
@@ -416,6 +456,7 @@ async def _build_injection(
         config=config,
         rendered=rendered,
         project=project or None,
+        max_memories=max_memories,
     )
     if inject:
         if block and rendered:
@@ -482,6 +523,9 @@ def register_search_routes(mcp) -> None:
         project = normalize_project_slug(request.query_params.get("project"))
         # 拡張の recall だけが「プロンプトに挿入した」と言える。手動検索は挿入しない。
         inject = request.query_params.get("inject") == "1"
+        include_graph_raw = request.query_params.get("include_graph")
+        include_graph = _parse_decision_flag(include_graph_raw) if include_graph_raw is not None else (not inject)
+        rerank_override = _parse_optional_flag(request.query_params.get("rerank"))
         trace = _parse_decision_flag(request.query_params.get("trace"))
         turn_id = request.query_params.get("turn_id") or ""
         if not q:
@@ -506,13 +550,22 @@ def register_search_routes(mcp) -> None:
             effective_q = q
             skip_recall_injection = False
             if inject:
+                # Backward-compat: strip trailing " <project>" appended by older Pi extensions
+                # when the utterance itself is substantive (>= 8 chars).
+                if project:
+                    suffix = f" {project}"
+                    if q.lower().endswith(suffix.lower()):
+                        prefix = q[: len(q) - len(suffix)].strip()
+                        if len(prefix) >= 8:
+                            effective_q = prefix
                 from nous.application.memory.recall.query_context import (
                     expand_query_with_recent_turns,
                     is_trivial_utterance,
                     needs_turn_context,
                 )
 
-                if needs_turn_context(q):
+                base_q = effective_q
+                if needs_turn_context(base_q):
                     recent_events: list = []
                     try:
                         event_repo = getattr(ctx, "_session_event_repo", None)
@@ -521,10 +574,12 @@ def register_search_routes(mcp) -> None:
                                 recent_events += event_repo.get_by_persona(persona, event_type=event_type, limit=4)
                     except Exception:
                         logger.debug("recent events fetch for query context failed", exc_info=True)
-                    effective_q = expand_query_with_recent_turns(q, recent_events)
-                if is_trivial_utterance(q) and effective_q == q:
+                    effective_q = expand_query_with_recent_turns(base_q, recent_events)
+                if is_trivial_utterance(base_q) and effective_q == base_q:
                     skip_recall_injection = True
             query_kwargs: dict = {"text": effective_q, "mode": mode, "top_k": min(100, limit * 3) if project else limit}
+            if rerank_override is not None:
+                query_kwargs["rerank_override"] = rerank_override
             if preview is not None:
                 p_emotion = str(getattr(preview.state, "emotion", "") or "")
                 p_intensity = float(getattr(preview.state, "emotion_intensity", 0.0) or 0.0)
@@ -584,7 +639,16 @@ def register_search_routes(mcp) -> None:
             if hasattr(ctx.search_engine, "_semantic") and ctx.search_engine._semantic is not None:
                 ctx.search_engine._semantic.persona = persona  # noqa: SLF001
 
-            result = await ctx.search_engine.search(query)
+            async def _safe_wiki_search() -> list:
+                try:
+                    from nous.application.wiki.search import search_wiki_pages
+
+                    return await search_wiki_pages(ctx, persona, effective_q, limit=3, project=project or None)
+                except Exception as wiki_exc:
+                    logger.debug("wiki search unavailable: %s", wiki_exc)
+                    return []
+
+            result, wiki_hits = await asyncio.gather(ctx.search_engine.search(query), _safe_wiki_search())
             if not isinstance(result, Success):
                 return error_from_result(result)
             # 観測性（kanban #10）: レイテンシと zero-result をプロセス内に残す。
@@ -595,27 +659,23 @@ def register_search_routes(mcp) -> None:
                 _metrics.observe_search(persona, (time.perf_counter() - _t0) * 1000.0, len(result.value))
             except Exception:
                 logger.debug("search metrics failed", exc_info=True)
+
+            boosted_all = _apply_project_boost_results(result.value, project)
+            top_results = boosted_all[:limit]
+
             # 発火可視化 (#011 Phase 15): 記憶に紐づく entity 層を返す。形は
             # /api/graph と同一（_merge_entity_layer を共有）ので、フロントは
-            # 同じ entity 分岐で描ける。上限は既存の /api/graph 経路と同じ 50 件
-            # （find_recent 依存は使わない — 類似度発火は古い記憶も当たるため）。
+            # 同じ entity 分岐で描ける。Pi recall（inject=1）では既定で省略して軽量化する。
             entity_nodes: list = []
             entity_edges: list = []
-            _merge_entity_layer(ctx, [r.memory for r in result.value], entity_nodes, entity_edges, set())
-            # wiki は別枠（#16）: results[] の形は不変。失敗しても本文検索自体は返す。
-            try:
-                from nous.application.wiki.search import search_wiki_pages
-
-                wiki_hits = await search_wiki_pages(ctx, persona, effective_q, limit=3, project=project or None)
-            except Exception as wiki_exc:
-                logger.debug("wiki search unavailable: %s", wiki_exc)
-                wiki_hits = []
-            # 注入ブロック（chat と同一整形）。失敗しても本文検索・results[] は返す。
+            if include_graph:
+                _merge_entity_layer(ctx, [r.memory for r in top_results], entity_nodes, entity_edges, set())
+            # 注入ブロック（chat と同一整形）。boosted_all を渡し、API 結果と順位を一致させる。
             try:
                 injection = await _build_injection(
                     ctx,
                     persona,
-                    [] if skip_recall_injection else result.value,
+                    [] if skip_recall_injection else boosted_all,
                     wiki_hits,
                     _load_chat_config(persona),
                     inject=inject,
@@ -623,6 +683,7 @@ def register_search_routes(mcp) -> None:
                     project=project or "",
                     query=effective_q or "",
                     preview=preview,
+                    max_memories=limit,
                 )
             except Exception as injection_exc:
                 logger.debug("injection build unavailable: %s", injection_exc)
@@ -635,14 +696,14 @@ def register_search_routes(mcp) -> None:
                     # engine の最終順位（score * time_weight）を再現できるように運ぶ。
                     "time_weight": r.time_weight,
                 }
-                for r in result.value
+                for r in top_results
             ]
             payload = {
                 "persona": persona,
                 "query": q,
                 "limit": limit,
                 "project": project or None,
-                "results": apply_project_boost(results, project)[:limit],
+                "results": results,
                 "wiki": wiki_hits,
                 "nodes": entity_nodes,
                 "edges": entity_edges,

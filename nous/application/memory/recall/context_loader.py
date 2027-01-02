@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import inspect
 import math
@@ -276,6 +277,7 @@ async def _build_context_section(
     config: ChatConfig | None = None,
     project: str | None = None,
     query_text: str = "",
+    emotion_history: list[Any] | tuple[Any, ...] | None = None,
 ) -> tuple[str, str]:
     """get_context() 同等の充実したコンテキストサマリーを構築する。
 
@@ -353,10 +355,13 @@ async def _build_context_section(
     # Emotion trend — skip in light mode
     if not _is_light:
         try:
-            eh_result = ctx.persona_service.get_emotion_history(state.persona, limit=5)
-            if isinstance(eh_result, Success) and eh_result.value:
+            eh_rows: list[Any] | tuple[Any, ...] | None = emotion_history
+            if eh_rows is None:
+                eh_result = ctx.persona_service.get_emotion_history(state.persona, limit=5)
+                eh_rows = eh_result.value if isinstance(eh_result, Success) else None
+            if eh_rows:
                 narrative = build_emotion_trend_narrative(
-                    eh_result.value,
+                    list(eh_rows[:5]),
                     state.emotion,
                     _current_intensity(),
                     bands=bands,
@@ -408,13 +413,33 @@ async def _build_context_section(
                 _line += f"（呼び方も {_nick}）"
             state_lines.append(_line)
 
+    # Batch tag reads in one SQLite scan when supported by memory_service.
+    tag_groups_map: dict[tuple[str, ...], list[Any]] | None = None
+    get_tag_groups = getattr(ctx.memory_service, "get_by_tag_groups", None)
+    if callable(get_tag_groups):
+        try:
+            wanted_groups = [[_CARRY_TAG]]
+            if not _is_light:
+                wanted_groups.extend([["reflection"], ["mental_model", "abstracted"], [_TODO_TAG]])
+            grouped_res = get_tag_groups(wanted_groups)
+            if isinstance(grouped_res, Success) and isinstance(grouped_res.value, dict):
+                tag_groups_map = grouped_res.value
+        except Exception as e:
+            logger.debug("Failed to batch fetch tag groups: %s", e)
+
+    def _get_group(tags: list[str]) -> list[Any]:
+        if tag_groups_map is not None:
+            return list(tag_groups_map.get(tuple(tags), ()))
+        res = ctx.memory_service.get_by_tags(tags)
+        return list(res.value) if isinstance(res, Success) and res.value else []
+
     # 日記の「伝えたいこと」（#147）: 期限内の carry だけ最大 2 件。
     # 失効判定はリポジトリを触らず読む側で行う（valid_until は前回の日記が書いた値）。
     try:
-        carry_result = ctx.memory_service.get_by_tags([_CARRY_TAG])
-        if isinstance(carry_result, Success) and carry_result.value:
+        carry_rows = _get_group([_CARRY_TAG])
+        if carry_rows:
             _now_carry = datetime.now(tz=UTC)
-            live = [m for m in carry_result.value if m.content and not _is_expired(m.valid_until, _now_carry)]
+            live = [m for m in carry_rows if m.content and not _is_expired(m.valid_until, _now_carry)]
             for m in live[:2]:
                 message = _sanitize_text(m.content)
                 if message:
@@ -478,11 +503,11 @@ async def _build_context_section(
     # Reflection insights — skip in light mode
     if not _is_light:
         try:
-            reflection_result = ctx.memory_service.get_by_tags(["reflection"])
-            if isinstance(reflection_result, Success) and reflection_result.value:
+            reflection_rows = _get_group(["reflection"])
+            if reflection_rows:
                 # get_by_tags は無 LIMIT・updated_at DESC。全件 encode はレイテンシが単調増加するため直近のみ。
                 # 相対閾値の比較基準もこの「直近N件の候補集合」内で完結する。
-                candidates = [r for r in reflection_result.value if r.content][:20]
+                candidates = [r for r in reflection_rows if r.content][:20]
                 by_content = {r.content: r for r in candidates}
                 _ref_persona = getattr(state, "persona", None)
                 if not isinstance(_ref_persona, str) or not _ref_persona.strip():
@@ -504,9 +529,9 @@ async def _build_context_section(
     # Mental model — skip in light mode
     if not _is_light:
         try:
-            mm_result = ctx.memory_service.get_by_tags(["mental_model", "abstracted"])
-            if isinstance(mm_result, Success) and mm_result.value:
-                for m in mm_result.value[:2]:
+            mm_rows = _get_group(["mental_model", "abstracted"])
+            if mm_rows:
+                for m in mm_rows[:2]:
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"癖: {clean}{_key_with_age(m)}")
@@ -518,9 +543,9 @@ async def _build_context_section(
     # 「着手時にしか書かない」ので未了の源にはならない。
     if not _is_light:
         try:
-            todo_result = ctx.memory_service.get_by_tags([_TODO_TAG])
-            if isinstance(todo_result, Success) and todo_result.value:
-                for m in todo_result.value[:2]:
+            todo_rows = _get_group([_TODO_TAG])
+            if todo_rows:
+                for m in todo_rows[:2]:
                     clean = _sanitize_text(m.content) if m.content else ""
                     if clean:
                         core_lines.append(f"未了: {clean}{_key_with_age(m)}")
@@ -619,6 +644,9 @@ async def _select_reflection_insights_async(
         import numpy as np
 
         margin = _reflection_injection_margin(ctx, config)
+        # Read cache identity BEFORE encoding so a concurrent model reload cannot tag
+        # an old-space vector under the new generation.
+        reload_gen, model_id, dims = _embedding_cache_identity(embedding)
         if inspect.iscoroutinefunction(getattr(embedding, "async_encode", None)):
             q_raw = await embedding.async_encode(query, is_query=True)
         else:
@@ -627,19 +655,49 @@ async def _select_reflection_insights_async(
         if q_vec.ndim != 1 or q_vec.size == 0:
             return contents[:3]
 
+        # 1) Check bounded LRU cache FIRST so warm turns make 0 Qdrant round-trips.
+        vec_by_index: dict[int, Any] = {}
+        uncached_indices: list[int] = []
+        with _REFLECTION_VEC_CACHE_LOCK:
+            try:
+                cache = _REFLECTION_VEC_CACHE.get(embedding)
+            except TypeError:
+                cache = None
+            for i, r in enumerate(candidates):
+                cache_key = (reload_gen, model_id, dims, r.content)
+                cached = cache.get(cache_key) if cache is not None else None
+                if cache is not None and cached is not None and cached.shape == q_vec.shape:
+                    cache.move_to_end(cache_key)
+                    vec_by_index[i] = cached
+                else:
+                    uncached_indices.append(i)
+
+        # 2) Fetch ONLY uncached keys from Qdrant with a short timeout + fingerprint check.
         stored_by_key: dict[str, Any] = {}
         vs = getattr(ctx, "_vector_store", None)
         if (
-            vs is not None
+            uncached_indices
+            and vs is not None
             and inspect.iscoroutinefunction(getattr(vs, "retrieve_vectors", None))
             and isinstance(persona, str)
             and persona.strip()
         ):
-            keys = list(dict.fromkeys(k for r in candidates if isinstance((k := getattr(r, "key", None)), str) and k))
+            expected_contents: dict[str, str] = {}
+            keys: list[str] = []
+            for i in uncached_indices:
+                k = getattr(candidates[i], "key", None)
+                if isinstance(k, str) and k and k not in expected_contents:
+                    keys.append(k)
+                    expected_contents[k] = candidates[i].content
             if keys:
                 vres = None
                 try:
-                    vres = await vs.retrieve_vectors(persona, keys)
+                    sig_params = inspect.signature(vs.retrieve_vectors).parameters
+                    if "expected_contents" in sig_params:
+                        coro = vs.retrieve_vectors(persona, keys, expected_contents=expected_contents)
+                    else:
+                        coro = vs.retrieve_vectors(persona, keys)
+                    vres = await asyncio.wait_for(coro, timeout=1.5)
                 except Exception:
                     logger.debug("reflection stored vector fetch failed", exc_info=True)
                 if isinstance(vres, Success) and isinstance(vres.value, dict):
@@ -651,26 +709,27 @@ async def _select_reflection_insights_async(
                         if arr.shape == q_vec.shape:
                             stored_by_key[k] = arr
 
-        reload_gen, model_id, dims = _embedding_cache_identity(embedding)
-        vec_by_index: dict[int, Any] = {}
         missing_indices: list[int] = []
-        with _REFLECTION_VEC_CACHE_LOCK:
-            try:
+        if stored_by_key:
+            with _REFLECTION_VEC_CACHE_LOCK, contextlib.suppress(TypeError):
                 cache = _REFLECTION_VEC_CACHE.get(embedding)
-            except TypeError:
-                cache = None
-            for i, r in enumerate(candidates):
-                k = getattr(r, "key", None)
-                if isinstance(k, str) and k in stored_by_key:
-                    vec_by_index[i] = stored_by_key[k]
-                    continue
-                cache_key = (reload_gen, model_id, dims, r.content)
-                cached = cache.get(cache_key) if cache is not None else None
-                if cache is not None and cached is not None and cached.shape == q_vec.shape:
-                    cache.move_to_end(cache_key)
-                    vec_by_index[i] = cached
-                else:
-                    missing_indices.append(i)
+                if cache is None:
+                    cache = OrderedDict()
+                    _REFLECTION_VEC_CACHE[embedding] = cache
+                for i in uncached_indices:
+                    k = getattr(candidates[i], "key", None)
+                    if isinstance(k, str) and k in stored_by_key:
+                        arr = stored_by_key[k]
+                        vec_by_index[i] = arr
+                        ck = (reload_gen, model_id, dims, candidates[i].content)
+                        cache[ck] = arr
+                        cache.move_to_end(ck)
+                    else:
+                        missing_indices.append(i)
+                while len(cache) > _REFLECTION_VEC_CACHE_MAX:
+                    cache.popitem(last=False)
+        else:
+            missing_indices = list(uncached_indices)
 
         missing_contents = list(dict.fromkeys(candidates[i].content for i in missing_indices))
         if missing_contents:

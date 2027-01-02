@@ -77,10 +77,44 @@ def tokenize_for_fts(text: str) -> str:
 # 助詞・記号だけのトークンは AND を 0 件にし、OR fallback では砂を掬う（kanban #260）。
 # 索引側（tokenize_for_fts）は全トークンを残す。落とすのはクエリ側だけ。
 _NON_CONTENT_POS = frozenset({"助詞", "補助記号", "記号", "接続詞", "感動詞"})
+# 否定の助動詞だけは意味を反転させるので残す（「死んでないか」等）。
+_KEEP_AUX_LEMMAS = frozenset({"ない", "ぬ", "ん", "ず"})
+_FUNCTIONAL_NON_INDEP_LEMMAS = frozenset(
+    {
+        "する",
+        "いる",
+        "ある",
+        "なる",
+        "できる",
+        "くる",
+        "いく",
+        "おく",
+        "しまう",
+        "くれる",
+        "もらう",
+        "よい",
+        "いい",
+        "こと",
+        "もの",
+        "よう",
+        "ため",
+        "ところ",
+        "これ",
+        "それ",
+        "あれ",
+        "ここ",
+        "そこ",
+        "あそこ",
+    }
+)
+
+
+def _is_pure_hiragana(text: str) -> bool:
+    return bool(text) and all("\u3040" <= ch <= "\u309f" for ch in text)
 
 
 def query_terms_for_fts(text: str) -> list[str]:
-    """Segment *text* and drop particles/symbols so AND stays meaningful.
+    """Segment *text* and drop particles/symbols/auxiliaries so AND/OR stay meaningful.
 
     Returns an empty list when every token is non-content; callers decide the
     fallback (``_sanitize_fts_query`` falls back to the raw whitespace terms).
@@ -93,4 +127,24 @@ def query_terms_for_fts(text: str) -> list[str]:
     except Exception as e:  # noqa: BLE001
         runtime_status.report("tokenizer", loaded=False, error=str(e))
         return [t for t in text.split() if t]
-    return [m.surface() for m in morphemes if m.part_of_speech()[0] not in _NON_CONTENT_POS]
+    terms: list[str] = []
+    for m in morphemes:
+        pos = m.part_of_speech()
+        surf = m.surface()
+        lemma = m.dictionary_form()
+        pos0 = pos[0] if pos else ""
+        pos1 = pos[1] if len(pos) > 1 else ""
+        if pos0 in _NON_CONTENT_POS:
+            continue
+        if pos0 == "助動詞" and lemma not in _KEEP_AUX_LEMMAS:
+            continue
+        if pos1 == "助動詞語幹":
+            continue
+        if pos1 == "非自立可能" and (
+            lemma in _FUNCTIONAL_NON_INDEP_LEMMAS or (pos0 == "動詞" and len(surf) <= 2 and _is_pure_hiragana(surf))
+        ):
+            continue
+        if len(surf) == 1 and _is_pure_hiragana(surf) and lemma not in _KEEP_AUX_LEMMAS:
+            continue
+        terms.append(surf)
+    return terms

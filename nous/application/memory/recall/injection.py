@@ -351,16 +351,29 @@ def memory_excerpt(content: str, query: str | None, max_chars: int) -> str | Non
     hit_len = 0
     if query:
         q = query.strip()
-        terms = [q] if q else []
+        terms: list[str] = []
+        try:
+            from nous.domain.search.scoring import _query_terms  # noqa: PLC0415
+
+            for t in _query_terms(q):
+                if t and t not in terms:
+                    terms.append(t)
+        except Exception:  # noqa: BLE001 — Sudachi 異常時は従来の分割のみ
+            pass
         for t in re.split(r"[\s\u3000、。，．,.!?！？「」『』（）()\[\]【】]+", q):
             if t and t not in terms:
                 terms.append(t)
+        if q and q not in terms:
+            terms.append(q)
+        # 長い一致語（固有名詞・複合語）を優先し、抜粋中心が機能語に吸われるのを防ぐ。
+        terms.sort(key=len, reverse=True)
         low = text.lower()
         for t in terms:
             idx = low.find(t.lower())
-            if idx >= 0 and (pos < 0 or idx < pos):
+            if idx >= 0:
                 pos = idx
                 hit_len = len(t)
+                break
     if pos < 0:
         return text[:max_chars].rstrip() + "…"
     center = pos + max(1, hit_len // 2)
@@ -635,6 +648,7 @@ def build_injection_block(
     config: ChatConfig | None = None,
     rendered: list[str] | None = None,
     project: str | None = None,
+    max_memories: int | None = None,
 ) -> str:
     """1 通の [NOUS CONTEXT] 揮発ブロックを組み立てる（同期・両経路の唯一の整形）。
 
@@ -664,7 +678,11 @@ def build_injection_block(
     if memories:
         lines = _dedup_recalled(memories.splitlines())
         cap = int(getattr(config, "memory_preload_count", 5) or 0)
-        if cap > 0:
+        if max_memories is not None and max_memories >= 0:
+            cap = min(cap, max_memories) if cap > 0 else max_memories
+        if max_memories == 0:
+            lines = []
+        elif cap > 0:
             lines = lines[:cap]
         memories = "\n".join(lines)
     if rendered is not None:

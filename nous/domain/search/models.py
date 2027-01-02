@@ -98,6 +98,8 @@ class SearchQuery:
     # クエリ時点の気分（スレッド安全な EmotionRecallBiasRanker 用）。
     mood_emotion: str | None = None
     mood_intensity: float = 0.0
+    # Cross-encoder rerank のリクエスト単位上書き（rank_policy head-only 用。None = Settings.search.rerank_enabled）。
+    rerank_override: bool | None = None
     # 診断バッグ（advisory / trace）。cache キーには含めない。
     diagnostics: SearchDiagnostics = field(default_factory=SearchDiagnostics)
 

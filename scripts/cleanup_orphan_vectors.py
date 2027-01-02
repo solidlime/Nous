@@ -39,7 +39,8 @@ async def _collect_point_keys(mgr, collection: str) -> dict[str, str]:
             with_vectors=False,
         )
         for rec in records:
-            result[str(rec.id)] = str((rec.payload or {}).get("key", ""))
+            payload = rec.payload or {}
+            result[str(rec.id)] = str(payload.get("memory_key") or payload.get("key") or "")
         if offset is None:
             break
     return result
@@ -66,12 +67,22 @@ def _sqlite_keys(db_path: Path) -> set[str]:
     候補から外しても、qdrant 側の近傍はマーカーで埋まったままだった。
     空の ``lifecycle_status``（旧スキーマ）は生きているものとして残す。
     """
+    from nous.models.memory import is_state_marker
+
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
+        cols = {str(r[1]) for r in con.execute("PRAGMA table_info(memories)").fetchall()}
+        if "content" in cols:
+            rows = con.execute(
+                "SELECT key, COALESCE(lifecycle_status, 'active'), COALESCE(content, '') FROM memories"
+            ).fetchall()
+            return {
+                str(k) for k, lifecycle, content in rows if lifecycle != "tombstoned" and not is_state_marker(content)
+            }
         rows = con.execute("SELECT key, COALESCE(lifecycle_status, 'active') FROM memories").fetchall()
+        return {str(k) for k, lifecycle in rows if lifecycle != "tombstoned"}
     finally:
         con.close()
-    return {str(k) for k, lifecycle in rows if lifecycle != "tombstoned"}
 
 
 async def cleanup_persona(mgr, settings, persona: str, apply: bool) -> tuple[int, int]:

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import typing
 from typing import TYPE_CHECKING, Any, cast
 
@@ -293,6 +294,27 @@ class ChatConfig(BaseModel):
 # ──────────────────────────────────────────────
 
 
+_CHAT_CONFIG_CACHE_LOCK = threading.Lock()
+_CHAT_CONFIG_CACHE: dict[
+    tuple[str, str],
+    tuple[tuple[int, int] | None, tuple[int, int] | None, ChatConfig],
+] = {}
+
+
+def _stat_stamp(path: str) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+def clear_chat_config_cache() -> None:
+    """Clear the process-local ChatConfig mtime cache (for tests)."""
+    with _CHAT_CONFIG_CACHE_LOCK:
+        _CHAT_CONFIG_CACHE.clear()
+
+
 class ChatConfigFileRepository:
     """JSON file-based CRUD for ChatConfig, stored per persona as config.json."""
 
@@ -301,6 +323,12 @@ class ChatConfigFileRepository:
 
     def _config_path(self, persona: str) -> str:
         return os.path.join(self._data_root, "persona", persona, "config.json")
+
+    def _agent_yaml_path(self, persona: str) -> str:
+        return os.path.join(self._data_root, "persona", persona, "agent.yaml")
+
+    def _cache_key(self, persona: str) -> tuple[str, str]:
+        return (os.path.abspath(self._data_root), persona)
 
     def _migrate_from_sqlite(self, persona: str) -> dict | None:
         """既存の memory.sqlite から chat_settings を読んで dict として返す。失敗時は None。"""
@@ -342,9 +370,25 @@ class ChatConfigFileRepository:
 
     def get(self, persona: str) -> ChatConfig:
         """config.json を読んで agent.yaml を重ねる。不在ならSQLiteから移行、それもなければデフォルト値。"""
+        ck = self._cache_key(persona)
+        cfg_stamp_before = _stat_stamp(self._config_path(persona))
+        yaml_stamp_before = _stat_stamp(self._agent_yaml_path(persona))
+        if cfg_stamp_before is not None:
+            with _CHAT_CONFIG_CACHE_LOCK:
+                cached = _CHAT_CONFIG_CACHE.get(ck)
+                if cached is not None and cached[0] == cfg_stamp_before and cached[1] == yaml_stamp_before:
+                    return cached[2].model_copy(deep=True)
         # 旧形式の system_prompt は初回に agent.yaml へ畳む（二重正本を作らない）
         migrate_system_prompt(self._data_root, persona)
-        return self._apply_agent_yaml(persona, self._load(persona))
+        result = self._apply_agent_yaml(persona, self._load(persona))
+        if cfg_stamp_before is not None:
+            cfg_stamp_after = _stat_stamp(self._config_path(persona))
+            yaml_stamp_after = _stat_stamp(self._agent_yaml_path(persona))
+            # Only cache when stamps did not change mid-read (prevents TOCTOU stale caching).
+            if cfg_stamp_after == cfg_stamp_before and yaml_stamp_after == yaml_stamp_before:
+                with _CHAT_CONFIG_CACHE_LOCK:
+                    _CHAT_CONFIG_CACHE[ck] = (cfg_stamp_before, yaml_stamp_before, result.model_copy(deep=True))
+        return result
 
     def _apply_agent_yaml(self, persona: str, config: ChatConfig) -> ChatConfig:
         """agent.yaml に書かれているキーだけ上書きする（YAML が正本）。"""
@@ -404,6 +448,8 @@ class ChatConfigFileRepository:
             data.pop("role", None)
         data["updated_at"] = format_iso(get_now())
         write_json_atomic(path, data, mkdir=True)
+        with _CHAT_CONFIG_CACHE_LOCK:
+            _CHAT_CONFIG_CACHE.pop(self._cache_key(config.persona), None)
 
 
 def resolve_persona_chat_config(repo: object) -> ChatConfig | None:

@@ -565,6 +565,14 @@ def _migrate_create_memory_feedback_v21(
     db_conn.commit()
 
 
+def _migrate_add_memory_entities_entity_index_v22(db_conn, persona: str) -> None:  # noqa: ARG001
+    """Add index on memory_entities(entity_id) for entity-filtered lookups."""
+    exists = db_conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_entities'").fetchone()
+    if exists is not None:
+        db_conn.execute("CREATE INDEX IF NOT EXISTS idx_memory_entities_entity ON memory_entities(entity_id)")
+    db_conn.commit()
+
+
 MIGRATIONS = [
     (1, "Add last_consumed_at column to memories", _migrate_add_last_consumed_at),
     (2, "Backfill FTS5 index", _migrate_fts_backfill),
@@ -586,4 +594,5 @@ MIGRATIONS = [
     (19, "Add symmetric column to relation_types", _migrate_add_relation_type_symmetric_v19),
     (20, "Add relation evidence and extraction state table", _migrate_add_relation_evidence_v20),
     (21, "Create memory_feedback log table", _migrate_create_memory_feedback_v21),
+    (22, "Add index on memory_entities(entity_id)", _migrate_add_memory_entities_entity_index_v22),
 ]

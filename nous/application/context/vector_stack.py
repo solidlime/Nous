@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from nous.infrastructure.sqlite.memory_repo import SQLiteMemoryRepository
 
 logger = logging.getLogger(__name__)
+_CALIBRATION_LOCK = threading.Lock()
 
 
 class VectorStackMixin:
@@ -140,6 +141,12 @@ class VectorStackMixin:
                 logger.debug("Sudachi dictionary preloaded successfully")
             except Exception:
                 logger.warning("Sudachi preload failed (will retry on first use)", exc_info=True)
+            try:
+                from nous.infrastructure.sqlite import fts_tokenize
+
+                fts_tokenize._get_tokenizer()
+            except Exception:
+                logger.debug("FTS Sudachi preload failed (will retry on first use)", exc_info=True)
 
         threading.Thread(target=_safe_preload_sudachi, daemon=True).start()
 
@@ -316,10 +323,108 @@ class VectorStackMixin:
         thrash するため、このスレッド専用の QdrantClientManager を張る。
         """
         persona = self.persona
+        data_root = self.settings.data_root
+        settings_snapshot = self.settings
         url = self.settings.qdrant.url
         api_key = self.settings.qdrant.api_key
         prefix = self.settings.qdrant.collection_prefix
         embedding = vector_store.embedding  # ロード済みモデルを共有（ONNX は thread-safe）
+
+        def _load_live_keys() -> set[str] | None:
+            import sqlite3
+            from pathlib import Path
+
+            from nous.models.memory import is_state_marker
+
+            db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
+            if not db_path.exists():
+                return None
+            try:
+                con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                try:
+                    rows = con.execute(
+                        "SELECT key, COALESCE(lifecycle_status, 'active'), COALESCE(content, '') FROM memories"
+                    ).fetchall()
+                finally:
+                    con.close()
+                return {str(k) for k, lc, c in rows if lc != "tombstoned" and not is_state_marker(c)}
+            except Exception:
+                logger.warning("Failed to read live SQLite keys for '%s' orphan reconciliation", persona, exc_info=True)
+                return None
+
+        def _auto_calibrate_floor() -> None:
+            import sqlite3
+            from pathlib import Path
+
+            from nous.domain.search.calibration import (
+                calibrate_from_embeddings,
+                clear_calibration_cache,
+                default_calibration_path,
+                is_stale,
+                load_calibration,
+                save_calibration,
+            )
+            from nous.models.memory import is_state_marker
+
+            search_cfg = getattr(settings_snapshot, "search", None)
+            if search_cfg is None or not getattr(search_cfg, "semantic_floor_enabled", True):
+                return
+            raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None)
+            out_path = Path(raw_path) if raw_path else default_calibration_path(settings_snapshot)
+            with _CALIBRATION_LOCK:
+                existing = load_calibration(out_path)
+                emb_cfg = getattr(embedding, "config", None)
+                emb_model = str(getattr(emb_cfg, "model", "") or "")
+                emb_dims = getattr(emb_cfg, "dimensions", None)
+                if existing is not None and not is_stale(existing, emb_model, emb_dims):
+                    return
+                db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
+                if not db_path.exists():
+                    return
+                try:
+                    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                    try:
+                        rows = con.execute(
+                            "SELECT content, COALESCE(lifecycle_status, 'active') FROM memories "
+                            "WHERE content IS NOT NULL AND content != '' ORDER BY created_at DESC LIMIT 300"
+                        ).fetchall()
+                    finally:
+                        con.close()
+                    texts = [
+                        str(content)
+                        for content, lc in rows
+                        if lc != "tombstoned" and str(content).strip() and not is_state_marker(str(content))
+                    ][:200]
+                    if len(texts) < 30:
+                        return
+                    doc_vecs = embedding.encode_batch(texts, is_query=False)
+                    query_vecs = embedding.encode_batch([t[:80] for t in texts], is_query=True)
+                    dims_out = emb_dims if isinstance(emb_dims, int) else int(doc_vecs.shape[1])
+                    artifact = calibrate_from_embeddings(
+                        [list(map(float, row)) for row in doc_vecs],
+                        query_vectors=[list(map(float, row)) for row in query_vecs],
+                        mode="percentile",
+                        percentile=90.0,
+                        max_pairs=4096,
+                        seed=0,
+                        model=emb_model,
+                        dimensions=dims_out,
+                    )
+                    save_calibration(out_path, artifact)
+                    clear_calibration_cache()
+                    invalidate_query_cache()
+                    logger.info(
+                        "Auto-calibrated semantic floor for '%s': mode=%s floor=%.4f null_mean=%.4f null_std=%.4f samples=%d -> %s",
+                        persona,
+                        artifact.mode,
+                        artifact.floor,
+                        artifact.null_mean,
+                        artifact.null_std,
+                        artifact.sample_size,
+                        out_path,
+                    )
+                except Exception:
+                    logger.warning("Auto semantic floor calibration failed for '%s'", persona, exc_info=True)
 
         def _run() -> None:
             from nous.application import use_cases
@@ -332,6 +437,10 @@ class VectorStackMixin:
                         logger.warning("Embedding migration skipped for '%s': Qdrant unhealthy", persona)
                         return
                     store = use_cases.QdrantVectorStore(mgr, embedding, prefix)
+                    if callable(getattr(store, "reconcile_orphans", None)):
+                        rec_res = await store.reconcile_orphans(persona, _load_live_keys)
+                        if isinstance(rec_res, Success) and isinstance(rec_res.value, int) and rec_res.value > 0:
+                            invalidate_query_cache()
                     result = await store.reencode_stale(persona, batch_size=embedding.config.batch_size)
                     if isinstance(result, Failure):
                         logger.warning("Embedding migration failed for '%s': %s", persona, result.error)
@@ -342,6 +451,7 @@ class VectorStackMixin:
                 asyncio.run(_migrate())
             except Exception:
                 logger.warning("Embedding migration thread failed (search unaffected)", exc_info=True)
+            _auto_calibrate_floor()
 
         threading.Thread(target=_run, name=f"embedding-migration-{persona}", daemon=True).start()
 
@@ -363,9 +473,18 @@ class VectorStackMixin:
             persona = data.get("persona", self.persona)
             mem_result = self.memory_repo.find_by_key(key)
             if isinstance(mem_result, Success) and mem_result.value is not None:
-                # Never resurrect tombstoned memories into the vector store
+                # Never resurrect tombstoned memories or index state markers into the vector store
                 if getattr(mem_result.value, "lifecycle_status", "active") == "tombstoned":
                     logger.debug("Vector sync skipped (tombstoned): %s", key)
+                    return
+                from nous.models.memory import is_state_marker
+
+                if is_state_marker(mem_result.value.content or ""):
+                    logger.debug("Vector sync skipped and deleted (state marker): %s", key)
+                    await self._vector_store.delete(persona, key)
+                    from nous.application.memory.block_index import delete_memory_blocks
+
+                    await delete_memory_blocks(self._vector_store, persona, key)
                     return
                 lifecycle_status = getattr(mem_result.value, "lifecycle_status", "active")
                 await self._vector_store.upsert(

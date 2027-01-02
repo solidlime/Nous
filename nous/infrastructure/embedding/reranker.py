@@ -119,6 +119,56 @@ class RerankerModel(OnnxBaseModel):
         runtime_status.report("reranker", loaded=True, error="")
         return combined[:top_k]
 
+    def score_pairs(
+        self,
+        query: str,
+        contents: list[str],
+        *,
+        max_length: int = 256,
+    ) -> list[float]:
+        """Return raw sigmoid cross-encoder scores ``[0..1]`` aligned with *contents*."""
+        if not self.enabled or not contents:
+            return []
+        self._ensure_loaded()
+        assert self._session is not None
+        assert self._tokenizer is not None
+        cap = max(16, min(int(max_length), 512))
+        encodings = [self._tokenizer.encode(query, content) for content in contents]
+        max_len = min(max(len(e.ids) for e in encodings), cap)
+        batch_ids = np.zeros((len(encodings), max_len), dtype=np.int64)
+        batch_mask = np.zeros((len(encodings), max_len), dtype=np.int64)
+        for i, enc in enumerate(encodings):
+            length = min(len(enc.ids), max_len)
+            batch_ids[i, :length] = np.array(enc.ids[:length], dtype=np.int64)
+            batch_mask[i, :length] = np.array(enc.attention_mask[:length], dtype=np.int64)
+        try:
+            outputs = self._session.run(
+                None,
+                {"input_ids": batch_ids, "attention_mask": batch_mask},
+            )
+            logits = outputs[0]
+            scores = 1.0 / (1.0 + np.exp(-logits[:, 0]))
+            self.last_error = None
+            runtime_status.report("reranker", loaded=True, error="")
+            return [float(s) for s in scores]
+        except Exception as e:
+            logger.warning("Reranker score_pairs failed: %s", e)
+            self.last_error = str(e)
+            runtime_status.report("reranker", loaded=True, error=str(e))
+            raise
+
+    async def async_score_pairs(
+        self,
+        query: str,
+        contents: list[str],
+        *,
+        max_length: int = 256,
+    ) -> list[float]:
+        """Async wrapper for :meth:`score_pairs` executed on a worker thread."""
+        import asyncio
+
+        return await asyncio.to_thread(self.score_pairs, query, contents, max_length=max_length)
+
     # ------------------------------------------------------------------
     # Model lifecycle
     # ------------------------------------------------------------------

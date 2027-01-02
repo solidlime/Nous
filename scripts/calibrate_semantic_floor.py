@@ -47,6 +47,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-pairs", type=int, default=4096, help="null 分布のサンプルペア数上限")
     parser.add_argument("--seed", type=int, default=0, help="ペアサンプリング乱数 seed（決定的）")
     parser.add_argument(
+        "--asymmetric",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="query×document の非対称分布で較正する（--no-asymmetric で doc×doc）",
+    )
+    parser.add_argument(
         "--model", default=None, help="artifact に記録する埋め込みモデル名（既定は settings.embedding.model）"
     )
     parser.add_argument("--dimensions", type=int, default=None, help="artifact に記録する次元（既定は実ベクトル次元）")
@@ -91,9 +97,15 @@ def main(argv: list[str] | None = None) -> int:
         emb_config = emb_config.model_copy(update=updates)
     model = EmbeddingModel(emb_config)
     vectors = model.encode_batch(texts, is_query=False)
+    query_vectors = (
+        [list(map(float, row)) for row in model.encode_batch([t[:80] for t in texts], is_query=True)]
+        if args.asymmetric
+        else None
+    )
 
     artifact = calibrate_from_embeddings(
         [list(map(float, row)) for row in vectors],
+        query_vectors=query_vectors,
         mode=args.mode,
         percentile=args.percentile,
         z=args.z,

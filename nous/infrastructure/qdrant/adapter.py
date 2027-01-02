@@ -14,6 +14,8 @@ from nous.infrastructure import runtime_status
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from nous.infrastructure.embedding.model import EmbeddingModel
     from nous.infrastructure.qdrant.client import QdrantClientManager
 
@@ -515,12 +517,21 @@ class QdrantVectorStore:
         await client.upsert(collection_name=name, points=points)
         return len(points)
 
-    async def retrieve_vectors(self, persona: str, keys: list[str]) -> Result[dict[str, np.ndarray], VectorStoreError]:
+    async def retrieve_vectors(
+        self,
+        persona: str,
+        keys: list[str],
+        *,
+        expected_contents: dict[str, str] | None = None,
+    ) -> Result[dict[str, np.ndarray], VectorStoreError]:
         """Fetch stored vectors by memory keys in ONE batch (no re-encode).
 
         Returns ``{memory_key: vector}`` for points that exist in Qdrant.
         Keys without a point are simply absent from the mapping — callers
         treat them as cosine-less (SQLite-only memories).
+        When ``expected_contents`` is provided, points whose payload
+        ``embedding_fingerprint`` disagrees with the expected content are
+        omitted so callers re-encode cleanly during model migrations.
         """
         if not keys:
             return Success({})
@@ -535,14 +546,85 @@ class QdrantVectorStore:
             )
             vectors: dict[str, np.ndarray] = {}
             for rec in records:
-                key = (rec.payload or {}).get("key", "")
+                payload = rec.payload or {}
+                key = payload.get("key", "")
+                if not key:
+                    continue
+                if expected_contents is not None and key in expected_contents:
+                    prev_fp = payload.get("embedding_fingerprint")
+                    if prev_fp != self.embedding_fingerprint(expected_contents[key]):
+                        continue
                 # qdrant の型定義上 vector は宽い union だが、upsert は list[float] のみ書く
                 vec = cast("list[float]", rec.vector)
-                if key and vec is not None:
+                if vec is not None:
                     vectors[key] = np.asarray(vec, dtype=float)
             return Success(vectors)
         except Exception as e:
             logger.error("Failed to retrieve vectors for '%s' (%d keys): %s", persona, len(keys), e)
+            return Failure(VectorStoreError(str(e)))
+
+    async def reconcile_orphans(
+        self,
+        persona: str,
+        live_keys_fn: Callable[[], set[str] | None],
+    ) -> Result[int, VectorStoreError]:
+        """Delete orphan, tombstoned, and state-marker points from Qdrant.
+
+        Scrolls the entire collection FIRST and only snapshots ``live_keys_fn()``
+        AFTER scrolling finishes so concurrent inserts created mid-scroll are
+        never mistakenly treated as orphans.
+        """
+        from nous.models.memory import is_state_marker
+
+        collection = self.collection_name(persona)
+        try:
+            from qdrant_client.models import ExtendedPointId, PointIdsList
+
+            client = await self.client_manager.get_client()
+            scanned: list[tuple[ExtendedPointId, str, str]] = []
+            offset = None
+            while True:
+                records, offset = await client.scroll(
+                    collection_name=collection,
+                    limit=256,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+                for rec in records:
+                    payload = rec.payload or {}
+                    key = str(payload.get("memory_key") or payload.get("key") or "")
+                    content = str(payload.get("content") or "")
+                    scanned.append((rec.id, key, content))
+                if offset is None:
+                    break
+
+            live_keys = live_keys_fn()
+            if live_keys is None or len(live_keys) == 0:
+                logger.warning(
+                    "Qdrant orphan reconciliation skipped for '%s': live SQLite key set unavailable or empty",
+                    persona,
+                )
+                return Success(0)
+
+            orphan_ids = [
+                pid for pid, key, content in scanned if not key or key not in live_keys or is_state_marker(content)
+            ]
+            for i in range(0, len(orphan_ids), 100):
+                await client.delete(
+                    collection_name=collection,
+                    points_selector=PointIdsList(points=orphan_ids[i : i + 100]),
+                )
+            logger.info(
+                "Qdrant orphan reconciliation for '%s': scanned=%d live_sqlite=%d deleted=%d",
+                persona,
+                len(scanned),
+                len(live_keys),
+                len(orphan_ids),
+            )
+            return Success(len(orphan_ids))
+        except Exception as e:
+            logger.warning("Qdrant orphan reconciliation failed for '%s': %s", persona, e)
             return Failure(VectorStoreError(str(e)))
 
     async def delete(self, persona: str, key: str) -> Result[None, VectorStoreError]:

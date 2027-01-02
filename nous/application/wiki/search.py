@@ -29,11 +29,36 @@ EXCERPT_CHARS = 200
 #: 結果は同一のまま、検索 1 回ごとの追加 embedding + Qdrant 往復（実測 100-250ms）を削れる。
 _VECTOR_MIN_PAGES = 8
 
-#: project 一致ページへの加算ブースト（0-1 尺度）。0.3 は「0.4 の page が 0.7 相当まで
-#: 上がる」強さで、同点付近の並びを入れ替えるが無関係なページを先頭に持ち上げない。
-PROJECT_PAGE_BOOST = 0.3
+#: project 一致ページへの加算ブースト（0-1 尺度）。ruri-v3 の有効コサイン幅（~0.18）に
+#: 対して 0.3 は過大で無関係ページまで 1.0 に張り付いていたため 0.08 に適正化。
+PROJECT_PAGE_BOOST = 0.08
+
+#: pure vector ヒット（語彙・見出し一致ゼロ）に適用する下限スコア（較正不在時の既定）。
+WIKI_VECTOR_MIN_SCORE = 0.72
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _resolve_wiki_vector_floor(ctx: Any) -> float:
+    """較正済み artifact があればその floor、無ければ既定 ``WIKI_VECTOR_MIN_SCORE``。"""
+    try:
+        settings = getattr(ctx, "settings", None)
+        emb = getattr(settings, "embedding", None)
+        if settings is None or emb is None:
+            return WIKI_VECTOR_MIN_SCORE
+        from nous.domain.search.calibration import default_calibration_path, is_stale, load_calibration_cached
+
+        search_cfg = getattr(settings, "search", None)
+        if search_cfg is not None and not getattr(search_cfg, "semantic_floor_enabled", True):
+            return WIKI_VECTOR_MIN_SCORE
+        raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None) if search_cfg is not None else None
+        path = raw_path if raw_path else default_calibration_path(settings)
+        artifact = load_calibration_cached(path)
+        if artifact is not None and not is_stale(artifact, emb.model, emb.dimensions):
+            return float(artifact.floor)
+    except Exception:  # noqa: BLE001 — floor 解決失敗時は安全側の既定値
+        pass
+    return WIKI_VECTOR_MIN_SCORE
 
 
 async def search_wiki_pages(
@@ -59,7 +84,7 @@ async def search_wiki_pages(
         logger.debug("wiki store unavailable for %s: %s", persona, e)
         return []
 
-    scores: dict[str, float] = {}
+    vec_scores: dict[str, float] = {}
     # 1) ベクトル索引（ミラー）。小規模 wiki はどのみち TF が全ページを見るので
     #    省略する（検索 1 回ごとの追加 embedding + Qdrant 往復を削る）。失敗は TF が吸収する。
     if pages_by_slug and len(pages_by_slug) >= _VECTOR_MIN_PAGES:
@@ -69,21 +94,33 @@ async def search_wiki_pages(
             vector_store = getattr(ctx, "vector_store", None)
             if vector_store is not None:
                 wiki_vs = use_cases.QdrantVectorStore(vector_store.client_manager, vector_store.embedding, "wiki_")
-                result = await wiki_vs.search(persona, query, limit=max(limit * 2, 6))
+                result = await wiki_vs.search(persona, query, limit=max(limit * 6, 20))
                 if isinstance(result, Success):
                     for slug, score in result.value:
                         if slug in pages_by_slug:
-                            scores[slug] = max(scores.get(slug, 0.0), float(score))
+                            vec_scores[slug] = max(vec_scores.get(slug, 0.0), float(score))
         except Exception as e:
             logger.debug("wiki vector search failed for %s: %s", persona, e)
 
-    # 2) ファイル TF（索引未作成・未ヒット分の底上げ）
+    # 2) ハイブリッド統合（ベクトル + 語彙 TF + タイトル/見出し位置ボーナス + 日記減点 + 足切り）
     terms = _query_terms(query)
+    vec_floor = _resolve_wiki_vector_floor(ctx) if vec_scores else WIKI_VECTOR_MIN_SCORE
+    scores: dict[str, float] = {}
+    meta_by_slug: dict[str, dict[str, Any]] = {}
     for slug, page in pages_by_slug.items():
-        if slug in scores:
-            continue
         tf = _tf_score(page.title, page.body, query, terms)
-        if tf > 0:
+        if slug in vec_scores:
+            meta = _match_meta(page, query, terms)
+            meta_by_slug[slug] = meta
+            matched_in = meta.get("matched_in")
+            loc_bonus = 0.12 if matched_in == "title" else (0.06 if matched_in == "heading" else 0.0)
+            lex_bonus = 0.15 * tf + loc_bonus
+            journal_pen = 0.06 if slug.startswith("journal-") and tf == 0.0 and loc_bonus == 0.0 else 0.0
+            base_vec = vec_scores[slug] - journal_pen
+            if tf == 0.0 and loc_bonus == 0.0 and base_vec < vec_floor:
+                continue
+            scores[slug] = base_vec + lex_bonus
+        elif tf > 0.0:
             scores[slug] = tf
 
     if project:
@@ -106,7 +143,7 @@ async def search_wiki_pages(
             "excerpt": _excerpt(page.body),
             "score": round(min(1.0, max(0.0, score)), 4),
         }
-        item.update(_match_meta(page, query, terms))
+        item.update(meta_by_slug.get(slug) or _match_meta(page, query, terms))
         results.append(item)
     return results
 
@@ -124,10 +161,23 @@ def _match_meta(page: Any, query: str, terms: list[str]) -> dict[str, Any]:
 
 
 def _query_terms(query: str) -> list[str]:
-    """クエリの照合語（英数トークン + 空白区切り断片）。"""
+    """クエリの照合語（Sudachi 実質語 + 英数トークン + 空白区切り断片）。"""
     lowered = query.lower()
     terms = set(_WORD_RE.findall(lowered))
     terms.update(part for part in re.split(r"\s+", lowered) if len(part) >= 2)
+    try:
+        from nous.infrastructure.sqlite import fts_tokenize  # noqa: PLC0415 — lazy Sudachi
+
+        if fts_tokenize._get_tokenizer() is not None:
+            skip_aux: frozenset[str] = fts_tokenize._KEEP_AUX_LEMMAS
+            for tok in fts_tokenize.query_terms_for_fts(query):
+                t = tok.strip().lower()
+                if t in skip_aux:
+                    continue
+                if len(t) >= 2 or (len(t) == 1 and "\u4e00" <= t <= "\u9fff"):
+                    terms.add(t)
+    except Exception:  # noqa: BLE001 — Sudachi 異常時は既存語彙のみ
+        pass
     return sorted(terms)
 
 

@@ -13,8 +13,10 @@ reflection / admin 検索など）は従来の RRF/減衰段で完結し、polic
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -39,6 +41,7 @@ from nous.domain.search.diagnostics import (
     EMBEDDING_ERROR,
     EMBEDDING_UNAVAILABLE,
     QDRANT_UNAVAILABLE,
+    RERANKER_FAILED,
     SEMANTIC_FALLBACK,
     TOKENIZER_UNAVAILABLE,
 )
@@ -272,6 +275,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             query.max_hops,
             query.mood_emotion,
             round(float(query.mood_intensity or 0.0), 1) if query.mood_emotion else 0.0,
+            query.rerank_override,
             # rank_policy は既存契約（cache key 末尾）を保つため最後に置く。
             query.rank_policy,
         )
@@ -364,8 +368,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         gate は no-op で sufficiency は常に 1.0（現行と完全一致）。
         """
         filtered = self._post_filter(candidates, query)
+        vec_cache: dict[str, Any] = {}
         if query.rank_policy is not None:
-            filtered = await self._apply_rank_policy(filtered, query)
+            filtered = await self._apply_rank_policy(filtered, query, vec_cache=vec_cache)
         sufficiency = 1.0
         if query.decision_enabled:
             filtered, sufficiency = await self._apply_decision_gate(filtered, query, hop)
@@ -391,7 +396,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             and query.sort != "updated_at"
         )
         if apply_mmr:
-            filtered = await self._apply_mmr(filtered, query)
+            filtered = await self._apply_mmr(filtered, query, pre_fetched=vec_cache)
         kept = self._apply_time_cue(filtered, query, preserve_order=apply_mmr)
         if query.diagnostics.trace_enabled:
             query.diagnostics.record(
@@ -688,10 +693,34 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         self._emit_converge(finalized, query, hop=hop, reason=reason)
         return Success(finalized)
 
+    def _active_calibration_artifact(self):
+        """Return valid non-stale CalibrationArtifact when semantic floor is enabled."""
+        try:
+            from nous.config.settings import get_settings  # noqa: PLC0415
+            from nous.domain.search.calibration import (  # noqa: PLC0415
+                default_calibration_path,
+                is_stale,
+                load_calibration_cached,
+            )
+
+            settings = get_settings()
+            cfg = settings.search
+            if not cfg.semantic_floor_enabled:
+                return None
+            path = cfg.semantic_floor_calibration_path or default_calibration_path(settings)
+            artifact = load_calibration_cached(path)
+            if artifact is None or is_stale(artifact, settings.embedding.model, settings.embedding.dimensions):
+                return None
+            return artifact
+        except Exception:
+            return None
+
     async def _apply_rank_policy(
         self,
         candidates: list[SearchResult],
         query: SearchQuery,
+        *,
+        vec_cache: dict[str, Any] | None = None,
     ) -> list[SearchResult]:
         """RankPolicy に基づく複合スコアで candidate を再順位付けする。
 
@@ -716,7 +745,10 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
         import numpy as np
 
+        from nous.domain.search.calibration import contrast_normalize_cosine
+
         stored: dict[str, Any] = {}
+        active_artifact = self._active_calibration_artifact()
 
         # 変更B: qdrant semantic 検索の score は cosine そのものなので
         # SearchResult.cosine に carry 済み。それを持つ候補は再 encode を省く。
@@ -737,6 +769,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             if qvec is not None:
                 try:
                     stored = await self._vector_retriever([r.memory.key for _, r in need_vec]) or {}
+                    if vec_cache is not None and isinstance(stored, dict):
+                        vec_cache.update(stored)
                 except Exception as e:
                     logger.debug("rank_policy: stored vector retrieve failed; relevance=0.0 continues", exc_info=True)
                     query.diagnostics.add_advisory(QDRANT_UNAVAILABLE, f"stored vector retrieve failed: {e}")
@@ -794,7 +828,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             graph_boost = policy.graph_boost_weight * graph_signal.get(orig.memory.key, 0.0)
             coverage = 0.0
             if query_terms:
-                haystack = f"{orig.memory.content or ''} {' '.join(orig.memory.tags or [])}".lower()
+                lex_tags = [t for t in (orig.memory.tags or []) if isinstance(t, str) and ":" not in t]
+                haystack = f"{orig.memory.content or ''} {' '.join(lex_tags)}".lower()
                 coverage = sum(1 for t in query_terms if t in haystack) / len(query_terms)
             # lexical_weight=0 は従来どおり「語一致が順位に無関係」を保証する契約なので、
             # 被覆率による底上げも lexical_weight でゲートする（後方互換維持）。
@@ -825,9 +860,10 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 if intent_kind is not None and getattr(orig.memory, "kind", None) == intent_kind
                 else 0.0
             )
+            eff_rel = contrast_normalize_cosine(rel, active_artifact)
             composite = (
                 base
-                + policy.relevance_weight * rel
+                + policy.relevance_weight * eff_rel
                 + graph_boost
                 + lexical_boost
                 + emotion_boost
@@ -852,22 +888,92 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 )
             )
         ranked.sort(key=lambda r: r.score, reverse=True)
+        use_rerank = query.rerank_override if query.rerank_override is not None else self._resolved_rerank_enabled()
+        if use_rerank:
+            if self._reranker is None or not self._reranker.enabled:
+                if query.diagnostics.trace_enabled:
+                    query.diagnostics.record("rerank", applied=False, mode="rank_policy_head", reason="unavailable")
+            elif not self._reranker.is_loaded:
+                if query.diagnostics.trace_enabled:
+                    query.diagnostics.record("rerank", applied=False, mode="rank_policy_head", reason="not_loaded")
+            elif len(ranked) <= 1:
+                if query.diagnostics.trace_enabled:
+                    query.diagnostics.record("rerank", applied=False, mode="rank_policy_head", reason="too_few")
+            else:
+                head_n = min(len(ranked), max(query.top_k * 2, 8), 12)
+                head = ranked[:head_n]
+                tail = ranked[head_n:]
+                t_rerank = time.perf_counter()
+                try:
+                    async_score = getattr(self._reranker, "async_score_pairs", None)
+                    if callable(async_score) and inspect.iscoroutinefunction(async_score):
+                        ce_scores = await async_score(
+                            query.text,
+                            [r.memory.content or "" for r in head],
+                            max_length=256,
+                        )
+                    else:
+                        pairs = [(r.memory.key, 0.0) for r in head]
+                        contents = {r.memory.key: r.memory.content or "" for r in head}
+                        reranked_pairs = await asyncio.to_thread(
+                            self._reranker.rerank, query.text, pairs, contents, top_k=len(pairs)
+                        )
+                        score_map = dict(reranked_pairs)
+                        ce_scores = [float(score_map.get(r.memory.key, 0.0)) / 0.7 for r in head]
+                    for r, ce in zip(head, ce_scores, strict=True):
+                        r.score = r.score + 0.35 * max(0.0, min(1.0, float(ce)))
+                    head.sort(key=lambda r: r.score, reverse=True)
+                    # Ensure tail never overtakes head after head-only blending.
+                    if tail and head[-1].score <= tail[0].score:
+                        offset = tail[0].score - head[-1].score + 1e-4
+                        for t_item in tail:
+                            t_item.score = max(0.0, t_item.score - offset)
+                    ranked = [*head, *tail]
+                    if query.diagnostics.trace_enabled:
+                        query.diagnostics.record(
+                            "rerank",
+                            applied=True,
+                            mode="rank_policy_head",
+                            candidates=head_n,
+                            elapsed_ms=round((time.perf_counter() - t_rerank) * 1000.0, 1),
+                        )
+                except Exception as e:
+                    logger.warning("rank_policy: head rerank failed; using pre-rerank order: %s", e)
+                    query.diagnostics.add_advisory(RERANKER_FAILED, str(e))
+                    if query.diagnostics.trace_enabled:
+                        query.diagnostics.record(
+                            "rerank",
+                            applied=False,
+                            mode="rank_policy_head",
+                            reason="error",
+                            error=str(e),
+                        )
         return ranked
 
-    async def _apply_mmr(self, candidates: list[SearchResult], query: SearchQuery) -> list[SearchResult]:
+    async def _apply_mmr(
+        self,
+        candidates: list[SearchResult],
+        query: SearchQuery,
+        *,
+        pre_fetched: dict[str, Any] | None = None,
+    ) -> list[SearchResult]:
         policy = query.rank_policy
         if policy is None or policy.mmr_lambda <= 0.0 or len(candidates) <= 2 or query.sort == "updated_at":
             return candidates
         vec_map: dict[str, Any] = {}
-        if self._vector_retriever is not None:
-            keys = [r.memory.key for r in candidates[: min(len(candidates), max(query.top_k * 3, 15))]]
-            if keys:
-                try:
-                    fetched = await self._vector_retriever(keys) or {}
-                    if isinstance(fetched, dict):
-                        vec_map.update(fetched)
-                except Exception:
-                    logger.debug("rank_policy: MMR vector fetch failed", exc_info=True)
+        keys = [r.memory.key for r in candidates[: min(len(candidates), max(query.top_k * 3, 15))]]
+        if pre_fetched:
+            for k in keys:
+                if k in pre_fetched:
+                    vec_map[k] = pre_fetched[k]
+        missing_keys = [k for k in keys if k not in vec_map]
+        if self._vector_retriever is not None and missing_keys:
+            try:
+                fetched = await self._vector_retriever(missing_keys) or {}
+                if isinstance(fetched, dict):
+                    vec_map.update(fetched)
+            except Exception:
+                logger.debug("rank_policy: MMR vector fetch failed", exc_info=True)
         reordered = mmr_select(candidates, vec_map, top_k=max(1, query.top_k), lambda_param=policy.mmr_lambda)
         if query.diagnostics.trace_enabled:
             query.diagnostics.record(
@@ -1089,13 +1195,26 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     # item 5: OR-fallback 候補のみ bm25 バーで静かに間引く（バー以下は選外）。
                     # AND 経路は対象外（実測: AND の noise は事実上ゼロ）。all-term exact
                     # 一致（raw content に全語）は 1.0 に boost されてからバーを見るので
-                    # 実質常に通過する。
-                    boosted = [
-                        (m, 1.0 if all(t in m.content for t in content_terms) else s) for (m, s) in or_result.value
-                    ]
+                    # 実質常に通過する。部分一致は一致語割合で割り引いて単一機能語誤爆を抑える。
                     bar = self._or_fallback_bm25_bar(query.text)
-                    if bar is not None:
-                        boosted = [(m, s) for (m, s) in boosted if passes_bm25_bar(s, bar)]
+                    from nous.infrastructure.sqlite import fts_tokenize as _fts_tok  # noqa: PLC0415
+
+                    _skip_aux: frozenset[str] = _fts_tok._KEEP_AUX_LEMMAS
+                    _raw_terms_low = [t.lower() for t in content_terms]
+                    terms_low = [t for t in _raw_terms_low if t not in _skip_aux] or _raw_terms_low
+                    boosted: list[tuple[Memory, float]] = []
+                    for m, s in or_result.value:
+                        content_low = (m.content or "").lower()
+                        matched = sum(1 for t in terms_low if t in content_low)
+                        if matched >= len(terms_low):
+                            cand_score = 1.0
+                            if bar is None or passes_bm25_bar(cand_score, bar):
+                                boosted.append((m, cand_score))
+                        else:
+                            if bar is not None and not passes_bm25_bar(s, bar):
+                                continue
+                            ratio = max(1, matched) / len(terms_low)
+                            boosted.append((m, float(s) * (0.35 + 0.65 * ratio)))
                     fts_pairs = _merge_fts_groups(fts_pairs, boosted)
         return kw_result, fts_pairs
 
@@ -1220,7 +1339,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         # H6: rank_policy 経路では skip 継続（score 置換型で composite と競合するため）。
         if query.rank_policy is None:
             self._apply_reranker(query, deduped)
-        elif query.diagnostics.trace_enabled:
+        elif query.diagnostics.trace_enabled and not (
+            query.rerank_override if query.rerank_override is not None else self._resolved_rerank_enabled()
+        ):
             query.diagnostics.record("rerank", applied=False, reason="rank_policy")
 
         # 6. Spreading Activation through memory links — H6: rank_policy 経路では

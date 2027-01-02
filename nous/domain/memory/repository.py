@@ -83,6 +83,10 @@ class MemoryAuxiliaryRepository(Protocol):
     # Tag-based retrieval (agent:task reservations, reflection search)
     def get_by_tags(self, tags: list[str], include_consumed: bool = False) -> Result[list[Memory], RepositoryError]: ...
 
+    def get_by_tag_groups(
+        self, groups: list[list[str]], include_consumed: bool = False
+    ) -> Result[dict[tuple[str, ...], list[Memory]], RepositoryError]: ...
+
     # Pagination + all tags
     def find_with_pagination(
         self,

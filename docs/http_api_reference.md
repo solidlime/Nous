@@ -320,6 +320,8 @@ Search memories for a persona.
 | `decision` | str | なし | `1`/`true`/`on`/`yes` で decision gate を有効化 |
 | `hops` | int | なし | multi-hop 数（上限あり） |
 | `coverage` | float | なし | 被覆率重みの上書き |
+| `include_graph` | str | `inject=1` 時は `0`、それ以外は `1` | `1`/`true`/`on`/`yes` で `nodes`/`edges` の entity 層を同梱する |
+| `rerank` | str | なし（設定既定） | `1`/`true`/`on`/`yes` で `RankPolicy` 上位候補の head-only cross-encoder rerank を有効化、`0`/`false` で無効化 |
 | `request_id` | str | なし | 監査相関 ID |
 
 **Response:**
@@ -361,7 +363,7 @@ Search memories for a persona.
 - `time_weight` は decision gate の時間減衰（未使用時は `null`）。
 - `project` 指定時は **候補プールを広げてから** ブーストし、最後に `limit` で切る（`limit*3`、engine 側の pool 上限は 60）。
   `limit < 20` で decision gate が有効なときは gate の採否も変わり得る（順位だけの変更ではない）。
-- `wiki[]` も同じ `project` でブーストされる（加算 0.3、切り詰め前）。`score` は従来どおり 0-1。
+- `wiki[]` も同じ `project` でブーストされる（加算 0.08、切り詰め前）。`score` は従来どおり 0-1。
 - `wiki[]` はページファイルを読むので、`WikiConfig.enabled=false` でも既存ページは返る。
 
 ---
