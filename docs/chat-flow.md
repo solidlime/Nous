@@ -229,7 +229,7 @@ Pi 経路は `PromptBuildStep` を通らない。`_pi_turn_events`（`nous/appli
 | --- | --- |
 | `PRECEDENCE_BLOCK`（指示の優先順位） | **移植** — `nous/application/chat/prompt_blocks.py`。`APPEND_SYSTEM.md` のペルソナ文の直後に付加 |
 | `CHARACTER_ADHERENCE_BLOCK`（キャラ厳守） | **移植** — 同上。`{persona}` は `agent.yaml` の `name`→`id` の順で埋める |
-| `them` ブロック（直近のやりとり） | **移植** — `routers/memory/search.py` の `build_injection_block(them=them_block(...))`。`[NOUS CONTEXT]` の `<recent_turns>` として載る |
+| `them` ブロック（直近のやりとり） | **移植** — `routers/memory/search.py` の `build_injection_block(them=them_block(..., project=...))`。`[NOUS CONTEXT]` の `<recent_turns>` として載る（`project` 指定時は同一 PJ の `turn.completed` + Web チャットに限定） |
 | `TOOL_USAGE_GUIDELINES` / `_SHORT` | **捨てた** — Pi は道具を direct 公開し、`client.ts` の既定文言が同じ役割を担う |
 | スキル一覧・発動中スキル本文 | **捨てた** — Pi ネイティブのスキル機構が `SKILL.md` の name/description を自分で載せる（`tests/meta/test_pi_tool_surface_parity.py` の `_COVERED_BY_PI_MECHANISM`） |
 

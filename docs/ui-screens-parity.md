@@ -46,7 +46,7 @@ SSE の `possess` / `possess_said`、関連テストも撤去済み。steer / fo
 | API | `GET /api/v2/relationships/{persona}`（`persona_dashboard_v2._relationships`） |
 | 画面 | `tabs/agents.js`「関係」節。相手ごとに信頼/親密のメーターと状態文 |
 | 今の相手 | `user_info.name` と一致する行に「今の相手」バッジ（注入側と同じ解決順） |
-| 注入 | `injection.relationship_lines` が `<relationships>` を毎ターン組む（既存） |
+| 注入 | `injection.relationship_lines` を `<current_state>` の相手行へ統合（行が無ければ省略） |
 
 実測（ブラウザ）: `[data-relation]` 1枚、`.meter` 4本、本文に
 `らうらう / 今の相手 / 長く信頼している相手 / 信頼 82 / 親密 91` と

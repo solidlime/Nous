@@ -49,7 +49,7 @@ def _config(**kwargs) -> ChatConfig:
 
 
 def test_section_order_is_fixed():
-    """今 → 直近 → 常時 → 検索 → 知識 の順（タグ付きの実ブロックで検査）。"""
+    """3ゾーン順: 自己状態・常時 → 背景 → 直前の根拠（wiki → recalled_memory が最後尾）。"""
     ctx = _ctx([_recent("直近のできごと")])
     block = build_injection_block(
         ctx,
@@ -60,6 +60,7 @@ def test_section_order_is_fixed():
         them="- 相手: やあ",
         active_skills="## search\n本文",
         wiki="- [0.9] ページ [p1] 抜粋",
+        open_questions="- [1時間前] 疑問（q1）",
         config=_config(),
     )
 
@@ -71,13 +72,14 @@ def test_section_order_is_fixed():
         "感情: joy（強い）",
         "向き: ",
         "</current_state>",
+        "<active_skills>\n",
+        "<core_memory>\n",
         "<recent_memory>\n",
         "</recent_memory>",
         "<recent_turns>\n",
-        "<active_skills>\n",
-        "<core_memory>\n",
-        "<recalled_memory>\n",
+        "<curiosity_queue>\n",
         "<wiki>\n",
+        "<recalled_memory>\n",
     ]
     positions = [block.index(token) for token in order]
     assert positions == sorted(positions)
@@ -647,3 +649,185 @@ def test_relationship_lines_falls_back_to_state_status_without_row():
         ctx,
     )
     assert "らうらう" in text and "信頼している友人" in text
+
+
+def test_relationship_folded_into_state_opponent_or_fallback_line():
+    repo = MagicMock()
+    repo.for_peer.return_value = {"peer_id": "らうらう", "trust": 80, "affinity": 72, "status": "相棒"}
+    ctx = _ctx()
+    ctx.relationship_repo = repo
+
+    merged = build_injection_block(
+        ctx,
+        time_context=TIME_LINE,
+        state_raw={"emotion": "joy", "emotion_intensity": 0.9, "user_info": {"name": "らうらう"}},
+        context_section=("場所: 研究区画\n相手: らうらう", ""),
+        memories="",
+        config=_config(),
+    )
+    assert "<relationships>" not in merged
+    state_body = merged.split("<current_state>\n", 1)[1].split("\n</current_state>", 1)[0]
+    assert "相手: らうらう — 深く信頼している、気が合う / 相棒" in state_body
+    assert state_body.splitlines()[-1].startswith("向き: ")
+
+    fallback = build_injection_block(
+        ctx,
+        time_context=TIME_LINE,
+        state_raw={"emotion": "joy", "emotion_intensity": 0.9, "user_info": {"name": "らうらう"}},
+        context_section=("場所: 研究区画", ""),
+        memories="",
+        config=_config(),
+    )
+    assert "<relationships>" not in fallback
+    fb_body = fallback.split("<current_state>\n", 1)[1].split("\n</current_state>", 1)[0]
+    assert "関係: らうらう: 深く信頼している、気が合う / 相棒" in fb_body
+    assert fb_body.index("関係:") < fb_body.index("向き:")
+
+    # Shorter peer_name ("らう") must NOT falsely merge into "相手: らうらう".
+    repo.for_peer.return_value = {"peer_id": "らう", "trust": 80, "affinity": 72, "status": ""}
+    non_match = build_injection_block(
+        ctx,
+        time_context=TIME_LINE,
+        state_raw={"user_info": {"name": "らう"}},
+        context_section=("場所: 研究区画\n相手: らうらう", ""),
+        memories="",
+        config=_config(),
+    )
+    nm_body = non_match.split("<current_state>\n", 1)[1].split("\n</current_state>", 1)[0]
+    assert "相手: らうらう\n" in nm_body
+    assert "関係: らう:" in nm_body
+
+
+def test_cross_block_dedup_excludes_state_and_core_keys_from_digest_and_recalled():
+    k_carry = "memory_20270102001319_771403_069705cb"
+    k_todo = "memory_20270102001318_368978_b9e40084"
+    k_keep = "memory_20270102145905_854829_d1a36e9c"
+    ctx = _ctx(
+        [
+            _recent("伝えたい内容", key=k_carry),
+            _recent("未了内容", key=k_todo),
+            _recent("残すべき直近記憶", key=k_keep),
+        ]
+    )
+    block = build_injection_block(
+        ctx,
+        time_context=TIME_LINE,
+        state_raw={},
+        context_section=(f"伝えたい: 伝えたい内容（{k_carry}）", f"未了: 未了内容（{k_todo}, 1時間前）"),
+        memories="\n".join(
+            [
+                f"- 伝えたい内容（{k_carry}）",
+                f"- 未了内容（{k_todo}）",
+                "- 想起した別の記憶（memory_20270102150000_000001_aaaaaaaa）",
+            ]
+        ),
+        config=_config(),
+    )
+    recent_sec = block.split("<recent_memory>\n", 1)[1].split("\n</recent_memory>", 1)[0]
+    assert k_carry not in recent_sec and k_todo not in recent_sec and k_keep in recent_sec
+    recalled_sec = block.split("<recalled_memory>\n", 1)[1].split("\n</recalled_memory>", 1)[0]
+    assert k_carry not in recalled_sec and k_todo not in recalled_sec
+    assert "memory_20270102150000_000001_aaaaaaaa" in recalled_sec
+
+
+def test_them_block_filters_project_and_skips_quota_error_replies():
+    import json
+
+    from nous.application.memory.recall.injection import them_block
+
+    events_by_type = {
+        "turn.completed": [
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:00:00+09:00",
+                detail=json.dumps({"user_text": "別PJ質問", "assistant_text": "別PJ応答", "project": "other"}),
+            ),
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:05:00+09:00",
+                detail=json.dumps({"user_text": "無印質問", "assistant_text": "無印応答", "project": None}),
+            ),
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:10:00+09:00",
+                detail=json.dumps(
+                    {
+                        "user_text": "クオータ質問",
+                        "assistant_text": "⚠ Individual quota reached. Please upgrade.",
+                        "project": "nous",
+                    }
+                ),
+            ),
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:15:00+09:00",
+                detail=json.dumps({"user_text": "nous質問", "assistant_text": "nous応答", "project": "nous"}),
+            ),
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:16:00+09:00",
+                detail=json.dumps({"user_text": "不正PJ", "assistant_text": "不正応答", "project": 123}),
+            ),
+            SimpleNamespace(
+                event_type="turn.completed",
+                timestamp="2027-01-02T10:22:00+09:00",
+                detail=json.dumps(
+                    {
+                        "user_text": "最新クオータ質問",
+                        "assistant_text": "⚠ Individual quota reached. Please upgrade.",
+                        "project": "nous",
+                    }
+                ),
+            ),
+        ],
+        "chat.message": [
+            SimpleNamespace(
+                event_type="chat.message",
+                timestamp="2027-01-02T10:20:00+09:00",
+                detail=json.dumps({"content": "Web発言"}),
+            )
+        ],
+        "chat.llm_response": [
+            SimpleNamespace(
+                event_type="chat.llm_response",
+                timestamp="2027-01-02T10:21:00+09:00",
+                detail=json.dumps({"content": "Web応答"}),
+            )
+        ],
+    }
+
+    class _Repo:
+        def get_by_persona(self, persona, event_type=None, limit=50):  # noqa: ARG002
+            return events_by_type.get(event_type, [])
+
+    ctx = _ctx()
+    ctx._session_event_repo = _Repo()
+    scoped = them_block(ctx, PERSONA, project="nous")
+    assert "別PJ質問" not in scoped
+    assert "無印質問" not in scoped
+    assert "不正PJ" not in scoped
+    assert "クオータ質問" not in scoped
+    assert "最新クオータ質問" not in scoped
+    assert "Individual quota" not in scoped
+    assert "nous応答" in scoped
+    assert "Web応答" in scoped
+    assert len(scoped.splitlines()) == 2
+
+
+def test_memory_excerpt_snaps_ascii_word_boundaries():
+    from nous.application.memory.recall.injection import memory_excerpt
+
+    # Centered match: both start ("embedding") and end ("retrieval") would split mid-word without snapping.
+    content = "0123456789 alpha beta embedding TARGET retrieval omega zeta theta"
+    out = memory_excerpt(content, "TARGET", 24)
+    assert out is not None
+    assert "TARGET" in out
+    inner = out.strip("…")
+    assert "embed" not in inner or "embedding" in inner
+    assert "retriev" not in inner or "retrieval" in inner
+
+    # No-match branch: snaps back instead of splitting "configuration" mid-word.
+    no_match = "short prefix configuration suffix words here"
+    nm_out = memory_excerpt(no_match, "MISSING", 20)
+    assert nm_out is not None and nm_out.endswith("…")
+    assert "config" not in nm_out or "configuration" in nm_out

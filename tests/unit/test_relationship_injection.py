@@ -134,11 +134,7 @@ def test_repo_failure_does_not_break_the_turn():
 
 
 def test_block_contains_relationships_section_only_with_a_row(repo):
-    """build_injection_block に実際に載り、行が無ければタグごと消える。
-
-    BLOCK_INTRO も ``<relationships>`` を名前に挙げているので、セクションの有無は
-    タグ行（自分だけの行）で見る。
-    """
+    """関係行は <current_state> に統合され、独立 <relationships> タグは出ない。"""
     ctx = _ctx(repo)
     config = ChatConfig(persona=PERSONA, system_prompt="{persona}", enabled_skills=[])
 
@@ -152,9 +148,11 @@ def test_block_contains_relationships_section_only_with_a_row(repo):
             config=config,
         )
 
-    assert "\n<relationships>\n" not in _block()
+    assert "<relationships>" not in _block()
+    assert "深く信頼している" not in _block()
 
     repo.upsert(PERSONA, "らうらう", trust=80, affinity=72)
     block = _block()
-    assert "\n<relationships>\n" in block
-    assert "らうらう: 深く信頼している、気が合う" in block
+    assert "<relationships>" not in block
+    state_sec = block.split("<current_state>\n", 1)[1].split("\n</current_state>", 1)[0]
+    assert "関係: らうらう: 深く信頼している、気が合う" in state_sec

@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import inspect
 import math
+import re
 import threading
 import weakref
 from collections import OrderedDict
@@ -13,7 +14,7 @@ from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from nous.application.memory.recall.aliveness import emotion_band, place_hint, safe_bands
-from nous.application.memory.recall.injection import _relative_ja
+from nous.application.memory.recall.injection import _MEMORY_KEY_RE, _bigrams, _one_line, _relative_ja
 from nous.domain.persona.body import body_action_hint, format_body_narrative
 from nous.domain.persona.emotion_trend import build_emotion_trend_narrative
 from nous.domain.persona.state_preview import (
@@ -176,6 +177,53 @@ def _query_relationship_context(db, persona: str, today: date) -> str:
 
 #: 関係・約束系のタグ。project 付きの作業ターンでは別プロジェクト記憶と同様に下げる。
 _RELATIONSHIP_TAGS = frozenset({"relationship", "promise", "intimate", "milestone", "first_meeting"})
+
+#: 装備行を project 作業ターンで出す条件語（普段の実装・設計ターンでは省く）。
+_OUTFIT_QUERY_CUES = (
+    "服",
+    "装備",
+    "衣装",
+    "着て",
+    "着替え",
+    "ネイル",
+    "ブーツ",
+    "タイツ",
+    "靴",
+    "見た目",
+    "格好",
+    "コーデ",
+    "ベビードール",
+)
+
+_SPEAKER_PREFIX_RE = re.compile(r"^(?:私|あたし|ヘルタ)\s*[：:]\s*")
+
+
+def _is_other_project_memory(m: Any, project: str | None) -> bool:
+    """project 指定時に別プロジェクトの project: タグ付き記憶か。"""
+    if not project:
+        return False
+    from nous.domain.value_objects import normalize_project_slug
+
+    wanted = normalize_project_slug(project)
+    if not wanted:
+        return False
+    raw_tags = getattr(m, "tags", None)
+    tags = [t for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, (list, tuple, set, frozenset)) else []
+    proj_tags = [normalize_project_slug(t.split(":", 1)[1]) for t in tags if t.startswith("project:")]
+    proj_tags = [p for p in proj_tags if p]
+    return bool(proj_tags) and wanted not in proj_tags
+
+
+def _format_core_text(text: str, limit: int = 200) -> str:
+    """core_memory の本文を 1 行化し、文境界優先で切る。"""
+    flat = _one_line(text)
+    if len(flat) <= limit:
+        return flat
+    head = flat[:limit]
+    cut = max(head.rfind(ch) for ch in "。！？.!?")
+    if cut >= limit // 2:
+        return head[: cut + 1]
+    return head + "..."
 
 
 def _score_core_memory(m, *, project: str | None, query_text: str) -> float:
@@ -461,17 +509,39 @@ async def _build_context_section(
 
     # === 常時参照する記憶 ===
     effective_query = query_text or ((getattr(turn_ctx, "user_message", "") or "") if turn_ctx else "")
+    seen_core_keys: set[str] = set()
+    seen_core_grams: list[set[str]] = []
+
+    def _append_core(label: str, m: Any, raw_text: str, *, limit: int = 200) -> None:
+        clean = _format_core_text(_sanitize_text(raw_text), limit=limit)
+        if not clean:
+            return
+        key = getattr(m, "key", None)
+        real_key = key if isinstance(key, str) and _MEMORY_KEY_RE.fullmatch(key) else None
+        if real_key is not None and real_key in seen_core_keys:
+            return
+        grams = _bigrams(_SPEAKER_PREFIX_RE.sub("", clean))
+        if len(grams) >= 20 and any(len(grams & g) / max(1, len(grams | g)) >= 0.50 for g in seen_core_grams):
+            return
+        if real_key is not None:
+            seen_core_keys.add(real_key)
+        if len(grams) >= 20:
+            seen_core_grams.append(grams)
+        core_lines.append(f"{label}: {clean}{_key_with_age(m)}")
+
+    query_intimate = is_intimate(effective_query)
 
     # 重要な記憶（importance 上位）— 毎ターン固定費なので絞る
     try:
         top_n = 2 if _is_light else 3
         top_result = ctx.memory_service.get_top_by_importance(max(top_n * 5, 15))
         if isinstance(top_result, Success) and top_result.value:
-            query_intimate = is_intimate(effective_query)
             candidates = [
                 m
                 for m in top_result.value
-                if getattr(m, "content", None) and not (is_intimate(m.content) and (project or not query_intimate))
+                if getattr(m, "content", None)
+                and not (is_intimate(m.content) and (project or not query_intimate))
+                and not _is_other_project_memory(m, project)
             ]
             identity_pool = [m for m in candidates if not _is_promise_or_episodic_core(m)]
             promise_pool = [m for m in candidates if _is_promise_or_episodic_core(m)]
@@ -490,13 +560,9 @@ async def _build_context_section(
             picked_promises = relevant_promises[:1]
             picked_identity = identity_pool[: max(0, top_n - len(picked_promises))]
             for m in picked_identity:
-                clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
-                if clean:
-                    core_lines.append(f"重要: {clean}{_key_with_age(m)}")
+                _append_core("重要", m, m.content, limit=200)
             for m in picked_promises:
-                clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
-                if clean:
-                    core_lines.append(f"約束: {clean}{_key_with_age(m)}")
+                _append_core("約束", m, m.content, limit=200)
     except Exception as e:
         logger.debug("Failed to fetch top memories: %s", e)
 
@@ -507,7 +573,15 @@ async def _build_context_section(
             if reflection_rows:
                 # get_by_tags は無 LIMIT・updated_at DESC。全件 encode はレイテンシが単調増加するため直近のみ。
                 # 相対閾値の比較基準もこの「直近N件の候補集合」内で完結する。
-                candidates = [r for r in reflection_rows if r.content][:20]
+                candidates = [
+                    r
+                    for r in reflection_rows
+                    if r.content
+                    and not (is_intimate(r.content) and (project or not query_intimate))
+                    and not _is_other_project_memory(r, project)
+                ][:20]
+                if not candidates:
+                    raise StopIteration
                 by_content = {r.content: r for r in candidates}
                 _ref_persona = getattr(state, "persona", None)
                 if not isinstance(_ref_persona, str) or not _ref_persona.strip():
@@ -520,9 +594,9 @@ async def _build_context_section(
                     config,
                 )
                 for text in insights:
-                    clean = _sanitize_text(text)
-                    if clean:
-                        core_lines.append(f"洞察: {clean}{_key_with_age(by_content[text])}")
+                    _append_core("洞察", by_content[text], text, limit=160)
+        except StopIteration:
+            pass
         except Exception as e:
             logger.debug("Failed to fetch reflections: %s", e)
 
@@ -531,10 +605,15 @@ async def _build_context_section(
         try:
             mm_rows = _get_group(["mental_model", "abstracted"])
             if mm_rows:
-                for m in mm_rows[:2]:
-                    clean = _sanitize_text(m.content) if m.content else ""
-                    if clean:
-                        core_lines.append(f"癖: {clean}{_key_with_age(m)}")
+                scoped_mm = [
+                    m
+                    for m in mm_rows
+                    if m.content
+                    and not (is_intimate(m.content) and (project or not query_intimate))
+                    and not _is_other_project_memory(m, project)
+                ]
+                for m in scoped_mm[:2]:
+                    _append_core("癖", m, m.content, limit=160)
         except Exception as e:
             logger.debug("Failed to fetch mental models: %s", e)
 
@@ -545,10 +624,10 @@ async def _build_context_section(
         try:
             todo_rows = _get_group([_TODO_TAG])
             if todo_rows:
-                for m in todo_rows[:2]:
-                    clean = _sanitize_text(m.content) if m.content else ""
-                    if clean:
-                        core_lines.append(f"未了: {clean}{_key_with_age(m)}")
+                scoped_todos = [m for m in todo_rows if not _is_other_project_memory(m, project)]
+                for m in scoped_todos[:2]:
+                    if m.content:
+                        _append_core("未了", m, m.content, limit=160)
         except Exception as e:
             logger.debug("Failed to fetch journal todo: %s", e)
 
@@ -556,18 +635,19 @@ async def _build_context_section(
     # drift 記憶を作る経路が無くなったため）。既存の drift 記憶は validate_until
     # の失効で自然に消える。
 
-    try:
-        equip_result = ctx.equipment_service.get_equipment()
-        if isinstance(equip_result, Success):
-            equipment = equip_result.value
-            # audit M9-a: 装着済みスロットのみ注入する。未装着行は毎ターンの
-            # 固定費（8 行）で情報価値が無いため列挙しない。装着が 1 つも
-            # 無ければブロック自体を出さない。
-            equipped = {slot: item for slot, item in (equipment or {}).items() if item}
-            if equipped:
-                state_lines.append("装備: " + " ".join(f"{slot}={item}" for slot, item in equipped.items()))
-    except Exception as e:
-        logger.debug("Failed to fetch equipment: %s", e)
+    if not project or any(cue in effective_query for cue in _OUTFIT_QUERY_CUES):
+        try:
+            equip_result = ctx.equipment_service.get_equipment()
+            if isinstance(equip_result, Success):
+                equipment = equip_result.value
+                # audit M9-a: 装着済みスロットのみ注入する。未装着行は毎ターンの
+                # 固定費（8 行）で情報価値が無いため列挙しない。装着が 1 つも
+                # 無ければブロック自体を出さない。
+                equipped = {slot: item for slot, item in (equipment or {}).items() if item}
+                if equipped:
+                    state_lines.append("装備: " + " ".join(f"{slot}={item}" for slot, item in equipped.items()))
+        except Exception as e:
+            logger.debug("Failed to fetch equipment: %s", e)
 
     return "\n".join(state_lines), "\n".join(core_lines)
 

@@ -450,7 +450,7 @@ async def _build_injection(
         state_raw=state_to_raw(state) if state is not None else {},
         context_section=context_section,
         memories=memories,
-        them=them_block(ctx, persona),
+        them=them_block(ctx, persona, project=project or None),
         wiki=format_wiki_lines(wiki_hits, k=2),
         open_questions=open_questions,
         config=config,

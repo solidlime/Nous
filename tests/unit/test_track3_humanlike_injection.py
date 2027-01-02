@@ -208,3 +208,121 @@ def test_score_core_memory_elevates_query_match():
     rel_score = _score_core_memory(relevant, project=None, query_text="Docker Compose")
     irr_score = _score_core_memory(irrelevant, project=None, query_text="Docker Compose")
     assert rel_score > irr_score
+
+
+@pytest.mark.asyncio
+async def test_core_memory_blocks_extended_intimate_terms_and_other_project_strictly():
+    now = datetime.now(tz=UTC)
+    tops = [
+        _mem("孕んじゃうかもしれないと言われた", importance=1.0, updated_at=now),
+        _mem("子を授かることも受け入れた", importance=1.0, updated_at=now),
+        _mem("別PJの重大バグ", importance=1.0, tags=["project:other"], updated_at=now),
+        _mem("nous の設計指針", importance=0.5, tags=["project:nous"], updated_at=now),
+    ]
+    todo_rows = [
+        SimpleNamespace(
+            key="t_other",
+            content="別PJの未了タスク",
+            tags=["journal:todo", "project:other"],
+            created_at=now,
+            updated_at=now,
+        ),
+        SimpleNamespace(
+            key="t_nous",
+            content="nous の未了タスク",
+            tags=["journal:todo", "project:nous"],
+            created_at=now,
+            updated_at=now,
+        ),
+    ]
+    ctx = _ctx_with_tops(tops)
+    ctx.memory_service.get_by_tags.side_effect = lambda tags, *a, **k: (
+        Success(todo_rows) if "journal:todo" in tags else Success([])
+    )
+    _, core_proj = await _build_context_section(ctx, _make_state(), project="nous", query_text="検索精度を上げたい")
+    assert "孕んじゃう" not in core_proj
+    assert "子を授かる" not in core_proj
+    assert "別PJの重大バグ" not in core_proj
+    assert "nous の設計指針" in core_proj
+    assert "別PJの未了タスク" not in core_proj
+    assert "nous の未了タスク" in core_proj
+
+    _, core_casual = await _build_context_section(ctx, _make_state(), project=None, query_text="こんにちは")
+    assert "孕んじゃう" not in core_casual
+    assert "子を授かる" not in core_casual
+
+    # Figurative technical usage must NOT trigger is_intimate().
+    from nous.models.memory import is_intimate
+
+    assert not is_intimate("この設計はデータ損失のリスクを孕んでいる")
+    assert not is_intimate("矛盾を孕んだ仕様を解消する")
+
+    # reflection and mental_model also enforce project/intimate scoping.
+    ref_other = SimpleNamespace(
+        key="memory_20270102000001_000001_11111111",
+        content="別PJの洞察",
+        tags=["reflection", "project:other"],
+        created_at=now,
+        updated_at=now,
+    )
+    mm_intimate = SimpleNamespace(
+        key="memory_20270102000001_000002_22222222",
+        content="子を授かる癖メモ",
+        tags=["mental_model", "abstracted"],
+        created_at=now,
+        updated_at=now,
+    )
+    ctx.memory_service.get_by_tags.side_effect = lambda tags, *a, **k: (
+        Success([ref_other])
+        if "reflection" in tags
+        else Success([mm_intimate])
+        if "mental_model" in tags
+        else Success([])
+    )
+    _, core_scoped = await _build_context_section(ctx, _make_state(), project="nous", query_text="検索精度を上げたい")
+    assert "別PJの洞察" not in core_scoped
+    assert "子を授かる癖メモ" not in core_scoped
+
+
+@pytest.mark.asyncio
+async def test_core_memory_dedups_near_identical_reflection_and_mental_model_and_collapses_newlines():
+    now = datetime.now(tz=UTC)
+    shared = "退屈な雑務を人形に任せ、自分は面白い探索だけを手がけるという役割分担は好奇心を最優先する設計原則だ。"
+    ref_row = SimpleNamespace(
+        key="memory_20260914124803_740610_11111111",
+        content=shared + "\n補足行。",
+        tags=["reflection"],
+        created_at=now,
+        updated_at=now,
+    )
+    mm_row = SimpleNamespace(
+        key="memory_20260914124803_740610_22222222",
+        content="私：" + shared,
+        tags=["mental_model", "abstracted"],
+        created_at=now,
+        updated_at=now,
+    )
+    ctx = _ctx_with_tops([])
+    ctx.memory_service.get_by_tags.side_effect = lambda tags, *a, **k: (
+        Success([ref_row]) if "reflection" in tags else Success([mm_row]) if "mental_model" in tags else Success([])
+    )
+    _, core = await _build_context_section(ctx, _make_state(), project="nous", query_text="")
+    assert core.count("退屈な雑務を人形に任せ") == 1
+    assert "洞察:" in core
+    assert "癖:" not in core
+    assert "\n補足行" not in core
+
+
+@pytest.mark.asyncio
+async def test_equipment_omitted_on_project_tech_query_and_included_for_casual_or_outfit_query():
+    ctx = _ctx_with_tops([])
+    ctx.equipment_service.get_equipment.return_value = Success({"top": "黒いベビードール"})
+
+    tech_state, _ = await _build_context_section(ctx, _make_state(), project="nous", query_text="検索精度を上げたい")
+    assert "装備:" not in tech_state
+
+    outfit_state, _ = await _build_context_section(ctx, _make_state(), project="nous", query_text="今日の衣装は何？")
+    assert "装備: top=黒いベビードール" in outfit_state
+
+    casual_state, _ = await _build_context_section(ctx, _make_state(), project=None, query_text="雑談しよう")
+    assert "装備: top=黒いベビードール" in casual_state
