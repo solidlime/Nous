@@ -10,6 +10,7 @@ Qdrant 未起動・索引未作成でもファイル層が正なので、TF 走�
 from __future__ import annotations
 
 import re
+from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from nous.application.wiki.agent import build_outline
@@ -36,7 +37,47 @@ PROJECT_PAGE_BOOST = 0.08
 #: pure vector ヒット（語彙・見出し一致ゼロ）に適用する下限スコア（較正不在時の既定）。
 WIKI_VECTOR_MIN_SCORE = 0.72
 
+#: journal-* ページへの減点（日付一致・タイトル一致時を除く）。
+WIKI_JOURNAL_PENALTY = 0.08
+
+#: ベクトル検索稼働時、body 部分一致だけで vec_floor をバイパスしないための語彙一致率下限。
+WIKI_STRONG_TF_MIN = 0.5
+
+#: ベクトル検索稼働時の TF 単独フォールバック下限（1 語だけの偶然一致を落とす）。
+WIKI_TF_FALLBACK_MIN = 0.5
+
+#: ベクトル検索稼働時、日付不一致の journal-* が TF 単独フォールバックで通る下限。
+WIKI_JOURNAL_TF_FALLBACK_MIN = 0.6
+
+_JOURNAL_DATE_RE = re.compile(r"^journal-(\d{4}-\d{2}-\d{2})$")
+
 _WORD_RE = re.compile(r"[a-z0-9]+")
+
+
+def _journal_matches_query_date(slug: str, query: str, time_cue: Any) -> bool:
+    """``journal-YYYY-MM-DD`` がクエリ内の明示日付または高信頼の狭い time_cue 窓に一致するか。"""
+    m = _JOURNAL_DATE_RE.match(slug)
+    if not m:
+        return False
+    date_str = m.group(1)
+    try:
+        page_date = date.fromisoformat(date_str)
+    except ValueError:
+        return False
+    y, mo, d = page_date.year, page_date.month, page_date.day
+    # 数字境界でアンカーし、11/2 と 11/20 や分数 1/2 などの誤一致を防ぐ（ゼロ埋めは許容）。
+    date_pat = rf"(?<!\d)(?:{y:04d}-0?{mo}-0?{d}|{y:04d}/0?{mo}/0?{d}|0?{mo}月0?{d}日)(?!\d)"
+    if re.search(date_pat, query):
+        return True
+    if time_cue is not None and getattr(time_cue, "confidence", None) == "high":
+        start = getattr(time_cue, "start", None)
+        end = getattr(time_cue, "end", None)
+        if start is not None and end is not None:
+            start_d = start.date()
+            end_d = (end - timedelta(microseconds=1)).date()
+            if (end_d - start_d).days <= 31 and start_d <= page_date <= end_d:
+                return True
+    return False
 
 
 def _resolve_wiki_vector_floor(ctx: Any) -> float:
@@ -104,23 +145,57 @@ async def search_wiki_pages(
 
     # 2) ハイブリッド統合（ベクトル + 語彙 TF + タイトル/見出し位置ボーナス + 日記減点 + 足切り）
     terms = _query_terms(query)
-    vec_floor = _resolve_wiki_vector_floor(ctx) if vec_scores else WIKI_VECTOR_MIN_SCORE
+    vector_active = bool(vec_scores)
+    vec_floor = _resolve_wiki_vector_floor(ctx) if vector_active else WIKI_VECTOR_MIN_SCORE
+    time_cue = None
+    if any(s.startswith("journal-") for s in pages_by_slug):
+        try:
+            from nous.domain.search.time_cue import extract_time_cue  # noqa: PLC0415
+
+            time_cue = extract_time_cue(query)
+        except Exception:  # noqa: BLE001
+            time_cue = None
     scores: dict[str, float] = {}
     meta_by_slug: dict[str, dict[str, Any]] = {}
     for slug, page in pages_by_slug.items():
         tf = _tf_score(page.title, page.body, query, terms)
+        is_journal = slug.startswith("journal-")
+        journal_date_match = is_journal and _journal_matches_query_date(slug, query, time_cue)
         if slug in vec_scores:
             meta = _match_meta(page, query, terms)
             meta_by_slug[slug] = meta
             matched_in = meta.get("matched_in")
-            loc_bonus = 0.12 if matched_in == "title" else (0.06 if matched_in == "heading" else 0.0)
+            is_unrelated_journal = is_journal and not journal_date_match and matched_in != "title"
+            loc_bonus = (
+                0.12
+                if matched_in == "title"
+                else (0.06 if matched_in == "heading" and not is_unrelated_journal else 0.0)
+            )
             lex_bonus = 0.15 * tf + loc_bonus
-            journal_pen = 0.06 if slug.startswith("journal-") and tf == 0.0 and loc_bonus == 0.0 else 0.0
+            journal_pen = WIKI_JOURNAL_PENALTY if is_unrelated_journal else 0.0
             base_vec = vec_scores[slug] - journal_pen
-            if tf == 0.0 and loc_bonus == 0.0 and base_vec < vec_floor:
+            combined = base_vec + lex_bonus
+            strong_lexical = (
+                matched_in == "title"
+                or tf >= WIKI_STRONG_TF_MIN
+                or (matched_in == "heading" and not is_unrelated_journal)
+            )
+            if not strong_lexical and combined < vec_floor:
                 continue
-            scores[slug] = base_vec + lex_bonus
+            scores[slug] = combined
         elif tf > 0.0:
+            if vector_active:
+                meta = _match_meta(page, query, terms)
+                meta_by_slug[slug] = meta
+                matched_in = meta.get("matched_in")
+                if matched_in != "title":
+                    min_tf = (
+                        WIKI_JOURNAL_TF_FALLBACK_MIN
+                        if (is_journal and not journal_date_match)
+                        else WIKI_TF_FALLBACK_MIN
+                    )
+                    if tf < min_tf:
+                        continue
             scores[slug] = tf
 
     if project:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 import uuid
@@ -281,6 +282,9 @@ class QdrantVectorStore:
         key: str,
         blocks: list[str],
         batch_size: int = 64,
+        *,
+        yield_sleep_s: float = 0.0,
+        should_commit_fn: Callable[[], bool] | None = None,
     ) -> Result[int, VectorStoreError]:
         """長文記憶の block を埋め込んで block payload 付きで upsert する（#395）。"""
         if not blocks:
@@ -290,10 +294,15 @@ class QdrantVectorStore:
 
             client = await self.client_manager.get_client()
             name = self.collection_name(persona)
+            step = max(1, int(batch_size or 1))
             total = 0
-            for start in range(0, len(blocks), max(1, batch_size)):
-                batch = blocks[start : start + batch_size]
+            for start in range(0, len(blocks), step):
+                if should_commit_fn is not None and not should_commit_fn():
+                    return Success(total)
+                batch = blocks[start : start + step]
                 vectors = await self.embedding.async_encode_batch(batch, is_query=False)
+                if should_commit_fn is not None and not should_commit_fn():
+                    return Success(total)
                 points: list[PointStruct] = []
                 for offset, (text, vec) in enumerate(zip(batch, vectors, strict=True)):
                     block_index = start + offset
@@ -315,6 +324,8 @@ class QdrantVectorStore:
                     )
                 await client.upsert(collection_name=name, points=points)
                 total += len(points)
+                if yield_sleep_s > 0 and start + step < len(blocks):
+                    await asyncio.sleep(yield_sleep_s)
             logger.info("Upserted %d block vectors for key: %s", total, key)
             return Success(total)
         except Exception as e:
@@ -390,6 +401,7 @@ class QdrantVectorStore:
             contents = [content for _, content in memories]
             vectors = await self.embedding.async_encode_batch(contents, is_query=False)
             client = await self.client_manager.get_client()
+            now_iso = datetime.now(UTC).isoformat()
             total = 0
             for i in range(0, len(memories), batch_size):
                 batch = memories[i : i + batch_size]
@@ -404,6 +416,8 @@ class QdrantVectorStore:
                                 "key": key,
                                 "content": content,
                                 "embedding_fingerprint": self.embedding_fingerprint(content),
+                                "lifecycle_status": "active",
+                                "created_at": now_iso,
                             },
                         )
                     )
@@ -625,6 +639,205 @@ class QdrantVectorStore:
             return Success(len(orphan_ids))
         except Exception as e:
             logger.warning("Qdrant orphan reconciliation failed for '%s': %s", persona, e)
+            return Failure(VectorStoreError(str(e)))
+
+    async def backfill_missing(
+        self,
+        persona: str,
+        live_rows_fn: Callable[[], list[tuple[str, str, str]] | None],
+        *,
+        batch_size: int = 4,
+        yield_sleep_s: float = 0.4,
+        refresh_rows_fn: Callable[[list[str]], list[tuple[str, str, str]]] | None = None,
+        block_min_chars: int = 0,
+        block_max_chars: int = 739,
+        block_max_blocks: int = 512,
+    ) -> Result[int, VectorStoreError]:
+        """Backfill live SQLite memories missing from Qdrant in throttled micro-batches.
+
+        Scrolls Qdrant FIRST and snapshots ``live_rows_fn()`` AFTER scrolling so
+        concurrent writes are not missed. Each micro-batch is immediately upserted
+        with ``embedding_fingerprint`` and ``lifecycle_status``, making this
+        resumable and idempotent across restarts.
+        """
+        from nous.models.memory import is_state_marker
+
+        name = self.collection_name(persona)
+        started = time.monotonic()
+        try:
+            from qdrant_client.models import PointStruct
+
+            client = await self.client_manager.get_client()
+            existing_main_keys: set[str] = set()
+            existing_block_parents: set[str] = set()
+            offset = None
+            while True:
+                records, offset = await client.scroll(
+                    collection_name=name,
+                    limit=256,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+                for rec in records:
+                    payload = rec.payload or {}
+                    if payload.get("point_kind") == "block":
+                        parent = str(payload.get("memory_key") or payload.get("key") or "")
+                        if parent:
+                            existing_block_parents.add(parent)
+                    else:
+                        key = str(payload.get("key") or "")
+                        if key:
+                            existing_main_keys.add(key)
+                if offset is None:
+                    break
+
+            live_rows = live_rows_fn()
+            if not live_rows:
+                logger.info(
+                    "Qdrant missing-vector backfill skipped for '%s': live SQLite rows unavailable or empty",
+                    persona,
+                )
+                return Success(0)
+
+            def _filter_rows(rows: list[tuple[str, str, str]]) -> list[tuple[str, str, str]]:
+                seen: set[str] = set()
+                kept: list[tuple[str, str, str]] = []
+                for k, c, lc in rows:
+                    if not k or k in seen:
+                        continue
+                    if not c.strip() or lc == "tombstoned" or is_state_marker(c):
+                        continue
+                    seen.add(k)
+                    kept.append((k, c, lc))
+                return kept
+
+            filtered_live = _filter_rows(live_rows)
+            missing_main = [row for row in filtered_live if row[0] not in existing_main_keys]
+            effective_batch = max(1, int(batch_size or 1))
+            upserted = 0
+            for i in range(0, len(missing_main), effective_batch):
+                batch = missing_main[i : i + effective_batch]
+                if refresh_rows_fn is not None:
+                    batch = _filter_rows(refresh_rows_fn([k for k, _, _ in batch]))
+                    if not batch:
+                        continue
+                contents = [c for _, c, _ in batch]
+                vectors = await self.embedding.async_encode_batch(contents, is_query=False)
+                # encode 中（J4125 で数秒）に削除・編集された行は復活・上書きしない。
+                if refresh_rows_fn is not None:
+                    post_rows = _filter_rows(refresh_rows_fn([k for k, _, _ in batch]))
+                    post_map = {rk: (rc, rlc) for rk, rc, rlc in post_rows}
+                    encoded_pairs = [
+                        ((k, c, lc), vec)
+                        for (k, c, lc), vec in zip(batch, vectors, strict=True)
+                        if post_map.get(k) == (c, lc)
+                    ]
+                else:
+                    encoded_pairs = list(zip(batch, vectors, strict=True))
+                if encoded_pairs:
+                    now_iso = datetime.now(UTC).isoformat()
+                    points = [
+                        PointStruct(
+                            id=self._key_to_id(k),
+                            vector=vec.tolist(),
+                            payload={
+                                "key": k,
+                                "content": c,
+                                "embedding_fingerprint": self.embedding_fingerprint(c),
+                                "lifecycle_status": lc or "active",
+                                "created_at": now_iso,
+                            },
+                        )
+                        for (k, c, lc), vec in encoded_pairs
+                    ]
+                    await client.upsert(collection_name=name, points=points)
+                    upserted += len(points)
+                    processed = min(i + effective_batch, len(missing_main))
+                    if processed == len(missing_main) or (upserted - len(points)) // 100 < upserted // 100:
+                        logger.info(
+                            "Qdrant missing-vector backfill progress for '%s': %d/%d upserted",
+                            persona,
+                            upserted,
+                            len(missing_main),
+                        )
+                if yield_sleep_s > 0 and i + effective_batch < len(missing_main):
+                    await asyncio.sleep(yield_sleep_s)
+
+            blocks_backfilled = 0
+            if block_min_chars > 0:
+                from nous.application.memory.block_index import replace_memory_blocks
+
+                missing_blocks = [
+                    (k, c) for k, c, _ in filtered_live if len(c) > block_min_chars and k not in existing_block_parents
+                ]
+                for idx, (k, c) in enumerate(missing_blocks):
+                    expected_c = c
+                    if refresh_rows_fn is not None:
+                        refreshed = _filter_rows(refresh_rows_fn([k]))
+                        refreshed = [(rk, rc, rlc) for rk, rc, rlc in refreshed if len(rc) > block_min_chars]
+                        if not refreshed:
+                            continue
+                        expected_c = refreshed[0][1]
+
+                    if refresh_rows_fn is not None:
+                        _refresh_fn = refresh_rows_fn
+
+                        def _still_matches(
+                            target_k: str = k,
+                            target_c: str = expected_c,
+                            refresh_fn: Callable[[list[str]], list[tuple[str, str, str]]] = _refresh_fn,
+                        ) -> bool:
+                            return any(
+                                rk == target_k and rc == target_c for rk, rc, _ in _filter_rows(refresh_fn([target_k]))
+                            )
+
+                        should_commit_fn: Callable[[], bool] | None = _still_matches
+                    else:
+                        should_commit_fn = None
+
+                    advisory = await replace_memory_blocks(
+                        self,
+                        persona,
+                        k,
+                        expected_c,
+                        min_chars=block_min_chars,
+                        max_chars=block_max_chars,
+                        max_blocks=block_max_blocks,
+                        delete_if_short=False,
+                        batch_size=effective_batch,
+                        yield_sleep_s=yield_sleep_s,
+                        should_commit_fn=should_commit_fn,
+                    )
+                    if refresh_rows_fn is not None:
+                        after = _filter_rows(refresh_rows_fn([k]))
+                        if not after:
+                            # encode 中に tombstone/削除された場合は孤立 block を残さない。
+                            await self.delete_blocks(persona, k)
+                        elif advisory is None and any(rk == k and rc == expected_c for rk, rc, _ in after):
+                            blocks_backfilled += 1
+                    elif advisory is None:
+                        blocks_backfilled += 1
+                    if yield_sleep_s > 0 and idx + 1 < len(missing_blocks):
+                        await asyncio.sleep(yield_sleep_s)
+
+            logger.info(
+                "Qdrant missing-vector backfill for '%s': existing=%d live_sqlite=%d missing=%d upserted=%d blocks=%d in %.1fs",
+                persona,
+                len(existing_main_keys),
+                len(filtered_live),
+                len(missing_main),
+                upserted,
+                blocks_backfilled,
+                time.monotonic() - started,
+            )
+            return Success(upserted)
+        except Exception as e:
+            logger.warning(
+                "Qdrant missing-vector backfill failed for '%s' (partial results are valid; re-run to resume): %s",
+                persona,
+                e,
+            )
             return Failure(VectorStoreError(str(e)))
 
     async def delete(self, persona: str, key: str) -> Result[None, VectorStoreError]:

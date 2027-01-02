@@ -352,6 +352,65 @@ class VectorStackMixin:
                 logger.warning("Failed to read live SQLite keys for '%s' orphan reconciliation", persona, exc_info=True)
                 return None
 
+        def _load_live_rows() -> list[tuple[str, str, str]] | None:
+            import sqlite3
+            from pathlib import Path
+
+            from nous.models.memory import is_state_marker
+
+            db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
+            if not db_path.exists():
+                return None
+            try:
+                con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                try:
+                    rows = con.execute(
+                        "SELECT key, COALESCE(content, ''), COALESCE(lifecycle_status, 'active') "
+                        "FROM memories WHERE content IS NOT NULL AND content != '' ORDER BY created_at DESC"
+                    ).fetchall()
+                finally:
+                    con.close()
+                return [
+                    (str(k), str(c), str(lc))
+                    for k, c, lc in rows
+                    if lc != "tombstoned" and str(c).strip() and not is_state_marker(str(c))
+                ]
+            except Exception:
+                logger.warning("Failed to read live SQLite rows for '%s' vector backfill", persona, exc_info=True)
+                return None
+
+        def _refresh_live_rows(keys: list[str]) -> list[tuple[str, str, str]]:
+            import sqlite3
+            from pathlib import Path
+
+            from nous.models.memory import is_state_marker
+
+            if not keys:
+                return []
+            db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
+            if not db_path.exists():
+                return []
+            try:
+                placeholders = ",".join("?" for _ in keys)
+                sql = (
+                    "SELECT key, COALESCE(content, ''), COALESCE(lifecycle_status, 'active') "  # nosec B608 -- IN-list is "?" placeholders; values bound via sqlite params
+                    "FROM memories WHERE key IN (" + placeholders + ")"
+                )
+                con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                try:
+                    rows = con.execute(sql, tuple(keys)).fetchall()
+                finally:
+                    con.close()
+                by_key = {
+                    str(k): (str(k), str(c), str(lc))
+                    for k, c, lc in rows
+                    if lc != "tombstoned" and str(c).strip() and not is_state_marker(str(c))
+                }
+                return [by_key[k] for k in keys if k in by_key]
+            except Exception:
+                logger.debug("Failed to refresh SQLite rows for '%s' vector backfill", persona, exc_info=True)
+                return []
+
         def _auto_calibrate_floor() -> None:
             import sqlite3
             from pathlib import Path
@@ -429,7 +488,10 @@ class VectorStackMixin:
         def _run() -> None:
             from nous.application import use_cases
 
+            calibrated = False
+
             async def _migrate() -> None:
+                nonlocal calibrated
                 mgr = use_cases.QdrantClientManager(url, api_key)
                 try:
                     await mgr.connect()
@@ -444,6 +506,24 @@ class VectorStackMixin:
                     result = await store.reencode_stale(persona, batch_size=embedding.config.batch_size)
                     if isinstance(result, Failure):
                         logger.warning("Embedding migration failed for '%s': %s", persona, result.error)
+                    await asyncio.to_thread(_auto_calibrate_floor)
+                    calibrated = True
+                    if callable(getattr(store, "backfill_missing", None)):
+                        search_cfg = getattr(settings_snapshot, "search", None)
+                        bf_res = await store.backfill_missing(
+                            persona,
+                            _load_live_rows,
+                            batch_size=4,
+                            yield_sleep_s=0.4,
+                            refresh_rows_fn=_refresh_live_rows,
+                            block_min_chars=int(getattr(search_cfg, "block_min_chars", 739) or 739),
+                            block_max_chars=int(getattr(search_cfg, "block_max_chars", 739) or 739),
+                            block_max_blocks=int(getattr(search_cfg, "block_max_blocks", 512) or 512),
+                        )
+                        if isinstance(bf_res, Failure) or (
+                            isinstance(bf_res, Success) and isinstance(bf_res.value, int) and bf_res.value > 0
+                        ):
+                            invalidate_query_cache()
                 finally:
                     await mgr.close()
 
@@ -451,7 +531,8 @@ class VectorStackMixin:
                 asyncio.run(_migrate())
             except Exception:
                 logger.warning("Embedding migration thread failed (search unaffected)", exc_info=True)
-            _auto_calibrate_floor()
+            if not calibrated:
+                _auto_calibrate_floor()
 
         threading.Thread(target=_run, name=f"embedding-migration-{persona}", daemon=True).start()
 

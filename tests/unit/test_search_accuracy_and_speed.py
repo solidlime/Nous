@@ -335,7 +335,7 @@ async def test_wiki_search_hybrid_boost_and_floor(tmp_path: Path, monkeypatch: p
     hits = await search_wiki_pages(ctx, "herta", "Wiki 編纂", limit=3, project="nous")
     assert hits[0]["slug"] == "project-nous-wiki-compilation"
     assert hits[0]["matched_in"] == "title"
-    # Journal pure-vector hit (0.74 - 0.06 = 0.68 < WIKI_VECTOR_MIN_SCORE 0.72) is dropped!
+    # Journal pure-vector hit (0.74 - 0.08 = 0.66 < WIKI_VECTOR_MIN_SCORE 0.72) is dropped!
     slugs = [h["slug"] for h in hits]
     assert "journal-2026-12-01" not in slugs
     assert WIKI_VECTOR_MIN_SCORE == 0.72
@@ -700,3 +700,559 @@ def test_get_by_tag_groups_batches_in_single_query(tmp_path: Path) -> None:
         assert [m.key for m in grouped[("journal:todo",)]] == ["m5"]
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# 改善 1: Qdrant missing-vector backfill & upsert_batch payload
+# ---------------------------------------------------------------------------
+
+
+class _FakeBackfillClient:
+    def __init__(
+        self,
+        initial_records: list[SimpleNamespace],
+        *,
+        page_size: int | None = None,
+        fail_on_upsert_call: int | None = None,
+        on_scroll_done=None,
+    ) -> None:
+        self._records: dict[str, SimpleNamespace] = {str(r.id): r for r in initial_records}
+        self._page_size = page_size
+        self._fail_on_upsert_call = fail_on_upsert_call
+        self._on_scroll_done = on_scroll_done
+        self.upsert_calls: list[list] = []
+        self.deleted_selectors: list = []
+        self.scroll_calls = 0
+
+    async def scroll(self, collection_name, limit=256, offset=None, with_payload=True, with_vectors=False):  # noqa: ARG002
+        self.scroll_calls += 1
+        items = list(self._records.values())
+        if self._page_size is None:
+            if self._on_scroll_done is not None:
+                self._on_scroll_done()
+            return items, None
+        start = 0 if offset is None else int(offset)
+        page = items[start : start + self._page_size]
+        next_offset = start + self._page_size if start + self._page_size < len(items) else None
+        if next_offset is None and self._on_scroll_done is not None:
+            self._on_scroll_done()
+        return page, next_offset
+
+    async def upsert(self, collection_name, points):  # noqa: ARG002
+        call_num = len(self.upsert_calls) + 1
+        if self._fail_on_upsert_call is not None and call_num == self._fail_on_upsert_call:
+            self.upsert_calls.append([])
+            raise RuntimeError("transient qdrant error")
+        self.upsert_calls.append(list(points))
+        for p in points:
+            self._records[str(p.id)] = SimpleNamespace(id=p.id, payload=dict(p.payload))
+
+    async def delete(self, collection_name, points_selector):  # noqa: ARG002
+        self.deleted_selectors.append(points_selector)
+
+
+class _BatchEmbedding:
+    def __init__(self, model: str = "m1", dimensions: int | None = 4, on_encode=None) -> None:
+        self.config = SimpleNamespace(model=model, dimensions=dimensions)
+        self.batch_sizes: list[int] = []
+        self._on_encode = on_encode
+
+    async def async_encode_batch(self, texts: list[str], *, is_query: bool = False):  # noqa: ARG002
+        self.batch_sizes.append(len(texts))
+        if self._on_encode is not None:
+            self._on_encode(texts)
+        return np.array([[1.0, 0.0, 0.0, 0.0] for _ in texts], dtype=float)
+
+
+@pytest.mark.asyncio
+async def test_backfill_missing_upserts_only_missing_in_microbatches_and_is_resumable() -> None:
+    events: list[str] = []
+    emb = _BatchEmbedding()
+    existing_recs = [
+        SimpleNamespace(id="id_exist1", payload={"key": "k_exist", "content": "already indexed"}),
+        SimpleNamespace(id="id_exist2", payload={"key": "k_exist2", "content": "already indexed 2"}),
+    ]
+    client = _FakeBackfillClient(existing_recs, page_size=1, on_scroll_done=lambda: events.append("scroll_done"))
+    store = QdrantVectorStore(_FakeClientManager(client), emb)  # type: ignore[arg-type]
+
+    live_rows = [
+        ("k_new1", "fresh memory one", "active"),
+        ("k_new2", "fresh memory two", "active"),
+        ("k_new3", "fresh memory three", "active"),
+        ("k_exist", "already indexed", "active"),
+        ("k_exist2", "already indexed 2", "active"),
+        ("k_tomb", "deleted memory", "tombstoned"),
+        ("k_state", "physical_state: sleepy", "active"),
+        ("k_new1", "duplicate row ignored", "active"),
+    ]
+
+    def _snapshot():
+        events.append("snapshot")
+        return live_rows
+
+    res1 = await store.backfill_missing("herta", _snapshot, batch_size=2, yield_sleep_s=0.0)
+    assert isinstance(res1, Success)
+    assert res1.value == 3
+    assert client.scroll_calls == 2  # multi-page scroll collected all pages
+    assert events == ["scroll_done", "snapshot"]  # scroll completes before snapshot
+    assert emb.batch_sizes == [2, 1]
+    upserted_points = [p for call in client.upsert_calls for p in call]
+    assert [p.payload["key"] for p in upserted_points] == ["k_new1", "k_new2", "k_new3"]
+    for p in upserted_points:
+        assert p.payload["lifecycle_status"] == "active"
+        assert p.payload["embedding_fingerprint"] == store.embedding_fingerprint(p.payload["content"])
+        assert isinstance(p.payload["created_at"], str) and p.payload["created_at"]
+
+    # Second run is a resumable no-op (0 encodes, 0 upserts).
+    emb.batch_sizes.clear()
+    client.upsert_calls.clear()
+    res2 = await store.backfill_missing("herta", lambda: live_rows, batch_size=2, yield_sleep_s=0.0)
+    assert isinstance(res2, Success)
+    assert res2.value == 0
+    assert emb.batch_sizes == []
+    assert client.upsert_calls == []
+
+
+@pytest.mark.asyncio
+async def test_backfill_missing_resumes_after_mid_run_failure() -> None:
+    emb = _BatchEmbedding()
+    client = _FakeBackfillClient([], fail_on_upsert_call=2)
+    store = QdrantVectorStore(_FakeClientManager(client), emb)  # type: ignore[arg-type]
+    live_rows = [
+        ("k1", "one", "active"),
+        ("k2", "two", "active"),
+        ("k3", "three", "active"),
+    ]
+    res1 = await store.backfill_missing("herta", lambda: live_rows, batch_size=2, yield_sleep_s=0.0)
+    assert not res1.is_ok
+    assert [p.payload["key"] for call in client.upsert_calls for p in call] == ["k1", "k2"]
+
+    # Resume with Qdrant healthy again -> only k3 is encoded & upserted.
+    client._fail_on_upsert_call = None
+    client.upsert_calls.clear()
+    emb.batch_sizes.clear()
+    res2 = await store.backfill_missing("herta", lambda: live_rows, batch_size=2, yield_sleep_s=0.0)
+    assert isinstance(res2, Success) and res2.value == 1
+    assert emb.batch_sizes == [1]
+    assert [p.payload["key"] for call in client.upsert_calls for p in call] == ["k3"]
+
+
+@pytest.mark.asyncio
+async def test_backfill_missing_aborts_on_none_or_empty_and_guards_mid_encode_race() -> None:
+    state: dict[str, tuple[str, str]] = {
+        "k_keep": ("stable text", "active"),
+        "k_tomb_mid": ("will delete during encode", "active"),
+        "k_edit_mid": ("old text before edit", "active"),
+        "k_pre_drop": ("already deleted before encode", "active"),
+    }
+
+    def _on_encode(_texts: list[str]) -> None:
+        # Simulate concurrent delete and edit during multi-second J4125 encode.
+        state.pop("k_tomb_mid", None)
+        if "k_edit_mid" in state:
+            state["k_edit_mid"] = ("new text after edit", "active")
+
+    emb = _BatchEmbedding(on_encode=_on_encode)
+    client = _FakeBackfillClient([])
+    store = QdrantVectorStore(_FakeClientManager(client), emb)  # type: ignore[arg-type]
+
+    for empty in (None, []):
+        res = await store.backfill_missing("herta", lambda e=empty: e, batch_size=2, yield_sleep_s=0.0)
+        assert isinstance(res, Success) and res.value == 0
+    assert client.upsert_calls == []
+
+    def _refresh(keys: list[str]) -> list[tuple[str, str, str]]:
+        out: list[tuple[str, str, str]] = []
+        for k in keys:
+            if k == "k_pre_drop":
+                continue
+            if k in state:
+                c, lc = state[k]
+                out.append((k, c, lc))
+        return out
+
+    res = await store.backfill_missing(
+        "herta",
+        lambda: [(k, c, lc) for k, (c, lc) in state.items()],
+        batch_size=4,
+        yield_sleep_s=0.0,
+        refresh_rows_fn=_refresh,
+    )
+    assert isinstance(res, Success) and res.value == 1
+    upserted = [p for call in client.upsert_calls for p in call]
+    assert [p.payload["key"] for p in upserted] == ["k_keep"]
+    assert upserted[0].payload["content"] == "stable text"
+
+
+@pytest.mark.asyncio
+async def test_backfill_missing_block_throttling_tombstone_cleanup_and_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sleeps: list[float] = []
+    orig_sleep = asyncio.sleep
+
+    async def _fake_sleep(delay: float):
+        sleeps.append(delay)
+        await orig_sleep(0)
+
+    monkeypatch.setattr(asyncio, "sleep", _fake_sleep)
+
+    long_a = "A" * 120
+    long_tomb = "B" * 120
+    records = [
+        SimpleNamespace(id="main_done", payload={"key": "k_done", "content": "x" * 120}),
+        SimpleNamespace(id="blk_done", payload={"key": "k_done", "memory_key": "k_done", "point_kind": "block"}),
+        SimpleNamespace(id="main_a", payload={"key": "k_a", "content": long_a}),
+        SimpleNamespace(id="main_tomb", payload={"key": "k_tomb", "content": long_tomb}),
+    ]
+    live_map: dict[str, tuple[str, str]] = {
+        "k_done": ("x" * 120, "active"),
+        "k_a": (long_a, "active"),
+        "k_tomb": (long_tomb, "active"),
+    }
+
+    def _on_encode(texts: list[str]) -> None:
+        if any(t.startswith("BBB") for t in texts):
+            live_map.pop("k_tomb", None)
+
+    emb = _BatchEmbedding(on_encode=_on_encode)
+    client = _FakeBackfillClient(records)
+    store = QdrantVectorStore(_FakeClientManager(client), emb)  # type: ignore[arg-type]
+
+    # block_min_chars=0 skips block backfill entirely.
+    res_skip = await store.backfill_missing(
+        "herta",
+        lambda: [(k, c, lc) for k, (c, lc) in live_map.items()],
+        batch_size=2,
+        yield_sleep_s=0.01,
+        block_min_chars=0,
+    )
+    assert isinstance(res_skip, Success) and res_skip.value == 0
+    assert emb.batch_sizes == []
+
+    # Real replace_memory_blocks + upsert_blocks throttled by batch_size=2 & yield_sleep_s=0.01.
+    res = await store.backfill_missing(
+        "herta",
+        lambda: [(k, c, lc) for k, (c, lc) in live_map.items()],
+        batch_size=2,
+        yield_sleep_s=0.01,
+        refresh_rows_fn=lambda ks: [(k, *live_map[k]) for k in ks if k in live_map],
+        block_min_chars=20,
+        block_max_chars=25,
+        block_max_blocks=10,
+    )
+    assert isinstance(res, Success) and res.value == 0
+    assert all(bs <= 2 for bs in emb.batch_sizes) and len(emb.batch_sizes) >= 3
+    assert sleeps and all(s == 0.01 for s in sleeps)
+    # Mid-encode tombstone for k_tomb left no block points and invoked delete_blocks.
+    assert not any(call for call in client.upsert_calls if any(p.payload["key"] == "k_tomb" for p in call))
+    assert any(
+        getattr(cond, "key", None) == "memory_key" and getattr(cond.match, "value", None) == "k_tomb"
+        for sel in client.deleted_selectors
+        for cond in getattr(sel, "must", [])
+    )
+    assert any(
+        p.payload["key"] == "k_a" and p.payload["point_kind"] == "block" for call in client.upsert_calls for p in call
+    )
+
+    # BLOCK_INDEX_PARTIAL return (truncation via block_max_blocks=1) must not raise/break.
+    client2 = _FakeBackfillClient([SimpleNamespace(id="m_trunc", payload={"key": "k_trunc", "content": "C" * 120})])
+    store2 = QdrantVectorStore(_FakeClientManager(client2), _BatchEmbedding())  # type: ignore[arg-type]
+    res_partial = await store2.backfill_missing(
+        "herta",
+        lambda: [("k_trunc", "C" * 120, "active")],
+        batch_size=2,
+        yield_sleep_s=0.0,
+        block_min_chars=20,
+        block_max_chars=25,
+        block_max_blocks=1,
+    )
+    assert isinstance(res_partial, Success) and res_partial.value == 0
+
+
+def test_start_embedding_migration_ordering_and_calibrated_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from nous.application.context.vector_stack import VectorStackMixin
+    from nous.domain.shared.result import Failure
+
+    persona = "mig_test"
+    conn = SQLiteConnection(data_dir=str(tmp_path / "persona"), persona=persona)
+    conn.initialize_schema()
+    db = conn.get_memory_db()
+    db.execute(
+        "INSERT INTO memories (key, content, created_at, updated_at, lifecycle_status) "
+        "VALUES ('k_old', 'older body', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00', 'active'),"
+        "('k_new', 'newer body', '2027-01-01T00:00:00+00:00', '2027-01-01T00:00:00+00:00', 'active'),"
+        "('k_tomb', 'gone body', '2027-01-02T00:00:00+00:00', '2027-01-02T00:00:00+00:00', 'tombstoned'),"
+        "('k_state', 'physical_state: sleepy', '2027-01-02T01:00:00+00:00', '2027-01-02T01:00:00+00:00', 'active')"
+    )
+    db.commit()
+    conn.close()
+
+    events: list[str] = []
+    captured_rows: list[tuple[str, str, str]] = []
+    refreshed_rows: list[tuple[str, str, str]] = []
+    healthy = True
+
+    class _FakeMgr:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        async def connect(self) -> None:
+            pass
+
+        async def health_check(self) -> bool:
+            return healthy
+
+        async def close(self) -> None:
+            pass
+
+    class _FakeVS:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        async def reconcile_orphans(self, _p: str, _fn):
+            events.append("reconcile")
+            return Success(0)
+
+        async def reencode_stale(self, _p: str, batch_size: int = 32):  # noqa: ARG002
+            events.append("reencode")
+            return Success(0)
+
+        async def backfill_missing(self, _p: str, live_rows_fn, refresh_rows_fn=None, **_kw):
+            events.append("backfill")
+            captured_rows.extend(live_rows_fn() or [])
+            if refresh_rows_fn is not None:
+                refreshed_rows.extend(refresh_rows_fn(["k_new", "k_tomb", "k_state"]))
+            return Failure(RuntimeError("partial fail"))  # must still invalidate cache
+
+    monkeypatch.setattr("nous.application.use_cases.QdrantClientManager", _FakeMgr)
+    monkeypatch.setattr("nous.application.use_cases.QdrantVectorStore", _FakeVS)
+    monkeypatch.setattr(
+        "nous.domain.search.calibration.load_calibration",
+        lambda _p: events.append("calibrate") or None,
+    )
+    monkeypatch.setattr(
+        "nous.application.context.vector_stack.invalidate_query_cache",
+        lambda: events.append("invalidate"),
+    )
+
+    orig_thread = threading.Thread
+
+    def _thread_factory(*args, **kwargs):
+        if str(kwargs.get("name", "")).startswith("embedding-migration-"):
+            target = kwargs["target"]
+
+            class _SyncThread:
+                def start(self) -> None:
+                    target()
+
+            return _SyncThread()
+        return orig_thread(*args, **kwargs)
+
+    monkeypatch.setattr(threading, "Thread", _thread_factory)
+
+    class _Host(VectorStackMixin):
+        def __init__(self) -> None:
+            self.persona = persona
+            self.settings = SimpleNamespace(
+                data_root=str(tmp_path),
+                qdrant=SimpleNamespace(url="http://q", api_key=None, collection_prefix="memory_"),
+                search=SimpleNamespace(
+                    semantic_floor_enabled=True,
+                    semantic_floor_calibration_path=str(tmp_path / "cal.json"),
+                    block_min_chars=739,
+                    block_max_chars=739,
+                    block_max_blocks=512,
+                ),
+            )
+
+    host = _Host()
+    emb_stub = SimpleNamespace(config=SimpleNamespace(batch_size=8, model="m", dimensions=2))
+    host._start_embedding_migration(SimpleNamespace(embedding=emb_stub))  # type: ignore[arg-type]
+
+    assert events == ["reconcile", "reencode", "calibrate", "backfill", "invalidate"]
+    assert [r[0] for r in captured_rows] == ["k_new", "k_old"]
+    assert [r[0] for r in refreshed_rows] == ["k_new"]
+
+    # Qdrant unhealthy -> fallback _auto_calibrate_floor still runs outside _migrate.
+    events.clear()
+    healthy = False
+    host._start_embedding_migration(SimpleNamespace(embedding=emb_stub))  # type: ignore[arg-type]
+    assert events == ["calibrate"]
+
+
+@pytest.mark.asyncio
+async def test_upsert_batch_writes_lifecycle_status_and_created_at() -> None:
+    emb = _BatchEmbedding()
+    client = _FakeBackfillClient([])
+    store = QdrantVectorStore(_FakeClientManager(client), emb)  # type: ignore[arg-type]
+    res = await store.upsert_batch("herta", [("k1", "hello"), ("k2", "world")], batch_size=2)
+    assert isinstance(res, Success) and res.value == 2
+    points = client.upsert_calls[0]
+    for p in points:
+        assert p.payload["lifecycle_status"] == "active"
+        assert isinstance(p.payload["created_at"], str) and p.payload["created_at"]
+
+
+# ---------------------------------------------------------------------------
+# 改善 2: Wiki journal date-aware penalty & active-vector weak-TF cutoff
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_wiki_search_drops_unrelated_old_journal_and_weak_body_hits_under_vector_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from nous.domain.search.calibration import CalibrationArtifact
+
+    store = WikiStore(tmp_path, "herta")
+    for i in range(6):
+        store.write_page(f"filler-{i}", f"Filler {i}", f"Unrelated filler text {i}.")
+    store.write_page("journal-2026-11-20", "2026-11-20 の記録", "## 今日の出来事\n今日もいい一日だった。")
+    store.write_page("journal-2026-11-22", "2026-11-22 の記録", "alpha beta")
+    store.write_page("project-nous-tf-half", "補助ページ", "alpha beta", project="nous")
+    store.write_page("persona-raurau-collaboration", "らうらうとの協業", "かわいい絵を褒めた。")
+    store.write_page("project-nous-hertia-star-naming", "ヘルタ星命名", "これについて書いた。", project="nous")
+    store.write_page("project-nous-strong-fallback", "補助メモ", "これ 直せる 作業を整理した。", project="nous")
+
+    cal_path = tmp_path / "cal_floor.json"
+    save_calibration(
+        cal_path,
+        CalibrationArtifact(
+            version=1,
+            mode="percentile",
+            floor=0.76,
+            null_mean=0.71,
+            null_std=0.04,
+            sample_size=200,
+            pairs=4096,
+            measured_at="2027-01-02T00:00:00+00:00",
+            model="m",
+            dimensions=2,
+        ),
+    )
+    clear_calibration_cache()
+
+    vec_by_query: dict[str, list[tuple[str, float]]] = {
+        # vec=0.75 (< floor=0.76): heading match on unrelated journal must NOT turn into a net boost.
+        "今日 夕飯 カレー かな": [("journal-2026-11-20", 0.75)],
+        "猫 寝顔 かわいい 動画": [("persona-raurau-collaboration", 0.68)],
+        "これ 直せる かな": [("filler-0", 0.50)],
+        "alpha beta gamma delta": [("filler-0", 0.50)],
+    }
+
+    class _FakeWikiVS:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        async def search(self, persona: str, query: str, limit: int = 10):  # noqa: ARG002
+            return Success(vec_by_query.get(query, []))
+
+    monkeypatch.setattr("nous.application.use_cases.QdrantVectorStore", _FakeWikiVS)
+    ctx = SimpleNamespace(
+        settings=SimpleNamespace(
+            data_root=str(tmp_path),
+            embedding=SimpleNamespace(model="m", dimensions=2),
+            search=SimpleNamespace(semantic_floor_enabled=True, semantic_floor_calibration_path=str(cal_path)),
+        ),
+        vector_store=SimpleNamespace(client_manager=object(), embedding=object()),
+    )
+
+    assert await search_wiki_pages(ctx, "herta", "今日 夕飯 カレー かな", limit=3, project="nous") == []
+    assert await search_wiki_pages(ctx, "herta", "猫 寝顔 かわいい 動画", limit=3, project="nous") == []
+    fallback_hits = await search_wiki_pages(ctx, "herta", "これ 直せる かな", limit=3, project="nous")
+    assert [h["slug"] for h in fallback_hits] == ["project-nous-strong-fallback"]
+    # Differentiate WIKI_TF_FALLBACK_MIN (0.5) vs WIKI_JOURNAL_TF_FALLBACK_MIN (0.6).
+    tf_diff_hits = await search_wiki_pages(ctx, "herta", "alpha beta gamma delta", limit=5, project="nous")
+    assert [h["slug"] for h in tf_diff_hits] == ["project-nous-tf-half"]
+
+
+@pytest.mark.asyncio
+async def test_wiki_search_exempts_journal_matching_explicit_date_or_time_cue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from nous.domain.search.calibration import CalibrationArtifact
+
+    fixed_now = datetime(2027, 1, 2, 12, 0, tzinfo=ZoneInfo("Asia/Tokyo"))
+    monkeypatch.setattr("nous.domain.search.time_cue.get_now", lambda: fixed_now)
+
+    store = WikiStore(tmp_path, "herta")
+    for i in range(6):
+        store.write_page(f"filler-{i}", f"Filler {i}", f"Unrelated filler text {i}.")
+    store.write_page("journal-2026-11-20", "メモ A", "何でもない一日。")
+    store.write_page("journal-2026-11-02", "メモ B", "何でもない一日。")
+    store.write_page("journal-2026-01-02", "メモ C", "何でもない一日。")
+    store.write_page("journal-2027-01-01", "メモ D", "何でもない一日。")
+    store.write_page("journal-2026-12-20", "メモ E", "何でもない一日。")
+    store.write_page("journal-2026-06-01", "メモ F", "何でもない一日。")
+
+    cal_path = tmp_path / "cal_floor2.json"
+    save_calibration(
+        cal_path,
+        CalibrationArtifact(
+            version=1,
+            mode="percentile",
+            floor=0.76,
+            null_mean=0.71,
+            null_std=0.04,
+            sample_size=200,
+            pairs=4096,
+            measured_at="2027-01-02T00:00:00+00:00",
+            model="m",
+            dimensions=2,
+        ),
+    )
+    clear_calibration_cache()
+
+    vec_hits = [
+        ("journal-2026-11-20", 0.78),
+        ("journal-2026-11-02", 0.78),
+        ("journal-2026-01-02", 0.78),
+        ("journal-2027-01-01", 0.78),
+        ("journal-2026-12-20", 0.78),
+        ("journal-2026-06-01", 0.78),
+    ]
+
+    class _FakeWikiVS:
+        def __init__(self, *_a, **_kw) -> None:
+            pass
+
+        async def search(self, persona: str, query: str, limit: int = 10):  # noqa: ARG002
+            return Success(vec_hits)
+
+    monkeypatch.setattr("nous.application.use_cases.QdrantVectorStore", _FakeWikiVS)
+    ctx = SimpleNamespace(
+        settings=SimpleNamespace(
+            data_root=str(tmp_path),
+            embedding=SimpleNamespace(model="m", dimensions=2),
+            search=SimpleNamespace(semantic_floor_enabled=True, semantic_floor_calibration_path=str(cal_path)),
+        ),
+        vector_store=SimpleNamespace(client_manager=object(), embedding=object()),
+    )
+
+    # Exact explicit dates and zero-padded/non-padded Japanese/slash forms.
+    assert [h["slug"] for h in await search_wiki_pages(ctx, "herta", "2026-11-20 の出来事", limit=5)] == [
+        "journal-2026-11-20"
+    ]
+    for fmt_q in ("2026/01/02 の出来事", "01月02日 の出来事", "1月2日 の出来事", "2026-01-02 の出来事"):
+        assert [h["slug"] for h in await search_wiki_pages(ctx, "herta", fmt_q, limit=5)] == ["journal-2026-01-02"]
+
+    # Digit-boundary collisions & bare ratios must NOT exempt unrelated journals.
+    assert await search_wiki_pages(ctx, "herta", "11/20 の出来事", limit=5) == []
+    assert await search_wiki_pages(ctx, "herta", "全体の1/2が完了", limit=5) == []
+    assert await search_wiki_pages(ctx, "herta", "2026-11-200 の記録", limit=5) == []
+
+    # High-confidence narrow time_cue ("昨日") exempts only yesterday.
+    yday_hits = await search_wiki_pages(ctx, "herta", "昨日 散歩 買い物", limit=5)
+    assert [h["slug"] for h in yday_hits] == ["journal-2027-01-01"]
+
+    # Medium-confidence / broad time cues ("最近", "去年") must NOT exempt journals.
+    assert await search_wiki_pages(ctx, "herta", "最近 散歩 買い物", limit=5) == []
+    assert await search_wiki_pages(ctx, "herta", "去年 散歩 買い物", limit=5) == []
