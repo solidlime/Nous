@@ -95,6 +95,9 @@ class SearchQuery:
     # 判定ゲート通過後の並べ替えに掛ける時間減衰の重み（0.0 = 無効 = 既存挙動と完全一致）。
     # 採否（jev >= threshold）には混ぜない — 順位付けのみ。
     decision_time_weight: float = 0.0
+    # クエリ時点の気分（スレッド安全な EmotionRecallBiasRanker 用）。
+    mood_emotion: str | None = None
+    mood_intensity: float = 0.0
     # 診断バッグ（advisory / trace）。cache キーには含めない。
     diagnostics: SearchDiagnostics = field(default_factory=SearchDiagnostics)
 

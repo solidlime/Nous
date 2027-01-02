@@ -34,6 +34,7 @@ from nous.domain.value_objects import _VALID_EMOTIONS, ensure_project_tag, norma
 # （~0.016）を支配していたため 0.0 に落としていた回帰を、乗数化で 0.05 に復帰。
 # SearchQuery.recency_weight の既定と同一値に統一する。
 MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT = 0.05
+MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT = 0.1
 
 # Minimum similarity for query-based destructive resolution (memory_delete /
 # memory_update by query). Single source — audit:M6:
@@ -139,6 +140,13 @@ async def _tool_memory_read(
         if isinstance(result, Success):
             m = result.value
             ctx.record_memory_access(m.key)
+            try:
+                repo = getattr(ctx, "memory_repo", None)
+                record_recall = getattr(repo, "record_recall", None)
+                if callable(record_recall):
+                    record_recall([m.key])
+            except Exception:
+                logger.debug("memory_read record_recall failed", exc_info=True)
             emotion_line = f"Emotion: {m.emotion}"
             if m.emotion_intensity:
                 emotion_line += f" (intensity: {m.emotion_intensity})"
@@ -488,7 +496,7 @@ async def _tool_memory_search(
     min_importance: float | None = None,
     emotion: str | None = None,
     profile: str | None = None,
-    importance_weight: float = 0.0,
+    importance_weight: float = MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT,
     recency_weight: float = MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
     vector_weight: float = 1.0,
     keyword_weight: float = 1.0,
@@ -525,7 +533,7 @@ async def _tool_memory_search(
     # audit:M7 — weight presets replace hand-tuned per-call weights
     # v4.x 互換: 個別重みは v5 で削除。使われたら旧経路として警告する。
     if profile is None and (
-        importance_weight != 0.0
+        importance_weight != MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT
         or recency_weight != MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT
         or vector_weight != 1.0
         or keyword_weight != 1.0
@@ -741,6 +749,13 @@ async def _tool_memory_read_many(ctx: AppContext, persona: str, keys: list[str])
                 "updated_at": format_iso(m.updated_at) if getattr(m, "updated_at", None) else None,
             }
         )
+    if memories:
+        try:
+            record_recall = getattr(repo, "record_recall", None)
+            if callable(record_recall):
+                record_recall([item["key"] for item in memories])
+        except Exception:
+            logger.debug("memory_read_many record_recall failed", exc_info=True)
     return tool_ok({"memories": memories, "missing": missing})
 
 

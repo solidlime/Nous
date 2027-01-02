@@ -13,6 +13,7 @@ from nous.api.http.deps import (
     _safe_get_context,
 )
 from nous.api.http.errors import api_error, error_from_result
+from nous.domain.persona.state_preview import StatePreview, preview_state_at
 from nous.domain.search.diagnostics import SearchDiagnostics
 from nous.domain.search.engine import SearchQuery, final_rank_key
 from nous.domain.shared.result import Success
@@ -241,16 +242,46 @@ def _merge_ontology_layer(ctx, nodes: list, edges: list, edge_set: set) -> None:
 _BODY_METRICS = ("fatigue", "warmth", "arousal", "heart_rate", "pain")
 
 
-def _state_digest(ctx, persona: str) -> dict | None:
+def _preview_persona_state(ctx, persona: str) -> StatePreview | None:
+    """現在状態の仮想プレビュー（DB 書き込みゼロ）。persona_service 無しなら None。"""
+    if getattr(ctx, "persona_service", None) is None:
+        return None
+    try:
+        state_result = ctx.persona_service.get_context(persona)
+    except Exception:
+        return None
+    if not isinstance(state_result, Success):
+        return None
+    last_act = None
+    try:
+        from nous.application.persona.circadian_drift import _last_activity
+
+        last_act = _last_activity(ctx, persona)
+    except Exception:
+        last_act = None
+    history = None
+    try:
+        hist_res = ctx.persona_service.get_emotion_history(persona, limit=10)
+        if isinstance(hist_res, Success):
+            history = hist_res.value
+    except Exception:
+        history = None
+    return preview_state_at(state_result.value, last_activity=last_act, emotion_history=history)
+
+
+def _state_digest(ctx, persona: str, *, preview: StatePreview | None = None) -> dict | None:
     """現在の状態を 1 つの dict に畳む（pi 拡張が recall と一緒に注入する読み取り専用ビュー）。
 
     取得失敗は None。検索自体は落とさない。
     """
     try:
-        result = ctx.persona_service.get_context(persona)
-        if not isinstance(result, Success):
-            return None
-        state = result.value
+        if preview is not None:
+            state = preview.state
+        else:
+            result = ctx.persona_service.get_context(persona)
+            if not isinstance(result, Success):
+                return None
+            state = result.value
         body: dict[str, float] = {}
         for key in _BODY_METRICS:
             value = getattr(state, key, None)
@@ -296,6 +327,7 @@ async def _build_injection(
     turn_id: str = "",
     project: str = "",
     query: str = "",
+    preview: StatePreview | None = None,
 ) -> str:
     """チャットと同じ整形で注入ブロックを組み立てる（pi 拡張がそのまま載せる）。
 
@@ -324,33 +356,54 @@ async def _build_injection(
         if scored:
             floor = max(scored) * rel
             kept = [r for r in kept if getattr(r, "score", None) is None or float(r.score) >= floor]
+    strength_map: dict = {}
+    repo = getattr(ctx, "memory_repo", None)
+    get_strengths = getattr(repo, "get_strengths", None)
+    if kept and callable(get_strengths):
+        try:
+            sres = get_strengths([r.memory.key for r in kept])
+            if isinstance(sres, Success) and isinstance(sres.value, dict):
+                strength_map = sres.value
+        except Exception:
+            logger.debug("strength fetch failed", exc_info=True)
     memories, _ = format_memory_lines(
-        kept, query=query, excerpt_chars=int(getattr(config, "injection_excerpt_chars", 280) or 0)
+        kept,
+        query=query,
+        excerpt_chars=int(getattr(config, "injection_excerpt_chars", 280) or 0),
+        strength_map=strength_map,
     )
     rendered: list[str] = []
 
-    state = None
-    state_result = ctx.persona_service.get_context(persona)
-    if isinstance(state_result, Success):
-        state = state_result.value
+    effective_preview = preview if preview is not None else _preview_persona_state(ctx, persona)
+    state = effective_preview.state if effective_preview is not None else None
     context_section: tuple[str, str] = ("", "")
     if state is not None:
-        # 減衰は適用しない（GET で書き込み副作用を起こさない — chat との明示的な差）。
+        # 減衰は仮想プレビューのみ（GET で書き込み副作用を起こさない）。
         context_section = await _build_context_section(
             ctx,
             state,
             None,
             compress_mode=getattr(config, "context_compression_mode", "auto"),
+            decay_note=effective_preview.decay_note if effective_preview is not None else "",
             emotion_bands=(
                 getattr(config, "emotion_hint_low", 0.35),
                 getattr(config, "emotion_hint_high", 0.7),
             ),
             config=config,
+            project=project or None,
+            query_text=query,
         )
 
     block = build_injection_block(
         ctx,
-        time_context=_build_time_context(state) if state is not None else "",
+        time_context=(
+            _build_time_context(
+                state,
+                drift_reason=effective_preview.drift_reason if effective_preview is not None else None,
+            )
+            if state is not None
+            else ""
+        ),
         state_raw=state_to_raw(state) if state is not None else {},
         context_section=context_section,
         memories=memories,
@@ -362,6 +415,14 @@ async def _build_injection(
     )
     if inject and block:
         _emit_prompt_inject(persona, turn_id, rendered)
+        if rendered:
+            try:
+                recall_repo = getattr(ctx, "memory_repo", None)
+                record_recall = getattr(recall_repo, "record_recall", None)
+                if callable(record_recall):
+                    record_recall(rendered)
+            except Exception:
+                logger.debug("record_recall on injection failed", exc_info=True)
     return block
 
 
@@ -429,7 +490,10 @@ def register_search_routes(mcp) -> None:
             return api_error(404, f"Persona '{persona}' not found")
         try:
             _t0 = time.perf_counter()
-            from nous.api.mcp._tools_memory import MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT
+            from nous.api.mcp._tools_memory import (
+                MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT,
+                MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
+            )
             from nous.domain.search.policy import RankPolicy
 
             # project 指定時は候補プールを広げる。ブーストは top_k で切った後では順位を変えられない
@@ -437,7 +501,35 @@ def register_search_routes(mcp) -> None:
             # 実効の pool は engine 側 `min(max(top_k*3, 15), 60)` で頭打ち（limit>=20 では元々 60）。
             # limit<20 の経路（拡張の既定 limit=3）では 15→27 に増えるので、decision gate が
             # 有効な設定では**採否も変わり得る**（順位だけの変更ではない）。
-            query_kwargs: dict = {"text": q, "mode": mode, "top_k": min(100, limit * 3) if project else limit}
+            preview = _preview_persona_state(ctx, persona)
+            effective_q = q
+            skip_recall_injection = False
+            if inject:
+                from nous.application.memory.recall.query_context import (
+                    expand_query_with_recent_turns,
+                    is_trivial_utterance,
+                    needs_turn_context,
+                )
+
+                if needs_turn_context(q):
+                    recent_events: list = []
+                    try:
+                        event_repo = getattr(ctx, "_session_event_repo", None)
+                        if event_repo is not None:
+                            for event_type in ("turn.completed", "chat.message"):
+                                recent_events += event_repo.get_by_persona(persona, event_type=event_type, limit=4)
+                    except Exception:
+                        logger.debug("recent events fetch for query context failed", exc_info=True)
+                    effective_q = expand_query_with_recent_turns(q, recent_events)
+                if is_trivial_utterance(q) and effective_q == q:
+                    skip_recall_injection = True
+            query_kwargs: dict = {"text": effective_q, "mode": mode, "top_k": min(100, limit * 3) if project else limit}
+            if preview is not None:
+                p_emotion = str(getattr(preview.state, "emotion", "") or "")
+                p_intensity = float(getattr(preview.state, "emotion_intensity", 0.0) or 0.0)
+                if p_emotion.strip() and p_emotion.strip().lower() != "neutral" and p_intensity > 0.0:
+                    query_kwargs["mood_emotion"] = p_emotion
+                    query_kwargs["mood_intensity"] = p_intensity
             if date_range:
                 query_kwargs["date_range"] = date_range
             if min_importance_str:
@@ -471,7 +563,7 @@ def register_search_routes(mcp) -> None:
             # 既定と同値（importance 0 / vector 1 / recency 既定 / keyword 既定）を固定する。
             # MCP 既定を変える時はこのブロックも合わせる（tests/unit/test_mcp_rest_rank_policy_wiring.py）。
             query_kwargs["rank_policy"] = RankPolicy.from_weight_args(
-                importance_weight=0.0,
+                importance_weight=MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT,
                 recency_weight=MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
                 vector_weight=1.0,
                 keyword_weight=1.0,
@@ -513,7 +605,7 @@ def register_search_routes(mcp) -> None:
             try:
                 from nous.application.wiki.search import search_wiki_pages
 
-                wiki_hits = await search_wiki_pages(ctx, persona, q, limit=3, project=project or None)
+                wiki_hits = await search_wiki_pages(ctx, persona, effective_q, limit=3, project=project or None)
             except Exception as wiki_exc:
                 logger.debug("wiki search unavailable: %s", wiki_exc)
                 wiki_hits = []
@@ -522,13 +614,14 @@ def register_search_routes(mcp) -> None:
                 injection = await _build_injection(
                     ctx,
                     persona,
-                    result.value,
+                    [] if skip_recall_injection else result.value,
                     wiki_hits,
                     _load_chat_config(persona),
                     inject=inject,
                     turn_id=turn_id,
                     project=project or "",
-                    query=q or "",
+                    query=effective_q or "",
+                    preview=preview,
                 )
             except Exception as injection_exc:
                 logger.debug("injection build unavailable: %s", injection_exc)
@@ -552,10 +645,12 @@ def register_search_routes(mcp) -> None:
                 "wiki": wiki_hits,
                 "nodes": entity_nodes,
                 "edges": entity_edges,
-                "state": _state_digest(ctx, persona),
+                "state": _state_digest(ctx, persona, preview=preview),
                 # pi 拡張はこの文字列をそのまま注入する（整形は Python 側に一本化）
                 "injection": injection,
             }
+            if effective_q != q:
+                payload["effective_query"] = effective_q
             if query.diagnostics.advisories:
                 payload["degraded"] = [{"code": a.code, "message": a.message} for a in query.diagnostics.advisories]
             if query.diagnostics.trace_enabled:

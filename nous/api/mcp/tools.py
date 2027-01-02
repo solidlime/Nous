@@ -67,6 +67,7 @@ from nous.api.mcp._tools_item import (  # noqa: E402, F401
     _tool_item_unequip,
 )
 from nous.api.mcp._tools_memory import (  # noqa: E402, F401
+    MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT,
     MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
     _tool_memory_changes,
     _tool_memory_create,
@@ -302,7 +303,7 @@ def register_tools(mcp: MCPServer) -> None:
         min_importance: float | None = None,
         emotion: str | None = None,
         profile: str | None = None,
-        importance_weight: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0,
+        importance_weight: Annotated[float, Field(ge=0.0, le=1.0)] = MEMORY_SEARCH_IMPORTANCE_WEIGHT_DEFAULT,
         recency_weight: Annotated[float, Field(ge=0.0, le=1.0)] = MEMORY_SEARCH_RECENCY_WEIGHT_DEFAULT,
         vector_weight: Annotated[float, Field(ge=0.0, le=1.0)] = 1.0,
         keyword_weight: Annotated[float, Field(ge=0.0, le=1.0)] = 1.0,

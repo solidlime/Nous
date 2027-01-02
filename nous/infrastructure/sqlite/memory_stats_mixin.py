@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 from nous.domain.shared.errors import RepositoryError
 from nous.domain.shared.result import Failure, Result, Success
+from nous.domain.shared.time_utils import format_iso, get_now, parse_iso
 from nous.infrastructure.logging.structured import get_logger
 
 if TYPE_CHECKING:
@@ -242,3 +243,80 @@ class MemoryStatsMixin:
             (limit,),
         ).fetchall()
         return Success([self._row_to_memory(r) for r in rows])
+
+    def record_recall(self, keys: list[str], *, min_interval_seconds: int = 600) -> Result[int, RepositoryError]:
+        """Record recall events for existing memories, gated by spacing interval."""
+        unique_keys = list(dict.fromkeys(k for k in keys if isinstance(k, str) and k))
+        if not unique_keys:
+            return Success(0)
+        now = get_now()
+        now_iso = format_iso(now)
+        updated = 0
+        try:
+            self._db.execute("BEGIN IMMEDIATE")
+            for key in unique_keys:
+                last_row = self._db.execute(
+                    "SELECT last_recall FROM memory_strength WHERE memory_key = ?", (key,)
+                ).fetchone()
+                if last_row is not None and last_row["last_recall"]:
+                    try:
+                        last = parse_iso(str(last_row["last_recall"]))
+                        if last.tzinfo is None:
+                            last = last.replace(tzinfo=now.tzinfo)
+                        if abs((now - last).total_seconds()) < min_interval_seconds:
+                            continue
+                    except Exception:
+                        logger.debug("record_recall: unparseable last_recall for %s", key, exc_info=True)
+                exists = self._db.execute("SELECT 1 FROM memories WHERE key = ?", (key,)).fetchone()
+                if exists is None:
+                    continue
+                self._db.execute(
+                    """
+                    INSERT INTO memory_strength (memory_key, strength, stability, recall_count, last_recall)
+                    VALUES (?, 1.0, 1.15, 1, ?)
+                    ON CONFLICT(memory_key) DO UPDATE SET
+                        recall_count = COALESCE(recall_count, 0) + 1,
+                        stability = MIN(10.0, COALESCE(stability, 1.0) * 1.15),
+                        strength = MIN(1.0, COALESCE(strength, 1.0) + 0.15 * (1.0 - COALESCE(strength, 1.0))),
+                        last_recall = excluded.last_recall
+                    """,
+                    (key, now_iso),
+                )
+                self._db.execute(
+                    "UPDATE memories SET access_count = COALESCE(access_count, 0) + 1, last_accessed = ? WHERE key = ?",
+                    (now_iso, key),
+                )
+                updated += 1
+            self._db.commit()
+            return Success(updated)
+        except Exception as e:
+            self._db.rollback()
+            logger.error("record_recall failed: %s", e)
+            return Failure(RepositoryError(str(e)))
+
+    def get_strengths(self, keys: list[str]) -> Result[dict[str, dict[str, Any]], RepositoryError]:
+        """Fetch memory_strength rows by key in chunks."""
+        unique_keys = list(dict.fromkeys(k for k in keys if isinstance(k, str) and k))
+        if not unique_keys:
+            return Success({})
+        result: dict[str, dict[str, Any]] = {}
+        try:
+            for i in range(0, len(unique_keys), 500):
+                chunk = unique_keys[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                # pi-lens-ignore: python-sql-injection -- placeholders is internal '?' list, values bound via params
+                rows = self._db.execute(
+                    f"SELECT memory_key, strength, stability, recall_count, last_recall FROM memory_strength WHERE memory_key IN ({placeholders})",  # nosec B608
+                    chunk,
+                ).fetchall()
+                for row in rows:
+                    result[row["memory_key"]] = {
+                        "strength": float(row["strength"]) if row["strength"] is not None else 1.0,
+                        "stability": float(row["stability"]) if row["stability"] is not None else 1.0,
+                        "recall_count": int(row["recall_count"]) if row["recall_count"] is not None else 0,
+                        "last_recall": row["last_recall"],
+                    }
+            return Success(result)
+        except Exception as e:
+            logger.error("get_strengths failed: %s", e)
+            return Failure(RepositoryError(str(e)))

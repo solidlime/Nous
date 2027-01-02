@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
 
 from nous.domain.search.engine import SearchQuery, SearchResult
+from nous.domain.value_objects import emotion_to_va, normalize_emotion
 
 
 @runtime_checkable
@@ -186,19 +187,54 @@ class EmotionRecallBiasRanker:
 
     def rank(self, results: list[SearchResult], query: SearchQuery) -> list[SearchResult]:
         """Boost scores for memories whose valence matches the current mood."""
-        if self._persona_state is None:
+        using_query_mood = False
+        mood_valence = 0.0
+        mood_scale = 0.0
+        query_emotion = getattr(query, "mood_emotion", None)
+        if isinstance(query_emotion, str) and query_emotion:
+            mood_valence, _ = emotion_to_va(normalize_emotion(query_emotion))
+            mood_scale = max(0.0, min(1.0, float(getattr(query, "mood_intensity", 0.0) or 0.0)))
+            using_query_mood = True
+        elif self._persona_state is not None:
+            raw_val = getattr(self._persona_state, "valence", None)
+            if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and raw_val != 0.0:
+                mood_valence = float(raw_val)
+                mood_scale = 1.0
+            else:
+                st_emotion = getattr(self._persona_state, "emotion", None)
+                if isinstance(st_emotion, str) and st_emotion:
+                    mood_valence, _ = emotion_to_va(normalize_emotion(st_emotion))
+                    st_intensity = getattr(self._persona_state, "emotion_intensity", 0.0)
+                    mood_scale = max(0.0, min(1.0, float(st_intensity or 0.0)))
+                else:
+                    return results
+        else:
             return results
 
-        mood_valence = getattr(self._persona_state, "valence", 0.0)
-        if mood_valence == 0.0:
+        if mood_valence == 0.0 or mood_scale <= 0.0:
             return results
 
         adjusted: list[SearchResult] = []
         for r in results:
-            memory_valence = getattr(r.memory, "valence", 0.0)
-            # Normalize match: 1.0 when identical, 0.0 when opposite
-            valence_match = 1.0 - abs(memory_valence - mood_valence) / 2.0
-            boost = 1.0 + self._valence_bonus * valence_match
+            raw_memory_valence = getattr(r.memory, "valence", None)
+            if (
+                isinstance(raw_memory_valence, (int, float))
+                and not isinstance(raw_memory_valence, bool)
+                and raw_memory_valence != 0.0
+            ):
+                memory_valence = float(raw_memory_valence)
+            else:
+                m_emotion = getattr(r.memory, "emotion", None)
+                if isinstance(m_emotion, str) and m_emotion and normalize_emotion(m_emotion) != "neutral":
+                    memory_valence = emotion_to_va(normalize_emotion(m_emotion))[0]
+                else:
+                    memory_valence = 0.0
+            if using_query_mood and memory_valence == 0.0:
+                boost = 1.0
+            else:
+                # Normalize match: 1.0 when identical, 0.0 when opposite
+                valence_match = 1.0 - abs(memory_valence - mood_valence) / 2.0
+                boost = 1.0 + self._valence_bonus * mood_scale * valence_match
             adjusted.append(
                 SearchResult(
                     memory=r.memory,
@@ -206,7 +242,10 @@ class EmotionRecallBiasRanker:
                     source=r.source,
                     similarity_flag=r.similarity_flag,
                     cosine=r.cosine,
+                    graph_boost=r.graph_boost,
                     lexical_score=r.lexical_score,
+                    jev=r.jev,
+                    time_weight=r.time_weight,
                 )
             )
         adjusted.sort(key=lambda x: x.score, reverse=True)

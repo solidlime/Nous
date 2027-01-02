@@ -17,7 +17,7 @@ import re
 import threading
 from collections import OrderedDict
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.memory.felt import felt_match
 from nous.domain.search.block_split import BLOCK_EXAMINED_CAP, BLOCK_RESERVATION
@@ -54,7 +54,10 @@ from nous.domain.search.scoring import (
     _dedupe_keep_best,
     _effective_time_weight,
     _query_terms,
+    compute_strength_signal,
     final_rank_key,
+    infer_query_kind_intent,
+    mmr_select,
 )
 from nous.domain.search.token_kind_gate import (
     passes_bm25_bar,
@@ -62,6 +65,7 @@ from nous.domain.search.token_kind_gate import (
 from nous.domain.shared.result import Failure, Result, Success
 from nous.domain.shared.time_utils import (
     compute_recency_decay,
+    ensure_aware,
     get_now,
     parse_date_range,
 )
@@ -266,6 +270,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             query.decision_model,
             query.decision_threshold,
             query.max_hops,
+            query.mood_emotion,
+            round(float(query.mood_intensity or 0.0), 1) if query.mood_emotion else 0.0,
             # rank_policy は既存契約（cache key 末尾）を保つため最後に置く。
             query.rank_policy,
         )
@@ -378,7 +384,15 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 passed=len(filtered),
                 dropped=[],
             )
-        kept = self._apply_time_cue(filtered, query)
+        apply_mmr = bool(
+            query.rank_policy is not None
+            and query.rank_policy.mmr_lambda > 0.0
+            and len(filtered) > 2
+            and query.sort != "updated_at"
+        )
+        if apply_mmr:
+            filtered = await self._apply_mmr(filtered, query)
+        kept = self._apply_time_cue(filtered, query, preserve_order=apply_mmr)
         if query.diagnostics.trace_enabled:
             query.diagnostics.record(
                 "final",
@@ -484,6 +498,8 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         self,
         accepted: list[SearchResult],
         query: SearchQuery,
+        *,
+        preserve_order: bool = False,
     ) -> list[SearchResult]:
         """時間窓に一致する候補を top_k 内に有界昇格する（非一致の相対順は保持）。"""
         if query.sort == "updated_at":
@@ -508,10 +524,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
         cue = extract_time_cue(query.text) if enabled else None
         slots = slots_map.get(cue.confidence, 0) if cue is not None else 0
-        base = sorted(
-            accepted,
-            key=lambda r: final_rank_key(r.score, r.time_weight),
-            reverse=True,
+        base = (
+            list(accepted)
+            if preserve_order
+            else sorted(
+                accepted,
+                key=lambda r: final_rank_key(r.score, r.time_weight),
+                reverse=True,
+            )
         )
         top = base[: query.top_k]
         promoted_keys: list[str] = []
@@ -528,10 +548,14 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 remaining = [r for i, r in enumerate(top) if i not in evict_positions]
                 inserted = to_promote[:evict_count]
                 promoted_keys = [r.memory.key for r in inserted]
-                top = sorted(
-                    [*remaining, *inserted],
-                    key=lambda r: final_rank_key(r.score, r.time_weight),
-                    reverse=True,
+                top = (
+                    [*remaining, *inserted]
+                    if preserve_order
+                    else sorted(
+                        [*remaining, *inserted],
+                        key=lambda r: final_rank_key(r.score, r.time_weight),
+                        reverse=True,
+                    )
                 )
 
         query.diagnostics.record(
@@ -688,7 +712,11 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         """
         policy = query.rank_policy
         assert policy is not None
+        from datetime import datetime
+
         import numpy as np
+
+        stored: dict[str, Any] = {}
 
         # 変更B: qdrant semantic 検索の score は cosine そのものなので
         # SearchResult.cosine に carry 済み。それを持つ候補は再 encode を省く。
@@ -738,6 +766,20 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                 link_repo=self._link_repo is not None,
                 signal_count=len(graph_signal),
             )
+        strength_map: dict[str, dict[str, Any]] = {}
+        if (
+            policy.strength_weight != 0.0
+            and self._memory_repo is not None
+            and callable(getattr(self._memory_repo, "get_strengths", None))
+        ):
+            try:
+                sres = self._memory_repo.get_strengths([r.memory.key for r in candidates])
+                if isinstance(sres, Success) and isinstance(sres.value, dict):
+                    strength_map = sres.value
+            except Exception:
+                logger.debug("rank_policy: strength fetch failed; strength_boost=0", exc_info=True)
+        intent_kind = infer_query_kind_intent(query.text) if policy.kind_boost_weight != 0.0 else None
+        now_dt = get_now()
 
         ranked: list[SearchResult] = []
         # クエリ語の被覆率: 複数のクエリ語を含む記憶を上位に寄せる（精度の実測改善）。
@@ -763,7 +805,34 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             emotion_boost = policy.emotion_salience_weight * max(
                 0.0, min(1.0, float(getattr(orig.memory, "emotion_intensity", 0.0) or 0.0))
             )
-            composite = base + policy.relevance_weight * rel + graph_boost + lexical_boost + emotion_boost
+            age_days = 0.0
+            if isinstance(orig.memory.created_at, datetime):
+                age_days = max(0.0, (now_dt - ensure_aware(orig.memory.created_at)).total_seconds() / 86400.0)
+            st = strength_map.get(orig.memory.key)
+            strength_boost = (
+                policy.strength_weight
+                * compute_strength_signal(
+                    int(st.get("recall_count", 0) or 0),
+                    float(st.get("stability", 1.0) or 1.0),
+                    age_days,
+                )
+                if st and policy.strength_weight != 0.0
+                else 0.0
+            )
+            kind_boost = (
+                policy.kind_boost_weight
+                if intent_kind is not None and getattr(orig.memory, "kind", None) == intent_kind
+                else 0.0
+            )
+            composite = (
+                base
+                + policy.relevance_weight * rel
+                + graph_boost
+                + lexical_boost
+                + emotion_boost
+                + strength_boost
+                + kind_boost
+            )
             if policy.felt_boost and felt_match(orig.memory.tags, query_lower):
                 composite += policy.felt_boost
             if policy.reflection_penalty != 1.0 and "reflection" in (orig.memory.tags or []):
@@ -783,6 +852,30 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
             )
         ranked.sort(key=lambda r: r.score, reverse=True)
         return ranked
+
+    async def _apply_mmr(self, candidates: list[SearchResult], query: SearchQuery) -> list[SearchResult]:
+        policy = query.rank_policy
+        if policy is None or policy.mmr_lambda <= 0.0 or len(candidates) <= 2 or query.sort == "updated_at":
+            return candidates
+        vec_map: dict[str, Any] = {}
+        if self._vector_retriever is not None:
+            keys = [r.memory.key for r in candidates[: min(len(candidates), max(query.top_k * 3, 15))]]
+            if keys:
+                try:
+                    fetched = await self._vector_retriever(keys) or {}
+                    if isinstance(fetched, dict):
+                        vec_map.update(fetched)
+                except Exception:
+                    logger.debug("rank_policy: MMR vector fetch failed", exc_info=True)
+        reordered = mmr_select(candidates, vec_map, top_k=max(1, query.top_k), lambda_param=policy.mmr_lambda)
+        if query.diagnostics.trace_enabled:
+            query.diagnostics.record(
+                "mmr",
+                lambda_param=policy.mmr_lambda,
+                vectors_used=len(vec_map),
+                top=[r.memory.key for r in reordered[: max(1, query.top_k)]],
+            )
+        return reordered
 
     @staticmethod
     def _filtered_fetch_limit(query: SearchQuery) -> int:

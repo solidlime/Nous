@@ -138,10 +138,12 @@ class TestUnifiedWeights:
         ctx.event_bus.publish = AsyncMock()
         ctx.memory_service = MagicMock()
         await _tool_memory_search(ctx, "herta", query="機能確認テスト")
-        mcp_policy = cap.last_query.rank_policy
+        captured_query = cap.last_query
+        assert captured_query is not None
+        mcp_policy = captured_query.rank_policy
         assert mcp_policy is not None
-        # MCP 既定（profile 無指定）: importance 0 / recency 0.05 / relevance(vector) 1.0 / lexical(keyword) 1.0
-        assert mcp_policy.importance_weight == pytest.approx(0.0)
+        # MCP 既定（profile 無指定）: importance 0.1 / recency 0.05 / relevance(vector) 1.0 / lexical(keyword) 1.0
+        assert mcp_policy.importance_weight == pytest.approx(0.1)
         assert mcp_policy.recency_weight == pytest.approx(0.05)
         assert mcp_policy.relevance_weight == pytest.approx(1.0)
         assert mcp_policy.lexical_weight == pytest.approx(1.0)
@@ -168,8 +170,15 @@ class TestUnifiedWeights:
 
         orig_resolve = mod._resolve_persona_from_request
         orig_get_ctx = mod._safe_get_context
-        mod._resolve_persona_from_request = lambda _request: "herta"
-        mod._safe_get_context = lambda _persona: rest_ctx
+
+        def _fake_resolve(_request: object) -> str:
+            return "herta"
+
+        def _fake_get_ctx(_persona: str) -> object:
+            return rest_ctx
+
+        mod._resolve_persona_from_request = _fake_resolve
+        mod._safe_get_context = _fake_get_ctx
         try:
             engines = {}
 
@@ -220,8 +229,15 @@ class TestUnifiedWeights:
 
         orig_resolve = mod._resolve_persona_from_request
         orig_get_ctx = mod._safe_get_context
-        mod._resolve_persona_from_request = lambda _request: "herta"
-        mod._safe_get_context = lambda _persona: rest_ctx
+
+        def _fake_resolve(_request: object) -> str:
+            return "herta"
+
+        def _fake_get_ctx(_persona: str) -> object:
+            return rest_ctx
+
+        mod._resolve_persona_from_request = _fake_resolve
+        mod._safe_get_context = _fake_get_ctx
         try:
             engines = {}
 
@@ -243,7 +259,7 @@ class TestUnifiedWeights:
             mod._safe_get_context = orig_get_ctx
         p = rest_captured["q"].rank_policy
         assert p is not None
-        assert p.importance_weight == pytest.approx(0.0)
+        assert p.importance_weight == pytest.approx(0.1)
         assert p.recency_weight == pytest.approx(0.05)
         assert p.relevance_weight == pytest.approx(1.0)
         assert p.lexical_weight == pytest.approx(1.0)

@@ -50,6 +50,9 @@ class RankPolicy:
     # 体験記憶の felt（当時の感情1語）がクエリの感情語と一致した時の加算（#40）。
     # 0.0 で完全に無効化でき、felt 導入前の composite と一致する。
     felt_boost: float = 0.05
+    strength_weight: float = 0.08
+    kind_boost_weight: float = 0.08
+    mmr_lambda: float = 0.0
 
     @classmethod
     def from_weight_args(
@@ -72,4 +75,5 @@ class RankPolicy:
             recency_weight=recency_weight,
             relevance_weight=vector_weight,
             lexical_weight=keyword_weight,
+            mmr_lambda=0.75,
         )
