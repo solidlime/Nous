@@ -78,7 +78,7 @@ class RRFRanker:
             if query.importance_weight > 0:
                 multiplier += query.importance_weight * original.memory.importance
 
-            if query.recency_weight > 0 and original.memory.created_at:
+            if query.recency_weight > 0 and isinstance(original.memory.created_at, datetime):
                 now = datetime.now(UTC)
                 from nous.domain.shared.time_utils import ensure_aware
 

@@ -314,3 +314,41 @@ class TestConnectionClose:
         with pytest.raises(sqlite3.ProgrammingError):
             main_conn.execute("SELECT 1")
         mgr.close()
+
+
+class TestRRFRankerRecencyGuard:
+    def test_future_created_at_clamps_age_days_without_zero_division(self):
+        from datetime import UTC, datetime, timedelta
+
+        from nous.domain.search.engine import SearchQuery, SearchResult
+        from nous.domain.search.ranker import RRFRanker
+
+        ranker = RRFRanker()
+        now = datetime.now(UTC)
+        future_mem = Memory(key="f1", content="future", created_at=now + timedelta(days=1), updated_at=now)
+        now_mem = Memory(key="n1", content="now", created_at=now, updated_at=now)
+        results = ranker.rank(
+            [
+                SearchResult(memory=future_mem, score=1.0, source="keyword"),
+                SearchResult(memory=now_mem, score=1.0, source="keyword"),
+            ],
+            SearchQuery(text="future", mode="hybrid", recency_weight=0.5),
+        )
+        assert len(results) == 2
+        by_key = {r.memory.key: r.score for r in results}
+        base_rrf = 1.0 / (ranker.k + 1)
+        # Future memory is clamped to age_days=0.0 (recency_bonus=1.0), never > 1.0.
+        assert by_key["f1"] <= base_rrf * (1.0 + 0.5) + 1e-9
+
+    def test_non_datetime_created_at_is_ignored(self):
+        from unittest.mock import MagicMock
+
+        from nous.domain.search.engine import SearchQuery, SearchResult
+        from nous.domain.search.ranker import RRFRanker
+
+        mem = MagicMock(key="mk1", importance=0.5, created_at=MagicMock(), content="mock", tags=[])
+        results = RRFRanker().rank(
+            [SearchResult(memory=mem, score=1.0, source="keyword")],
+            SearchQuery(text="mock", mode="hybrid", recency_weight=0.5),
+        )
+        assert len(results) == 1
