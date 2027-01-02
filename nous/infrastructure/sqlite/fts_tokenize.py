@@ -15,13 +15,18 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 
 from nous.infrastructure import runtime_status
 
 logger = logging.getLogger(__name__)
 
+_dict_lock = threading.Lock()
+_dictionary = None
+_thread_local = threading.local()
 _tokenizer = None
 _load_failed = False
+_had_runtime_error = False
 
 # Lazy import to avoid a hard dependency at module import time.
 SUDACHI_DICT_VERSION = "20260428"
@@ -35,26 +40,64 @@ def _get_dict_path() -> str:
 
 
 def _get_tokenizer():
-    """Lazily build and cache the Sudachi tokenizer (None on failure)."""
-    global _tokenizer, _load_failed
-    if _tokenizer is not None or _load_failed:
+    """Lazily build and cache a per-thread Sudachi tokenizer (None on failure)."""
+    global _dictionary, _load_failed, _had_runtime_error
+    # Preserve unit-test monkeypatches that replace `_tokenizer` directly.
+    if _tokenizer is not None:
         return _tokenizer
+    if _load_failed:
+        return None
+    tok = getattr(_thread_local, "tokenizer", None)
+    if tok is not None:
+        return tok
+    dictionary = None
     try:
-        from sudachipy import Dictionary  # noqa: PLC0415 — lazy import
+        with _dict_lock:
+            if _load_failed:
+                return None
+            if _dictionary is None:
+                from sudachipy import Dictionary  # noqa: PLC0415 — lazy import
 
-        dict_path = _get_dict_path()
-        if not os.path.exists(dict_path):
-            logger.warning("Sudachi dictionary not found at %s; FTS keeps raw text", dict_path)
-            _load_failed = True
-            runtime_status.report("tokenizer", loaded=False, error=f"dictionary not found: {dict_path}")
-            return None
-        _tokenizer = Dictionary(dict=dict_path).create()
-        runtime_status.report("tokenizer", loaded=True, error="")
+                dict_path = _get_dict_path()
+                if not os.path.exists(dict_path):
+                    logger.warning("Sudachi dictionary not found at %s; FTS keeps raw text", dict_path)
+                    _load_failed = True
+                    runtime_status.report("tokenizer", loaded=False, error=f"dictionary not found: {dict_path}")
+                    return None
+                _dictionary = Dictionary(dict=dict_path)
+            dictionary = _dictionary
     except Exception as e:  # noqa: BLE001 — degrade to raw text, never crash callers
-        _load_failed = True
+        with _dict_lock:
+            _load_failed = True
         logger.warning("sudachipy unavailable (%s); FTS keeps raw text", e)
         runtime_status.report("tokenizer", loaded=False, error=str(e))
-    return _tokenizer
+        return None
+    try:
+        tok = dictionary.create()
+        _thread_local.tokenizer = tok
+        with _dict_lock:
+            _had_runtime_error = False
+            runtime_status.report("tokenizer", loaded=True, error="")
+        return tok
+    except Exception as e:  # noqa: BLE001 — per-thread creation failure must not kill healthy threads
+        logger.warning("sudachipy tokenizer creation failed (%s); falling back for this call", e)
+        _record_runtime_error(e)
+        return None
+
+
+def _record_runtime_error(err: Exception) -> None:
+    global _had_runtime_error
+    with _dict_lock:
+        _had_runtime_error = True
+        runtime_status.report("tokenizer", loaded=False, error=str(err))
+
+
+def _clear_runtime_error() -> None:
+    global _had_runtime_error
+    with _dict_lock:
+        if _had_runtime_error:
+            _had_runtime_error = False
+            runtime_status.report("tokenizer", loaded=True, error="")
 
 
 def tokenize_for_fts(text: str) -> str:
@@ -69,8 +112,9 @@ def tokenize_for_fts(text: str) -> str:
     try:
         tokens = [m.surface() for m in tok.tokenize(text) if m.surface().strip()]
     except Exception as e:  # noqa: BLE001 — per-call safety net
-        runtime_status.report("tokenizer", loaded=False, error=str(e))
+        _record_runtime_error(e)
         return text
+    _clear_runtime_error()
     return " ".join(tokens) if tokens else text
 
 
@@ -125,8 +169,9 @@ def query_terms_for_fts(text: str) -> list[str]:
     try:
         morphemes = [m for m in tok.tokenize(text) if m.surface().strip()]
     except Exception as e:  # noqa: BLE001
-        runtime_status.report("tokenizer", loaded=False, error=str(e))
+        _record_runtime_error(e)
         return [t for t in text.split() if t]
+    _clear_runtime_error()
     terms: list[str] = []
     for m in morphemes:
         pos = m.part_of_speech()

@@ -245,12 +245,29 @@ def build_curiosity_queue(
         live.append((m, content, tags))
 
     if project:
-        proj_low = project.lower()
-        kept = [
+        from nous.domain.value_objects import normalize_project_slug
+
+        proj_low = normalize_project_slug(project) or project.lower()
+        proj_live = [
             (m, content, tags)
             for m, content, tags in live
-            if f"project:{project}" in tags or proj_low in str(getattr(m, "source_context", "") or "").lower()
+            if any(t.startswith("project:") and normalize_project_slug(t.split(":", 1)[1]) == proj_low for t in tags)
+            or proj_low in str(getattr(m, "source_context", "") or "").lower()
         ]
+        q_raw = (query_text or "").strip()
+        if not q_raw or any(cue in q_raw.lower() for cue in _CURIOSITY_IDLE_CUES):
+            kept = proj_live
+        else:
+            from nous.application.memory.recall.feedback import _salient_terms
+
+            q_terms = _salient_terms(q_raw)
+            if not q_terms:
+                return ""
+            kept = [
+                (m, content, tags)
+                for m, content, tags in proj_live
+                if any(t in f"{content} {' '.join(tags)}".lower() for t in q_terms)
+            ]
     else:
         q_low = (query_text or "").lower()
         if any(cue in q_low for cue in _CURIOSITY_IDLE_CUES):
@@ -561,7 +578,16 @@ def _emotion_hint(config: ChatConfig | None, state_raw: dict) -> str:
 
 #: <recent_memory> に出さない内部ログ系タグ（会話記憶を押しのける）。
 _DIGEST_SKIP_TAGS = frozenset(
-    {"task_state", "open-question", "audit", "auto_check", "unverified", "tool_log", "session_summary"}
+    {
+        "task_state",
+        "open-question",
+        "journal:todo",
+        "audit",
+        "auto_check",
+        "unverified",
+        "tool_log",
+        "session_summary",
+    }
 )
 _DIGEST_ALWAYS_SKIP_PREFIXES = ("hook_extraction", "[auto]")
 _DIGEST_CASUAL_SKIP_PREFIXES = ("未検証",)

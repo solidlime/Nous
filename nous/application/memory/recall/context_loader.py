@@ -250,13 +250,20 @@ def _score_core_memory(m, *, project: str | None, query_text: str) -> float:
 
     proj_adj = 0.0
     if project:
-        proj_tags = [t for t in tags if t.startswith("project:")]
-        if f"project:{project}" in proj_tags:
-            proj_adj = 0.25
-        elif proj_tags:
-            proj_adj = -0.20
-        elif any(t in _RELATIONSHIP_TAGS for t in tags):
-            proj_adj = -0.15
+        from nous.domain.value_objects import normalize_project_slug
+
+        wanted_proj = normalize_project_slug(project)
+        proj_slugs = [
+            slug for t in tags if t.startswith("project:") and (slug := normalize_project_slug(t.split(":", 1)[1]))
+        ]
+        if wanted_proj and wanted_proj in proj_slugs:
+            proj_adj = 0.30
+        elif proj_slugs or any(t in _RELATIONSHIP_TAGS for t in tags):
+            proj_adj = -0.25
+        elif any(t in _IDENTITY_TAGS for t in tags):
+            proj_adj = 0.10
+        else:
+            proj_adj = -0.25
 
     query_adj = 0.0
     terms = _query_terms(query_text) if isinstance(query_text, str) and query_text.strip() else []
@@ -487,8 +494,25 @@ async def _build_context_section(
         carry_rows = _get_group([_CARRY_TAG])
         if carry_rows:
             _now_carry = datetime.now(tz=UTC)
-            live = [m for m in carry_rows if m.content and not _is_expired(m.valid_until, _now_carry)]
-            for m in live[:2]:
+            live = [
+                m
+                for m in carry_rows
+                if m.content and not _is_expired(m.valid_until, _now_carry) and not _is_other_project_memory(m, project)
+            ]
+            if project:
+                from nous.domain.value_objects import normalize_project_slug
+
+                wanted_carry = normalize_project_slug(project)
+                if wanted_carry:
+                    proj_tag = f"project:{wanted_carry}"
+                    matching = [m for m in live if proj_tag in (getattr(m, "tags", None) or ())]
+                    general = [m for m in live if proj_tag not in (getattr(m, "tags", None) or ())]
+                    live = (matching + general[:1])[:2]
+                else:
+                    live = live[:2]
+            else:
+                live = live[:2]
+            for m in live:
                 message = _sanitize_text(m.content)
                 if message:
                     state_lines.append(f"伝えたい: {message}（{m.key}）")
@@ -498,12 +522,23 @@ async def _build_context_section(
     _hidden = {"goals", "promises", "active_promises", "current_goals"}
     persona_info = getattr(state, "persona_info", None) or {}
     # handover: は session_begin 専用（毎ターンの system prompt に古い栞を混ぜない）
+    from nous.domain.value_objects import normalize_project_slug
+
+    wanted_pi = normalize_project_slug(project) if project else ""
     _now_pi = get_now()
-    filtered_pi = {
-        k: v
-        for k, v in persona_info.items()
-        if k not in _hidden and not k.startswith("handover:") and _is_persona_info_fresh(state, k, _now_pi)
-    }
+    filtered_pi: dict[str, Any] = {}
+    for k, v in persona_info.items():
+        if k in _hidden or k.startswith("handover:") or not _is_persona_info_fresh(state, k, _now_pi):
+            continue
+        if v is None or (isinstance(v, str) and not v.strip()):
+            continue
+        if k.startswith("context_note:"):
+            note_proj = normalize_project_slug(k.split(":", 1)[1])
+            if not wanted_pi or note_proj != wanted_pi:
+                continue
+        filtered_pi[k] = v
+    if wanted_pi and any(k.startswith("context_note:") for k in filtered_pi):
+        filtered_pi.pop("context_note", None)
     if filtered_pi:
         state_lines.append("メモ: " + " / ".join(str(v) for v in filtered_pi.values()))
 
@@ -534,7 +569,7 @@ async def _build_context_section(
     # 重要な記憶（importance 上位）— 毎ターン固定費なので絞る
     try:
         top_n = 2 if _is_light else 3
-        top_result = ctx.memory_service.get_top_by_importance(max(top_n * 5, 15))
+        top_result = ctx.memory_service.get_top_by_importance(max(top_n * 8, 25))
         if isinstance(top_result, Success) and top_result.value:
             candidates = [
                 m
@@ -592,6 +627,7 @@ async def _build_context_section(
                     effective_query,
                     candidates,
                     config,
+                    project=project,
                 )
                 for text in insights:
                     _append_core("洞察", by_content[text], text, limit=160)
@@ -703,6 +739,8 @@ async def _select_reflection_insights_async(
     query: str,
     candidates: list[Any],
     config: ChatConfig | None = None,
+    *,
+    project: str | None = None,
 ) -> list[str]:
     """reflection 注入候補を非同期に選択する（Qdrant 既存ベクトル優先 + 有界キャッシュ）。
 
@@ -711,15 +749,16 @@ async def _select_reflection_insights_async(
     2) 未格納分は embedding 単位の有界 LRU キャッシュを引き、3) それでも欠けるユニーク
     本文だけを非同期バッチ encode する。
     """
+    max_items = 2 if project else 3
     if not candidates:
         return []
     contents = [r.content for r in candidates]
     threshold = _reflection_similarity_threshold(ctx, config)
     if threshold <= 0.0 or not query.strip():
-        return contents[:3]
+        return contents[:max_items]
     embedding = getattr(ctx, "_embedding", None)
     if embedding is None:
-        return contents[:3]
+        return contents[:max_items]
     try:
         import numpy as np
 
@@ -727,13 +766,33 @@ async def _select_reflection_insights_async(
         # Read cache identity BEFORE encoding so a concurrent model reload cannot tag
         # an old-space vector under the new generation.
         reload_gen, model_id, dims = _embedding_cache_identity(embedding)
+        effective_floor = threshold
+        settings = getattr(ctx, "settings", None)
+        search_cfg = getattr(settings, "search", None) if settings is not None else None
+        if settings is not None and getattr(search_cfg, "semantic_floor_enabled", True):
+            try:
+                from pathlib import Path
+
+                from nous.domain.search.calibration import (
+                    default_calibration_path,
+                    is_stale,
+                    load_calibration_cached,
+                )
+
+                raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None) if search_cfg else None
+                cal_path = Path(raw_path) if raw_path else default_calibration_path(settings)
+                artifact = load_calibration_cached(cal_path)
+                if artifact is not None and not is_stale(artifact, model_id, dims):
+                    effective_floor = max(threshold, float(artifact.floor))
+            except Exception:
+                logger.debug("reflection calibrated floor load failed", exc_info=True)
         if inspect.iscoroutinefunction(getattr(embedding, "async_encode", None)):
             q_raw = await embedding.async_encode(query, is_query=True)
         else:
             q_raw = embedding.encode(query, is_query=True)
         q_vec = np.asarray(q_raw, dtype=float)
         if q_vec.ndim != 1 or q_vec.size == 0:
-            return contents[:3]
+            return contents[:max_items]
 
         # 1) Check bounded LRU cache FIRST so warm turns make 0 Qdrant round-trips.
         vec_by_index: dict[int, Any] = {}
@@ -836,19 +895,20 @@ async def _select_reflection_insights_async(
 
         sims = [float(np.dot(q_vec, vec_by_index[i])) for i in range(len(candidates))]
         logger.debug(
-            "reflection injection sims=%s (floor=%s, margin=%s, qdrant=%d, encoded=%d)",
+            "reflection injection sims=%s (floor=%s, effective_floor=%s, margin=%s, qdrant=%d, encoded=%d)",
             [round(s, 4) for s in sims],
             threshold,
+            effective_floor,
             margin,
             len(stored_by_key),
             len(missing_contents),
         )
         max_sim = max(sims)
-        kept = [c for c, s in zip(contents, sims, strict=False) if s >= threshold and s >= max_sim - margin]
-        return kept[:3]
+        kept = [c for c, s in zip(contents, sims, strict=False) if s >= effective_floor and s >= max_sim - margin]
+        return kept[:max_items]
     except Exception as e:
         logger.debug("reflection similarity check failed: %s", e)
-        return contents[:3]
+        return contents[:max_items]
 
 
 def _select_reflection_insights(ctx, query: str, contents: list[str], config: ChatConfig | None = None) -> list[str]:

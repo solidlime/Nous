@@ -410,10 +410,43 @@ SETTINGS: dict[str, object] = {
 }
 
 CHAT_CONFIG: dict[str, object] = {
+    "provider": "openai",
+    "model": "Orchestrator",
+    "base_url": "http://nas:4000/v1",
+    "api_key": "sk-stub****",
     "temperature": 0.7,
     "max_tokens": 2048,
+    "role": "Orchestrator",
+    "language": "ja",
+    "system_prompt": "",
+    "auto_extract": True,
+    "extract_model": "",
+    "memory_digest_count": 5,
+    "memory_preload_count": 3,
+    "memory_min_score": 0.2,
+    "injection_excerpt_chars": 280,
+    "context_compression_mode": "auto",
+    "brain_decision_enabled": False,
     "brain_graph_flash_enabled": True,
+    "reasoning_enabled": True,
     "voice_enabled": True,
+    "image_gen_enabled": True,
+    "sandbox_enabled": True,
+    "irodori_num_steps": 30,
+}
+
+CALIBRATION: dict[str, object] = {
+    "calibrated": True,
+    "stale": False,
+    "floor": 0.6142,
+    "null_mean": 0.4281,
+    "null_std": 0.1125,
+    "sample_size": 200,
+    "corpus_size": 1692,
+    "current_corpus_size": 1692,
+    "measured_at": "2027-01-03T00:10:00+00:00",
+    "model": "mochiya98/ruri-v3-70m-onnx",
+    "dimensions": 256,
 }
 
 SKILLS: list[dict[str, str]] = [
@@ -594,6 +627,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(SETTINGS)
         if path == "/api/settings/status":
             return self._json(RELOAD_STATUS)
+        if path == "/api/settings/calibration":
+            return self._json(CALIBRATION)
         if path == "/api/settings/diagnostics":
             return self._json(DIAGNOSTICS)
         if path == "/api/inbox/timeline":
@@ -703,6 +738,17 @@ class Handler(BaseHTTPRequestHandler):
 
         if path.startswith("/api/"):
             return self._json({})
+        return self._send(404, b"not found", "text/plain")
+
+    def do_POST(self) -> None:  # noqa: N802 — http.server の流儀
+        path = urlparse(self.path).path
+        length = int(self.headers.get("Content-Length") or "0")
+        if length > 0:
+            self.rfile.read(length)
+        if path == "/api/settings/recalibrate":
+            return self._json({"status": "calibrated", "floor": CALIBRATION["floor"]})
+        if path.startswith("/api/"):
+            return self._json({"status": "ok"})
         return self._send(404, b"not found", "text/plain")
 
 

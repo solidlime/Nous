@@ -70,10 +70,6 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
             "hot_reload": True,
             "description": "Hours of no interaction before a session is considered ended",
         },
-        "approval_timeout_seconds": {
-            "hot_reload": True,
-            "description": "Seconds to wait for user approval (sudo / agent confirmation)",
-        },
     },
     # LLM provider API keys — Settings 直下フィールドは get_effective_api_key が直接
     # 読む。ここは RCM (hot-reload overrides) 経由の仮想カテゴリ（Phase 0 ガード対象）。
@@ -190,19 +186,6 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
             "description": "Plugin API key (strong key required when enabled). Restart to apply.",
         },
     },
-    # irodori TTS: ルートハンドラがリクエスト毎に IrodoriConfig を再構築する。
-    # advanced は ChatConfig 側の同名設定と二重管理になるため出さない。
-    "irodori": {
-        "url": {"hot_reload": True, "description": "Irodori-TTS-Server base URL"},
-        "voice": {"hot_reload": True, "description": "Default voice name"},
-        "model": {"hot_reload": True, "description": "TTS model name"},
-        "timeout_seconds": {"hot_reload": True, "description": "Speech generation timeout (seconds)"},
-        "retry_count": {"hot_reload": True, "description": "Retries for failed speech generation"},
-        "health_timeout_seconds": {
-            "hot_reload": True,
-            "description": "Health check (GET /v1/models) timeout in seconds",
-        },
-    },
     # 記憶ドメインのしきい値群。hooks 0.85 / write_service 0.75 を 0.85 に一本化。
     "memory": {
         "duplicate_threshold": {
@@ -240,25 +223,6 @@ SETTINGS_META: dict[str, dict[str, dict]] = {
         "request_timeout_seconds": {
             "hot_reload": True,
             "description": "MCP client request timeout (http / stdio)",
-        },
-    },
-    # 常駐 Worker 周期。各 worker がループ内で動的読みする。
-    "workers": {
-        "proactive_interval_seconds": {
-            "hot_reload": True,
-            "description": "Proactive self-turn interval (seconds)",
-        },
-        "activity_interval_seconds": {
-            "hot_reload": True,
-            "description": "Persona life activity interval (seconds)",
-        },
-        "prospective_interval_seconds": {
-            "hot_reload": True,
-            "description": "Cue deadline monitoring interval (seconds)",
-        },
-        "prospective_min_wait_seconds": {
-            "hot_reload": True,
-            "description": "Min wait after cue deadline before firing (seconds)",
         },
     },
 }

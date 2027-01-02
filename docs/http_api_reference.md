@@ -668,6 +668,14 @@ stripped from the URL) and attaches it to every same-origin `fetch` and `EventSo
 
 Get reload status for runtime settings.
 
+### `GET /api/settings/calibration`
+
+Get current `semantic_floor.json` calibration status (read-only): `calibrated`, `stale`, `floor`, `null_mean`, `null_std`, `sample_size`, `corpus_size`, `current_corpus_size`, `measured_at`, `model`, and `dimensions`.
+
+### `POST /api/settings/recalibrate`
+
+Trigger `semantic_floor.json` recalibration for a persona corpus (requires Bearer auth when `general.api_key` is set). Accepts optional JSON body `{"persona": "herta", "force": true}` (defaults to first active persona and `force: true`).
+
 ### `GET /api/settings/diagnostics`
 
 Public-deployment security diagnostics (kanban #6). Returns warnings for

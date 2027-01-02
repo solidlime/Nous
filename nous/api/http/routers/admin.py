@@ -186,4 +186,144 @@ def register_admin_routes(mcp) -> None:
             logger.exception("Unexpected error: %s", exc)
             return api_error(500, "Internal server error")
 
+    @mcp.custom_route("/api/settings/calibration", methods=["GET"])
+    async def settings_calibration(request: Request) -> JSONResponse:  # noqa: ARG001
+        """Return current semantic_floor calibration artifact status (read-only)."""
+        try:
+            import sqlite3
+            from pathlib import Path
+
+            from nous.application.use_cases import AppContextRegistry
+            from nous.config.settings import get_settings
+            from nous.domain.search.calibration import (
+                default_calibration_path,
+                is_stale,
+                load_calibration_cached,
+            )
+            from nous.models.memory import is_state_marker
+
+            settings = get_settings()
+            search_cfg = getattr(settings, "search", None)
+            raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None) if search_cfg else None
+            cal_path = Path(raw_path) if raw_path else default_calibration_path(settings)
+            artifact = load_calibration_cached(cal_path)
+            emb_model = str(getattr(settings.embedding, "model", "") or "")
+            emb_dims = getattr(settings.embedding, "dimensions", None)
+
+            current_corpus_size: int | None = None
+            snap = AppContextRegistry.snapshot()
+            if snap:
+                import asyncio
+
+                persona = snap[0][0]
+                db_path = Path(settings.data_root) / "persona" / persona / "db" / "memory.sqlite"
+                if db_path.exists():
+
+                    def _count_live_memories() -> int | None:
+                        try:
+                            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                            try:
+                                rows = con.execute(
+                                    "SELECT content, COALESCE(lifecycle_status, 'active') FROM memories "
+                                    "WHERE content IS NOT NULL AND content != ''"
+                                ).fetchall()
+                            finally:
+                                con.close()
+                            return sum(
+                                1
+                                for c, lc in rows
+                                if lc != "tombstoned" and str(c).strip() and not is_state_marker(str(c))
+                            )
+                        except Exception:
+                            logger.debug("calibration status corpus count failed", exc_info=True)
+                            return None
+
+                    current_corpus_size = await asyncio.to_thread(_count_live_memories)
+
+            if artifact is None:
+                return JSONResponse(
+                    {
+                        "calibrated": False,
+                        "stale": True,
+                        "floor": None,
+                        "null_mean": None,
+                        "null_std": None,
+                        "sample_size": None,
+                        "corpus_size": None,
+                        "current_corpus_size": current_corpus_size,
+                        "measured_at": None,
+                        "model": emb_model,
+                        "dimensions": emb_dims,
+                    }
+                )
+            return JSONResponse(
+                {
+                    "calibrated": True,
+                    "stale": is_stale(artifact, emb_model, emb_dims, current_corpus_size=current_corpus_size),
+                    "floor": artifact.floor,
+                    "null_mean": artifact.null_mean,
+                    "null_std": artifact.null_std,
+                    "sample_size": artifact.sample_size,
+                    "corpus_size": artifact.corpus_size,
+                    "current_corpus_size": current_corpus_size,
+                    "measured_at": artifact.measured_at,
+                    "model": artifact.model,
+                    "dimensions": artifact.dimensions,
+                }
+            )
+        except Exception as exc:
+            logger.exception("Unexpected error: %s", exc)
+            return api_error(500, "Internal server error")
+
+    @mcp.custom_route("/api/settings/recalibrate", methods=["POST"])
+    async def settings_recalibrate(request: Request) -> JSONResponse:
+        """Trigger semantic_floor recalibration (admin-guarded when general.api_key is set)."""
+        import asyncio
+
+        gate = _require_admin(request)
+        if gate is not None:
+            return gate
+        try:
+            raw_body = await request.body()
+            body: dict[str, Any] = {}
+            if raw_body:
+                parsed = json.loads(raw_body)
+                if not isinstance(parsed, dict):
+                    return api_error(400, "Expected JSON object")
+                body = parsed
+        except (json.JSONDecodeError, TypeError):
+            return api_error(400, "Invalid JSON body")
+        try:
+            from nous.application.use_cases import AppContextRegistry
+
+            raw_force = body.get("force", True)
+            if isinstance(raw_force, bool):
+                force = raw_force
+            elif isinstance(raw_force, str) and raw_force.strip().lower() in ("true", "false", "1", "0"):
+                force = raw_force.strip().lower() in ("true", "1")
+            else:
+                return api_error(400, "Field 'force' must be a boolean")
+            wanted_persona = body.get("persona")
+            snap = AppContextRegistry.snapshot()
+            ctx = None
+            if isinstance(wanted_persona, str) and wanted_persona.strip():
+                target = wanted_persona.strip()
+                ctx = next((c for name, c in snap if name == target), None)
+                if ctx is None:
+                    return api_error(404, f"Persona '{target}' not found")
+            elif snap:
+                ctx = snap[0][1]
+            if ctx is None:
+                return api_error(404, "No active persona context available")
+            result = await asyncio.to_thread(ctx.calibrate_semantic_floor, force=force)
+            status_val = result.get("status")
+            if status_val == "busy":
+                return api_error(409, "Calibration already in progress")
+            if status_val == "error":
+                return api_error(500, "Calibration failed")
+            return JSONResponse(result, status_code=200)
+        except Exception as exc:
+            logger.exception("Unexpected error: %s", exc)
+            return api_error(500, "Internal server error")
+
     # d6/d7: rebuild・import・export削除（参照は死にsections＋tests＋docsのみ、liveタブ未使用）

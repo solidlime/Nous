@@ -253,6 +253,123 @@ describe("WebUI v5 views", () => {
     expect(puts).toHaveLength(0);
   });
 
+  it("ConfigView hides dead persona knobs, splits Basic/Advanced, and searches root advanced keys", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/settings") {
+          return jsonRes({
+            settings: {
+              general: {
+                timezone: { value: "Asia/Tokyo", source: "default", hot_reload: true },
+                persona_dir: { value: "/data/persona", source: "default", hot_reload: false },
+              },
+              cors: {
+                allowed_origins: { value: ["http://localhost:3000"], source: "default", hot_reload: false },
+              },
+            },
+          });
+        }
+        if (url === "/api/personas") {
+          return jsonRes({ personas: ["herta"], names: { herta: "ヘルタ" } });
+        }
+        if (url === "/api/personas/herta/config") {
+          return jsonRes({
+            provider: "openai",
+            model: "Orchestrator",
+            temperature: 0.7,
+            max_tokens: 2048,
+            memory_digest_count: 5,
+            brain_decision_enabled: false,
+            voice_enabled: true,
+            image_gen_enabled: true,
+            sandbox_enabled: true,
+            irodori_num_steps: 30,
+          });
+        }
+        if (url === "/api/settings/calibration") {
+          return jsonRes({
+            calibrated: true,
+            stale: false,
+            floor: 0.6123,
+            null_mean: 0.4211,
+            sample_size: 200,
+            corpus_size: 1692,
+            current_corpus_size: 1692,
+            measured_at: "2027-01-03T00:00:00+00:00",
+            model: "mochiya98/ruri-v3-70m-onnx",
+          });
+        }
+        if (url === "/api/settings/recalibrate" && init?.method === "POST") {
+          return jsonRes({ status: "calibrated", floor: 0.65 });
+        }
+        return jsonRes({});
+      }),
+    );
+
+    render(h(ConfigView, {}), host);
+
+    const filterInput = await vi.waitFor(() => {
+      const el = host.querySelector("input[type='search']") as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const advDetails = host.querySelector("details.config-advanced") as HTMLDetailsElement | null;
+    expect(advDetails).not.toBeNull();
+    expect(advDetails!.open).toBe(false);
+
+    filterInput.value = "persona_dir";
+    filterInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => {
+      const d = host.querySelector("details.config-advanced") as HTMLDetailsElement | null;
+      expect(d?.open).toBe(true);
+      expect(host.textContent).toContain("general.persona_dir");
+    });
+
+    // Editing a field inside 詳細設定 survives filter changes without remounting.
+    const advInput = host.querySelector("details.config-advanced input[type='text']") as HTMLInputElement | null;
+    expect(advInput).not.toBeNull();
+    advInput!.value = "/tmp/draft-persona";
+    advInput!.dispatchEvent(new Event("input", { bubbles: true }));
+    filterInput.value = "";
+    filterInput.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => {
+      const sameInput = host.querySelector("details.config-advanced input[type='text']") as HTMLInputElement | null;
+      expect(sameInput?.value).toBe("/tmp/draft-persona");
+    });
+
+    const personaTab = [...host.querySelectorAll("[role='tab']")].find((b) =>
+      b.textContent?.includes("ペルソナ設定"),
+    ) as HTMLButtonElement;
+    personaTab.click();
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("chat.model");
+      expect(host.textContent).toContain("未使用の旧項目 6 件は非表示");
+    });
+    expect(host.textContent).not.toContain("chat.temperature");
+    expect(host.textContent).not.toContain("chat.max_tokens");
+    expect(host.textContent).not.toContain("voice_enabled");
+    expect(host.textContent).not.toContain("image_gen_enabled");
+    expect(host.textContent).not.toContain("sandbox_enabled");
+    expect(host.textContent).not.toContain("irodori_num_steps");
+
+    const systemTab = [...host.querySelectorAll("[role='tab']")].find((b) =>
+      b.textContent?.includes("システム"),
+    ) as HTMLButtonElement;
+    systemTab.click();
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("セマンティック下限較正");
+      expect(host.textContent).toContain("0.6123");
+    });
+    const recalBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("再較正を実行"),
+    ) as HTMLButtonElement;
+    recalBtn.click();
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("再較正した（floor=0.6500）");
+    });
+  });
+
   it("CommandPalette opens on Ctrl+K, filters entries, and closes on Escape", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ results: [] })));
 

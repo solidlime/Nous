@@ -72,15 +72,48 @@ class _HookLLMConfig:
         return self.base_url
 
 
-def _llm_config(settings: Settings, user_text: str) -> _HookLLMConfig:
-    """LLMConfig から抽出 LLM 設定を組み立てる（既存の鍵解決経路を流用）。"""
+def _llm_config(settings: Settings, user_text: str, chat_config: ChatConfig | None = None) -> _HookLLMConfig:
+    """LLMConfig から抽出 LLM 設定を組み立てる（既存の鍵解決経路を流用、未設定時は persona chat 設定へ fallback）。"""
     enrich = settings.memory_enrichment
+    provider = enrich.provider
+    model = enrich.model
+    base_url = enrich.base_url
+    api_key = enrich.get_effective_api_key(settings)
+    if not api_key and chat_config is not None:
+        p = getattr(chat_config, "provider_config", None)
+        chat_key = (
+            p.get_effective_api_key()
+            if p is not None and callable(getattr(p, "get_effective_api_key", None))
+            else (
+                chat_config.get_effective_api_key()
+                if callable(getattr(chat_config, "get_effective_api_key", None))
+                else str(getattr(chat_config, "api_key", "") or "")
+            )
+        )
+        if chat_key:
+            chat_provider = str(getattr(p, "provider", None) or getattr(chat_config, "provider", "") or "")
+            chat_model = str(
+                p.get_effective_model()
+                if p is not None and callable(getattr(p, "get_effective_model", None))
+                else getattr(chat_config, "model", "") or ""
+            )
+            chat_base_url = str(
+                p.get_effective_base_url()
+                if p is not None and callable(getattr(p, "get_effective_base_url", None))
+                else getattr(chat_config, "base_url", "") or ""
+            )
+            if chat_provider and provider == chat_provider:
+                model = model or chat_model
+                base_url = base_url or chat_base_url
+                api_key = chat_key
+            elif chat_provider:
+                provider, model, base_url, api_key = chat_provider, chat_model, chat_base_url, chat_key
     detected = detect_language(user_text) or ""
     return _HookLLMConfig(
-        provider=enrich.provider,
-        model=enrich.model,
-        api_key=enrich.get_effective_api_key(settings),
-        base_url=enrich.base_url,
+        provider=provider,
+        model=model,
+        api_key=api_key,
+        base_url=base_url,
         language=detected if detected in SUPPORTED_LANGUAGES else FALLBACK_LANGUAGE,
         extract_max_tokens=settings.memory_enrichment.extraction_max_tokens,
     )
@@ -117,7 +150,7 @@ async def run_hook_extraction(ctx: AppContext, persona: str, event: dict[str, An
 
     try:
         context_str, inventory_str = await _build_memory_llm_context(ctx)
-        config = cast("ChatConfig", _llm_config(ctx.settings, user_text))
+        config = cast("ChatConfig", _llm_config(ctx.settings, user_text, chat_config=getattr(ctx, "config", None)))
         common: dict[str, Any] = dict(
             user_message=user_text,
             assistant_response=assistant_text,

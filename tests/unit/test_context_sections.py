@@ -70,7 +70,7 @@ class TestTopImportanceSection:
         ctx = _make_ctx(top_memories=[_make_memory(f"m{i}") for i in range(5)])
         result = await _build(ctx, _make_state())
         assert result.count("重要: ") == 3
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(15)
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(25)
 
     @pytest.mark.asyncio
     async def test_light_mode_kept_with_two(self):
@@ -78,7 +78,7 @@ class TestTopImportanceSection:
         ctx = _make_ctx(top_memories=[_make_memory(f"重要 {i}") for i in range(5)])
         result = await _build(ctx, _make_state(), compress_mode="light")
         assert result.count("重要: ") == 2
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(15)
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(25)
         assert "重要 2" not in result  # 2件に丸められている
         assert "重要 0" in result
 

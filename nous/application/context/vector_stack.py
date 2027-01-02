@@ -311,6 +311,153 @@ class VectorStackMixin:
                     await mgr.close()
         return None
 
+    # ------------------------------------------------------------------
+    # Semantic floor calibration (shared by startup migration & admin API)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _run_semantic_floor_calibration(
+        *,
+        embedding: EmbeddingModel,
+        persona: str,
+        data_root: str,
+        settings_snapshot: Settings,
+        force: bool = False,
+    ) -> dict[str, object]:
+        import random
+        import sqlite3
+        import time
+        from pathlib import Path
+
+        from nous.domain.search.calibration import (
+            calibrate_from_embeddings,
+            clear_calibration_cache,
+            default_calibration_path,
+            is_stale,
+            load_calibration,
+            save_calibration,
+        )
+        from nous.models.memory import is_state_marker
+
+        search_cfg = getattr(settings_snapshot, "search", None)
+        if not force and (search_cfg is None or not getattr(search_cfg, "semantic_floor_enabled", True)):
+            return {"status": "skipped", "reason": "disabled"}
+        raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None) if search_cfg is not None else None
+        out_path = Path(raw_path) if raw_path else default_calibration_path(settings_snapshot)
+        db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
+        if not db_path.exists():
+            return {"status": "skipped", "reason": "no_database", "persona": persona}
+        if not _CALIBRATION_LOCK.acquire(blocking=False):
+            return {"status": "busy", "error": "calibration_in_progress"}
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                rows = con.execute(
+                    "SELECT content, COALESCE(lifecycle_status, 'active') FROM memories "
+                    "WHERE content IS NOT NULL AND content != ''"
+                ).fetchall()
+            finally:
+                con.close()
+            all_texts = [
+                str(content)
+                for content, lc in rows
+                if lc != "tombstoned" and str(content).strip() and not is_state_marker(str(content))
+            ]
+            current_corpus_size = len(all_texts)
+            emb_cfg = getattr(embedding, "config", None)
+            emb_model = str(getattr(emb_cfg, "model", "") or "")
+            emb_dims = getattr(emb_cfg, "dimensions", None)
+            if not force:
+                existing = load_calibration(out_path)
+                if existing is not None and not is_stale(
+                    existing, emb_model, emb_dims, current_corpus_size=current_corpus_size
+                ):
+                    return {
+                        "status": "fresh",
+                        "floor": existing.floor,
+                        "sample_size": existing.sample_size,
+                        "corpus_size": existing.corpus_size,
+                        "current_corpus_size": current_corpus_size,
+                    }
+            if current_corpus_size < 30:
+                return {
+                    "status": "skipped",
+                    "reason": "insufficient_samples",
+                    "corpus_size": current_corpus_size,
+                }
+            texts = random.Random(0).sample(all_texts, 200) if current_corpus_size > 200 else list(all_texts)
+
+            def _encode_micro_batches(items: list[str], *, is_query: bool) -> list[list[float]]:
+                import numpy as np
+
+                out: list[list[float]] = []
+                batch_size = 8
+                for i in range(0, len(items), batch_size):
+                    batch = items[i : i + batch_size]
+                    vecs = embedding.encode_batch(batch, is_query=is_query)
+                    arr = np.asarray(vecs, dtype=float)
+                    out.extend(list(map(float, row)) for row in arr)
+                    if i + batch_size < len(items):
+                        time.sleep(0.05)
+                return out
+
+            doc_vecs = _encode_micro_batches(texts, is_query=False)
+            query_vecs = _encode_micro_batches([t[:80] for t in texts], is_query=True)
+            dims_out = emb_dims if isinstance(emb_dims, int) else (len(doc_vecs[0]) if doc_vecs else None)
+            artifact = calibrate_from_embeddings(
+                doc_vecs,
+                query_vectors=query_vecs,
+                mode="percentile",
+                percentile=90.0,
+                max_pairs=4096,
+                seed=0,
+                model=emb_model,
+                dimensions=dims_out,
+                corpus_size=current_corpus_size,
+            )
+            save_calibration(out_path, artifact)
+            clear_calibration_cache()
+            invalidate_query_cache()
+            logger.info(
+                "Auto-calibrated semantic floor for '%s': mode=%s floor=%.4f null_mean=%.4f null_std=%.4f samples=%d corpus=%d -> %s",
+                persona,
+                artifact.mode,
+                artifact.floor,
+                artifact.null_mean,
+                artifact.null_std,
+                artifact.sample_size,
+                current_corpus_size,
+                out_path,
+            )
+            return {
+                "status": "calibrated",
+                "persona": persona,
+                "floor": artifact.floor,
+                "null_mean": artifact.null_mean,
+                "null_std": artifact.null_std,
+                "sample_size": artifact.sample_size,
+                "corpus_size": artifact.corpus_size,
+                "measured_at": artifact.measured_at,
+                "model": artifact.model,
+                "dimensions": artifact.dimensions,
+            }
+        except Exception:
+            logger.warning("Auto semantic floor calibration failed for '%s'", persona, exc_info=True)
+            return {"status": "error", "error": "calibration_failed"}
+        finally:
+            _CALIBRATION_LOCK.release()
+
+    def calibrate_semantic_floor(self, *, force: bool = False) -> dict[str, object]:
+        """Run semantic floor calibration for this persona context."""
+        emb = self.embedding_model
+        return self._run_semantic_floor_calibration(
+            embedding=emb,
+            persona=self.persona,
+            data_root=self.settings.data_root,
+            settings_snapshot=self.settings,
+            force=force,
+        )
+
     def _start_embedding_migration(self, vector_store: QdrantVectorStore) -> None:
         """Launch stale-embedding re-encode in a daemon thread (non-blocking, fail-open).
 
@@ -412,78 +559,13 @@ class VectorStackMixin:
                 return []
 
         def _auto_calibrate_floor() -> None:
-            import sqlite3
-            from pathlib import Path
-
-            from nous.domain.search.calibration import (
-                calibrate_from_embeddings,
-                clear_calibration_cache,
-                default_calibration_path,
-                is_stale,
-                load_calibration,
-                save_calibration,
+            self._run_semantic_floor_calibration(
+                embedding=embedding,
+                persona=persona,
+                data_root=data_root,
+                settings_snapshot=settings_snapshot,
+                force=False,
             )
-            from nous.models.memory import is_state_marker
-
-            search_cfg = getattr(settings_snapshot, "search", None)
-            if search_cfg is None or not getattr(search_cfg, "semantic_floor_enabled", True):
-                return
-            raw_path = getattr(search_cfg, "semantic_floor_calibration_path", None)
-            out_path = Path(raw_path) if raw_path else default_calibration_path(settings_snapshot)
-            with _CALIBRATION_LOCK:
-                existing = load_calibration(out_path)
-                emb_cfg = getattr(embedding, "config", None)
-                emb_model = str(getattr(emb_cfg, "model", "") or "")
-                emb_dims = getattr(emb_cfg, "dimensions", None)
-                if existing is not None and not is_stale(existing, emb_model, emb_dims):
-                    return
-                db_path = Path(data_root) / "persona" / persona / "db" / "memory.sqlite"
-                if not db_path.exists():
-                    return
-                try:
-                    con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
-                    try:
-                        rows = con.execute(
-                            "SELECT content, COALESCE(lifecycle_status, 'active') FROM memories "
-                            "WHERE content IS NOT NULL AND content != '' ORDER BY created_at DESC LIMIT 300"
-                        ).fetchall()
-                    finally:
-                        con.close()
-                    texts = [
-                        str(content)
-                        for content, lc in rows
-                        if lc != "tombstoned" and str(content).strip() and not is_state_marker(str(content))
-                    ][:200]
-                    if len(texts) < 30:
-                        return
-                    doc_vecs = embedding.encode_batch(texts, is_query=False)
-                    query_vecs = embedding.encode_batch([t[:80] for t in texts], is_query=True)
-                    dims_out = emb_dims if isinstance(emb_dims, int) else int(doc_vecs.shape[1])
-                    artifact = calibrate_from_embeddings(
-                        [list(map(float, row)) for row in doc_vecs],
-                        query_vectors=[list(map(float, row)) for row in query_vecs],
-                        mode="percentile",
-                        percentile=90.0,
-                        max_pairs=4096,
-                        seed=0,
-                        model=emb_model,
-                        dimensions=dims_out,
-                    )
-                    save_calibration(out_path, artifact)
-                    clear_calibration_cache()
-                    invalidate_query_cache()
-                    logger.info(
-                        "Auto-calibrated semantic floor for '%s': mode=%s floor=%.4f null_mean=%.4f null_std=%.4f samples=%d -> %s",
-                        persona,
-                        artifact.mode,
-                        artifact.floor,
-                        artifact.null_mean,
-                        artifact.null_std,
-                        artifact.sample_size,
-                        out_path,
-                    )
-                except Exception:
-                    logger.warning("Auto semantic floor calibration failed for '%s'", persona, exc_info=True)
 
         def _run() -> None:
             from nous.application import use_cases

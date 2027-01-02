@@ -374,6 +374,15 @@ def test_settings_meta_keys_exist_in_settings(tmp_data_dir: Path):
             assert key in fields or hasattr(obj, key), f"SETTINGS_META key '{category}.{key}' has no Settings field"
 
 
+def test_dead_settings_removed_from_meta():
+    """Zero-reader legacy sections/keys stay removed from SETTINGS_META."""
+    from nous.config.runtime_config import SETTINGS_META
+
+    assert "irodori" not in SETTINGS_META
+    assert "workers" not in SETTINGS_META
+    assert "approval_timeout_seconds" not in SETTINGS_META["general"]
+
+
 def test_get_all_masked_values(tmp_data_dir: Path):
     """Masked settings should show '***' when value is truthy."""
     import nous.config.runtime_config as rc

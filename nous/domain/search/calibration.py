@@ -39,6 +39,7 @@ class CalibrationArtifact:
     measured_at: str
     model: str
     dimensions: int | None
+    corpus_size: int | None = None
 
     def to_dict(self) -> dict[str, object]:
         return asdict(self)
@@ -56,6 +57,7 @@ class CalibrationArtifact:
             measured_at=str(data["measured_at"]),
             model=str(data["model"]),
             dimensions=None if data.get("dimensions") is None else int(data["dimensions"]),
+            corpus_size=None if data.get("corpus_size") is None else int(data["corpus_size"]),
         )
 
 
@@ -100,6 +102,7 @@ def calibrate_from_embeddings(
     positives: Sequence[float] | None = None,
     model: str = "",
     dimensions: int | None = None,
+    corpus_size: int | None = None,
 ) -> CalibrationArtifact:
     """埋め込みベクトル群のランダムなペア（i != j）のコサインを null 分布として較正する。
 
@@ -159,6 +162,7 @@ def calibrate_from_embeddings(
         measured_at=datetime.now(UTC).isoformat(),
         model=model,
         dimensions=dim,
+        corpus_size=corpus_size,
     )
 
 
@@ -206,11 +210,23 @@ def load_calibration(path: str | Path) -> CalibrationArtifact | None:
         return None
 
 
-def is_stale(artifact: CalibrationArtifact, model: str, dimensions: int | None) -> bool:
-    """artifact が現行の embedding 設定（model / dimensions）と不一致かを返す。"""
+def is_stale(
+    artifact: CalibrationArtifact,
+    model: str,
+    dimensions: int | None,
+    *,
+    current_corpus_size: int | None = None,
+) -> bool:
+    """artifact が現行の embedding 設定（model / dimensions）やコーパス規模と不一致かを返す。"""
     if artifact.model != model:
         return True
-    return dimensions is not None and artifact.dimensions != dimensions
+    if dimensions is not None and artifact.dimensions != dimensions:
+        return True
+    if current_corpus_size is not None and current_corpus_size >= 30:
+        base = artifact.corpus_size if artifact.corpus_size is not None else artifact.sample_size
+        if base <= 0 or abs(current_corpus_size - base) >= max(300, int(base * 0.5)):
+            return True
+    return False
 
 
 # --- クエリ時キャッシュ（検索ごとにディスクを読まない。mtime 変更で再読込） ---

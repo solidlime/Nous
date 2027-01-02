@@ -110,6 +110,7 @@ def test_save_load_roundtrip_and_missing(tmp_path: Path) -> None:
         "measured_at",
         "model",
         "dimensions",
+        "corpus_size",
     }
     assert load_calibration(tmp_path / "missing.json") is None
 

@@ -142,6 +142,24 @@ class TestBuildCuriosityQueue:
         mems = [_oq("q1", "星見会の約束", tags=["open-question"])]
         assert build_curiosity_queue(_oq_ctx(mems), query_text="") == ""
 
+    def test_project_mode_gates_unrelated_query_and_allows_overlap_or_idle_cue(self):
+        now = get_now()
+        mems = [
+            _oq("q1", "nous の検索較正を更新する", tags=["open-question", "project:nous"], updated_at=now),
+            _oq(
+                "q2",
+                "nous の記憶減衰を検証する",
+                tags=["open-question", "project:nous"],
+                updated_at=now - timedelta(minutes=10),
+            ),
+            _oq("q3", "別プロジェクトの論点", tags=["open-question", "project:other"], updated_at=now),
+        ]
+        assert build_curiosity_queue(_oq_ctx(mems), project="nous", query_text="Config画面のタブ整理をしよう") == ""
+        overlap = build_curiosity_queue(_oq_ctx(mems), project="nous", query_text="検索較正どうしよう")
+        assert "q1" in overlap and "q2" not in overlap and "q3" not in overlap
+        idle = build_curiosity_queue(_oq_ctx(mems), project="nous", query_text="何かある？")
+        assert "q1" in idle and "q2" in idle and "q3" not in idle
+
 
 class TestCuriosityInjectionBlock:
     def test_renders_section_and_dedups_recalled_key(self):

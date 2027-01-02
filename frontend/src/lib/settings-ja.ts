@@ -44,6 +44,10 @@ export const SETTING_JA: Record<string, [string, string]> = {
   "embedding.provider": ["埋め込みプロバイダ", "使う埋め込みの提供者。"],
   // Embedding model name
   "embedding.model": ["埋め込みモデル", "使う埋め込みモデルの名前。"],
+  // Tokenizer name (paired with model)
+  "embedding.tokenizer": ["トークナイザ", "埋め込みモデルと対になるトークナイザ名。"],
+  // MRL truncated dimensions
+  "embedding.dimensions": ["ベクトル次元数", "MRL で切り詰める埋め込み次元数。"],
   // Device (cpu/cuda)
   "embedding.device": ["実行デバイス", "埋め込みの推論に使うデバイス（cpu / cuda）。"],
   // Embedding batch size
@@ -542,6 +546,10 @@ export const CHAT_JA: Record<string, [string, string]> = {
   "emotion_hint_texts": ["感情ヒントの文言", "感情ラベル→[弱い, 中, 強い] の文言上書き。空なら既定表。"],
   // 想起結果を注入する最低スコア。これ未満の記憶は文脈に入れない。
   "memory_min_score": ["想起の最低スコア", "想起結果を注入する最低スコア。これ未満の記憶は文脈に入れない。"],
+  // 最高スコアに対する相対下限（0 で無効）。
+  "memory_relative_min_score": ["想起の相対下限", "最上位スコアに対する相対的な最低割合（0 で無効）。"],
+  // 長文記憶を注入する際の引用窓文字数（0 で全文）。
+  "injection_excerpt_chars": ["引用抜粋の文字数", "長文記憶を注入する際の引用窓の文字数（0 で切り詰め無し）。"],
   // 添付ファイル1伴の上限バイト（10MB=10485760）。
   "max_attachment_bytes": ["添付のサイズ上限", "添付ファイル1件あたりの上限バイト（10MB = 10485760）。"],
 };

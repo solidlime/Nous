@@ -570,8 +570,19 @@ def register_search_routes(mcp) -> None:
                     try:
                         event_repo = getattr(ctx, "_session_event_repo", None)
                         if event_repo is not None:
+                            from nous.application.memory.recall.injection import _examined_detail
+
                             for event_type in ("turn.completed", "chat.message"):
-                                recent_events += event_repo.get_by_persona(persona, event_type=event_type, limit=4)
+                                batch = event_repo.get_by_persona(persona, event_type=event_type, limit=8)
+                                if project and event_type == "turn.completed":
+                                    kept_batch: list = []
+                                    for ev in batch:
+                                        raw_proj = _examined_detail(ev).get("project")
+                                        ev_proj = normalize_project_slug(raw_proj) if isinstance(raw_proj, str) else ""
+                                        if ev_proj == project:
+                                            kept_batch.append(ev)
+                                    batch = kept_batch
+                                recent_events += batch
                     except Exception:
                         logger.debug("recent events fetch for query context failed", exc_info=True)
                     effective_q = expand_query_with_recent_turns(base_q, recent_events)

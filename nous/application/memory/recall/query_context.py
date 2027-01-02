@@ -121,16 +121,16 @@ def needs_turn_context(query: str) -> bool:
 
 
 def expand_query_with_recent_turns(query: str, recent_events: list, *, max_terms: int = 4) -> str:
-    """Append salient terms from the last 2 non-trivial user turns to query."""
+    """Append salient terms from the last 2 non-trivial user turns (plus assistant fallback)."""
     from nous.application.memory.recall.injection import _utterances
 
-    user_turns = [
-        text for role, text in _utterances(recent_events) if role == "user" and not is_trivial_utterance(text)
-    ]
+    utterances = _utterances(recent_events)
+    user_turns = [text for role, text in utterances if role == "user" and not is_trivial_utterance(text)]
     query_lower = (query or "").lower()
     seen: set[str] = set()
     terms: list[str] = []
-    for text in user_turns[-2:]:
+
+    def _collect_terms(text: str) -> None:
         candidates: list[str] | None = None
         try:
             from nous.infrastructure.sqlite import fts_tokenize  # noqa: PLC0415 — lazy Sudachi
@@ -152,8 +152,19 @@ def expand_query_with_recent_turns(query: str, recent_events: list, *, max_terms
             terms.append(lowered)
             if len(terms) >= max_terms:
                 break
+
+    for text in user_turns[-2:]:
+        _collect_terms(text)
         if len(terms) >= max_terms:
             break
+    if len(terms) < max_terms:
+        assistant_turns = [
+            text
+            for role, text in utterances
+            if role == "assistant" and not text.lstrip().startswith("⚠ ") and not is_trivial_utterance(text)
+        ]
+        if assistant_turns:
+            _collect_terms(assistant_turns[-1][:300])
     if not terms:
         return query
     result = query

@@ -47,18 +47,19 @@ interface SectionDef {
 }
 
 const SECTIONS: SectionDef[] = [
-  { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security"] },
+  { id: "general", label: "一般", groups: ["general", "server", "cors", "mcp_security", "plugin"] },
   {
     id: "model",
-    label: "モデル",
+    label: "モデル・検索",
     groups: [
+      "memory_enrichment",
       "embedding",
       "reranker",
+      "search",
       "qdrant",
       "api_keys",
-      "memory_enrichment",
-      "search",
       "memory",
+      "mcp_client",
     ],
   },
   { id: "wiki", label: "Wiki", groups: ["wiki"] },
@@ -66,8 +67,51 @@ const SECTIONS: SectionDef[] = [
   { id: "agents", label: "エージェント", groups: [] },
   { id: "skills", label: "スキル", groups: [] },
   { id: "mcp", label: "MCP", groups: [] },
-  { id: "system", label: "システム", groups: ["irodori", "workers"] },
+  { id: "system", label: "システム", groups: [] },
 ];
+
+const ROOT_BASIC_KEYS = new Set([
+  "general.timezone",
+  "general.api_key",
+  "general.log_level",
+  "general.session_silence_hours",
+  "memory_enrichment.enabled",
+  "memory_enrichment.provider",
+  "memory_enrichment.model",
+  "memory_enrichment.base_url",
+  "memory_enrichment.api_key",
+  "embedding.model",
+  "embedding.dimensions",
+  "embedding.device",
+  "reranker.enabled",
+  "reranker.model",
+  "search.rerank_enabled",
+  "search.recency_lambda",
+  "qdrant.url",
+  "wiki.enabled",
+  "wiki.run_at_hour",
+  "wiki.provider",
+  "wiki.model",
+  "wiki.base_url",
+  "wiki.api_key",
+  "wiki.journal_enabled",
+  "wiki.life_enabled",
+  "wiki.research_enabled",
+]);
+
+interface CalibrationStatus {
+  calibrated?: boolean;
+  stale?: boolean;
+  floor?: number | null;
+  null_mean?: number | null;
+  null_std?: number | null;
+  sample_size?: number | null;
+  corpus_size?: number | null;
+  current_corpus_size?: number | null;
+  measured_at?: string | null;
+  model?: string | null;
+  dimensions?: number | null;
+}
 
 function groupOf(section: string): string {
   for (const s of SECTIONS) {
@@ -457,39 +501,84 @@ function personaId(p: string | { id: string }): string {
 interface ChatConfig {
   target: string;
   live: Map<string, unknown>;
+  hiddenLegacyCount: number;
   gen: number;
 }
 
-const CHAT_GROUPS: Array<[string, string[]]> = [
-  ["記憶グラフ", ["brain_"]],
-  ["アイテム", ["item_llm_", "item_"]],
-  ["音声", ["voice_", "irodori_"]],
-  ["画像生成", ["image_"]],
-  ["サンドボックス", ["sandbox_"]],
-  ["シェル", ["shell_"]],
-  ["想起と記憶", ["retrieval_", "memory_", "episode_", "mental_", "reflection_"]],
-  ["自律行動", ["autonomy_", "proactive_", "activity_", "fill_silence_hours"]],
+const CHAT_BASIC_GROUPS: Array<[string, string[]]> = [
+  ["モデル接続", ["provider", "model", "base_url", "api_key"]],
+  ["ペルソナ基本", ["role", "language", "system_prompt", "auto_extract", "extract_model"]],
   [
-    "文脈と圧縮",
-    ["context_", "compress", "summarize_", "max_stored_messages"],
-  ],
-  [
-    "ツール",
+    "記憶と想起",
     [
-      "mcp_servers",
-      "enabled_skills",
-      "disabled_tools",
-      "enable_",
-      "dynamic_",
-      "schedule_",
+      "memory_digest_count",
+      "memory_preload_count",
+      "memory_min_score",
+      "injection_excerpt_chars",
+      "context_compression_mode",
+    ],
+  ],
+];
+
+const CHAT_ADVANCED_GROUPS: Array<[string, string[]]> = [
+  [
+    "推論・補助モデル",
+    [
+      "reasoning_enabled",
+      "reasoning_effort",
+      "extract_max_tokens",
+      "brain_llm_dedicated",
+      "brain_llm_provider",
+      "brain_llm_model",
+      "brain_llm_base_url",
+      "brain_llm_api_key",
+      "brain_reasoning_enabled",
+      "brain_reasoning_effort",
+      "brain_max_tokens",
+      "item_llm_dedicated",
+      "item_llm_provider",
+      "item_llm_model",
+      "item_llm_base_url",
+      "item_llm_api_key",
     ],
   ],
   [
-    "モデル接続",
-    ["price_", "reasoning_", "provider", "model", "api_key", "base_url"],
+    "記憶グラフ・判定",
+    [
+      "brain_decision_enabled",
+      "brain_decision_model",
+      "brain_decision_threshold",
+      "brain_decision_max_hops",
+      "brain_decision_time_weight",
+      "brain_link_separation_threshold",
+      "brain_graph_flash_enabled",
+    ],
   ],
+  [
+    "想起・感情・内省",
+    [
+      "memory_relative_min_score",
+      "reflection_injection_min_similarity",
+      "reflection_injection_margin",
+      "mental_model_enabled",
+      "mental_model_min_samples",
+      "emotion_hint_low",
+      "emotion_hint_high",
+      "emotion_hint_texts",
+      "emotion_decay_half_life_hours",
+      "emotion_decay_threshold",
+      "emotion_neutral_threshold",
+      "fill_silence_hours",
+      "autonomy_quiet_hours",
+    ],
+  ],
+  ["ツール・スキル", ["enabled_skills", "disabled_tools"]],
 ];
-const CHAT_OTHER = "基本";
+
+const CHAT_LIVE_KEYS = new Set([
+  ...CHAT_BASIC_GROUPS.flatMap(([, keys]) => keys),
+  ...CHAT_ADVANCED_GROUPS.flatMap(([, keys]) => keys),
+]);
 const CHAT_DERIVED = new Set([
   "is_configured",
   "effective_model",
@@ -498,13 +587,6 @@ const CHAT_DERIVED = new Set([
   "updated_at",
 ]);
 const CHAT_HIDDEN = new Set(["mcp_servers", "mcp_enabled"]);
-
-function chatGroup(key: string): string {
-  for (const [label, prefixes] of CHAT_GROUPS) {
-    if (prefixes.some((pre) => key.startsWith(pre) || key === pre)) return label;
-  }
-  return CHAT_OTHER;
-}
 
 function PersonaChatSection({
   seedPersona,
@@ -517,6 +599,7 @@ function PersonaChatSection({
   const [personas, setPersonas] = useState<string[]>([]);
   const [picked, setPicked] = useState("");
   const [filter, setFilter] = useState("");
+  const [advOpen, setAdvOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [config, setConfig] = useState<ChatConfig | null>(null);
@@ -587,11 +670,16 @@ function PersonaChatSection({
     const raw =
       r.data && typeof r.data === "object" && !Array.isArray(r.data) ? r.data : {};
     const live = new Map<string, unknown>();
+    let hiddenLegacyCount = 0;
     for (const [k, v] of Object.entries(raw)) {
       if (CHAT_DERIVED.has(k) || CHAT_HIDDEN.has(k)) continue;
+      if (!CHAT_LIVE_KEYS.has(k)) {
+        hiddenLegacyCount += 1;
+        continue;
+      }
       live.set(k, v);
     }
-    setConfig({ target, live, gen: ++genRef.current });
+    setConfig({ target, live, hiddenLegacyCount, gen: ++genRef.current });
   };
 
   useEffect(() => {
@@ -628,57 +716,84 @@ function PersonaChatSection({
   }
 
   const q = filter.trim().toLowerCase();
-  const keys = config ? [...config.live.keys()] : [];
-  const shown = keys.filter(
-    (k) =>
-      !q ||
-      k.toLowerCase().includes(q) ||
-      chatLabel(k).toLowerCase().includes(q),
+  const matches = (k: string) =>
+    !q ||
+    k.toLowerCase().includes(q) ||
+    chatLabel(k).toLowerCase().includes(q) ||
+    chatDesc(k).toLowerCase().includes(q);
+  const pickGroups = (defs: Array<[string, string[]]>) =>
+    defs
+      .map(([label, list]): [string, string[]] => [
+        label,
+        list.filter((k) => config?.live.has(k) && matches(k)),
+      ])
+      .filter(([, list]) => list.length > 0);
+  const basicGroups = config ? pickGroups(CHAT_BASIC_GROUPS) : [];
+  const advGroups = config ? pickGroups(CHAT_ADVANCED_GROUPS) : [];
+  const basicCount = basicGroups.reduce((sum, [, list]) => sum + list.length, 0);
+  const advCount = advGroups.reduce((sum, [, list]) => sum + list.length, 0);
+
+  const renderChatCard = (label: string, list: string[]) => (
+    <div key={label} class="card">
+      <h3 style="margin-top:0">{label}</h3>
+      {list.map((k) => (
+        <FieldRow
+          key={`${config!.target}.${config!.gen}.chat.${k}`}
+          uid={`${config!.target}|chat|${k}`}
+          section="chat"
+          keyName={k}
+          meta={{
+            value: config!.live.get(k),
+            source: "file",
+            masked: isSecretKey(k),
+            label: chatLabel(k),
+            desc: chatDesc(k),
+          }}
+          read={() => config!.live.get(k)}
+          write={(v) => config!.live.set(k, v)}
+          onSave={(_sec, key, val) => saveChat(config!.target, key, val)}
+          reportDirty={reportDirty}
+        />
+      ))}
+    </div>
   );
-  const groups: Array<[string, string[]]> = [
-    ...CHAT_GROUPS.map(([label]): [string, string[]] => [label, []]),
-    [CHAT_OTHER, []],
-  ];
-  for (const k of shown) {
-    const label = chatGroup(k);
-    const bucket = groups.find(([l]) => l === label);
-    if (bucket) bucket[1].push(k);
-  }
 
   return (
     <div class="stack gap-16">
-      <div class="card tight">
-        <div class="row wrap-row" style="gap:8px">
-          <label class="row" style="gap:6px">
-            <span class="muted" style="font-size:11px">
-              ペルソナ
-            </span>
-            <select
-              value={picked}
-              disabled={!personas.length}
-              aria-label="ペルソナ"
-              onChange={(e) => setPicked((e.currentTarget as HTMLSelectElement).value)}
-            >
-              {personas.map((p) => (
-                <option key={p} value={p}>
-                  {s.personaNames?.[p] || mainName(p)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label class="field" style="flex:1;min-width:160px">
-            <span>項目を絞り込む</span>
-            <div class="row" style="gap:4px">
-              <Icon name="search" size={13} />
-              <input
-                type="search"
-                value={filter}
-                placeholder="キー / 名前"
-                onInput={(e) => setFilter((e.currentTarget as HTMLInputElement).value)}
-              />
-            </div>
-          </label>
-        </div>
+      <div class="config-filter-bar">
+        <label class="row" style="gap:6px">
+          <span class="muted" style="font-size:11px">
+            ペルソナ
+          </span>
+          <select
+            value={picked}
+            disabled={!personas.length}
+            aria-label="ペルソナ"
+            onChange={(e) => setPicked((e.currentTarget as HTMLSelectElement).value)}
+          >
+            {personas.map((p) => (
+              <option key={p} value={p}>
+                {s.personaNames?.[p] || mainName(p)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Icon name="search" size={13} />
+        <input
+          type="search"
+          value={filter}
+          aria-label="項目を絞り込む"
+          placeholder="項目を絞り込む（キー / 名前 / 説明）"
+          onInput={(e) => setFilter((e.currentTarget as HTMLInputElement).value)}
+        />
+        {config ? (
+          <span class="config-filter-meta">
+            表示 {basicCount + advCount} 件
+            {config.hiddenLegacyCount > 0
+              ? `（未使用の旧項目 ${config.hiddenLegacyCount} 件は非表示）`
+              : ""}
+          </span>
+        ) : null}
       </div>
 
       {err ? <p class="err">{err}</p> : null}
@@ -691,36 +806,27 @@ function PersonaChatSection({
         </div>
       ) : !config ? (
         <div class="empty-state">設定を読めなかった。</div>
-      ) : !shown.length ? (
+      ) : basicCount + advCount === 0 ? (
         <div class="empty-state">該当する項目が無い。</div>
       ) : (
-        groups.map(([label, list]) => {
-          if (!list.length) return null;
-          return (
-            <div key={label} class="card">
-              <h3 style="margin-top:0">{label}</h3>
-              {list.map((k) => (
-                <FieldRow
-                  key={`${config.target}.${config.gen}.chat.${k}`}
-                  uid={`${config.target}|chat|${k}`}
-                  section="chat"
-                  keyName={k}
-                  meta={{
-                    value: config.live.get(k),
-                    source: "file",
-                    masked: isSecretKey(k),
-                    label: chatLabel(k),
-                    desc: chatDesc(k),
-                  }}
-                  read={() => config.live.get(k)}
-                  write={(v) => config.live.set(k, v)}
-                  onSave={(_sec, key, val) => saveChat(config.target, key, val)}
-                  reportDirty={reportDirty}
-                />
-              ))}
-            </div>
-          );
-        })
+        <>
+          {basicGroups.map(([label, list]) => renderChatCard(label, list))}
+          {advCount > 0 ? (
+            <details
+              key={`persona-adv-${picked}`}
+              class="config-advanced"
+              open={q ? true : advOpen}
+              onToggle={(e) => {
+                if (!q) setAdvOpen((e.currentTarget as HTMLDetailsElement).open);
+              }}
+            >
+              <summary>詳細設定（{advCount}件）</summary>
+              <div class="config-advanced-body">
+                {advGroups.map(([label, list]) => renderChatCard(label, list))}
+              </div>
+            </details>
+          ) : null}
+        </>
       )}
     </div>
   );
@@ -996,16 +1102,37 @@ function SkillsSection() {
 function SystemExtras() {
   const [warnings, setWarnings] = useState<NonNullable<DiagnosticsResponse["warnings"]>>([]);
   const [reloadStatus, setReloadStatus] = useState<Record<string, unknown>>({});
+  const [calibration, setCalibration] = useState<CalibrationStatus | null>(null);
+  const [calErr, setCalErr] = useState("");
+  const [recalBusy, setRecalBusy] = useState(false);
+  const [recalMsg, setRecalMsg] = useState<{ text: string; kind: "" | "err" | "ok" }>({
+    text: "",
+    kind: "",
+  });
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
+  const mountedRef = useRef(true);
+
+  const loadCalibration = async (signal?: AbortSignal) => {
+    const cr = await get<CalibrationStatus>("/api/settings/calibration", signal);
+    if (!mountedRef.current || signal?.aborted) return;
+    if (cr.ok && cr.data && typeof cr.data === "object") {
+      setCalibration(cr.data);
+      setCalErr("");
+    } else {
+      setCalErr(`較正状態の取得に失敗した: ${cr.ok ? "不正な応答" : cr.error}`);
+    }
+  };
 
   useEffect(() => {
+    mountedRef.current = true;
     const ctrl = new AbortController();
     let cancelled = false;
     void (async () => {
-      const [dr, sr] = await Promise.all([
+      const [dr, sr, cr] = await Promise.all([
         get<DiagnosticsResponse>("/api/settings/diagnostics", ctrl.signal),
         get<ReloadStatus>("/api/settings/status", ctrl.signal),
+        get<CalibrationStatus>("/api/settings/calibration", ctrl.signal),
       ]);
       if (cancelled || ctrl.signal.aborted) return;
       setLoading(false);
@@ -1018,18 +1145,124 @@ function SystemExtras() {
         const rs = sr.data?.reload_status;
         setReloadStatus(rs && typeof rs === "object" ? rs : {});
       }
+      if (cr.ok && cr.data && typeof cr.data === "object") {
+        setCalibration(cr.data);
+        setCalErr("");
+      } else {
+        setCalErr(`較正状態の取得に失敗した: ${cr.ok ? "不正な応答" : cr.error}`);
+      }
     })();
     return () => {
+      mountedRef.current = false;
       cancelled = true;
       ctrl.abort();
     };
   }, []);
 
+  const recalibrate = async () => {
+    if (recalBusy) return;
+    setRecalBusy(true);
+    setRecalMsg({ text: "較正を実行中…", kind: "" });
+    const r = await post<{ status?: string; floor?: number; error?: string; reason?: string }>(
+      "/api/settings/recalibrate",
+      { force: true },
+    );
+    if (!mountedRef.current) return;
+    setRecalBusy(false);
+    if (!r.ok || r.data?.status === "error") {
+      setRecalMsg({
+        text: `再較正に失敗した: ${r.ok ? r.data?.error || "error" : r.error}`,
+        kind: "err",
+      });
+      return;
+    }
+    if (r.data?.status === "skipped") {
+      setRecalMsg({ text: `スキップ: ${r.data?.reason || "条件未達"}`, kind: "" });
+    } else {
+      const f = typeof r.data?.floor === "number" ? r.data.floor.toFixed(4) : "—";
+      setRecalMsg({ text: `再較正した（floor=${f}）`, kind: "ok" });
+      pushToast(`セマンティック下限を再較正した（${f}）`, "ok");
+    }
+    await loadCalibration();
+  };
+
   const reloadEntries = Object.entries(reloadStatus);
+  const fmt = (v: number | null | undefined, digits = 4) =>
+    typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "—";
 
   return (
     <div class="stack gap-16">
       {err ? <p class="err">{err}</p> : null}
+      <div class="card">
+        <div class="row wrap-row" style="justify-content:space-between;gap:8px;align-items:center">
+          <h3 style="margin:0">セマンティック下限較正</h3>
+          <button
+            type="button"
+            class="btn ghost small"
+            disabled={recalBusy}
+            onClick={() => void recalibrate()}
+          >
+            {recalBusy ? "実行中…" : "再較正を実行"}
+          </button>
+        </div>
+        {calErr ? (
+          <p class="err" style="font-size:11.5px;margin:8px 0 0">
+            {calErr}
+          </p>
+        ) : null}
+        {loading ? (
+          <div class="skeleton" style="height:48px;margin-top:8px" />
+        ) : !calibration ? (
+          !calErr ? (
+            <p class="muted" style="margin:8px 0 0">較正状態を取得できなかった。</p>
+          ) : null
+        ) : (
+          <>
+            <div class="row wrap-row" style="gap:6px;margin-top:8px;font-size:11.5px">
+              <span class={`badge ${calibration.calibrated ? (calibration.stale ? "warn" : "astral") : "muted"}`}>
+                {!calibration.calibrated ? "未較正" : calibration.stale ? "再較正推奨" : "最新"}
+              </span>
+              {calibration.model ? (
+                <span class="mono muted">{calibration.model}</span>
+              ) : null}
+              {calibration.measured_at ? (
+                <span class="muted">計測: {String(calibration.measured_at).slice(0, 19).replace("T", " ")}</span>
+              ) : null}
+            </div>
+            <div class="config-cal-grid">
+              <div class="config-cal-stat">
+                <small>下限 (floor)</small>
+                <strong>{fmt(calibration.floor)}</strong>
+              </div>
+              <div class="config-cal-stat">
+                <small>null 平均</small>
+                <strong>{fmt(calibration.null_mean)}</strong>
+              </div>
+              <div class="config-cal-stat">
+                <small>サンプル数</small>
+                <strong>{calibration.sample_size ?? "—"}</strong>
+              </div>
+              <div class="config-cal-stat">
+                <small>コーパス件数</small>
+                <strong>
+                  {calibration.corpus_size ?? "—"}
+                  {typeof calibration.current_corpus_size === "number"
+                    ? ` / 現在 ${calibration.current_corpus_size}`
+                    : ""}
+                </strong>
+              </div>
+            </div>
+          </>
+        )}
+        {recalMsg.text ? (
+          <p
+            class={recalMsg.kind === "err" ? "err" : recalMsg.kind === "ok" ? "ok" : "muted"}
+            style="font-size:11.5px;margin:8px 0 0"
+          >
+            {recalMsg.text}
+          </p>
+        ) : null}
+      </div>
       <div class="card">
         <h3 style="margin-top:0">診断</h3>
         {loading ? (
@@ -1079,6 +1312,8 @@ function SystemExtras() {
 
 export function ConfigView() {
   const [active, setActive] = useState("general");
+  const [rootFilter, setRootFilter] = useState("");
+  const [rootAdvOpen, setRootAdvOpen] = useState(false);
   const [cfg, setCfg] = useState<RootData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState("");
@@ -1181,37 +1416,112 @@ export function ConfigView() {
     if (!cfg) return null;
     const groups = cfg.buckets[gid] || [];
     if (!groups.length) {
-      return <div class="empty-state">このセクションに項目は無い。</div>;
+      return gid === "system" ? null : (
+        <div class="empty-state">このセクションに項目は無い。</div>
+      );
     }
+    const q = rootFilter.trim().toLowerCase();
+    const matchRoot = (sec: string, k: string, meta: SettingField) => {
+      if (!q) return true;
+      const full = `${sec}.${k}`.toLowerCase();
+      return (
+        full.includes(q) ||
+        settingLabel(sec, k).toLowerCase().includes(q) ||
+        settingDesc(sec, k).toLowerCase().includes(q) ||
+        String(meta.description || "").toLowerCase().includes(q)
+      );
+    };
+
+    const basicBuckets: Array<[string, Array<[string, SettingField]>]> = [];
+    const advBuckets: Array<[string, Array<[string, SettingField]>]> = [];
+    let basicCount = 0;
+    let advCount = 0;
+    for (const [sec, fields] of groups) {
+      const m = cfg.live.get(sec);
+      if (!m) continue;
+      const b: Array<[string, SettingField]> = [];
+      const a: Array<[string, SettingField]> = [];
+      for (const [k, meta] of Object.entries(fields)) {
+        if (!matchRoot(sec, k, meta)) continue;
+        if (ROOT_BASIC_KEYS.has(`${sec}.${k}`)) b.push([k, meta]);
+        else a.push([k, meta]);
+      }
+      if (b.length) {
+        basicBuckets.push([sec, b]);
+        basicCount += b.length;
+      }
+      if (a.length) {
+        advBuckets.push([sec, a]);
+        advCount += a.length;
+      }
+    }
+
+    const renderCard = (sec: string, entries: Array<[string, SettingField]>) => {
+      const m = cfg.live.get(sec);
+      if (!m) return null;
+      return (
+        <div key={sec} class="card">
+          <h3 style="margin-top:0">
+            {sectionLabel(sec)}{" "}
+            <span class="mono muted" style="font-size:11px">
+              {sec}
+            </span>
+          </h3>
+          {entries.map(([k, meta]) => (
+            <FieldRow
+              key={`${sec}.${k}`}
+              uid={`|${sec}|${k}`}
+              section={sec}
+              keyName={k}
+              meta={meta}
+              read={() => m.get(k)}
+              write={(v) => m.set(k, v)}
+              onSave={saveSetting}
+              reportDirty={reportDirty}
+            />
+          ))}
+        </div>
+      );
+    };
+
     return (
       <div class="stack gap-16">
-        {groups.map(([sec, fields]) => {
-          const m = cfg.live.get(sec);
-          if (!m) return null;
-          return (
-            <div key={sec} class="card">
-              <h3 style="margin-top:0">
-                {sectionLabel(sec)}{" "}
-                <span class="mono muted" style="font-size:11px">
-                  {sec}
-                </span>
-              </h3>
-              {Object.entries(fields).map(([k, meta]) => (
-                <FieldRow
-                  key={`${sec}.${k}`}
-                  uid={`|${sec}|${k}`}
-                  section={sec}
-                  keyName={k}
-                  meta={meta}
-                  read={() => m.get(k)}
-                  write={(v) => m.set(k, v)}
-                  onSave={saveSetting}
-                  reportDirty={reportDirty}
-                />
-              ))}
-            </div>
-          );
-        })}
+        <div class="config-filter-bar">
+          <Icon name="search" size={13} />
+          <input
+            type="search"
+            value={rootFilter}
+            aria-label="項目を絞り込む"
+            placeholder="項目を絞り込む（キー / 名前 / 説明）"
+            onInput={(e) => setRootFilter((e.currentTarget as HTMLInputElement).value)}
+          />
+          <span class="config-filter-meta">
+            基本 {basicCount} / 詳細 {advCount}
+          </span>
+        </div>
+
+        {basicCount + advCount === 0 ? (
+          <div class="empty-state">該当する項目が無い。</div>
+        ) : (
+          <>
+            {basicBuckets.map(([sec, entries]) => renderCard(sec, entries))}
+            {advCount > 0 ? (
+              <details
+                key={`root-adv-${gid}`}
+                class="config-advanced"
+                open={q ? true : rootAdvOpen}
+                onToggle={(e) => {
+                  if (!q) setRootAdvOpen((e.currentTarget as HTMLDetailsElement).open);
+                }}
+              >
+                <summary>詳細設定（{advCount}件）</summary>
+                <div class="config-advanced-body">
+                  {advBuckets.map(([sec, entries]) => renderCard(sec, entries))}
+                </div>
+              </details>
+            ) : null}
+          </>
+        )}
       </div>
     );
   };
@@ -1234,7 +1544,11 @@ export function ConfigView() {
                 role="tab"
                 class={`tab-btn${on ? " active" : ""}`}
                 aria-selected={on}
-                onClick={() => setActive(sec.id)}
+                onClick={() => {
+                  setRootFilter("");
+                  setRootAdvOpen(false);
+                  setActive(sec.id);
+                }}
               >
                 {sec.label}
               </button>

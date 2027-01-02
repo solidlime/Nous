@@ -25,11 +25,11 @@ CONTEXT_NOTE_TTL_HOURS = 12.0
 
 
 def is_persona_info_fresh(state: Any, key: str, now: datetime) -> bool:
-    """persona_info の値がまだ現在の文脈に有効か（context_note のみ TTL あり）。"""
-    if key != "context_note":
+    """persona_info の値がまだ現在の文脈に有効か（context_note / context_note:* のみ TTL あり）。"""
+    if key != "context_note" and not key.startswith("context_note:"):
         return True
     updated_map = getattr(state, "persona_info_updated_at", None)
-    ts = updated_map.get("context_note") if isinstance(updated_map, dict) else None
+    ts = updated_map.get(key) if isinstance(updated_map, dict) else None
     if not isinstance(ts, datetime):
         return True
     age_hours = (ensure_aware(now) - ensure_aware(ts)).total_seconds() / 3600.0
