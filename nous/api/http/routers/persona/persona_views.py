@@ -64,6 +64,10 @@ def _build_stats_context(persona: str, ctx) -> tuple[dict, dict]:
     for _dt_key in ("last_conversation_time", "last_state_update", "last_checked_at"):
         if _dt_key in context and context[_dt_key] is not None:
             context[_dt_key] = context[_dt_key].isoformat()
+    for _map_key in ("state_updated_at", "persona_info_updated_at"):
+        raw_map = context.get(_map_key)
+        if isinstance(raw_map, dict):
+            context[_map_key] = {k: v.isoformat() if hasattr(v, "isoformat") else v for k, v in raw_map.items()}
 
     for _f in (
         "environment",

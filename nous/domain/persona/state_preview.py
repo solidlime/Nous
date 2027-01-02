@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from dataclasses import dataclass, is_dataclass, replace
 from datetime import datetime, tzinfo
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.persona.body_decay import compute_body_state_decay
 from nous.domain.persona.circadian import decide_drift
@@ -14,12 +14,26 @@ from nous.domain.persona.emotion_decay import (
     compute_rumination_multiplier,
     compute_secondary_emotion_decay,
 )
-from nous.domain.shared.time_utils import get_now
+from nous.domain.shared.time_utils import ensure_aware, get_now
 
 if TYPE_CHECKING:
     from nous.domain.persona.entities import EmotionRecord, PersonaState
 
 _BODY_DECAY_FIELDS = ("fatigue", "warmth", "arousal", "heart_rate", "pain")
+
+CONTEXT_NOTE_TTL_HOURS = 12.0
+
+
+def is_persona_info_fresh(state: Any, key: str, now: datetime) -> bool:
+    """persona_info の値がまだ現在の文脈に有効か（context_note のみ TTL あり）。"""
+    if key != "context_note":
+        return True
+    updated_map = getattr(state, "persona_info_updated_at", None)
+    ts = updated_map.get("context_note") if isinstance(updated_map, dict) else None
+    if not isinstance(ts, datetime):
+        return True
+    age_hours = (ensure_aware(now) - ensure_aware(ts)).total_seconds() / 3600.0
+    return age_hours <= CONTEXT_NOTE_TTL_HOURS
 
 
 @dataclass(frozen=True)

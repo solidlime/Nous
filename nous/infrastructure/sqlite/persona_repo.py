@@ -56,15 +56,19 @@ class SQLitePersonaRepository(SQLiteRepository):
 
             # Get persona_info
             persona_rows = self._db.execute(
-                "SELECT key, value FROM persona_info WHERE persona = ?",
+                "SELECT key, value, updated_at FROM persona_info WHERE persona = ?",
                 (persona,),
             ).fetchall()
             persona_info = {}
+            persona_info_updated_at: dict[str, datetime] = {}
             for row in persona_rows:
                 try:
                     persona_info[row["key"]] = json.loads(row["value"])
                 except (json.JSONDecodeError, TypeError):
                     persona_info[row["key"]] = row["value"]
+                _ts = _parse_or_none(row["updated_at"])
+                if _ts is not None:
+                    persona_info_updated_at[row["key"]] = _ts
 
             return Success(
                 PersonaState(
@@ -89,6 +93,7 @@ class SQLitePersonaRepository(SQLiteRepository):
                     last_state_update=_parse_or_none(state_map.get("last_state_update")),
                     last_checked_at=_parse_or_none(state_map.get("last_checked_at")),
                     state_updated_at=state_updated_at,
+                    persona_info_updated_at=persona_info_updated_at,
                 )
             )
         except Exception as e:

@@ -37,6 +37,7 @@ class PersonaState:
     #: 「確認したが変化なし」と「実行していない」を区別するために持つ（計画書 12.5.6）。
     last_checked_at: datetime | None = None
     state_updated_at: dict[str, datetime] = field(default_factory=dict)
+    persona_info_updated_at: dict[str, datetime] = field(default_factory=dict)
 
 
 @dataclass

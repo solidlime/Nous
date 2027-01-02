@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, ParamSpec, TypeVar, cast
 
 from nous.domain.config.redaction import redact_text
 from nous.domain.persona.emotion_trend import clean_context
+from nous.domain.persona.state_preview import is_persona_info_fresh
 from nous.domain.shared.result import Success
-from nous.domain.shared.time_utils import relative_time_str
+from nous.domain.shared.time_utils import get_now, relative_time_str
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -451,7 +452,11 @@ def _format_lightweight_response(
         lines.append(f"Your relationship: {state.relationship_status}")
 
     # Context note — what you're doing NOW
-    if state.persona_info and state.persona_info.get("context_note"):
+    if (
+        state.persona_info
+        and state.persona_info.get("context_note")
+        and is_persona_info_fresh(state, "context_note", get_now())
+    ):
         lines.append(f"📌 You are currently: {state.persona_info['context_note']}")
 
     # User info

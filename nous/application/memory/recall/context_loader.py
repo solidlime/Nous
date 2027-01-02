@@ -10,6 +10,12 @@ from nous.application.memory.recall.aliveness import emotion_band, place_hint, s
 from nous.application.memory.recall.injection import _relative_ja
 from nous.domain.persona.body import body_action_hint, format_body_narrative
 from nous.domain.persona.emotion_trend import build_emotion_trend_narrative
+from nous.domain.persona.state_preview import (
+    CONTEXT_NOTE_TTL_HOURS as CONTEXT_NOTE_TTL_HOURS,
+)
+from nous.domain.persona.state_preview import (
+    is_persona_info_fresh,
+)
 from nous.domain.search.scoring import _query_terms
 from nous.domain.shared.result import Success
 from nous.domain.shared.time_utils import compute_recency_decay, ensure_aware, get_now
@@ -30,6 +36,8 @@ _TODO_TAG = "journal:todo"
 PHYSICAL_STATE_TTL_HOURS = 6.0
 MENTAL_STATE_TTL_HOURS = 8.0
 _FATIGUE_CONTRADICT_WORDS = ("疲労", "疲れ", "だる", "眠", "消耗", "ぐったり", "重い")
+
+_is_persona_info_fresh = is_persona_info_fresh
 
 
 def _is_state_text_fresh(state, key: str, text: str, now: datetime) -> bool:
@@ -207,6 +215,52 @@ def _score_core_memory(m, *, project: str | None, query_text: str) -> float:
     return 0.65 * importance + 0.20 * recency + access_bonus + proj_adj + query_adj
 
 
+_PROMISE_OR_EPISODIC_TAGS = frozenset({"promise", "relationship", "intimate", "milestone", "first_meeting", "episodic"})
+_IDENTITY_TAGS = frozenset({"identity", "principle", "preference", "persona", "rule"})
+_PROMISE_CONTENT_MARKERS = ("約束", "待機し", "監視する")
+PROMISE_FRESH_DAYS = 14.0
+
+
+def _is_promise_or_episodic_core(m) -> bool:
+    """core_memory 候補が約束・エピソード系（重要枠ではなく約束枠向き）か。"""
+    raw_kind = getattr(m, "kind", None)
+    if isinstance(raw_kind, str) and raw_kind in ("episodic", "prospective"):
+        return True
+    raw_tags = getattr(m, "tags", None)
+    tags = [t for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, (list, tuple, set)) else []
+    if any(t in _PROMISE_OR_EPISODIC_TAGS for t in tags):
+        return True
+    raw_content = getattr(m, "content", None)
+    return (
+        isinstance(raw_content, str)
+        and any(mk in raw_content for mk in _PROMISE_CONTENT_MARKERS)
+        and not any(t in _IDENTITY_TAGS for t in tags)
+    )
+
+
+def _is_promise_relevant_now(m, *, project: str | None, query_text: str, now: datetime) -> bool:
+    """約束記憶を今このターンで出す価値があるか（作業ターン・古い無関係な約束は出さない）。"""
+    if project:
+        return False
+    updated_at = getattr(m, "updated_at", None)
+    created_at = getattr(m, "created_at", None)
+    ts = updated_at if isinstance(updated_at, datetime) else created_at
+    if (
+        isinstance(ts, datetime)
+        and (ensure_aware(now) - ensure_aware(ts)).total_seconds() / 86400.0 <= PROMISE_FRESH_DAYS
+    ):
+        return True
+    if isinstance(query_text, str) and query_text.strip():
+        terms = _query_terms(query_text)
+        raw_content = getattr(m, "content", None)
+        raw_tags = getattr(m, "tags", None)
+        tags = [t for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, (list, tuple, set)) else []
+        hay = f"{raw_content if isinstance(raw_content, str) else ''} {' '.join(tags)}".lower()
+        if terms and any(t in hay for t in terms):
+            return True
+    return False
+
+
 async def _build_context_section(
     ctx: AppContext,
     state,
@@ -366,7 +420,12 @@ async def _build_context_section(
     _hidden = {"goals", "promises", "active_promises", "current_goals"}
     persona_info = getattr(state, "persona_info", None) or {}
     # handover: は session_begin 専用（毎ターンの system prompt に古い栞を混ぜない）
-    filtered_pi = {k: v for k, v in persona_info.items() if k not in _hidden and not k.startswith("handover:")}
+    _now_pi = get_now()
+    filtered_pi = {
+        k: v
+        for k, v in persona_info.items()
+        if k not in _hidden and not k.startswith("handover:") and _is_persona_info_fresh(state, k, _now_pi)
+    }
     if filtered_pi:
         state_lines.append("メモ: " + " / ".join(str(v) for v in filtered_pi.values()))
 
@@ -384,16 +443,30 @@ async def _build_context_section(
                 for m in top_result.value
                 if getattr(m, "content", None) and not (is_intimate(m.content) and (project or not query_intimate))
             ]
-            candidates.sort(
-                key=lambda m: _score_core_memory(m, project=project, query_text=effective_query),
-                reverse=True,
-            )
-            tops = candidates[:top_n]
-            if tops:
-                for m in tops:
-                    clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
-                    if clean:
-                        core_lines.append(f"重要: {clean}{_key_with_age(m)}")
+            identity_pool = [m for m in candidates if not _is_promise_or_episodic_core(m)]
+            promise_pool = [m for m in candidates if _is_promise_or_episodic_core(m)]
+
+            def score_key(m):
+                return _score_core_memory(m, project=project, query_text=effective_query)
+
+            identity_pool.sort(key=score_key, reverse=True)
+            promise_pool.sort(key=score_key, reverse=True)
+            now_core = get_now()
+            relevant_promises = [
+                m
+                for m in promise_pool
+                if _is_promise_relevant_now(m, project=project, query_text=effective_query, now=now_core)
+            ]
+            picked_promises = relevant_promises[:1]
+            picked_identity = identity_pool[: max(0, top_n - len(picked_promises))]
+            for m in picked_identity:
+                clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
+                if clean:
+                    core_lines.append(f"重要: {clean}{_key_with_age(m)}")
+            for m in picked_promises:
+                clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
+                if clean:
+                    core_lines.append(f"約束: {clean}{_key_with_age(m)}")
     except Exception as e:
         logger.debug("Failed to fetch top memories: %s", e)
 
