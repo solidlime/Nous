@@ -81,14 +81,20 @@ def _dedupe_keep_best(results: list[SearchResult]) -> list[SearchResult]:
     return sorted(seen.values(), key=lambda x: x.score, reverse=True)
 
 
-def compute_strength_signal(recall_count: int, stability: float, age_days: float) -> float:
-    """Recall-frequency familiarity decayed by age and stability."""
-    if recall_count <= 0:
-        return 0.0
-    safe_stab = max(1.0, float(stability or 1.0))
-    retention = 1.0 / (1.0 + max(0.0, float(age_days)) / max(1.0, safe_stab * 14.0))
-    familiarity = min(1.0, math.log1p(recall_count) / math.log1p(10))
-    return round(familiarity * (0.4 + 0.6 * retention), 6)
+def compute_strength_signal(recall_count: int, stability: float, age_days: float, *, strength: float = 1.0) -> float:
+    """Recall-frequency familiarity decayed by age, stability, and utility strength."""
+    utility = max(0.0, min(1.0, float(strength if strength is not None else 1.0)))
+    if recall_count > 0:
+        safe_stab = max(1.0, float(stability or 1.0))
+        retention = 1.0 / (1.0 + max(0.0, float(age_days)) / max(1.0, safe_stab * 14.0))
+        familiarity = min(1.0, math.log1p(recall_count) / math.log1p(10))
+        pos = familiarity * (0.4 + 0.6 * retention)
+    else:
+        pos = 0.0
+    if utility >= 1.0:
+        return round(pos, 6)
+    penalty = 1.0 - utility
+    return round(pos * utility - 0.5 * penalty, 6)
 
 
 _KIND_INTENT_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (

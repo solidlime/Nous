@@ -13,7 +13,7 @@ from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.event_bus import EVENT_EVENTS_INGESTED
 from nous.domain.memory.session_event import SessionEvent
 from nous.domain.shared.result import Success
-from nous.domain.shared.time_utils import get_now
+from nous.domain.shared.time_utils import ensure_aware, get_now
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.sqlite.session_event_repo import SessionEventRepository
 
@@ -158,6 +158,7 @@ async def events_ingest(request: Request) -> JSONResponse:
     tool_count = 0
     text_chars = 0
     has_detail_content = False
+    inserted_turns: list[tuple[str, str, str]] = []
     for ev in raw_events:
         if not isinstance(ev, dict):
             skipped += 1
@@ -230,6 +231,13 @@ async def events_ingest(request: Request) -> JSONResponse:
                     uc = len(user_text) if isinstance(user_text, str) else 0
                     ac = len(assistant_text) if isinstance(assistant_text, str) else 0
                     tc = len(tool_log) if isinstance(tool_log, list) else 0
+                    inserted_turns.append(
+                        (
+                            str(parsed_detail.get("turn_id") or ""),
+                            user_text if isinstance(user_text, str) else "",
+                            assistant_text if isinstance(assistant_text, str) else "",
+                        )
+                    )
                     if uc or ac or tc:
                         has_detail_content = True
                     text_chars += uc + ac
@@ -249,6 +257,71 @@ async def events_ingest(request: Request) -> JSONResponse:
                 ctx.persona_service.update_physical_state(persona, **load_kwargs)
         except Exception as e:
             logger.warning("events_ingest: body load failed: %s", e)
+
+    from nous.application.memory.recall.feedback import (
+        clear_pending_injection,
+        find_addressed_carry_keys,
+        is_memory_referenced,
+        peek_pending_injection,
+    )
+
+    for ev_turn_id, _ev_user, ev_asst in inserted_turns:
+        if len(ev_asst.strip()) < 20:
+            clear_pending_injection(persona, turn_id=ev_turn_id)
+            continue
+
+        try:
+            mem_svc = getattr(ctx, "memory_service", None)
+            mem_repo = getattr(ctx, "memory_repo", None)
+            if (
+                mem_svc is not None
+                and callable(getattr(mem_svc, "get_by_tags", None))
+                and mem_repo is not None
+                and callable(getattr(mem_repo, "mark_consumed", None))
+            ):
+                carry_res = mem_svc.get_by_tags(["journal:carry"])
+                if isinstance(carry_res, Success) and carry_res.value:
+                    now_carry = get_now()
+                    live_carries = []
+                    for m in carry_res.value:
+                        valid_until = getattr(m, "valid_until", None)
+                        if valid_until is None or (
+                            isinstance(valid_until, datetime) and ensure_aware(valid_until) > ensure_aware(now_carry)
+                        ):
+                            live_carries.append(m)
+                    addressed = find_addressed_carry_keys(live_carries, ev_asst)
+                    if addressed:
+                        mem_repo.mark_consumed(addressed)
+        except Exception as e:
+            logger.warning("events_ingest: carry consume failed: %s", e)
+
+        try:
+            mem_repo = getattr(ctx, "memory_repo", None)
+            pending_keys = peek_pending_injection(persona, turn_id=ev_turn_id)
+            if pending_keys and mem_repo is not None and callable(getattr(mem_repo, "find_by_keys", None)):
+                found_res = mem_repo.find_by_keys(pending_keys)
+                if isinstance(found_res, Success) and isinstance(found_res.value, dict):
+                    used_keys: list[str] = []
+                    unused_keys: list[str] = []
+                    for k in pending_keys:
+                        mem = found_res.value.get(k)
+                        if mem is None:
+                            continue
+                        if is_memory_referenced(
+                            str(getattr(mem, "content", "") or ""),
+                            ev_asst,
+                            str(getattr(mem, "key", k) or k),
+                        ):
+                            used_keys.append(k)
+                        else:
+                            unused_keys.append(k)
+                    if used_keys and callable(getattr(mem_repo, "record_recall", None)):
+                        mem_repo.record_recall(used_keys)
+                    if unused_keys and callable(getattr(mem_repo, "record_unused_injection", None)):
+                        mem_repo.record_unused_injection(unused_keys)
+                    clear_pending_injection(persona, turn_id=ev_turn_id)
+        except Exception as e:
+            logger.warning("events_ingest: injection feedback failed: %s", e)
 
     # 5. Publish event via EventBus
     try:

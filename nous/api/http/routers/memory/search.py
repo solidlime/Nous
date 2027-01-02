@@ -339,7 +339,9 @@ async def _build_injection(
     の受け皿がここ（#230）。
     """
     from nous.application.memory.recall.context_loader import _build_context_section, _build_time_context
+    from nous.application.memory.recall.feedback import record_injected_turn
     from nous.application.memory.recall.injection import (
+        build_curiosity_queue,
         build_injection_block,
         format_memory_lines,
         format_wiki_lines,
@@ -394,6 +396,7 @@ async def _build_injection(
             query_text=query,
         )
 
+    open_questions = build_curiosity_queue(ctx, project=project or None, query_text=query)
     block = build_injection_block(
         ctx,
         time_context=(
@@ -409,20 +412,18 @@ async def _build_injection(
         memories=memories,
         them=them_block(ctx, persona),
         wiki=format_wiki_lines(wiki_hits, k=2),
+        open_questions=open_questions,
         config=config,
         rendered=rendered,
         project=project or None,
     )
-    if inject and block:
-        _emit_prompt_inject(persona, turn_id, rendered)
-        if rendered:
-            try:
-                recall_repo = getattr(ctx, "memory_repo", None)
-                record_recall = getattr(recall_repo, "record_recall", None)
-                if callable(record_recall):
-                    record_recall(rendered)
-            except Exception:
-                logger.debug("record_recall on injection failed", exc_info=True)
+    if inject:
+        if block and rendered:
+            _emit_prompt_inject(persona, turn_id, rendered)
+        try:
+            record_injected_turn(persona, rendered if block else [], turn_id=turn_id)
+        except Exception:
+            logger.debug("record_injected_turn failed", exc_info=True)
     return block
 
 

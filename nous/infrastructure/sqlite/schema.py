@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS memory_strength (
     last_decay TEXT, -- 廃止: 書き手は legacy_importer のみ
     recall_count INTEGER DEFAULT 0,
     last_recall TEXT,
-    last_utility TEXT, -- 廃止: 書き手も読み手も居ない
+    last_utility TEXT, -- 未使用注入の負フィードバック時刻（record_unused_injection の間隔ゲート用）
     interference_count INTEGER DEFAULT 0,
     link_count INTEGER DEFAULT 0, -- 廃止: 書き手も読み手も居ない
     emotion_peak REAL DEFAULT 0.0, -- 廃止: 感情は検索時 salience のみ。列は履歴として残す（DROP は v5）

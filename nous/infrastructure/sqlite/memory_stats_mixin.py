@@ -244,6 +244,31 @@ class MemoryStatsMixin:
         ).fetchall()
         return Success([self._row_to_memory(r) for r in rows])
 
+    def mark_consumed(self, keys: list[str]) -> Result[int, RepositoryError]:
+        """Mark one-shot memories as consumed (idempotent: only NULL rows are stamped)."""
+        unique_keys = list(dict.fromkeys(k for k in keys if isinstance(k, str) and k))
+        if not unique_keys:
+            return Success(0)
+        now_iso = format_iso(get_now())
+        updated = 0
+        try:
+            self._db.execute("BEGIN IMMEDIATE")
+            for i in range(0, len(unique_keys), 500):
+                chunk = unique_keys[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                # pi-lens-ignore: python-sql-injection -- placeholders is internal '?' list, values bound via params
+                cur = self._db.execute(
+                    f"UPDATE memories SET last_consumed_at = ? WHERE key IN ({placeholders}) AND last_consumed_at IS NULL",  # nosec B608
+                    [now_iso, *chunk],
+                )
+                updated += max(0, int(cur.rowcount or 0))
+            self._db.commit()
+            return Success(updated)
+        except Exception as e:
+            self._db.rollback()
+            logger.error("mark_consumed failed: %s", e)
+            return Failure(RepositoryError(str(e)))
+
     def record_recall(self, keys: list[str], *, min_interval_seconds: int = 600) -> Result[int, RepositoryError]:
         """Record recall events for existing memories, gated by spacing interval."""
         unique_keys = list(dict.fromkeys(k for k in keys if isinstance(k, str) and k))
@@ -292,6 +317,58 @@ class MemoryStatsMixin:
         except Exception as e:
             self._db.rollback()
             logger.error("record_recall failed: %s", e)
+            return Failure(RepositoryError(str(e)))
+
+    def record_unused_injection(
+        self,
+        keys: list[str],
+        *,
+        min_interval_seconds: int = 600,
+        decay_factor: float = 0.88,
+        floor: float = 0.15,
+    ) -> Result[int, RepositoryError]:
+        """Decay strength for injected memories that the reply did not reference."""
+        unique_keys = list(dict.fromkeys(k for k in keys if isinstance(k, str) and k))
+        if not unique_keys:
+            return Success(0)
+        now = get_now()
+        now_iso = format_iso(now)
+        updated = 0
+        try:
+            self._db.execute("BEGIN IMMEDIATE")
+            for key in unique_keys:
+                last_row = self._db.execute(
+                    "SELECT last_utility FROM memory_strength WHERE memory_key = ?", (key,)
+                ).fetchone()
+                if last_row is not None and last_row["last_utility"]:
+                    try:
+                        last = parse_iso(str(last_row["last_utility"]))
+                        if last.tzinfo is None:
+                            last = last.replace(tzinfo=now.tzinfo)
+                        if abs((now - last).total_seconds()) < min_interval_seconds:
+                            continue
+                    except Exception:
+                        logger.debug("record_unused_injection: unparseable last_utility for %s", key, exc_info=True)
+                exists = self._db.execute("SELECT 1 FROM memories WHERE key = ?", (key,)).fetchone()
+                if exists is None:
+                    continue
+                initial = max(floor, round(1.0 * decay_factor, 6))
+                self._db.execute(
+                    """
+                    INSERT INTO memory_strength (memory_key, strength, stability, recall_count, last_utility)
+                    VALUES (?, ?, 1.0, 0, ?)
+                    ON CONFLICT(memory_key) DO UPDATE SET
+                        strength = MAX(?, COALESCE(strength, 1.0) * ?),
+                        last_utility = excluded.last_utility
+                    """,
+                    (key, initial, now_iso, floor, decay_factor),
+                )
+                updated += 1
+            self._db.commit()
+            return Success(updated)
+        except Exception as e:
+            self._db.rollback()
+            logger.error("record_unused_injection failed: %s", e)
             return Failure(RepositoryError(str(e)))
 
     def get_strengths(self, keys: list[str]) -> Result[dict[str, dict[str, Any]], RepositoryError]:

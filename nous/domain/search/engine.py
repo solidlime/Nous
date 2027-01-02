@@ -815,6 +815,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     int(st.get("recall_count", 0) or 0),
                     float(st.get("stability", 1.0) or 1.0),
                     age_days,
+                    strength=float(st["strength"]) if st.get("strength") is not None else 1.0,
                 )
                 if st and policy.strength_weight != 0.0
                 else 0.0
