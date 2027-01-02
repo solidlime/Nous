@@ -3,9 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.domain.persona.body_state import extract_body_metrics
+from nous.domain.persona.coupling import (
+    apply_body_to_emotion_modulation,
+    compute_emotion_body_coupling,
+)
 from nous.domain.persona.entities import (
     BodyStateRecord,
     EmotionRecord,
@@ -62,8 +66,15 @@ class PersonaService:
         context: str | None = None,
     ) -> Result[None, DomainError]:
         """Update persona emotion and record in history."""
+        prev_res = self._repo.get_current_state(persona)
+        prev_state = prev_res.value if isinstance(prev_res, Success) else None
+
         normalized_name = normalize_emotion(emotion)
         clamped = normalize_importance(float(intensity))
+        if context != "time_decay" and prev_state is not None:
+            clamped = normalize_importance(apply_body_to_emotion_modulation(normalized_name, clamped, prev_state))
+        if normalized_name == "neutral":
+            clamped = min(clamped, 0.2)
 
         result = self._repo.update_state(persona, "emotion", normalized_name)
         if isinstance(result, Failure):
@@ -88,6 +99,32 @@ class PersonaService:
         record_result = self._repo.add_emotion_record(persona, record)
         if isinstance(record_result, Failure):
             return Failure(record_result.error)
+
+        if context != "time_decay" and prev_state is not None:
+            if (
+                normalized_name != "neutral"
+                and prev_state.emotion != "neutral"
+                and prev_state.emotion != normalized_name
+                and prev_state.emotion_intensity >= 0.30
+            ):
+                self._repo.update_state(persona, "secondary_emotion", prev_state.emotion)
+                self._repo.update_state(
+                    persona,
+                    "secondary_emotion_intensity",
+                    str(round(prev_state.emotion_intensity * 0.65, 4)),
+                )
+            elif prev_state.secondary_emotion == normalized_name:
+                self._repo.update_state(persona, "secondary_emotion", "")
+                self._repo.update_state(persona, "secondary_emotion_intensity", "0.0")
+
+            coupled = compute_emotion_body_coupling(normalized_name, clamped, prev_state)
+            if coupled:
+                try:
+                    coupled_kwargs: dict[str, Any] = coupled
+                    self.update_physical_state(persona, **coupled_kwargs)
+                except Exception:  # noqa: BLE001 - coupling is best-effort
+                    _logger.debug("emotion->body coupling failed", exc_info=True)
+
         self._fire_event(
             "context.emotion_changed",
             {

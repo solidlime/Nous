@@ -19,6 +19,7 @@ logger = get_logger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from datetime import datetime
 
 
 class SQLitePersonaRepository(SQLiteRepository):
@@ -34,12 +35,17 @@ class SQLitePersonaRepository(SQLiteRepository):
             # Get current context values (valid_until IS NULL means "current")
             rows = self._db.execute(
                 """
-                SELECT key, value FROM context_state
+                SELECT key, value, valid_from FROM context_state
                 WHERE persona = ? AND valid_until IS NULL
                 """,
                 (persona,),
             ).fetchall()
             state_map: dict[str, str] = {row["key"]: row["value"] for row in rows}
+            state_updated_at: dict[str, datetime] = {}
+            for row in rows:
+                _ts = _parse_or_none(row["valid_from"])
+                if _ts is not None:
+                    state_updated_at[row["key"]] = _ts
 
             # Get user_info
             user_rows = self._db.execute(
@@ -65,6 +71,8 @@ class SQLitePersonaRepository(SQLiteRepository):
                     persona=persona,
                     emotion=state_map.get("emotion", "neutral"),
                     emotion_intensity=float(state_map.get("emotion_intensity", "0.0")),
+                    secondary_emotion=state_map.get("secondary_emotion") or None,
+                    secondary_emotion_intensity=_safe_float(state_map.get("secondary_emotion_intensity")) or 0.0,
                     physical_state=state_map.get("physical_state"),
                     mental_state=state_map.get("mental_state"),
                     environment=state_map.get("environment"),
@@ -80,6 +88,7 @@ class SQLitePersonaRepository(SQLiteRepository):
                     last_conversation_time=_resolve_last_conversation_time(self._db, state_map),
                     last_state_update=_parse_or_none(state_map.get("last_state_update")),
                     last_checked_at=_parse_or_none(state_map.get("last_checked_at")),
+                    state_updated_at=state_updated_at,
                 )
             )
         except Exception as e:

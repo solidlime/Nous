@@ -129,6 +129,7 @@ async def events_ingest(request: Request) -> JSONResponse:
         isinstance(ev, dict) and ev.get("type") == "turn.completed" and ev.get("internal") is not True
         for ev in raw_events
     )
+    post_decay_state = None
     if has_turn_completed:
         try:
             state_result = ctx.persona_service.get_context(persona)
@@ -142,7 +143,10 @@ async def events_ingest(request: Request) -> JSONResponse:
 
                 state, _ = await _apply_emotion_decay(ctx, persona, state_result.value)
                 state = await _apply_body_decay(ctx, persona, state)
-                _apply_circadian_drift(ctx, persona, state)
+                drifted = _apply_circadian_drift(ctx, persona, state)
+                if drifted is not None and hasattr(drifted, "fatigue"):
+                    state = drifted
+                post_decay_state = state
         except Exception as e:
             logger.warning("events_ingest: decay pass failed: %s", e)
 
@@ -151,6 +155,9 @@ async def events_ingest(request: Request) -> JSONResponse:
     inserted = 0
     skipped = 0
     inserted_events: list[dict[str, Any]] = []
+    tool_count = 0
+    text_chars = 0
+    has_detail_content = False
     for ev in raw_events:
         if not isinstance(ev, dict):
             skipped += 1
@@ -211,10 +218,37 @@ async def events_ingest(request: Request) -> JSONResponse:
             repo.insert(event)
             inserted += 1
             inserted_events.append(ev)
+            if event.event_type == "turn.completed" and isinstance(event.detail, str):
+                try:
+                    parsed_detail = json.loads(event.detail)
+                except (json.JSONDecodeError, TypeError):
+                    parsed_detail = None
+                if isinstance(parsed_detail, dict):
+                    user_text = parsed_detail.get("user_text")
+                    assistant_text = parsed_detail.get("assistant_text")
+                    tool_log = parsed_detail.get("tool_calls_log")
+                    uc = len(user_text) if isinstance(user_text, str) else 0
+                    ac = len(assistant_text) if isinstance(assistant_text, str) else 0
+                    tc = len(tool_log) if isinstance(tool_log, list) else 0
+                    if uc or ac or tc:
+                        has_detail_content = True
+                    text_chars += uc + ac
+                    tool_count += tc
         # イベント単位のエラーはスキップして継続
         except Exception:
             logger.exception("Failed to insert session event for persona '%s'", persona)
             skipped += 1
+
+    if post_decay_state is not None and has_detail_content:
+        try:
+            from nous.domain.persona.body_decay import compute_turn_body_load
+
+            load = compute_turn_body_load(post_decay_state, tool_count=tool_count, text_chars=text_chars)
+            if load:
+                load_kwargs: dict[str, Any] = load
+                ctx.persona_service.update_physical_state(persona, **load_kwargs)
+        except Exception as e:
+            logger.warning("events_ingest: body load failed: %s", e)
 
     # 5. Publish event via EventBus
     try:

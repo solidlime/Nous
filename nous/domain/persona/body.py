@@ -42,3 +42,64 @@ def body_action_hint(state: PersonaState | None) -> str | None:
         if (op == ">=" and number >= threshold) or (op == "<=" and number <= threshold):
             hints.append(text)
     return " / ".join(hints) if hints else None
+
+
+#: (op, 閾値, 感覚語) — 各メトリクス内は上から順に最初に当たった 1 句だけ採る。
+_NARRATIVE_RULES: dict[str, tuple[tuple[str, float, str], ...]] = {
+    "pain": (
+        (">=", 0.60, "強い痛みがある"),
+        (">=", 0.30, "少し痛みがある"),
+        (">=", 0.10, "かすかな違和感がある"),
+    ),
+    "fatigue": (
+        (">=", 0.75, "かなり疲れて体が重い"),
+        (">=", 0.55, "少し疲れが溜まっている"),
+        (">=", 0.35, "うっすら疲れがある"),
+    ),
+    "warmth": (
+        ("<=", 0.25, "手先が冷えている"),
+        ("<=", 0.35, "少し肌寒い"),
+        (">=", 0.75, "体が火照っている"),
+        (">=", 0.65, "体が暖かい"),
+    ),
+    "arousal": (
+        (">=", 0.75, "気が立って落ち着かない"),
+        (">=", 0.45, "やや高ぶっている"),
+    ),
+    "heart_rate": (
+        (">=", 0.75, "脈が速い"),
+        (">=", 0.65, "少し鼓動が早い"),
+        ("<=", 0.25, "脈が静かで緩やか"),
+    ),
+}
+
+_NARRATIVE_ORDER: tuple[str, ...] = ("pain", "fatigue", "warmth", "arousal", "heart_rate")
+_MAX_NARRATIVE_PHRASES = 3
+
+
+def _numeric(value: object) -> float | None:
+    """int/float のみ数値として扱う（bool・None・MagicMock は除外）。"""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def format_body_narrative(state: PersonaState | None) -> str:
+    """身体の数値を短い日本語の感覚叙述に落とす（数字を読ませない）。"""
+    if state is None:
+        return ""
+    metrics = {key: num for key in _NARRATIVE_ORDER if (num := _numeric(getattr(state, key, None))) is not None}
+    if not metrics:
+        return ""
+    phrases: list[str] = []
+    for key in _NARRATIVE_ORDER:
+        if key not in metrics:
+            continue
+        number = metrics[key]
+        for op, threshold, phrase in _NARRATIVE_RULES[key]:
+            if (op == ">=" and number >= threshold) or (op == "<=" and number <= threshold):
+                phrases.append(phrase)
+                break
+    if phrases:
+        return "、".join(phrases[:_MAX_NARRATIVE_PHRASES])
+    return "落ち着いている"
