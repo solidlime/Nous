@@ -80,28 +80,12 @@ def _llm_config(settings: Settings, user_text: str, chat_config: ChatConfig | No
     base_url = enrich.base_url
     api_key = enrich.get_effective_api_key(settings)
     if not api_key and chat_config is not None:
-        p = getattr(chat_config, "provider_config", None)
-        chat_key = (
-            p.get_effective_api_key()
-            if p is not None and callable(getattr(p, "get_effective_api_key", None))
-            else (
-                chat_config.get_effective_api_key()
-                if callable(getattr(chat_config, "get_effective_api_key", None))
-                else str(getattr(chat_config, "api_key", "") or "")
-            )
-        )
+        p = chat_config.provider_config
+        chat_key = p.get_effective_api_key()
         if chat_key:
-            chat_provider = str(getattr(p, "provider", None) or getattr(chat_config, "provider", "") or "")
-            chat_model = str(
-                p.get_effective_model()
-                if p is not None and callable(getattr(p, "get_effective_model", None))
-                else getattr(chat_config, "model", "") or ""
-            )
-            chat_base_url = str(
-                p.get_effective_base_url()
-                if p is not None and callable(getattr(p, "get_effective_base_url", None))
-                else getattr(chat_config, "base_url", "") or ""
-            )
+            chat_provider = p.provider
+            chat_model = p.get_effective_model()
+            chat_base_url = p.get_effective_base_url()
             if chat_provider and provider == chat_provider:
                 model = model or chat_model
                 base_url = base_url or chat_base_url
