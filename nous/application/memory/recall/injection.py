@@ -27,7 +27,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nous.application.memory.recall.aliveness import emotion_hint
 from nous.domain.memory.recall_annotator import RecallAnnotator
@@ -290,6 +290,7 @@ def format_memory_lines(
     injected_keys: set[str] | None = None,
     query: str | None = None,
     excerpt_chars: int = 280,
+    strength_map: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[str, list[Memory]]:
     """検索結果をアノテーション付きの注入行に畳む。
 
@@ -317,11 +318,14 @@ def format_memory_lines(
             age_days = max(0.0, (now - created_at).total_seconds() / 86400.0)
         else:
             age_days = 30.0  # default fallback
+        st = strength_map.get(m.key) if strength_map else None
         ann = annotator.annotate(
             confidence=float(getattr(m, "confidence", 1.0)),
             age_days=age_days,
             source_type=str(getattr(m, "source_type", "user_stated")),
             kind=str(getattr(m, "kind", "semantic")),
+            recall_count=int(st.get("recall_count", 0) or 0) if st else 0,
+            stability=float(st.get("stability", 1.0) or 1.0) if st else 1.0,
         )
         if not ann.should_mention:
             continue
@@ -400,6 +404,14 @@ def _emotion_hint(config: ChatConfig | None, state_raw: dict) -> str:
     return emotion_hint(state_raw, bands=bands, texts=getattr(config, "emotion_hint_texts", None))
 
 
+#: <recent_memory> に出さない内部ログ系タグ（会話記憶を押しのける）。
+_DIGEST_SKIP_TAGS = frozenset(
+    {"task_state", "open-question", "audit", "auto_check", "unverified", "tool_log", "session_summary"}
+)
+_DIGEST_ALWAYS_SKIP_PREFIXES = ("hook_extraction", "[auto]")
+_DIGEST_CASUAL_SKIP_PREFIXES = ("未検証",)
+
+
 def _build_digest(ctx, config: ChatConfig | None, project: str | None = None) -> str:
     """§1 Recency digest: 直近記憶を updated_at 降順で N 件（クエリ一致不要・consumed 済みも含む）。
 
@@ -417,7 +429,12 @@ def _build_digest(ctx, config: ChatConfig | None, project: str | None = None) ->
 
         def _keep(m) -> bool:
             tags = getattr(m, "tags", None) or []
-            if "task_state" in tags:
+            if any(isinstance(t, str) and t in _DIGEST_SKIP_TAGS for t in tags):
+                return False
+            content_head = str(getattr(m, "content", "") or "").lstrip()
+            if content_head.startswith(_DIGEST_ALWAYS_SKIP_PREFIXES):
+                return False
+            if not project and content_head.startswith(_DIGEST_CASUAL_SKIP_PREFIXES):
                 return False
             if project:
                 project_tags = [t for t in tags if isinstance(t, str) and t.startswith("project:")]

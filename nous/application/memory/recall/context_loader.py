@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 
 from nous.application.memory.recall.aliveness import emotion_band, place_hint, safe_bands
 from nous.application.memory.recall.injection import _relative_ja
-from nous.domain.persona.body import body_action_hint
+from nous.domain.persona.body import body_action_hint, format_body_narrative
 from nous.domain.persona.emotion_trend import build_emotion_trend_narrative
+from nous.domain.search.scoring import _query_terms
 from nous.domain.shared.result import Success
-from nous.domain.shared.time_utils import get_now
+from nous.domain.shared.time_utils import compute_recency_decay, ensure_aware, get_now
 from nous.infrastructure.logging.structured import get_logger
+from nous.models.memory import is_intimate
 
 if TYPE_CHECKING:
     from nous.application.use_cases import AppContext
@@ -23,6 +26,35 @@ logger = get_logger(__name__)
 _CARRY_TAG = "journal:carry"
 #: 日記由来の「明日やること」＝未了の印（#267）。完了すると外れる。
 _TODO_TAG = "journal:todo"
+
+PHYSICAL_STATE_TTL_HOURS = 6.0
+MENTAL_STATE_TTL_HOURS = 8.0
+_FATIGUE_CONTRADICT_WORDS = ("疲労", "疲れ", "だる", "眠", "消耗", "ぐったり", "重い")
+
+
+def _is_state_text_fresh(state, key: str, text: str, now: datetime) -> bool:
+    """状態の自由記述がまだ現在の身体・感情と矛盾しないか。"""
+    updated_map = getattr(state, "state_updated_at", None)
+    ts = updated_map.get(key) if isinstance(updated_map, dict) else None
+    if not isinstance(ts, datetime):
+        ts = getattr(state, "last_state_update", None)
+    if not isinstance(ts, datetime):
+        return True
+    age_hours = (ensure_aware(now) - ensure_aware(ts)).total_seconds() / 3600.0
+    if key == "physical_state" and age_hours > PHYSICAL_STATE_TTL_HOURS:
+        return False
+    if key == "mental_state" and age_hours > MENTAL_STATE_TTL_HOURS:
+        return False
+    if key == "physical_state" and age_hours >= 1.0:
+        fatigue = getattr(state, "fatigue", None)
+        if (
+            isinstance(fatigue, (int, float))
+            and not isinstance(fatigue, bool)
+            and fatigue < 0.25
+            and any(word in text for word in _FATIGUE_CONTRADICT_WORDS)
+        ):
+            return False
+    return True
 
 
 def _key_with_age(m) -> str:
@@ -128,6 +160,53 @@ def _query_relationship_context(db, persona: str, today: date) -> str:
     return "\n".join(lines)
 
 
+#: 関係・約束系のタグ。project 付きの作業ターンでは別プロジェクト記憶と同様に下げる。
+_RELATIONSHIP_TAGS = frozenset({"relationship", "promise", "intimate", "milestone", "first_meeting"})
+
+
+def _score_core_memory(m, *, project: str | None, query_text: str) -> float:
+    """core_memory 候補の文脈スコア（importance / recency / access / project 整合）。"""
+    raw_importance = getattr(m, "importance", None)
+    if isinstance(raw_importance, (int, float)) and not isinstance(raw_importance, bool):
+        importance = min(1.0, max(0.0, float(raw_importance)))
+    else:
+        importance = 0.5
+
+    updated_at = getattr(m, "updated_at", None)
+    created_at = getattr(m, "created_at", None)
+    ts = updated_at if isinstance(updated_at, datetime) else created_at
+    recency = compute_recency_decay(ts) if isinstance(ts, datetime) else 0.5
+
+    raw_access = getattr(m, "access_count", None)
+    if isinstance(raw_access, (int, float)) and not isinstance(raw_access, bool):
+        access_bonus = min(0.15, math.log1p(max(0, int(raw_access))) * 0.05)
+    else:
+        access_bonus = 0.0
+
+    raw_tags = getattr(m, "tags", None)
+    tags = [t for t in raw_tags if isinstance(t, str)] if isinstance(raw_tags, (list, tuple, set)) else []
+
+    proj_adj = 0.0
+    if project:
+        proj_tags = [t for t in tags if t.startswith("project:")]
+        if f"project:{project}" in proj_tags:
+            proj_adj = 0.25
+        elif proj_tags:
+            proj_adj = -0.20
+        elif any(t in _RELATIONSHIP_TAGS for t in tags):
+            proj_adj = -0.15
+
+    query_adj = 0.0
+    terms = _query_terms(query_text) if isinstance(query_text, str) and query_text.strip() else []
+    if terms:
+        raw_content = getattr(m, "content", None)
+        content_str = raw_content if isinstance(raw_content, str) else ""
+        haystack = f"{content_str} {' '.join(tags)}".lower()
+        hits = sum(1 for t in terms if t in haystack)
+        query_adj = 0.15 * (hits / len(terms))
+    return 0.65 * importance + 0.20 * recency + access_bonus + proj_adj + query_adj
+
+
 async def _build_context_section(
     ctx: AppContext,
     state,
@@ -136,6 +215,8 @@ async def _build_context_section(
     decay_note: str = "",
     emotion_bands: tuple[float, float] | None = None,
     config: ChatConfig | None = None,
+    project: str | None = None,
+    query_text: str = "",
 ) -> tuple[str, str]:
     """get_context() 同等の充実したコンテキストサマリーを構築する。
 
@@ -189,11 +270,26 @@ async def _build_context_section(
 
     # 時刻は injection が <current_state> の先頭行に置く。
     if getattr(state, "emotion", None):
-        intensity = _current_intensity()
-        # ラベルと if-then（prompt.py）は同じ設定帯を共有する（阈値を 2 組持たない）
-        intensity_label = ("弱い", "やや強い", "強い")[emotion_band(intensity, bands)]
-        state_lines.append(f"感情: {state.emotion}（{intensity_label}）")
-        # #39: if-then の 1 行は prompt.py（system prompt 直下）が持ち、ここには入れない。
+        afterglow_suffix = ""
+        sec = getattr(state, "secondary_emotion", None)
+        raw_sec_int = getattr(state, "secondary_emotion_intensity", 0.0)
+        if (
+            isinstance(sec, str)
+            and sec.strip().lower() not in ("", "neutral")
+            and sec != state.emotion
+            and isinstance(raw_sec_int, (int, float))
+            and not isinstance(raw_sec_int, bool)
+            and float(raw_sec_int) >= 0.15
+        ):
+            afterglow_suffix = f"（余韻: {sec}）"
+        if str(state.emotion).strip().lower() == "neutral":
+            state_lines.append("感情: neutral（落ち着いている）" + afterglow_suffix)
+        else:
+            intensity = _current_intensity()
+            # ラベルと if-then（prompt.py）は同じ設定帯を共有する（阈値を 2 組持たない）
+            intensity_label = ("弱い", "やや強い", "強い")[emotion_band(intensity, bands)]
+            state_lines.append(f"感情: {state.emotion}（{intensity_label}）" + afterglow_suffix)
+            # #39: if-then の 1 行は prompt.py（system prompt 直下）が持ち、ここには入れない。
 
     # Emotion trend — skip in light mode
     if not _is_light:
@@ -217,16 +313,10 @@ async def _build_context_section(
         note_lines = "\n".join(f"  {line}" for line in decay_note.split("\n") if line)
         state_lines.append(f"⏱️ 状態変化:\n{note_lines}")
 
-    # Body state — show all 5 metrics with percentages (unified with MCP tools format)
-    from nous.api.mcp._tools_helpers import _format_body_metrics
-
-    body_str = _format_body_metrics(
-        state,
-        labels={"fatigue": "疲労", "warmth": "体温", "arousal": "興奮", "heart_rate": "心拍", "pain": "痛み"},
-    )
-    if body_str:
-        # `|` はタグ内では読み手の邪魔になる。区切りの意味は保ったまま読点へ。
-        state_lines.append(f"身体: {body_str.replace(' | ', ', ')}")
+    # 身体は数字ではなく感覚語で（#Track3）
+    body_narrative = format_body_narrative(state)
+    if body_narrative:
+        state_lines.append(f"身体: {body_narrative}")
 
     if getattr(state, "environment", None):
         state_lines.append(f"場所: {state.environment}")
@@ -240,7 +330,9 @@ async def _build_context_section(
     for _key, _label in (("physical_state", "体調"), ("mental_state", "心境")):
         _val = getattr(state, _key, None)
         if isinstance(_val, str) and _val.strip():
-            state_lines.append(f"{_label}: {_val.strip()}")
+            _text = _val.strip()
+            if _is_state_text_fresh(state, _key, _text, get_now()):
+                state_lines.append(f"{_label}: {_text}")
 
     # 数値から導いた行動の傾向（制約ではない。虚弱時だけ 1〜2 文）
     body_hint = body_action_hint(state)
@@ -279,14 +371,24 @@ async def _build_context_section(
         state_lines.append("メモ: " + " / ".join(str(v) for v in filtered_pi.values()))
 
     # === 常時参照する記憶 ===
-    query_text = (getattr(turn_ctx, "user_message", "") or "") if turn_ctx else ""
+    effective_query = query_text or ((getattr(turn_ctx, "user_message", "") or "") if turn_ctx else "")
 
     # 重要な記憶（importance 上位）— 毎ターン固定費なので絞る
     try:
         top_n = 2 if _is_light else 3
-        top_result = ctx.memory_service.get_top_by_importance(top_n)
+        top_result = ctx.memory_service.get_top_by_importance(max(top_n * 5, 15))
         if isinstance(top_result, Success) and top_result.value:
-            tops = [m for m in top_result.value[:top_n] if m.content]
+            query_intimate = is_intimate(effective_query)
+            candidates = [
+                m
+                for m in top_result.value
+                if getattr(m, "content", None) and not (is_intimate(m.content) and (project or not query_intimate))
+            ]
+            candidates.sort(
+                key=lambda m: _score_core_memory(m, project=project, query_text=effective_query),
+                reverse=True,
+            )
+            tops = candidates[:top_n]
             if tops:
                 for m in tops:
                     clean = _sanitize_text(m.content[:200] + "..." if len(m.content) > 200 else m.content)
@@ -304,7 +406,7 @@ async def _build_context_section(
                 # 相対閾値の比較基準もこの「直近N件の候補集合」内で完結する。
                 candidates = [r for r in reflection_result.value if r.content][:20]
                 by_content = {r.content: r for r in candidates}
-                insights = _select_reflection_insights(ctx, query_text, [r.content for r in candidates], config)
+                insights = _select_reflection_insights(ctx, effective_query, [r.content for r in candidates], config)
                 for text in insights:
                     clean = _sanitize_text(text)
                     if clean:
@@ -460,7 +562,7 @@ def time_of_day_label(hour: int) -> str:
 REUNION_GAP_SECONDS = 900  # 再会判定の閾値（time_context 表示用）
 
 
-def _build_time_context(state) -> str:
+def _build_time_context(state, drift_reason: str | None = None) -> str:
     """現在時刻の 1 行（[NOUS CONTEXT] の <current_state> 先頭行に載る）。
 
     再会は事実だけを同じ行に残す。命令文は置かない — 冒頭の BLOCK_INTRO が
@@ -493,4 +595,7 @@ def _build_time_context(state) -> str:
             else:
                 time_str = f"{elapsed_seconds / 60:.0f}分"
             line += f" / {time_str}ぶり"
+    env = getattr(state, "environment", None)
+    if isinstance(drift_reason, str) and drift_reason.strip() and isinstance(env, str) and env.strip():
+        line += f"（空白のあいだに{env.strip()}へ移っていた: {drift_reason.strip()}）"
     return line

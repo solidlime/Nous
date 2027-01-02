@@ -68,16 +68,17 @@ class TestTopImportanceSection:
     @pytest.mark.asyncio
     async def test_auto_mode_requests_three(self):
         ctx = _make_ctx(top_memories=[_make_memory(f"m{i}") for i in range(5)])
-        await _build(ctx, _make_state())
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(3)
+        result = await _build(ctx, _make_state())
+        assert result.count("重要: ") == 3
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(15)
 
     @pytest.mark.asyncio
     async def test_light_mode_kept_with_two(self):
         """light モードでも重要な記憶は残る（2件に減らす）。"""
         ctx = _make_ctx(top_memories=[_make_memory(f"重要 {i}") for i in range(5)])
         result = await _build(ctx, _make_state(), compress_mode="light")
-        assert "重要:" in result
-        ctx.memory_service.get_top_by_importance.assert_called_once_with(2)
+        assert result.count("重要: ") == 2
+        ctx.memory_service.get_top_by_importance.assert_called_once_with(15)
         assert "重要 2" not in result  # 2件に丸められている
         assert "重要 0" in result
 
@@ -93,8 +94,10 @@ class TestTopImportanceSection:
         """get_top_by_importance が例外を投げてもセクション構築は失敗しない。"""
         ctx = _make_ctx()
         ctx.memory_service.get_top_by_importance.side_effect = RuntimeError("boom")
-        result = await _build(ctx, _make_state())
-        assert "身体: " in result
+        state = _make_state()
+        state.fatigue = 0.2
+        result = await _build(ctx, state)
+        assert "身体: 落ち着いている" in result
         assert "重要:" not in result
 
 
@@ -262,7 +265,9 @@ class TestJournalTodoSection:
 class TestBodyLabels:
     @pytest.mark.asyncio
     async def test_arousal_label_is_koufun_not_kakusei(self):
-        """arousal のラベルは「覚醒」ではなく「興奮」。"""
+        """arousal は「覚醒」ではなく感覚語、MCP の数値ラベルは「興奮」のまま。"""
+        from nous.api.mcp._tools_helpers import _format_body_metrics
+
         state = _make_state()
         state.fatigue = 0.35
         state.arousal = 0.01
@@ -270,5 +275,11 @@ class TestBodyLabels:
         state.pain = 0.0
         state.heart_rate = 0.5
         result = await _build(_make_ctx(), state)
-        assert "興奮:" in result
-        assert "覚醒:" not in result
+        assert "身体: うっすら疲れがある" in result
+        assert "覚醒" not in result
+        assert "%" not in result
+        formatted = _format_body_metrics(
+            state,
+            labels={"fatigue": "疲労", "warmth": "体温", "arousal": "興奮", "heart_rate": "心拍", "pain": "痛み"},
+        )
+        assert "興奮:" in formatted

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
 from nous.application.memory.extraction.extractor import (
@@ -22,17 +23,19 @@ from nous.application.memory.extraction.extractor import (
     normalize_tags,
 )
 from nous.domain.language import FALLBACK_LANGUAGE, SUPPORTED_LANGUAGES, detect_language
+from nous.domain.memory.entities import VALID_KINDS
+from nous.domain.memory.felt import felt_tag
 from nous.domain.memory.session_event import SessionEvent
+from nous.domain.persona.body_state import extract_body_metrics
 from nous.domain.search.engine import SearchQuery
 from nous.domain.shared.result import Failure, Success
 from nous.domain.value_objects import ensure_project_tag, normalize_emotion, normalize_project_slug
 from nous.domain.value_objects import normalize_importance as _clamp
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.sqlite.session_event_repo import SessionEventRepository
+from nous.models.memory import is_state_marker
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from nous.application.use_cases import AppContext
     from nous.config.settings import Settings
     from nous.domain.config.chat_config import ChatConfig
@@ -158,6 +161,28 @@ async def run_hook_extraction(ctx: AppContext, persona: str, event: dict[str, An
         _record_failure(ctx, persona, session_id, str(e))
 
 
+def _safe_state_snapshot(ctx: AppContext, persona: str) -> tuple[str | None, dict[str, float] | None, datetime | None]:
+    """best-effort で現在の場所・身体数値・スナップショット時刻を取る。"""
+    try:
+        res = ctx.persona_service.get_context(persona)
+    except Exception:
+        return None, None, None
+    if not isinstance(res, Success) or res.value is None:
+        return None, None, None
+    state = res.value
+    env = getattr(state, "environment", None)
+    place = env.strip() if isinstance(env, str) and env.strip() else None
+    raw_body = extract_body_metrics(state)
+    numeric_body = {
+        key: float(value)
+        for key, value in (raw_body or {}).items()
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+    }
+    snapped = getattr(state, "last_state_update", None)
+    snapped_at = snapped if isinstance(snapped, datetime) else None
+    return place, (numeric_body or None), snapped_at
+
+
 async def _apply_result(ctx: AppContext, persona: str, result: dict, project_tag: str | None = None) -> tuple[int, int]:
     """LLM 抽出結果を保存し、(facts, insights) の保存件数を返す。
 
@@ -165,18 +190,41 @@ async def _apply_result(ctx: AppContext, persona: str, result: dict, project_tag
     内省パイプラインの担域で、この経路では発生しないため常に 0。
     """
     n_facts = 0
+    place, body_state, snapped_at = _safe_state_snapshot(ctx, persona)
     for fact in result.get("facts") or []:
         content = str(fact.get("content") or "").strip()
         if not content:
             continue
+        if is_state_marker(content):
+            logger.debug("hook_extraction: dropping state marker fact persona=%s: %s", persona, content[:60])
+            continue
         tags = normalize_tags(fact.get("tags"))
+        felt = felt_tag(fact.get("felt"))
+        if felt and felt not in tags:
+            tags.append(felt)
+        raw_kind = str(fact.get("kind") or "").strip().lower()
+        kind = raw_kind if raw_kind in VALID_KINDS else "semantic"
+        emotion = normalize_emotion(str(fact.get("emotion") or "neutral").strip()) or "neutral"
+        raw_intensity = fact.get("emotion_intensity")
+        if raw_intensity is not None:
+            emotion_intensity = _clamp_emotion_intensity(raw_intensity)
+        else:
+            emotion_intensity = 0.4 if emotion != "neutral" else 0.0
+        raw_source = str(fact.get("source_type") or "").strip()
+        source_type = raw_source if raw_source in {"user_stated", "user_implied", "llm_inferred"} else "user_stated"
         if await _create(
             ctx,
             persona,
             content,
             importance=normalize_importance(fact.get("importance")),
             tags=_with_project(tags, project_tag),
-            emotion=str(fact.get("emotion") or "neutral"),
+            emotion=emotion,
+            emotion_intensity=emotion_intensity,
+            kind=kind,
+            source_type=source_type,
+            place=place,
+            body_state=body_state,
+            state_snapped_at=snapped_at,
         ):
             n_facts += 1
 
@@ -191,6 +239,12 @@ async def _create(
     importance: float,
     tags: list[str],
     emotion: str = "neutral",
+    emotion_intensity: float = 0.0,
+    kind: str = "semantic",
+    source_type: str = "user_stated",
+    place: str | None = None,
+    body_state: dict[str, float] | None = None,
+    state_snapped_at: datetime | None = None,
     valid_until: datetime | None = None,
 ) -> bool:
     """重複（類似 ≥ settings.memory.duplicate_threshold）を skip して記憶を 1 件保存する。"""
@@ -202,6 +256,12 @@ async def _create(
         importance=importance,
         tags=tags,
         emotion=emotion,
+        emotion_intensity=emotion_intensity,
+        kind=kind,
+        source_type=source_type,
+        place=place,
+        body_state=body_state,
+        state_snapped_at=state_snapped_at,
         valid_until=valid_until,
     )
     if not isinstance(mem_result, Success):
@@ -241,6 +301,20 @@ def _apply_context_update(ctx: AppContext, persona: str, ctx_update: dict, tool_
                 _clamp_emotion_intensity(ctx_update.get("emotion_intensity")),
                 context="llm_suggested",
             )
+        elif normalized == "neutral":
+            try:
+                res = ctx.persona_service.get_context(persona)
+            except Exception:
+                res = None
+            if isinstance(res, Success) and res.value is not None:
+                cur_e = str(getattr(res.value, "emotion", "neutral") or "neutral")
+                cur_i = float(getattr(res.value, "emotion_intensity", 0.0) or 0.0)
+                raw_i = ctx_update.get("emotion_intensity")
+                req_i = _clamp_emotion_intensity(raw_i) if raw_i is not None else None
+                if (cur_e != "neutral" and (cur_i <= 0.35 or (req_i is not None and req_i <= 0.2))) or (
+                    cur_e == "neutral" and cur_i > 0.2
+                ):
+                    ctx.persona_service.update_emotion(persona, "neutral", 0.0, context="llm_suggested")
 
     if not skip_state_text:
         state_fields: dict[str, object] = {

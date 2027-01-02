@@ -1,5 +1,6 @@
 """Language-agnostic memory recall metadata annotator."""
 
+import math
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -44,17 +45,33 @@ class RecallAnnotator:
         age_days: float,
         source_type: str = "user_stated",
         kind: str = "semantic",
+        *,
+        recall_count: int = 0,
+        stability: float = 1.0,
     ) -> RecallAnnotation:
         return RecallAnnotation(
-            certainty=self._compute_certainty(confidence, age_days),
+            certainty=self._compute_certainty(confidence, age_days, recall_count, stability),
             time_hint=self._compute_time_hint(age_days),
             source_hint=self._normalize_source(source_type),
             kind_hint=self._normalize_kind(kind),
-            should_mention=self._should_mention(confidence, age_days),
+            should_mention=self._should_mention(confidence, age_days, recall_count, stability),
         )
 
-    def _compute_certainty(self, confidence: float, age_days: float) -> Certainty:
-        effective = confidence - (0.1 if age_days > 90 else 0.0)
+    def _compute_certainty(
+        self,
+        confidence: float,
+        age_days: float,
+        recall_count: int = 0,
+        stability: float = 1.0,
+    ) -> Certainty:
+        safe_stab = max(1.0, float(stability or 1.0))
+        age_penalty = 0.0
+        if age_days > 90.0 * safe_stab:
+            age_penalty += 0.1
+        if age_days > 270.0 * safe_stab and recall_count == 0:
+            age_penalty += 0.1
+        recall_boost = min(0.15, math.log1p(max(0, recall_count)) * 0.06) if recall_count > 0 else 0.0
+        effective = min(1.0, confidence - age_penalty + recall_boost)
         for threshold, label in self.CERTAINTY_THRESHOLDS:
             if effective >= threshold:
                 return cast("Certainty", label)
@@ -74,5 +91,11 @@ class RecallAnnotator:
         valid = {"episodic", "semantic", "procedural", "prospective"}
         return cast("KindHint", raw if raw in valid else "semantic")
 
-    def _should_mention(self, confidence: float, age_days: float) -> bool:
-        return self._compute_certainty(confidence, age_days) != "forgotten"
+    def _should_mention(
+        self,
+        confidence: float,
+        age_days: float,
+        recall_count: int = 0,
+        stability: float = 1.0,
+    ) -> bool:
+        return self._compute_certainty(confidence, age_days, recall_count, stability) != "forgotten"

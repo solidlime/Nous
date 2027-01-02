@@ -50,6 +50,7 @@ JSONのみ。コメント不要。不要なフィールドは省略可。
 - facts の felt（体験記憶）: その出来事のとき私（{persona_name}）が感じた感情を1語で書く（語彙自由・20字以内）。
   - 「嬉しい」「恥ずかしい」「もやもや」のような生の語でよい。記号や説明文は付けない。
   - 感情が動いていない事実では省略する（推測で埋めない）。
+- facts の source_type（任意）: "user_stated"（ユーザー本人の明言）または "llm_inferred"（推測）。ユーザー本人の明言は省略または user_stated、推測は llm_inferred。
 - context_update: 私（{persona_name}）自身の感情・身体・状態の変化。変化がなければ省略。
   - 感情: emotion + emotion_intensity（変化時のみ）
     - emotion は正典25語のみ: neutral, joy, sadness, anger, fear, surprise, disgust, love, trust, anticipation, excitement, frustration, nostalgia, pride, shame, guilt, loneliness, contentment, curiosity, awe, relief, envy, gratitude, contempt, anxiety
