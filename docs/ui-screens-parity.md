@@ -90,7 +90,7 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 - 活動フィード: `nous/api/http/routers/inbox.py` と `tabs/timeline.js` があり、
   **タイムラインタブとして動いている**（新画面の `timeline`）。
 - metrics: `routers/metrics.py` はあるが、`/next` に表示する画面が無い。
-- 関係グラフ: `agents.js:138` が `/api/v2/relationships/{persona}` を表形式で出している。グラフ描画は無い。
+- 関係グラフ: 旧 `agents.js` は表形式だったが、v5 では `frontend/src/views/OverviewView.tsx` で関係値を表示し、`frontend/src/views/MemoryView.tsx` が関係グラフを描画する。
 - プロジェクト文脈: `chat/project_context.py` はあるが画面が無い。
 
 **設計だけにした理由**: 8章の方針は「5群が全部新画面で動いたら旧画面を削除」であり、
@@ -109,10 +109,10 @@ UI は #194 で直ったが、`NOUS_CHAT_BACKEND=pi` の経路に承認の語彙
 
 | 項目 | 判定 | 実体 |
 |---|---|---|
-| デザイントークン | **動く**（ブラウザ確認済） | モック `prototype/webui-mock/index.html:7-20` の 20 値を `next.css:12-33` へ移植。`next.css:522` 以降の「移した器」が参照していた `--glass-*` / `--text-*` / `--accent-*` / `--radius-*` がフォールバック崩れを起こしていたのを止めた。`lib/css.test.js` が `:root` 未定義参照を機械判定 |
-| `uiEvent`（notify/setStatus/setWidget） | **動く**（ブラウザ確認済） | モック `:1886-1914` 相当を `nous/api/http/static-next/lib/shell.js:76` に、SSE の `ui_event` を `tabs/dev.js` のハンドラで受ける（バックエンドは `nous/application/chat/events.py` の `UIEventSSE`） |
-| Wiki 検索 | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/wiki.js:25` の `.wiki-search`。一覧だけ畳み本文は壊さない（モック `:944-957` と同じ規則） |
-| エージェントの4モーダル | **動く**（ブラウザ確認済） | `nous/api/http/static-next/tabs/agents.js:86` `openModal(kind)`（mem/state/diary/settings）。読み取りのみ。settings の編集 UI は作らない（正本は `agent.yaml`） |
+| デザイントークン | **動く**（ブラウザ確認済） | 当時はモック `prototype/webui-mock/index.html:7-20` の 20 値を旧 `next.css` へ移植していた。v5 では `frontend/src/styles/tokens.css` を正本とし、`vite build` が `nous/api/http/static-next/next.css` を生成する |
+| `uiEvent`（notify/setStatus/setWidget） | **動く**（ブラウザ確認済） | 当時は旧 `lib/shell.js` 相当で実装。v5 のシェルは `frontend/src/components/Shell.tsx` が担う |
+| Wiki 検索 | **動く**（ブラウザ確認済） | 当時は旧 `tabs/wiki.js` の `.wiki-search`。v5 では `frontend/src/views/WikiView.tsx` に統合 |
+| エージェントの4モーダル | **動く**（ブラウザ確認済） | 当時は旧 `tabs/agents.js` の `openModal(kind)`。v5 では `frontend/src/components/AgentSettingsModal.tsx` に統合 |
 | ターミナル / ファイルツリー / カンバン / 承認プレビュー / 質問ダイアログ | カンバンは**動く**、他は設計だけ | モックの `dock-kanban` は `kanbanPanel()` が nous の Kanban REST を叩いて動く。`dock-term` / `dock-ftree` は API 側が無い（`tabs/dev/files.js` の `filesPanel()`）。承認は `diff_hash` 一行のみで diff 本文をサーバーが返さない。質問ダイアログは `dialog_request` が承認専用のため選択肢回答が無い |
 
 **モックに寄せないと決めたもの**: `#proj-sel`（承認スコープ）は project 概念がサーバー側に無い。
@@ -164,7 +164,7 @@ kanban の正本は nous 側に決着済み（5、#251）。
 
 ### 空状態の基準
 
-正本は `nous/api/http/static-next/lib/core.js:175-177` の JSDoc。
+正本は旧 `lib/core.js` の JSDoc（v5 では `frontend/src/styles/components.css` の `.empty-state` に統合）。
 
 - 画面の地（見出し・サブの下）に置く空状態は `emptyCard()`。枠の無い裸の文字は出さない（#255）。
 - リストの中の空状態は `empty()` のまま（`.card` の中に `.card` を作らない）。

@@ -19,8 +19,8 @@ from pathlib import Path
 
 from nous.api.http.routers.persona.persona_dashboard import _render_next_page
 
-_NEXT_JS = Path(__file__).resolve().parents[2] / "nous/api/http/static-next/app.js"
-_NEXT_TABS = Path(__file__).resolve().parents[2] / "nous/api/http/static-next/tabs/agents.js"
+_NEXT_JS = Path(__file__).resolve().parents[2] / "frontend/src/main.tsx"
+_NEXT_TABS = Path(__file__).resolve().parents[2] / "frontend/src/views/OverviewView.tsx"
 
 
 def test_zero_persona_page_is_the_new_screen() -> None:
@@ -45,10 +45,10 @@ def test_agents_tab_creates_the_first_persona() -> None:
     source = _NEXT_TABS.read_text(encoding="utf-8")
 
     assert 'post("/api/personas"' in source
-    # 0 人分岐の中に personaAdmin（作成フォーム）が居ること。
-    zero_branch = source.split("if (!ids.length)", 1)
+    # 0 人分岐の中に personaCreateForm（作成フォーム）が居ること。
+    zero_branch = source.split("!ids.length ?", 1)
     assert len(zero_branch) == 2, "0 人の分岐が無い"
-    assert "personaAdmin(" in zero_branch[1].split("\n  }", 1)[0]
+    assert "personaCreateForm(" in zero_branch[1].split(") : (", 1)[0]
 
 
 def test_app_entry_mounts_without_persona() -> None:

@@ -199,12 +199,8 @@ jobs:
         run: uv run pytest tests/contracts/consumer -q --timeout=60
 
   # ------------------------------------------------------------------
-  # Frontend: vitest + JS syntax lint (npm audit is report-only -
-  # devDependency advisories tracked via dependabot)
-  #
-  # S8（#203）で旧 `nous/api/http/static/` を消したので、入口は**リポジトリ直下**の
-  # `package.json` / `package-lock.json` に移った。`vitest.config.js` が
-  # `static-next/**` と `extensions/**` の両方を見る。
+  # Frontend: TypeScript check + Vite build + vitest + pi extension self-check
+  # (npm audit is report-only - devDependency advisories tracked via dependabot)
   # ------------------------------------------------------------------
   frontend:
     runs-on: ubuntu-latest
@@ -217,12 +213,18 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: package-lock.json
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Typecheck WebUI (TypeScript)
+        run: npm run typecheck:ui
+
+      - name: Build WebUI (Vite)
+        run: npm run build:ui
 
       - name: Run vitest
         run: npm test
@@ -234,15 +236,8 @@ jobs:
         # pi 本体や jiti は要らない（node:module のフックで getAgentDir だけ差し替える）。
         run: node pi/extensions/_selfcheck.mjs
 
-      - name: Run JS syntax lint
-        # eslint は旧 static と一緒に消えた。構文誤りだけを見る `node --check` で足りる
-        # （旧画面の JS はすでに無い。新画面は module なので import 解決は vitest 側が見る）。
-        run: |
-          fail=0
-          for f in $(find nous/api/http/static-next -name '*.js'); do
-            node --check "$f" || fail=1
-          done
-          exit $fail
+      - name: Check built bundle syntax
+        run: node --check nous/api/http/static-next/app.js
 
       - name: npm audit (report-only)
         run: npm audit --audit-level=moderate
@@ -275,8 +270,9 @@ jobs:
       - name: Sync dependencies
         run: uv sync --all-extras --frozen
 
+      # Security-critical ops scripts are gated alongside nous/; ad-hoc bench/eval scripts stay outside CI gate.
       - name: Run bandit
-        run: uv run bandit -r nous/ -ll
+        run: uv run bandit -r nous/ scripts/backup_restore.py scripts/verify_deploy.py -ll
 
   # ------------------------------------------------------------------
   # Search quality smoke: fixed small corpus + threshold gate on the

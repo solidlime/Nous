@@ -1,4 +1,13 @@
 # Multi-stage build for Nous with FastMCP - Optimized
+# Frontend build stage: Vite + Preact + TypeScript -> nous/api/http/static-next/
+FROM node:24-slim AS frontend-builder
+
+WORKDIR /build-ui
+COPY package.json package-lock.json vitest.config.js ./
+RUN npm ci
+COPY frontend/ ./frontend/
+RUN npm run build:ui
+
 # Build stage: Install dependencies
 FROM python:3.12-slim AS builder
 
@@ -108,6 +117,9 @@ RUN find /usr/local/lib/python3.12/site-packages \
 
 # Copy application code (v2: memory_mcp package only)
 COPY nous/ ${APP_HOME}/nous/
+# Built WebUI v5 bundle (overwrites any stale local static-next artifacts)
+RUN rm -rf ${APP_HOME}/nous/api/http/static-next
+COPY --from=frontend-builder /build-ui/nous/api/http/static-next/ ${APP_HOME}/nous/api/http/static-next/
 COPY pyproject.toml ${APP_HOME}/
 COPY LICENSE THIRD_PARTY_NOTICES ${APP_HOME}/
 
@@ -137,6 +149,8 @@ RUN mkdir -p /home/nous/.pi/agent && chown -R nous:nous /home/nous/.pi
 # Nous 拡張(nous-events.ts)。Pi のグローバル拡張として置くと自動で読まれる。
 # 設定(~/.pi/agent/nous.json)はここに焼かない。ペルソナと鍵は運用側で置く。
 COPY pi/extensions/ /home/nous/.pi/agent/extensions/
+# /opt/nous へ seed 用に同梱（main.py が起動時にユーザー領域へ配る）。
+COPY pi/extensions/nous-events.ts /opt/nous/default-pi-extensions/nous-events.ts
 
 # Expose FastMCP HTTP port
 EXPOSE 26262
@@ -150,7 +164,8 @@ CMD ["python", "-m", "nous.main"]
 # Notes:
 # - Development tip: place environment overrides in a top-level `.env` (or use Compose `env_file:`)
 #   and add to `.gitignore` to avoid checking secrets into git.
-# - `docker-compose.yml` has an `env_file:` line so `.env` values will be injected into the container.
+# - `docker-compose.yml` passes env via `environment:` (there is no `env_file:` line).
+#   For extra vars use the compose `environment:` block.
 # - pip is uninstalled to slim the image; the SBOM is requirements-prod.txt (pinned).
 #   Regenerate it with `pip freeze` from a builder-stage container when auditing.
 # - Runtime USER is intentionally left as root: /data is a host-mounted volume with

@@ -44,6 +44,7 @@ SHELL = f"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nous</title>
+<link rel="icon" type="image/png" href="/static-next/icon.png">
 <link rel="stylesheet" href="/static-next/next.css">
 </head><body>
 <div id="app" data-persona="{PERSONA}"></div>
@@ -554,6 +555,8 @@ class Handler(BaseHTTPRequestHandler):
             }.get(target.suffix, "text/plain")
             return self._send(200, target.read_bytes(), ctype)
 
+        if path == "/health":
+            return self._json({"status": "healthy", "services": {"qdrant": "ok"}})
         if path == "/api/personas":
             return self._json(
                 {
@@ -563,6 +566,28 @@ class Handler(BaseHTTPRequestHandler):
                     "models": {p["id"]: p["model"] for p in PERSONA_ITEMS},
                 }
             )
+        if path == "/api/mcp/servers":
+            return self._json(
+                {
+                    "servers": [
+                        {
+                            "id": "stub-hub",
+                            "name": "mcp-hub",
+                            "transport": "http",
+                            "url": "http://localhost:26263/mcp",
+                            "enabled": True,
+                        }
+                    ],
+                    "assignments": {"herta": ["stub-hub"]},
+                }
+            )
+        if path == "/api/memory/wiring/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(b": stub keepalive\n\n")
+            return
         if path == "/api/skills":
             return self._json(SKILLS)
         if path == "/api/settings":
@@ -611,6 +636,48 @@ class Handler(BaseHTTPRequestHandler):
                     hit = next((m for m in MEMORIES if m["key"] == key), None)
                     return self._json(hit if hit else {})
                 return self._json({"memories": MEMORIES, "total": 27, "limit": 20, "offset": 0})
+        if path.startswith("/api/search/"):
+            persona, _tail = self._persona("/api/search")
+            if persona:
+                return self._json(
+                    {
+                        "results": [
+                            {"memory": m, "score": round(0.92 - i * 0.05, 3), "source": "hybrid"}
+                            for i, m in enumerate(MEMORIES[:5])
+                        ]
+                    }
+                )
+        if path.startswith("/api/project/"):
+            persona, tail = self._persona("/api/project")
+            if persona and tail and tail.endswith("/context"):
+                slug = tail.removesuffix("/context").strip("/") or "nous"
+                return self._json(
+                    {
+                        "persona": persona,
+                        "project": slug,
+                        "tag": f"project:{slug}",
+                        "counts": {"memories": 3, "decisions": 1, "open_questions": 1, "wiki": 1},
+                        "decisions": MEMORIES[:1],
+                        "open_questions": MEMORIES[1:2],
+                        "wiki": WIKI_PAGES[:1],
+                        "timeline": MEMORIES[:3],
+                    }
+                )
+        if path.startswith("/api/agents/"):
+            persona, tail = self._persona("/api/agents")
+            if persona and tail == "settings":
+                item = next((p for p in PERSONA_ITEMS if p["id"] == persona), None)
+                return self._json(
+                    {
+                        "name": item["name"] if item else persona,
+                        "role": item["role"] if item else "",
+                        "model": item["model"] if item else "",
+                        "face": persona if persona in ("herta", "ruan-mei", "doll-001", "doll-011") else "doll-001",
+                        "disabled_tools": [],
+                        "enabled_skills": [],
+                        "system_prompt": "",
+                    }
+                )
         if path.startswith("/api/observations/"):
             persona, _tail = self._persona("/api/observations")
             if persona:

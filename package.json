@@ -1,15 +1,23 @@
 {
   "name": "pi-nous",
   "pi": {
-    "extensions": ["./pi/extensions/nous-events.ts"]
+    "extensions": [
+      "./pi/extensions/nous-events.ts"
+    ]
   },
   "devDependencies": {
     "jsdom": "^30.1.0",
     "playwright": "^1.62.0",
+    "typescript": "7.1.2",
     "vite": "^6.4.0",
     "vitest": "^5.0.3"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:ui": "vite build --config frontend/vite.config.ts",
+    "typecheck:ui": "tsc -p frontend/tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "preact": "11.3.0"
   }
 }
