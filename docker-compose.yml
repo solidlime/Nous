@@ -55,6 +55,7 @@ services:
       # ここで渡さないと worker は「started」と出したまま毎回無言で早期 return する（#63）。
       NOUS_WIKI__ENABLED: ${NOUS_WIKI__ENABLED:-true}
       NOUS_TIMEZONE: ${NOUS_TIMEZONE:-Asia/Tokyo}
+      TZ: ${TZ:-Asia/Tokyo}
       # `/data/pi/agent/extensions/nous-events.ts` がイベントを取り込む（/api/events/ingest）。
       # 拡張が読まれていないと記憶化イベントが届かない（無言）。
       NOUS_PI_AGENT_DIR: ${NOUS_PI_AGENT_DIR:-/data/pi/agent}
