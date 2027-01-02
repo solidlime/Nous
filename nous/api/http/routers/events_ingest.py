@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +21,10 @@ if TYPE_CHECKING:
     from starlette.requests import Request
 
 logger = get_logger(__name__)
+
+#: session_events の DDL を実行済みの DB キー（data_dir, persona）。
+_SCHEMA_READY: set[tuple[str, str]] = set()
+_SCHEMA_LOCK = threading.Lock()
 
 
 def register_events_ingest_routes(mcp) -> None:
@@ -59,9 +64,11 @@ async def events_ingest(request: Request) -> JSONResponse:
 
     # 1. Parse JSON body
     try:
-        body: dict[str, Any] = await request.json()
+        body: Any = await request.json()
     except (json.JSONDecodeError, TypeError):
         return api_error(400, "Invalid JSON")
+    if not isinstance(body, dict):
+        return api_error(400, "Expected JSON object")
 
     # 2. Extract required fields
     session_id = body.get("session_id")
@@ -80,25 +87,37 @@ async def events_ingest(request: Request) -> JSONResponse:
     if not ctx:
         return api_error(404, "Persona not found")
 
-    # 3. Ensure database schema exists (session_events table)
-    db = ctx.connection.get_memory_db()
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS session_events (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL,
-            persona TEXT NOT NULL,
-            event_type TEXT NOT NULL,
-            timestamp TEXT NOT NULL,
-            summary TEXT NOT NULL,
-            detail TEXT,
-            metadata_json TEXT,
-            created_at TEXT NOT NULL DEFAULT (datetime('now'))
-        )
-    """)
-    db.execute("CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, timestamp)")
-    db.execute("CREATE INDEX IF NOT EXISTS idx_session_events_persona ON session_events(persona, timestamp)")
-    db.execute("CREATE INDEX IF NOT EXISTS idx_session_events_type ON session_events(event_type, timestamp)")
-    db.commit()
+    # 3. Ensure database schema exists (session_events table) — 一度だけ実行する。
+    conn_mgr = ctx.connection
+    db = conn_mgr.get_memory_db()
+    schema_key = (str(getattr(conn_mgr, "data_dir", "")), str(getattr(conn_mgr, "persona", persona)))
+    if schema_key not in _SCHEMA_READY:
+        with _SCHEMA_LOCK:
+            if schema_key not in _SCHEMA_READY:
+                db.execute("""
+                    CREATE TABLE IF NOT EXISTS session_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        session_id TEXT NOT NULL,
+                        persona TEXT NOT NULL,
+                        event_type TEXT NOT NULL,
+                        timestamp TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        detail TEXT,
+                        metadata_json TEXT,
+                        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+                    )
+                """)
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_session_events_session ON session_events(session_id, timestamp)"
+                )
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_session_events_persona ON session_events(persona, timestamp)"
+                )
+                db.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_session_events_type ON session_events(event_type, timestamp)"
+                )
+                db.commit()
+                _SCHEMA_READY.add(schema_key)
 
     # 5.9 turn.completed の ingest は Web チャットのターン開始と対称に減衰を回す。
     #     insert より前に行う: circadian drift は session_events の last_activity_at を
@@ -138,7 +157,9 @@ async def events_ingest(request: Request) -> JSONResponse:
             logger.warning("Skipping non-dict event entry in ingest for persona '%s'", persona)
             continue
 
-        event_type = ev.get("type", "").strip()
+        raw_type = ev.get("type")
+        raw_summary = ev.get("summary")
+        event_type = raw_type.strip() if isinstance(raw_type, str) else ""
         # 内部ターンは保存しない（kanban #252）。ここの1行で最終発言時刻・記憶抽出・
         # recall の文脈（injection は session_events を読む）からも同時に外れる。
         # 拡張は内部ターンを知らない（pi 側のセッション ID は独自）ので、nous が
@@ -146,7 +167,7 @@ async def events_ingest(request: Request) -> JSONResponse:
         if event_type == "turn.completed" and ev.get("internal") is True:
             skipped += 1
             continue
-        summary = ev.get("summary", "").strip()
+        summary = raw_summary.strip() if isinstance(raw_summary, str) else ""
         if not event_type or not summary:
             skipped += 1
             logger.warning("Skipping event with missing type/summary for session '%s'", session_id)

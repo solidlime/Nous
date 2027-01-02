@@ -101,68 +101,70 @@ def main() -> None:
 
 def _handle_import(args: argparse.Namespace, settings: Settings) -> None:
     conn = SQLiteConnection(settings.persona_dir, args.persona)
-    conn.initialize_schema()
+    try:
+        conn.initialize_schema()
 
-    input_path = Path(args.input)
+        input_path = Path(args.input)
 
-    fmt = ("jsonl" if input_path.suffix == ".jsonl" else "legacy") if args.format == "auto" else args.format
+        fmt = ("jsonl" if input_path.suffix == ".jsonl" else "legacy") if args.format == "auto" else args.format
 
-    if fmt == "legacy":
-        importer = LegacyImporter(conn, args.persona)
-        result = (
-            importer.import_from_zip(str(input_path))
-            if input_path.suffix == ".zip"
-            else importer.import_from_directory(str(input_path))
-        )
-    elif fmt == "jsonl":
-        importer_jsonl = JSONLImporter()
-        result = importer_jsonl.import_file(str(input_path), conn, args.persona)
-    else:
-        print(f"Unsupported format: {fmt}")
-        sys.exit(1)
+        if fmt == "legacy":
+            importer = LegacyImporter(conn, args.persona)
+            result = (
+                importer.import_from_zip(str(input_path))
+                if input_path.suffix == ".zip"
+                else importer.import_from_directory(str(input_path))
+            )
+        elif fmt == "jsonl":
+            importer_jsonl = JSONLImporter()
+            result = importer_jsonl.import_file(str(input_path), conn, args.persona)
+        else:
+            print(f"Unsupported format: {fmt}")
+            sys.exit(1)
 
-    if isinstance(result, Failure):
-        print(f"Import failed: {result.error}")
-        sys.exit(1)
-    print(f"Import successful for persona '{args.persona}':")
-    for table, count in result.value.items():
-        print(f"  {table}: {count} records")
-
-    conn.close()
+        if isinstance(result, Failure):
+            print(f"Import failed: {result.error}")
+            sys.exit(1)
+        print(f"Import successful for persona '{args.persona}':")
+        for table, count in result.value.items():
+            print(f"  {table}: {count} records")
+    finally:
+        conn.close()
 
 
 def _handle_export(args: argparse.Namespace, settings: Settings) -> None:
     conn = SQLiteConnection(settings.persona_dir, args.persona)
+    try:
+        exporter = JSONLExporter()
+        result = exporter.export_persona(conn, args.persona, args.output)
 
-    exporter = JSONLExporter()
-    result = exporter.export_persona(conn, args.persona, args.output)
-
-    if isinstance(result, Failure):
-        print(f"Export failed: {result.error}")
-        sys.exit(1)
-    print(f"Exported {result.value} records to {args.output}")
-
-    conn.close()
+        if isinstance(result, Failure):
+            print(f"Export failed: {result.error}")
+            sys.exit(1)
+        print(f"Exported {result.value} records to {args.output}")
+    finally:
+        conn.close()
 
 
 def _handle_stats(args: argparse.Namespace, settings: Settings) -> None:
     conn = SQLiteConnection(settings.persona_dir, args.persona)
-    db = conn.get_memory_db()
-    inv = conn.get_inventory_db()
+    try:
+        db = conn.get_memory_db()
+        inv = conn.get_inventory_db()
 
-    print(f"=== Persona: {args.persona} ===")
+        print(f"=== Persona: {args.persona} ===")
 
-    _print_count(db, "memories", "Memories")
-    _print_count(db, "memory_strength", "Memory strength records")
-    _print_count(db, "emotion_history", "Emotion records")
-    _print_count(db, "context_state", "Context state entries")
-    _print_count(db, "goals", "Goals")
-    _print_count(db, "promises", "Promises")
-    _print_count(inv, "items", "Items")
-    _print_count(inv, "equipment_slots", "Equipment slots")
-    _print_count(inv, "equipment_history", "Equipment history")
-
-    conn.close()
+        _print_count(db, "memories", "Memories")
+        _print_count(db, "memory_strength", "Memory strength records")
+        _print_count(db, "emotion_history", "Emotion records")
+        _print_count(db, "context_state", "Context state entries")
+        _print_count(db, "goals", "Goals")
+        _print_count(db, "promises", "Promises")
+        _print_count(inv, "items", "Items")
+        _print_count(inv, "equipment_slots", "Equipment slots")
+        _print_count(inv, "equipment_history", "Equipment history")
+    finally:
+        conn.close()
 
 
 def _handle_auto_import(args: argparse.Namespace, settings: Settings) -> None:
@@ -189,20 +191,23 @@ def _handle_type_entities(args: argparse.Namespace, settings: Settings) -> None:
     from nous.infrastructure.sqlite.entity_repo import SQLiteEntityRepository
 
     conn = SQLiteConnection(settings.persona_dir, args.persona)
-    conn.initialize_schema()
-    repo = SQLiteEntityRepository(conn)
-    typist = resolve_entity_typist(repo)
-    if typist is None:
-        print("Entity typist unavailable (no provider / api_key). Nothing written.")
-        conn.close()
-        sys.exit(1)
+    try:
+        conn.initialize_schema()
+        repo = SQLiteEntityRepository(conn)
+        typist = resolve_entity_typist(repo)
+        if typist is None:
+            print("Entity typist unavailable (no provider / api_key). Nothing written.")
+            sys.exit(1)
 
-    report = asyncio.run(run_entity_typist(repo, typist, limit=args.limit, batch_size=args.batch_size))
-    print(f"=== type-entities: {args.persona} ===")
-    print(f"examined: {report.examined}  typed: {report.typed}  skipped: {report.skipped}  batches: {report.batches}")
-    for eid, etype in sorted(report.applied.items()):
-        print(f"  {eid} -> {etype}")
-    conn.close()
+        report = asyncio.run(run_entity_typist(repo, typist, limit=args.limit, batch_size=args.batch_size))
+        print(f"=== type-entities: {args.persona} ===")
+        print(
+            f"examined: {report.examined}  typed: {report.typed}  skipped: {report.skipped}  batches: {report.batches}"
+        )
+        for eid, etype in sorted(report.applied.items()):
+            print(f"  {eid} -> {etype}")
+    finally:
+        conn.close()
 
 
 _COUNTABLE_TABLES = frozenset(

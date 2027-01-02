@@ -17,7 +17,7 @@ logger = get_logger(__name__)
 class _ThreadConnections(threading.local):
     """Per-thread connection cache (declared attrs keep mypy happy)."""
 
-    connections: dict[str, sqlite3.Connection]
+    connections: dict[str, tuple[int, sqlite3.Connection]]
 
 
 def _exec_schema(conn: sqlite3.Connection, script: str, label: str) -> None:
@@ -61,6 +61,8 @@ class SQLiteConnection:
         self.data_dir = data_dir
         self.persona = persona
         self._local = _ThreadConnections()
+        self._lock = threading.Lock()
+        self._generation = 0
 
     def get_memory_db(self) -> sqlite3.Connection:
         """Get connection to memory.sqlite for this persona."""
@@ -70,7 +72,7 @@ class SQLiteConnection:
         """Get connection to inventory.sqlite for this persona."""
         return self._get_or_create(f"{self.persona}/db/inventory.sqlite")
 
-    def _thread_conns(self) -> dict[str, sqlite3.Connection]:
+    def _thread_conns(self) -> dict[str, tuple[int, sqlite3.Connection]]:
         try:
             return self._local.connections
         except AttributeError:
@@ -78,20 +80,33 @@ class SQLiteConnection:
             return self._local.connections
 
     def _get_or_create(self, relative_path: str) -> sqlite3.Connection:
+        with self._lock:
+            gen = self._generation
         conns = self._thread_conns()
-        if relative_path not in conns:
-            db_path = Path(self.data_dir) / relative_path
-            db_path.parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(db_path), isolation_level=None)
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA foreign_keys=ON")
-            # INSERT OR REPLACE の暗黙 DELETE でも FTS 同期トリガを発火させる。
-            # OFF だと memories_fts に幽霊行が溜まり、同じ記憶が検索で重複する (kanban #74)。
-            conn.execute("PRAGMA recursive_triggers=ON")
-            conn.row_factory = sqlite3.Row
-            conns[relative_path] = conn
-            logger.info("SQLite connection opened: %s", db_path)
-        return conns[relative_path]
+        entry = conns.get(relative_path)
+        if entry is not None:
+            entry_gen, conn = entry
+            if entry_gen == gen:
+                return conn
+            # close() was called elsewhere: this thread's stale connection is
+            # only safe to close from this thread (check_same_thread=True).
+            try:
+                conn.close()
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Error closing stale SQLite connection %s: %s", relative_path, e)
+            del conns[relative_path]
+        db_path = Path(self.data_dir) / relative_path
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_path), isolation_level=None)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA foreign_keys=ON")
+        # INSERT OR REPLACE の暗黙 DELETE でも FTS 同期トリガを発火させる。
+        # OFF だと memories_fts に幽霊行が溜まり、同じ記憶が検索で重複する (kanban #74)。
+        conn.execute("PRAGMA recursive_triggers=ON")
+        conn.row_factory = sqlite3.Row
+        conns[relative_path] = (gen, conn)
+        logger.info("SQLite connection opened: %s", db_path)
+        return conn
 
     def initialize_schema(self) -> None:
         """Create all tables if they don't exist."""
@@ -170,9 +185,16 @@ class SQLiteConnection:
         logger.info("FTS5 schema initialized for persona '%s'", self.persona)
 
     def close(self) -> None:
-        """Close all connections owned by the calling thread."""
+        """Close connections owned by the calling thread.
+
+        Bumps the generation so other threads retire (and lazily reopen) their
+        own connections on next access — closes never cross threads because
+        check_same_thread=True would raise.
+        """
+        with self._lock:
+            self._generation += 1
         conns = self._thread_conns()
-        for path, conn in conns.items():
+        for path, (_gen, conn) in list(conns.items()):
             try:
                 conn.close()
                 logger.info("SQLite connection closed: %s", path)

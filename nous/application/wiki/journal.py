@@ -128,6 +128,16 @@ __all__ = [
 ]
 
 
+async def _run_with_drain(coro):
+    """Run a memory-creation coroutine and wait for its background tasks before loop close."""
+    from nous.domain.memory.service import drain_background_tasks
+
+    try:
+        return await coro
+    finally:
+        await drain_background_tasks(timeout=10.0)
+
+
 class JournalMixin:
     """日記の編纂と日記からの状態反映（``WikiWorker`` の mixin）。"""
 
@@ -311,7 +321,7 @@ class JournalMixin:
         fresh = [line for line in lines if _normalize_task(line) not in seen]
         if not fresh:
             return
-        created = asyncio.run(_create_carry(service, fresh, now + timedelta(days=_CARRY_TTL_DAYS)))
+        created = asyncio.run(_run_with_drain(_create_carry(service, fresh, now + timedelta(days=_CARRY_TTL_DAYS))))
         if created:
             self._record_event(
                 ctx,
@@ -530,7 +540,7 @@ class JournalMixin:
                 return
             tagged = [(d, t, [AGENT_TASK_TAG, time_cue_tag(d), _TODO_TAG]) for d, t in planned]
             # loop を閉じると create_memory 内の背景 evolution はキャンセルされる（予定本体は残る）。
-            created = asyncio.run(_create_scheduled(service, tagged))
+            created = asyncio.run(_run_with_drain(_create_scheduled(service, tagged)))
             if not created:
                 return
             created.sort(key=lambda c: c[0])

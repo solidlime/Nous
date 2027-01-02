@@ -83,8 +83,6 @@ __all__ = [
 
 logger = get_logger(__name__)
 
-logger = get_logger(__name__)
-
 #: persona → 編纂ロック。定刻サイクルと手動 API は ``WikiWorker`` を別インスタンスで作るので、
 #: インスタンス変数では排他にならない（同じ topic を同時に書くと片方の改訂が消える、kanban #82 B5）。
 _COMPILE_LOCKS: dict[str, threading.Lock] = {}
@@ -168,40 +166,67 @@ class WikiWorker(
         self._stop_event.set()
         if self._thread is not None and self._thread.is_alive():
             self._thread.join(timeout=timeout)
+            if self._thread.is_alive():
+                logger.warning("WikiWorker thread did not stop within %.1fs", timeout)
         logger.info("WikiWorker stopped")
 
     def _run(self) -> None:
-        first = True
-        retry_now = False
-        while not self._stop_event.is_set():
-            scheduled = self._cfg.run_at_hour >= 0
-            # 定刻方式は常に待つ。interval 方式は従来どおり初回だけ即実行する。
-            # 失敗直後は「翌日」ではなく短間隔（_error_retry_seconds）だけ待って回し直す。
-            delay = self._error_retry_seconds if retry_now else self._next_delay() if scheduled or not first else 0.0
+        try:
+            first = True
             retry_now = False
-            first = False
-            if delay > 0 and self._stop_event.wait(delay):
-                return  # 停止指示
-            if scheduled:
-                # 定刻に persona コンテキストが空（初リクエスト前）なら、1 日捨てずに短間隔で再試行する。
-                for _ in range(self._empty_retries):
-                    if self._stop_event.is_set() or self._has_contexts():
-                        break
-                    if self._stop_event.wait(self._retry_seconds):
-                        return
-            try:
-                self._cycle_errors = 0
-                self.run_cycle()
-            except Exception:
-                logger.exception("Wiki cycle failed")
-            if scheduled and self._cycle_errors:
-                # 一時障害で丸 1 日空くのを防ぐ。失敗があれば 30 分後に再挑戦する。
-                logger.warning(
-                    "WikiWorker: %d topic(s) failed — retrying in %.0fs instead of a full day",
-                    self._cycle_errors,
-                    self._error_retry_seconds,
+            while not self._stop_event.is_set():
+                scheduled = self._cfg.run_at_hour >= 0
+                # 定刻方式は常に待つ。interval 方式は従来どおり初回だけ即実行する。
+                # 失敗直後は「翌日」ではなく短間隔（_error_retry_seconds）だけ待って回し直す。
+                delay = (
+                    self._error_retry_seconds if retry_now else self._next_delay() if scheduled or not first else 0.0
                 )
-                retry_now = True
+                retry_now = False
+                first = False
+                if delay > 0 and self._stop_event.wait(delay):
+                    return  # 停止指示
+                if scheduled:
+                    # 定刻に persona コンテキストが空（初リクエスト前）なら、1 日捨てずに短間隔で再試行する。
+                    for _ in range(self._empty_retries):
+                        if self._stop_event.is_set() or self._has_contexts():
+                            break
+                        if self._stop_event.wait(self._retry_seconds):
+                            return
+                try:
+                    self._cycle_errors = 0
+                    self.run_cycle()
+                except Exception:
+                    logger.exception("Wiki cycle failed")
+                if scheduled and self._cycle_errors:
+                    # 一時障害で丸 1 日空くのを防ぐ。失敗があれば 30 分後に再挑戦する。
+                    logger.warning(
+                        "WikiWorker: %d topic(s) failed — retrying in %.0fs instead of a full day",
+                        self._cycle_errors,
+                        self._error_retry_seconds,
+                    )
+                    retry_now = True
+        finally:
+            self._close_thread_connections()
+
+    @staticmethod
+    def _close_thread_connections() -> None:
+        """Close SQLite connections owned by this worker thread (best-effort)."""
+        from nous.application.use_cases import AppContextRegistry
+
+        try:
+            contexts = AppContextRegistry.snapshot()
+        except Exception:
+            logger.debug("WikiWorker: context snapshot unavailable on exit", exc_info=True)
+            return
+        for persona, ctx in contexts:
+            try:
+                ctx.connection.close()
+            except Exception:
+                logger.debug(
+                    "WikiWorker: failed to close SQLite connection for %s",
+                    persona,
+                    exc_info=True,
+                )
 
     def _next_delay(self) -> float:
         """次サイクルまでの待ち秒数。

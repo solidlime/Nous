@@ -80,10 +80,10 @@ class RRFRanker:
 
             if query.recency_weight > 0 and original.memory.created_at:
                 now = datetime.now(UTC)
-                created = original.memory.created_at
-                if created.tzinfo is None:
-                    created = created.replace(tzinfo=UTC)
-                age_days = (now - created).total_seconds() / 86400
+                from nous.domain.shared.time_utils import ensure_aware
+
+                created = ensure_aware(original.memory.created_at)
+                age_days = max(0.0, (now - created).total_seconds() / 86400)
                 recency_bonus = 1.0 / (1.0 + age_days)
                 multiplier += query.recency_weight * recency_bonus
 

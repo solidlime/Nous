@@ -264,8 +264,8 @@ class TestPoolExpansion:
         assert strat.search.call_args.kwargs["limit"] == 15
 
     @pytest.mark.asyncio
-    async def test_no_expansion_without_policy(self):
-        """policy なし → 従来どおり limit=top_k。"""
+    async def test_expands_without_policy(self):
+        """policy なしでも post-filter 分を見込んで fetch_k を広げる。"""
         fixed = get_now()
         pairs = [(_mem(f"m{i}", f"内容 {i}", importance=0.5, created_at=fixed), 0.9) for i in range(15)]
         strat = MagicMock()
@@ -273,7 +273,7 @@ class TestPoolExpansion:
         engine = SearchEngine(keyword_search=strat)
         result = await engine.search(SearchQuery(text="拡大", top_k=5))
         assert isinstance(result, Success)
-        assert strat.search.call_args.kwargs["limit"] == 5
+        assert strat.search.call_args.kwargs["limit"] == 15
 
     @pytest.mark.asyncio
     async def test_fts_pool_doubles_with_policy(self):

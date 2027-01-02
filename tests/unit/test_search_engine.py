@@ -163,7 +163,7 @@ class TestSearchEngineSearch:
         assert isinstance(result, Success)
         assert len(result.value) == 1
         assert result.value[0].source == "keyword"
-        kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=None)
+        kw.search.assert_called_once_with("hello", limit=15, date_from=None, date_to=None, tags=None)
 
     @pytest.mark.asyncio
     async def test_semantic_mode(self):
@@ -504,7 +504,7 @@ class TestSearchEngineDateRange:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="hello", mode="keyword"))
         assert result.is_ok
-        kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=None)
+        kw.search.assert_called_once_with("hello", limit=15, date_from=None, date_to=None, tags=None)
 
     @pytest.mark.asyncio
     async def test_date_range_passes_parsed_dates_to_keyword(self):
@@ -548,7 +548,7 @@ class TestSearchEngineDateRange:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="hello", mode="keyword", date_range="わけわからん"))
         assert result.is_ok
-        kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=None)
+        kw.search.assert_called_once_with("hello", limit=15, date_from=None, date_to=None, tags=None)
 
     @pytest.mark.asyncio
     async def test_date_range_empty_string_passes_none(self):
@@ -557,7 +557,7 @@ class TestSearchEngineDateRange:
         engine = SearchEngine(keyword_search=kw)
         result = await engine.search(SearchQuery(text="hello", mode="keyword", date_range=""))
         assert result.is_ok
-        kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=None)
+        kw.search.assert_called_once_with("hello", limit=15, date_from=None, date_to=None, tags=None)
 
 
 # ---------------------------------------------------------------------------
@@ -577,7 +577,7 @@ class TestSearchEngineTags:
         assert result.is_ok
         assert isinstance(result, Success)
         assert len(result.value) == 1
-        kw.search.assert_called_once_with("hello", limit=5, date_from=None, date_to=None, tags=["project:nous"])
+        kw.search.assert_called_once_with("hello", limit=15, date_from=None, date_to=None, tags=["project:nous"])
 
     @pytest.mark.asyncio
     async def test_hybrid_mode_passes_tags_to_keyword_and_fts(self):

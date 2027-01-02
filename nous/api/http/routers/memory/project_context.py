@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from starlette.responses import JSONResponse
 
-from nous.api.http.deps import _safe_get_context
+from nous.api.http.deps import _resolve_persona_from_request, _safe_get_context
 from nous.api.http.errors import api_error
 from nous.application.wiki.questions import (
     is_open_question,
@@ -37,12 +37,25 @@ def _project_tag(slug: str) -> str:
 
 
 def _memories_with(ctx, tag: str) -> list:
-    """``tag`` を持つ記憶（新しい順）。repo はペルソナ DB 単位。"""
-    result = ctx.memory_repo.find_all()
-    if isinstance(result, Failure):
-        logger.warning("project context: find_all failed: %s", result.error)
-        return []
-    found = [m for m in result.value if tag in (getattr(m, "tags", ()) or ())]
+    """tag を持つ記憶（新しい順）。repo はペルソナ DB 単位。
+
+    full scan を避け、タグで SQL 側を絞ってから JSON 部分一致の誤爆を
+    Python 側で除去する。
+    """
+    repo = ctx.memory_repo
+    if hasattr(repo, "find_with_pagination"):
+        result = repo.find_with_pagination(page=1, per_page=500, tag=tag)
+        if isinstance(result, Failure):
+            logger.warning("project context: find_with_pagination failed: %s", result.error)
+            return []
+        memories = result.value[0]
+    else:  # legacy/mock repo without pagination
+        result = repo.find_all()
+        if isinstance(result, Failure):
+            logger.warning("project context: find_all failed: %s", result.error)
+            return []
+        memories = result.value
+    found = [m for m in memories if tag in (getattr(m, "tags", ()) or ())]
     found.sort(key=_timestamp, reverse=True)
     return found
 
@@ -90,7 +103,7 @@ def register_project_context_routes(mcp) -> None:
     @mcp.custom_route("/api/project/{persona}/{slug}/context", methods=["GET"])
     async def project_context(request: Request) -> JSONResponse:
         """``project:<slug>`` の集約ビュー（決定事項・問い・wiki・タイムライン）。"""
-        persona = request.path_params["persona"]
+        persona = _resolve_persona_from_request(request)
         slug = request.path_params["slug"].strip().lower()
         ctx = _safe_get_context(persona)
         if ctx is None:

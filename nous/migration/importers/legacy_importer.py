@@ -143,13 +143,33 @@ class LegacyImporter:
             try:
                 target_db.execute(
                     """
-                    INSERT OR REPLACE INTO memories
+                    INSERT INTO memories
                     (key, content, created_at, updated_at, tags, importance,
                      emotion, emotion_intensity, physical_state, mental_state,
                      environment, relationship_status, action_tag,
                      related_keys, summary_ref, equipped_items,
                      access_count, last_accessed, privacy_level, source_context)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(key) DO UPDATE SET
+                        content = excluded.content,
+                        created_at = excluded.created_at,
+                        updated_at = excluded.updated_at,
+                        tags = excluded.tags,
+                        importance = excluded.importance,
+                        emotion = excluded.emotion,
+                        emotion_intensity = excluded.emotion_intensity,
+                        physical_state = excluded.physical_state,
+                        mental_state = excluded.mental_state,
+                        environment = excluded.environment,
+                        relationship_status = excluded.relationship_status,
+                        action_tag = excluded.action_tag,
+                        related_keys = excluded.related_keys,
+                        summary_ref = excluded.summary_ref,
+                        equipped_items = excluded.equipped_items,
+                        access_count = excluded.access_count,
+                        last_accessed = excluded.last_accessed,
+                        privacy_level = excluded.privacy_level,
+                        source_context = excluded.source_context
                     """,
                     (
                         row["key"],

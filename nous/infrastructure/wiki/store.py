@@ -17,6 +17,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -58,6 +59,20 @@ JOURNAL_SLUG_PREFIX = "journal-"
 HISTORY_DIRNAME = "_history"
 #: 1 ページにつき保持するリビジョン数（古いものから捨てる）。
 MAX_REVISIONS = 20
+
+#: per-(root, persona, slug) history lock. meta lock guards the dict itself.
+_HISTORY_LOCKS: dict[tuple[str, str, str], threading.Lock] = {}
+_HISTORY_LOCKS_GUARD = threading.Lock()
+
+
+def _history_lock(root: str, persona: str, slug: str) -> threading.Lock:
+    key = (root, persona, slug)
+    with _HISTORY_LOCKS_GUARD:
+        lock = _HISTORY_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _HISTORY_LOCKS[key] = lock
+        return lock
 
 
 class WikiStoreError(Exception):
@@ -182,17 +197,22 @@ def parse_page(slug: str, raw: str) -> WikiPage:
     )
 
 
+def _single_line(value: object) -> str:
+    """frontmatter 値を 1 行に畳む（改行による key 注入・--- 脱出を防ぐ）。"""
+    return re.sub(r"[\r\n]+", " ", str(value)).strip()
+
+
 def render_page(page: WikiPage) -> str:
-    """:class:`WikiPage` を Markdown 文字列にする（保存形式）。"""
-    lines = ["---", f"title: {page.title}"]
+    """WikiPage を Markdown 文字列にする（保存形式）。"""
+    lines = ["---", f"title: {_single_line(page.title)}"]
     if page.project:
-        lines.append(f"project: {page.project}")
+        lines.append(f"project: {_single_line(page.project)}")
     if page.sources:
-        lines.append(f"sources: {', '.join(page.sources)}")
+        lines.append(f"sources: {', '.join(_single_line(x) for x in page.sources if _single_line(x))}")
     tags = _parse_tags(",".join(page.tags))
     if tags:
         lines.append(f"tags: {', '.join(tags)}")
-    lines.append(f"updated: {page.updated or _now_iso()}")
+    lines.append(f"updated: {_single_line(page.updated or _now_iso())}")
     lines.append("---")
     lines.append("")
     lines.append(page.body.rstrip("\n"))
@@ -465,6 +485,10 @@ class WikiStore:
 
     def _push_history(self, slug: str, raw: str, action: str) -> None:
         """旧本文（または削除された本文）を履歴に 1 行追記し、古い版を切り捨てる。"""
+        with _history_lock(str(self.root.resolve()), self.persona, slug):
+            self._push_history_locked(slug, raw, action)
+
+    def _push_history_locked(self, slug: str, raw: str, action: str) -> None:
         entries = self._history_entries(slug)
         # 同じ内容を二度積まない（改訂時は前版、新規時は作成版を積むため重なりうる）。
         # shortcut: 同一本文の作り直しは版として数えない（updated だけ進む）、問題になったら時刻も比べる。

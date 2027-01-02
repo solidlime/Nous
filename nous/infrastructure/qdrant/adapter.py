@@ -141,17 +141,35 @@ class QdrantVectorStore:
 
             existing = await self._fetch_payload(client, name, point_id)
             if existing is not None and existing.get("content") == content:
+                lifecycle_payload: dict = {}
+                current_lifecycle = existing.get("lifecycle_status")
+                if current_lifecycle != lifecycle_status and (
+                    current_lifecycle is not None or lifecycle_status != "active"
+                ):
+                    lifecycle_payload["lifecycle_status"] = lifecycle_status
                 prev = existing.get("embedding_fingerprint")
                 if prev is None:
                     # 旧 point: 既に embed 済みなので payload だけ更新（再 encode しない）。
+                    payload_update = {"embedding_fingerprint": fingerprint, **lifecycle_payload}
                     await client.set_payload(
                         collection_name=name,
-                        payload={"embedding_fingerprint": fingerprint},
+                        payload=payload_update,
                         points=[point_id],
                     )
                     logger.info("Backfilled embedding_fingerprint for key: %s", key)
                     return Success(None)
                 if prev == fingerprint:
+                    if lifecycle_payload:
+                        await client.set_payload(
+                            collection_name=name,
+                            payload=lifecycle_payload,
+                            points=[point_id],
+                        )
+                        logger.info(
+                            "Synced lifecycle_status=%s for key: %s",
+                            lifecycle_status,
+                            key,
+                        )
                     logger.debug("Skipped re-encode (fingerprint unchanged): %s", key)
                     return Success(None)
 
@@ -229,7 +247,12 @@ class QdrantVectorStore:
                 collection_name=self.collection_name(persona),
                 query=vector.tolist(),
                 limit=limit,
-                query_filter=Filter(must_not=[FieldCondition(key="point_kind", match=MatchValue(value="block"))]),
+                query_filter=Filter(
+                    must_not=[
+                        FieldCondition(key="point_kind", match=MatchValue(value="block")),
+                        FieldCondition(key="lifecycle_status", match=MatchValue(value="tombstoned")),
+                    ]
+                ),
             )
             results = response.points if response else []
         except Exception as e:
@@ -281,6 +304,7 @@ class QdrantVectorStore:
                                 "memory_key": key,
                                 "persona": persona,
                                 "point_kind": "block",
+                                "content": text,
                                 "block_index": block_index,
                                 "block_count": len(blocks),
                                 "embedding_fingerprint": self.embedding_fingerprint(text),
@@ -417,6 +441,7 @@ class QdrantVectorStore:
             logger.info("Embedding migration: scanning %d points in %s", total, name)
             scanned = 0
             reencoded = 0
+            missing_block_content = 0
             offset = None
             pending: list[tuple] = []
             while True:
@@ -434,6 +459,8 @@ class QdrantVectorStore:
                     payload = dict(rec.payload or {})
                     content = payload.get("content", "")
                     if not content:
+                        if payload.get("point_kind") == "block":
+                            missing_block_content += 1
                         continue
                     if payload.get("embedding_fingerprint") == self.embedding_fingerprint(content):
                         continue
@@ -452,6 +479,12 @@ class QdrantVectorStore:
                     break
             if pending:
                 reencoded += await self._reencode_points(client, name, pending)
+            if missing_block_content:
+                logger.warning(
+                    "Embedding migration: %d legacy block points missing content were skipped in %s",
+                    missing_block_content,
+                    name,
+                )
             logger.info(
                 "Embedding migration complete for %s: %d re-encoded / %d scanned in %.1fs",
                 name,

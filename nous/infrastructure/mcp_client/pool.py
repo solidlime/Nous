@@ -107,6 +107,8 @@ class MCPClientPool:
         config = next((c for c in self._configs if c.name == server_name), None)
         if not config:
             return {"error": f"MCP server not found: {server_name}"}
+        if not config.enabled:
+            return {"error": f"MCP server is disabled: {server_name}"}
         try:
             if config.transport == "http":
                 from nous.infrastructure.mcp_client.http_client import call_tool

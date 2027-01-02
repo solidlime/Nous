@@ -266,9 +266,12 @@ class ConflictsMixin:
             return
 
         tags = ["open-question"] if project is None else [f"project:{project}", "open-question"]
-        try:
-            result = asyncio.run(
-                ctx.memory_service.create_memory(
+
+        async def _create_open_question():
+            from nous.domain.memory.service import drain_background_tasks
+
+            try:
+                return await ctx.memory_service.create_memory(
                     content=question[:1200],
                     importance=0.5,
                     emotion="neutral",
@@ -279,7 +282,11 @@ class ConflictsMixin:
                     kind="semantic",
                     source_type="llm_inferred",
                 )
-            )
+            finally:
+                await drain_background_tasks(timeout=10.0)
+
+        try:
+            result = asyncio.run(_create_open_question())
         except Exception as e:  # noqa: BLE001 — worker を落とさない
             logger.warning("WikiWorker: failed to record open question: %s", e)
             self._record_event(

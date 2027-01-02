@@ -99,6 +99,8 @@ def register_admin_routes(mcp) -> None:
         except (json.JSONDecodeError, TypeError):
             logger.exception("update_settings: invalid JSON body")
             return api_error(400, "Invalid JSON body")
+        if not isinstance(body, dict):
+            return api_error(400, "Expected JSON object")
         category = body.get("category")
         key = body.get("key")
         value = body.get("value")

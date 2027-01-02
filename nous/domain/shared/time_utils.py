@@ -32,15 +32,13 @@ def compute_recency_decay(created_at: datetime | None, lambda_: float | None = N
 
     λ は既定で ``Settings.search.recency_lambda``（既定 0.5）。``lambda_`` を渡すと
     そちらを優先する（テスト・明示指定用）。``None`` は安全側の 0.5 を返す。
-    naive datetime は UTC とみなして補完する。
+    naive datetime は Asia/Tokyo（JST）とみなして補完する。
     """
     if created_at is None:
         return 0.5
     lam = _configured_recency_lambda() if lambda_ is None else lambda_
     now = datetime.now(tz=UTC)
-    # Ensure tz-aware comparison
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
+    created_at = ensure_aware(created_at)
     days_elapsed = max(0.0, (now - created_at).total_seconds() / 86400.0)
     return math.exp(-lam * days_elapsed)
 
@@ -63,10 +61,16 @@ def compute_decision_time_decay(created_at: datetime | None) -> float:
     if created_at is None:
         return 1.0
     now = datetime.now(tz=UTC)
-    if created_at.tzinfo is None:
-        created_at = created_at.replace(tzinfo=UTC)
+    created_at = ensure_aware(created_at)
     days_elapsed = max(0.0, (now - created_at).total_seconds() / 86400.0)
     return math.exp(-DECISION_TIME_LAMBDA * days_elapsed)
+
+
+def ensure_aware(dt: datetime, tz: str | None = None) -> datetime:
+    """Attach the local timezone (Asia/Tokyo by default) to a naive datetime."""
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=ZoneInfo(tz or _DEFAULT_TZ))
+    return dt
 
 
 def get_now(tz: str = _DEFAULT_TZ) -> datetime:
@@ -256,10 +260,16 @@ def parse_date_range(date_range: str | None) -> tuple[datetime | None, datetime 
     # Absolute range: YYYY-MM-DD~YYYY-MM-DD
     if "~" in text:
         parts = text.split("~", 1)
+        raw_start = parts[0].strip()
+        raw_end = parts[1].strip()
         try:
-            start = parse_iso(parts[0].strip())
-            end = parse_iso(parts[1].strip())
+            start = parse_iso(raw_start)
+            end = parse_iso(raw_end)
             if start and end:
+                start = ensure_aware(start)
+                end = ensure_aware(end)
+                if "T" not in raw_end and ":" not in raw_end:
+                    end = end.replace(hour=23, minute=59, second=59, microsecond=999999)
                 return start, end
         except Exception:
             pass

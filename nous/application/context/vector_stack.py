@@ -11,6 +11,7 @@ _vector_store_lock/_ready/_init_started）は AppContext のインスタンス�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import threading
 from typing import TYPE_CHECKING
@@ -278,6 +279,7 @@ class VectorStackMixin:
         # 差し替えるため。直接 import だと差し替え対象が変わってしまう）。
         from nous.application import use_cases
 
+        mgr = None
         try:
             mgr = use_cases.QdrantClientManager(self.settings.qdrant.url, self.settings.qdrant.api_key)
             await mgr.connect()
@@ -296,6 +298,10 @@ class VectorStackMixin:
                 return vs
         except Exception as _e:
             logger.debug("VectorStore async init failed (Qdrant unavailable?): %s", _e)
+        finally:
+            if mgr is not None:
+                with contextlib.suppress(Exception):
+                    await mgr.close()
         return None
 
     def _start_embedding_migration(self, vector_store: QdrantVectorStore) -> None:
@@ -361,7 +367,13 @@ class VectorStackMixin:
                 if getattr(mem_result.value, "lifecycle_status", "active") == "tombstoned":
                     logger.debug("Vector sync skipped (tombstoned): %s", key)
                     return
-                await self._vector_store.upsert(persona, key, mem_result.value.content)
+                lifecycle_status = getattr(mem_result.value, "lifecycle_status", "active")
+                await self._vector_store.upsert(
+                    persona,
+                    key,
+                    mem_result.value.content,
+                    lifecycle_status=lifecycle_status,
+                )
                 # #395: 長文記憶の block 索引も再生成（失敗しても本体保存は壊さない）。
                 from nous.application.memory.block_index import replace_memory_blocks
 

@@ -146,10 +146,10 @@ def register_memory_routes(mcp) -> None:
         if ctx is None:
             return api_error(404, f"Persona '{persona}' not found")
         try:
-            page = offset // limit + 1
             result = ctx.memory_repo.find_with_pagination(
-                page=page,
+                page=1,
                 per_page=limit,
+                offset=offset,
                 tag=tag,
                 query=q,
                 sort_order=sort_order,
@@ -218,9 +218,6 @@ def register_memory_routes(mcp) -> None:
             if not isinstance(result, Success):
                 return error_from_result(result)
             mem = result.value
-            if ctx.vector_store is not None:
-                with contextlib.suppress(Exception):
-                    await ctx.vector_store.upsert(persona, mem.key, mem.content)
             # audit H3 (P3): MCP parity — publish memory.created so the
             # AppContext subscriptions (vector upsert + query-cache
             # invalidation) fire for HTTP writes too, then drop the cache.
@@ -297,9 +294,6 @@ def register_memory_routes(mcp) -> None:
             if not isinstance(result, Success):
                 return api_error(404, str(result.error))
             mem = result.value
-            if "content" in updates and ctx.vector_store is not None:
-                with contextlib.suppress(Exception):
-                    await ctx.vector_store.upsert(persona, mem.key, mem.content)
             # MCP との対称性: HTTP 経由の更新も SSE / 購読に伝える
             with contextlib.suppress(Exception):
                 await ctx.event_bus.publish(
@@ -325,9 +319,6 @@ def register_memory_routes(mcp) -> None:
             result = ctx.memory_service.delete_memory(key)
             if not isinstance(result, Success):
                 return api_error(404, str(result.error))
-            if ctx.vector_store is not None:
-                with contextlib.suppress(Exception):
-                    await ctx.vector_store.delete(persona, key)
             # MCP との対称性: HTTP 経由の削除も SSE / 購読に伝える
             with contextlib.suppress(Exception):
                 await ctx.event_bus.publish("memory.deleted", {"key": key, "persona": persona})

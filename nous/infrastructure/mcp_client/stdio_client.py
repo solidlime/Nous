@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import sys
 
 from nous.config.settings import get_settings
@@ -23,7 +24,8 @@ async def list_tools(config: MCPServerConfig) -> list[MCPTool]:
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
     async def _inner() -> list[MCPTool]:
-        params = StdioServerParameters(command=_resolve_command(config), args=config.args)
+        env = {**os.environ, **config.headers} if config.headers else None
+        params = StdioServerParameters(command=_resolve_command(config), args=config.args, env=env)
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             result = await session.list_tools()
@@ -54,7 +56,8 @@ async def call_tool(config: MCPServerConfig, tool_name: str, args: dict) -> dict
     from mcp.types import TextContent
 
     async def _inner() -> dict:
-        params = StdioServerParameters(command=_resolve_command(config), args=config.args)
+        env = {**os.environ, **config.headers} if config.headers else None
+        params = StdioServerParameters(command=_resolve_command(config), args=config.args, env=env)
         async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             result = await session.call_tool(tool_name, args)

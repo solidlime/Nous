@@ -54,6 +54,39 @@ def _track_background_task(coro) -> asyncio.Task:
     return task
 
 
+async def drain_background_tasks(timeout: float = 10.0) -> None:
+    """Wait for background tasks on the current loop, cancelling any on timeout.
+
+    Tasks belonging to other event loops are never touched.
+    """
+    running_loop = asyncio.get_running_loop()
+    tasks = [task for task in list(_background_tasks) if task.get_loop() is running_loop]
+    if not tasks:
+        return
+    try:
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), timeout=timeout)
+    except TimeoutError:
+        # wait_for cancels the gather and its child tasks on timeout; account for
+        # those cancelled children and cancel any still-running stragglers.
+        pending = [task for task in tasks if task.cancelled() or not task.done()]
+        for task in pending:
+            if not task.done():
+                task.cancel()
+        logger.warning(
+            "Background tasks did not finish within %.1fs; cancelled %d task(s)",
+            timeout,
+            len(pending),
+        )
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+    for task in tasks:
+        if task.cancelled():
+            continue
+        exc = task.exception()
+        if exc is not None:
+            logger.warning("Background task failed: %s", exc, exc_info=exc)
+
+
 class MemoryService:
     """Domain service for memory operations — Facade over 5 sub-services."""
 

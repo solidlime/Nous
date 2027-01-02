@@ -91,6 +91,7 @@ class MemoryAuxiliaryRepository(Protocol):
         tag: str | None = None,
         query: str | None = None,
         sort_order: str = "desc",
+        offset: int | None = None,
     ) -> Result[tuple[list[Memory], int], RepositoryError]: ...
 
     # Lifecycle (logical delete)

@@ -37,6 +37,7 @@ class MemoryStatsMixin:
         tag: str | None = None,
         query: str | None = None,
         sort_order: str = "desc",
+        offset: int | None = None,
     ) -> Result[tuple[list[Memory], int], RepositoryError]:
         """Return paginated memories with optional filtering.
 
@@ -56,16 +57,18 @@ class MemoryStatsMixin:
         where_clause = " WHERE " + " AND ".join(conditions)
         order = "ASC" if sort_order.lower() == "asc" else "DESC"
 
+        # pi-lens-ignore: python-sql-injection -- where_clause is internal constants, values bound via params
         count_row = self._db.execute(
             f"SELECT COUNT(*) as cnt FROM memories{where_clause}",  # noqa: S608  # nosec B608 — variables are placeholder-protected, safe against SQL injection
             params,
         ).fetchone()
         total_count: int = count_row["cnt"]
 
-        offset = (max(page, 1) - 1) * per_page
+        sql_offset = max(0, offset) if offset is not None else (max(page, 1) - 1) * per_page
+        # pi-lens-ignore: python-sql-injection -- order/where are allowlisted internal fragments, values bound
         rows = self._db.execute(
             f"SELECT * FROM memories{where_clause} ORDER BY updated_at {order} LIMIT ? OFFSET ?",  # order whitelisted; where_clause internally built; params bound  # nosec B608
-            [*params, per_page, offset],
+            [*params, per_page, sql_offset],
         ).fetchall()
 
         return Success(([self._row_to_memory(r) for r in rows], total_count))
@@ -80,6 +83,7 @@ class MemoryStatsMixin:
         if not include_consumed:
             all_conditions.append("last_consumed_at IS NULL")
         where = " AND ".join(all_conditions)
+        # pi-lens-ignore: python-sql-injection -- where built from internal conditions, values bound
         rows = self._db.execute(
             f"SELECT * FROM memories WHERE {where} ORDER BY updated_at DESC",  # where built from internal conditions; params bound  # nosec B608
             params,
@@ -177,12 +181,20 @@ class MemoryStatsMixin:
         emotion_dist = [(r["emotion"], r["cnt"]) for r in emotion_rows[:8]]
         emotion_others = max(0, len(emotion_rows) - 8)
 
-        timeline_rows = self._db.execute(f"""
+        from datetime import timedelta
+
+        from nous.domain.shared.time_utils import format_iso, get_now
+
+        cutoff = format_iso(get_now() - timedelta(days=365))
+        timeline_rows = self._db.execute(
+            f"""
             SELECT strftime('%Y-%m', created_at) as month, COUNT(*) as cnt
             FROM memories
-            WHERE {self._active_where()} AND created_at >= datetime('now', '-12 months')
+            WHERE {self._active_where()} AND created_at >= ?
             GROUP BY month ORDER BY month
-        """).fetchall()  # values bound via sqlite params; identifiers from internal constants  # nosec B608
+        """,  # values bound via sqlite params; identifiers from internal constants  # nosec B608
+            (cutoff,),
+        ).fetchall()
         timeline = [(r["month"], r["cnt"]) for r in timeline_rows]
 
         high_imp = self._db.execute(

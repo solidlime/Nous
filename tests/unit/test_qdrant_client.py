@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -61,5 +62,53 @@ def test_get_client_rebuilds_client_from_dead_loop():
         loop2.close()
 
     assert c2 is not c1
-    assert mgr._client is c2
-    assert mgr._loop is running
+    state = mgr._states.get(running)
+    assert state is not None
+    assert state.client is c2
+    assert mgr._client is None  # no running loop outside coroutine
+
+
+def test_other_loop_close_health_check_never_closes_live_client():
+    """Loop B get_client/health_check/close must not close loop A's live client."""
+    mgr = QdrantClientManager(url="http://localhost:6333")
+
+    class FakeClient:
+        def __init__(self):
+            self.closed = False
+            self.collections_called = 0
+
+        async def get_collections(self):
+            self.collections_called += 1
+            return SimpleNamespace(collections=[])
+
+        async def close(self):
+            self.closed = True
+
+    async def scenario():
+        with patch("qdrant_client.AsyncQdrantClient", side_effect=lambda **kw: FakeClient()):
+            client_a = cast("Any", await mgr.get_client())
+            state_a = mgr._states[asyncio.get_running_loop()]
+
+            def run_loop_b():
+                async def loop_b():
+                    client_b = cast("Any", await mgr.get_client())
+                    assert client_b is not client_a
+                    state_b = mgr._states[asyncio.get_running_loop()]
+                    assert state_b is not state_a
+                    assert await mgr.health_check() is True
+                    await mgr.close()
+                    return client_b, state_b
+
+                return asyncio.run(loop_b())
+
+            client_b, state_b = await asyncio.to_thread(run_loop_b)
+            assert client_b.closed is True
+            assert client_a.closed is False
+            assert client_a.collections_called == 0
+            assert await mgr.get_client() is client_a
+            assert mgr._states[asyncio.get_running_loop()] is state_a
+            await mgr.close()
+            assert client_a.closed is True
+            assert state_b.client is None
+
+    asyncio.run(scenario())

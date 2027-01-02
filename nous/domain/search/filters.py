@@ -99,7 +99,11 @@ class FilterMixin:
 
         Non-datetime values (e.g. test doubles) are treated as unconstrained.
         """
-        from datetime import datetime
+        from datetime import UTC, datetime
+
+        from nous.domain.shared.time_utils import ensure_aware
+
+        target = ensure_aware(valid_at).astimezone(UTC)
 
         def _includes(r: SearchResult) -> bool:
             valid_from = r.memory.valid_from
@@ -108,7 +112,11 @@ class FilterMixin:
                 valid_from = None
             if valid_until is not None and not isinstance(valid_until, datetime):
                 valid_until = None
-            return (valid_from is None or valid_from <= valid_at) and (valid_until is None or valid_until > valid_at)
+            if valid_from is not None:
+                valid_from = ensure_aware(valid_from).astimezone(UTC)
+            if valid_until is not None:
+                valid_until = ensure_aware(valid_until).astimezone(UTC)
+            return (valid_from is None or valid_from <= target) and (valid_until is None or valid_until > target)
 
         return [r for r in results if _includes(r)]
 

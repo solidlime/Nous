@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import re
 import threading
 from typing import TYPE_CHECKING
@@ -19,6 +18,7 @@ from nous.api.http.errors import api_error
 from nous.api.http.plugin_auth import plugin_key_gate
 from nous.application.wiki.categories import categorize
 from nous.application.wiki.vector_index import async_drop_page, async_sync_page
+from nous.domain.memory.service import _track_background_task
 from nous.domain.shared.result import Failure, Success
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.wiki.store import WikiStore, WikiStoreError, page_hash
@@ -200,7 +200,7 @@ def register_wiki_routes(mcp) -> None:
             return api_error(404, str(restored.error))
         page = restored.value
         try:
-            asyncio.create_task(async_sync_page(ctx.settings, persona, page.slug, page.title, page.body))
+            _track_background_task(async_sync_page(ctx.settings, persona, page.slug, page.title, page.body))
         except Exception as e:
             logger.warning("wiki restore: vector sync not scheduled for %s: %s", slug, e)
         _audit(ctx, persona, f"restored {slug} to rev {rev}", {"slug": slug, "rev": rev, "via": "dashboard"})
@@ -369,7 +369,7 @@ def register_wiki_routes(mcp) -> None:
         # 索引更新は PUT の成否に影響させない（ファイル層が正）。
         # async_sync_page は内部で失敗を warning にするので、ここは起動失敗だけ拾う。
         try:
-            asyncio.create_task(async_sync_page(ctx.settings, persona, page.slug, page.title, page.body))
+            _track_background_task(async_sync_page(ctx.settings, persona, page.slug, page.title, page.body))
         except Exception as e:
             logger.warning("wiki save: vector sync not scheduled for %s: %s", slug, e)
         previous = None
@@ -426,7 +426,7 @@ def register_wiki_routes(mcp) -> None:
         if isinstance(result, Failure):
             return api_error(400, str(result.error))
         try:
-            asyncio.create_task(async_drop_page(ctx.settings, persona, slug))
+            _track_background_task(async_drop_page(ctx.settings, persona, slug))
         except Exception as e:
             logger.warning("wiki delete: vector drop not scheduled for %s: %s", slug, e)
         logger.info("wiki page deleted from dashboard: persona=%s slug=%s", persona, slug)

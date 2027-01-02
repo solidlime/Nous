@@ -25,6 +25,7 @@ const MAX_TEXT = 4000; // nous 側 _ellipsize と同じ上限
 const MAX_SUMMARY = 160;
 const MAX_TOOL_LOG = 50; // 1 turn で送る tool_calls_log の上限
 const TIMEOUT_MS = 8000;
+const POST_RETRY_DELAY_MS = 300;
 const RECALL_TIMEOUT_MS = 6000;
 // 短すぎる発話（「進めて」等）は語彙が足りず無関係な記憶を引くので、projectSlug を足して検索する。
 const MIN_QUERY_CHARS = 20;
@@ -356,9 +357,28 @@ export function resolveConfig(): HookConfig {
 // parentSession を書く。人形には本体の私的記憶を渡さない（除外ガード）。
 // getHeader が無い版では false を返す（注入が止まるより出す方が安全側。
 // 止めたいなら grep で getHeader の有無を確認すること）。
+function logFailure(message: string): void {
+  try {
+    console.error("[nous-events] " + message);
+  } catch {
+    // stderr 失敗も握りつぶす
+  }
+}
+
+let warnedNoGetHeader = false;
+
 export function isSubagentSession(ctx: any): boolean {
   try {
-    const header = ctx?.sessionManager?.getHeader?.();
+    const manager = ctx?.sessionManager;
+    if (!manager) return false;
+    if (typeof manager.getHeader !== "function") {
+      if (!warnedNoGetHeader) {
+        warnedNoGetHeader = true;
+        logFailure("sessionManager.getHeader is unavailable; cannot detect subagent sessions");
+      }
+      return false;
+    }
+    const header = manager.getHeader();
     return Boolean(header?.parentSession);
   } catch {
     return false;
@@ -434,7 +454,7 @@ export default function nousEvents(pi: ExtensionAPI): void {
       // だけで「宣言」は隠せない(同一プロセスの子セッションには mcp__nous__* が並ぶ)。
       // 実行は下の tool_call で block する — こちらが実効ガード。
       if (isSubagentSession(ctx)) return;
-      // 注意(運用): `-t`/defaultTools に `mcp__` 接頭辞の項目が1つでも入ると、この7本は
+      // 注意(運用): `-t`/defaultTools に `mcp__` 接頭辞の項目が1つでも入ると、MCP_TOOLS の直接公開ツールは
       // allowlist から外れて消える(`mcp__nous__*` を明示する)。また mcp.json に `nous` という
       // 名前のエントリがあると拡張の登録は無視される(同名の設定が優先)。
       api.registerMcpServer("nous", {
@@ -457,32 +477,34 @@ export default function nousEvents(pi: ExtensionAPI): void {
     projectSlug = resolveProject(lastCwd);
   }
 
-  function logFailure(message: string): void {
-    try {
-      console.error(`[nous-events] ${message}`);
-    } catch {
-      // stderr 失敗も握りつぶす
-    }
-  }
-
-  /** fire-and-forget POST。失敗は 1 行ログ、例外は外へ出さない。 */
+  /** fire-and-forget POST。一過性の失敗は 1 回だけ再試行、例外は外へ出さない。 */
   function post(events: unknown[]): void {
     // 送信先は http(s) のみ（設定由来の値でも sink で allowlist を通す）
     const endpoint = /^https?:\/\//.test(config.endpoint) ? config.endpoint : "";
     if (!config.apiKey || !endpoint) return;
     const body = JSON.stringify({ session_id: sessionId, persona: config.persona, events });
-    const task = (async () => {
+    const trySend = async (): Promise<{ ok: boolean; retry: boolean }> => {
       try {
         const res = await fetch(endpoint, {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${config.apiKey}` },
+          headers: { "content-type": "application/json", authorization: "Bearer " + config.apiKey },
           body,
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });
-        if (!res.ok) logFailure(`ingest HTTP ${res.status}`);
+        if (res.ok) return { ok: true, retry: false };
+        logFailure("ingest HTTP " + res.status);
+        return { ok: false, retry: res.status >= 500 || res.status === 429 };
       } catch (err) {
-        logFailure(`post failed: ${err instanceof Error ? err.message : String(err)}`);
+        logFailure("post failed: " + (err instanceof Error ? err.message : String(err)));
+        return { ok: false, retry: true };
       }
+    };
+    const task = (async () => {
+      const first = await trySend();
+      if (first.ok || !first.retry) return;
+      await new Promise((resolve) => setTimeout(resolve, POST_RETRY_DELAY_MS));
+      const second = await trySend();
+      if (!second.ok) logFailure("ingest retry failed");
     })();
     inflight.add(task);
     void task.finally(() => inflight.delete(task));
@@ -509,27 +531,34 @@ export default function nousEvents(pi: ExtensionAPI): void {
     return (await res.json()) as unknown;
   }
 
-  /**
-   * 現在のユーザーターン分を turn.completed として送る（同一ターンは 1 回だけ。idempotency key = turn 番号）。
-   */
   function flushTurn(): void {
     refreshProject();
     const user = userText;
     const assistant = assistantTexts.join("\n\n");
     if (!user && !assistant) return;
     if (lastFlushedTurn === turnSeq) return;
-    lastFlushedTurn = turnSeq;
 
+    const head = user.replace(/\s+/g, " ").trim();
+    // 人形のターン・ループ注入カードは送らない（ターンは消費して二重処理を防ぐ）
+    if (isChild || isInjectedTurn(head)) {
+      lastFlushedTurn = turnSeq;
+      assistantTexts = [];
+      tools = [];
+      pendingTools.clear();
+      return;
+    }
+    // 設定が揃うまでバッファを保持（そのまま返れば次回 flush で再試行される）
+    const endpoint = /^https?:\/\//.test(config.endpoint) ? config.endpoint : "";
+    if (!config.apiKey || !endpoint) return;
+
+    lastFlushedTurn = turnSeq;
     const toolLog = tools.slice(-MAX_TOOL_LOG);
     // userText は次の user メッセージまで保持（continuation ターンでも文脈を失わない）
     assistantTexts = [];
     tools = [];
     pendingTools.clear();
 
-    const head = user.replace(/\s+/g, " ").trim();
-    if (isChild) return; // 人形のターンは「ユーザーが喋った」ではない
-    if (isInjectedTurn(head)) return; // ループが注入したカードも同じ（kanban #158）
-    const event = makeEvent("turn.completed", `turn: ${ellipsize(head, 40) || "(assistant only)"}`, {
+    const event = makeEvent("turn.completed", "turn: " + (ellipsize(head, 40) || "(assistant only)"), {
       user_text: ellipsize(user),
       assistant_text: ellipsize(assistant),
       tool_calls_log: toolLog,
@@ -611,8 +640,10 @@ export default function nousEvents(pi: ExtensionAPI): void {
   // セッションエントリからメッセージを組み直して `context` の追加を落とすため。
   pi.on("context_with_system", (event: any) => {
     try {
-      if (!pendingInjection) return;
-      return { messages: withInjection(event?.messages ?? [], pendingInjection) };
+      const injection = pendingInjection;
+      if (!injection) return;
+      pendingInjection = "";
+      return { messages: withInjection(event?.messages ?? [], injection) };
     } catch (err) {
       logFailure(`context: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -635,6 +666,10 @@ export default function nousEvents(pi: ExtensionAPI): void {
       assistantTexts = [];
       tools = [];
       pendingTools.clear();
+      pendingInjection = "";
+      isChild = isSubagentSession(ctx);
+      projectSlug = "";
+      lastCwd = "";
 
       // 記憶・所持品の道具をモデルへ見せる経路(計画書 12.5.9 / G6②)。
       // 接続は pi が持ち、nous 側の TOOL_DISPATCH をそのまま使う = スキーマの二重正本を作らない。

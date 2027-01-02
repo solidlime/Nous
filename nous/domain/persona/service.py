@@ -51,7 +51,7 @@ class PersonaService:
             loop = asyncio.get_running_loop()
             loop.create_task(self._event_bus.publish(event_type, data))
         except RuntimeError:
-            pass
+            _logger.debug("No running event loop; dropped %s event", event_type)
 
     def update_emotion(
         self,

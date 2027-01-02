@@ -243,7 +243,8 @@ async def _tool_memory_update(
                 f"Ambiguous match: top score {score} is below {QUERY_RESOLVE_MIN_SCORE}. "
                 "Nothing updated. Use the exact memory_key."
             )
-        memory_key = getattr(mem, "key", "")
+        target = getattr(mem, "memory", mem)
+        memory_key = getattr(target, "key", "")
         if not memory_key:
             return _err("memory key not found")
 

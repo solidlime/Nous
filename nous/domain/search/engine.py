@@ -550,7 +550,7 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
     @staticmethod
     def _time_in_window(memory: Memory, cue: TimeCue) -> bool:
         """memory の timestamp（episodic_time → created_at → updated_at）が窓内か。"""
-        from datetime import UTC, datetime  # noqa: PLC0415
+        from datetime import datetime  # noqa: PLC0415
 
         raw_values = (
             getattr(memory, "episodic_time", None),
@@ -572,8 +572,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
                     continue
         if ts is None:
             return False
-        if ts.tzinfo is None:
-            ts = ts.replace(tzinfo=UTC)
+        from nous.domain.shared.time_utils import ensure_aware  # noqa: PLC0415
+
+        ts = ensure_aware(ts)
         if cue.start is None or cue.end is None:
             return False
         return cue.start <= ts < cue.end
@@ -785,10 +786,10 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
 
     @staticmethod
     def _filtered_fetch_limit(query: SearchQuery) -> int:
-        """Expand candidate pool when post-filter graph constraints can drop rows."""
-        if query.related_to_key or query.entity:
-            return min(max(query.top_k * 3, 15), 60)
-        return query.top_k
+        """Always over-fetch: post-filters (archived/tombstoned/valid_at/intimate) drop rows."""
+        if query.decision_enabled and query.max_hops > 1:
+            return min(max(query.top_k * 6, 30), 120)
+        return min(max(query.top_k * 3, 15), 60)
 
     def _keyword_search(
         self, query: SearchQuery, date_from=None, date_to=None
@@ -1023,10 +1024,9 @@ class SearchEngine(DecisionMixin, FilterMixin, GraphMixin):
         if query.decision_enabled and query.max_hops > 1:
             # decision + multi-hop は「広げてから判定」: 除かれる対象も候補に含める。
             fetch_k = min(max(query.top_k * 6, 30), 120)
-        elif query.rank_policy is not None or query.related_to_key or query.entity:
-            fetch_k = min(max(query.top_k * 3, 15), 60)
         else:
-            fetch_k = query.top_k
+            # 後段フィルタで落ちる行があるため常に top_k より広く取る。
+            fetch_k = min(max(query.top_k * 3, 15), 60)
 
         all_results: list[SearchResult] = []
 

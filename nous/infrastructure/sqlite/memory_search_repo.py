@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from nous.domain.shared.result import Result, Success
+from nous.domain.shared.time_utils import ensure_aware, format_iso
 from nous.infrastructure.logging.structured import get_logger
 from nous.infrastructure.sqlite import fts_tokenize
 
@@ -68,17 +69,17 @@ class MemorySearchMixin:
         if date_from is not None or date_to is not None:
             if date_from is not None and date_to is not None:
                 conditions.append("m.created_at BETWEEN ? AND ?")
-                params.extend([date_from.isoformat(), date_to.isoformat()])
+                params.extend([format_iso(ensure_aware(date_from)), format_iso(ensure_aware(date_to))])
             elif date_from is not None:
                 conditions.append("m.created_at >= ?")
-                params.append(date_from.isoformat())
+                params.append(format_iso(ensure_aware(date_from)))
             elif date_to is not None:
                 conditions.append("m.created_at <= ?")
-                params.append(date_to.isoformat())
+                params.append(format_iso(ensure_aware(date_to)))
 
         # Temporal validity filter
         if valid_at is not None:
-            iso = valid_at.isoformat()
+            iso = format_iso(ensure_aware(valid_at))
             conditions.append("(m.valid_from IS NULL OR m.valid_from <= ?)")
             params.append(iso)
             conditions.append("(m.valid_until IS NULL OR m.valid_until > ?)")
@@ -210,17 +211,17 @@ class MemorySearchMixin:
         if date_from is not None or date_to is not None:
             if date_from is not None and date_to is not None:
                 conditions.append("created_at BETWEEN ? AND ?")
-                params.extend([date_from.isoformat(), date_to.isoformat()])
+                params.extend([format_iso(ensure_aware(date_from)), format_iso(ensure_aware(date_to))])
             elif date_from is not None:
                 conditions.append("created_at >= ?")
-                params.append(date_from.isoformat())
+                params.append(format_iso(ensure_aware(date_from)))
             elif date_to is not None:
                 conditions.append("created_at <= ?")
-                params.append(date_to.isoformat())
+                params.append(format_iso(ensure_aware(date_to)))
 
         # Temporal validity filter
         if valid_at is not None:
-            iso = valid_at.isoformat()
+            iso = format_iso(ensure_aware(valid_at))
             conditions.append("(valid_from IS NULL OR valid_from <= ?)")
             params.append(iso)
             conditions.append("(valid_until IS NULL OR valid_until > ?)")
@@ -234,10 +235,11 @@ class MemorySearchMixin:
 
         # 条件は固定文字列のみで組み立て、値は全て ? で束縛する。
         where_clause = " AND ".join(conditions)
+        pool_limit = max(limit * 4, 40)
         # pi-lens-ignore: python-sql-injection -- 動くのは WHERE 句の定数断片だけで、値は tuple(params) で束縛済み
         rows = self._db.execute(
-            f"SELECT * FROM memories WHERE {where_clause} ORDER BY updated_at DESC",  # noqa: S608  # nosec B608
-            tuple(params),
+            f"SELECT * FROM memories WHERE {where_clause} ORDER BY updated_at DESC LIMIT ?",  # noqa: S608  # nosec B608
+            (*params, pool_limit),
         ).fetchall()
         score_query = " ".join([query, *(extra_terms or [])]) if extra_terms else query
         scored: list[tuple[Memory, float]] = []

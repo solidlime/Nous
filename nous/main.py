@@ -237,7 +237,7 @@ def _mount_static_files(mcp: MemoryFastMCP) -> None:
         mcp.custom_route(f"{prefix}/{{filepath:path}}", methods=["GET", "HEAD"])(_serve(prefix))
 
 
-def create_app() -> MemoryFastMCP:
+def create_app(*, start_workers: bool = False) -> MemoryFastMCP:
     """Create and configure the MCPServer application."""
     # get_settings()（シングルトン）を使う: RuntimeConfigManager の setattr が
     # AppContextRegistry 配下の全 ctx.settings に届く同一インスタンスを保証する
@@ -292,6 +292,26 @@ def create_app() -> MemoryFastMCP:
     except Exception:
         logger.debug("Skill seeding skipped", exc_info=True)
 
+    # Seed default Pi extensions (Docker volume mount may hide bundled extensions)
+    try:
+        _default_pi_ext = Path("/opt/nous/default-pi-extensions")
+        if _default_pi_ext.exists() and _default_pi_ext.is_dir():
+            import shutil
+
+            _pi_ext_path = Path(os.environ.get("NOUS_PI_AGENT_DIR", "/data/pi/agent")) / "extensions"
+            _pi_ext_path.mkdir(parents=True, exist_ok=True)
+            for item in _default_pi_ext.iterdir():
+                if item.name == "_selfcheck.mjs":
+                    continue
+                dest = _pi_ext_path / item.name
+                if item.is_dir() and not dest.exists():
+                    shutil.copytree(str(item), str(dest))
+                elif item.is_file() and not dest.exists():
+                    shutil.copy2(str(item), str(dest))
+            logger.info("Seeded default Pi extensions from %s", str(_default_pi_ext))
+    except Exception:
+        logger.debug("Pi extension seeding skipped", exc_info=True)
+
     # HF_HOME is already set at module level — no need to set again
 
     # version=__version__ so MCP clients see which build they are talking to in
@@ -325,15 +345,19 @@ def create_app() -> MemoryFastMCP:
 
         status: dict[str, Any] = {"status": "healthy", "services": {}}
 
-        # Check Qdrant
+        # Check Qdrant (blocking client call off the event loop)
         try:
-            from qdrant_client import QdrantClient
 
-            client = QdrantClient(url=settings.qdrant.url, api_key=settings.qdrant.api_key)
-            try:
-                client.get_collections()
-            finally:
-                client.close()
+            def _check_qdrant() -> None:
+                from qdrant_client import QdrantClient
+
+                client = QdrantClient(url=settings.qdrant.url, api_key=settings.qdrant.api_key)
+                try:
+                    client.get_collections()
+                finally:
+                    client.close()
+
+            await asyncio.to_thread(_check_qdrant)
             status["services"]["qdrant"] = "ok"
         except Exception as e:
             status["services"]["qdrant"] = f"error: {e}"
@@ -345,57 +369,68 @@ def create_app() -> MemoryFastMCP:
             status_code=200 if status["status"] == "healthy" else 503,
         )
 
-    # Start background workers (references kept for graceful shutdown in main())
-    from nous.application.workers.wiki_worker import WikiWorker
+    if start_workers:
+        # Start background workers (references kept for graceful shutdown in main())
+        from nous.application.workers.wiki_worker import WikiWorker
 
-    # ドリーミング（wiki 編纂）。既定無効: NOUS_WIKI__ENABLED=true で有効化。
-    # start() 自体は enabled を見ない（compose で env を渡し忘れると「started」だけ出て
-    # 毎回無言で早期 return する状態になる）ので、ここで警告する。
-    wiki_worker = WikiWorker(settings)
-    if not settings.wiki.enabled:
-        logger.warning("WikiWorker is disabled (NOUS_WIKI__ENABLED is not true): wiki will not be compiled")
-    wiki_worker.start()
-    _workers.append(wiki_worker)
+        # ドリーミング（wiki 編纂）。既定無効: NOUS_WIKI__ENABLED=true で有効化。
+        # start() 自体は enabled を見ない（compose で env を渡し忘れると「started」だけ出て
+        # 毎回無言で早期 return する状態になる）ので、ここで警告する。
+        wiki_worker = WikiWorker(settings)
+        if not settings.wiki.enabled:
+            logger.warning("WikiWorker is disabled (NOUS_WIKI__ENABLED is not true): wiki will not be compiled")
+        wiki_worker.start()
+        _workers.append(wiki_worker)
+
+        # Hot-reload callbacks for embedding/reranker/qdrant (idempotent).
+        from nous.config.runtime_config import register_model_reload_callbacks
+
+        register_model_reload_callbacks(RuntimeConfigManager())
 
     return mcp
 
 
-# Module-level registry of background workers created by create_app().
+# Module-level registry of background workers created by create_app(start_workers=True).
 # main() drains these on shutdown (stop → join → close_all_async).
 _workers: list = []
 
-mcp = create_app()
 
-# Hot-reload callbacks for embedding/reranker/qdrant (idempotent).
-from nous.config.runtime_config import RuntimeConfigManager, register_model_reload_callbacks  # noqa: E402
-
-register_model_reload_callbacks(RuntimeConfigManager())
-
-
-def _shutdown() -> None:
-    """Graceful shutdown: stop workers → join → close async resources.
+async def _shutdown_async() -> None:
+    """Graceful shutdown on the current running loop: stop workers → drain → close async resources.
 
     Order matters (#081): workers must be fully stopped before closing
     Qdrant/SQLite connections they may still be using.
     Each step is exception-isolated so one failure cannot skip the rest.
     """
     from nous.application.use_cases import AppContextRegistry
+    from nous.domain.memory.service import drain_background_tasks
     from nous.infrastructure.logging.structured import get_logger
 
     logger = get_logger("main")
 
     try:
         for worker in _workers:
-            worker.stop(timeout=5)
-    except Exception:
-        logger.exception("Shutdown: worker stop failed")
+            try:
+                worker.stop(timeout=5)
+            except Exception:
+                logger.exception("Shutdown: worker stop failed")
     finally:
         _workers.clear()
 
     try:
-        asyncio.run(AppContextRegistry.close_all_async())
+        await drain_background_tasks(timeout=10.0)
+    except Exception:
+        logger.exception("Shutdown: background task drain failed")
+
+    try:
+        await AppContextRegistry.close_all_async()
     except Exception:
         logger.exception("Shutdown: close_all_async failed")
+
+
+def _shutdown() -> None:
+    """Synchronous backward-compatible shutdown entry point."""
+    asyncio.run(_shutdown_async())
 
 
 def main() -> None:
@@ -403,12 +438,17 @@ def main() -> None:
     import uvicorn
 
     settings = get_settings()
-    app = mcp.streamable_http_app(json_response=True, stateless_http=True)
-    server = uvicorn.Server(uvicorn.Config(app, host=settings.server.host, port=settings.server.port))
-    try:
-        asyncio.run(server.serve())
-    finally:
-        _shutdown()
+
+    async def _serve() -> None:
+        mcp = create_app(start_workers=True)
+        app = mcp.streamable_http_app(json_response=True, stateless_http=True)
+        server = uvicorn.Server(uvicorn.Config(app, host=settings.server.host, port=settings.server.port))
+        try:
+            await server.serve()
+        finally:
+            await _shutdown_async()
+
+    asyncio.run(_serve())
 
 
 if __name__ == "__main__":

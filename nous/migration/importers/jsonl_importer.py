@@ -37,6 +37,10 @@ class JSONLImporter:
             "emotion": 0,
         }
 
+        memory_db = connection.get_memory_db()
+        inventory_db = connection.get_inventory_db()
+        memory_db.execute("BEGIN IMMEDIATE")
+        inventory_db.execute("BEGIN IMMEDIATE")
         try:
             with open(file_path, encoding="utf-8") as f:
                 for line in f:
@@ -62,8 +66,16 @@ class JSONLImporter:
                     elif record_type == "emotion":
                         self._import_emotion(data, connection)
                         counts["emotion"] += 1
+            memory_db.commit()
+            inventory_db.commit()
         except OSError as exc:
+            memory_db.rollback()
+            inventory_db.rollback()
             return Failure(MigrationError(f"Cannot read file: {exc}"))
+        except Exception as exc:
+            memory_db.rollback()
+            inventory_db.rollback()
+            return Failure(MigrationError(f"Import failed: {exc}"))
 
         return Success(counts)
 
@@ -77,13 +89,33 @@ class JSONLImporter:
         now = format_iso(get_now())
         db.execute(
             """
-            INSERT OR REPLACE INTO memories
+            INSERT INTO memories
             (key, content, created_at, updated_at, tags, importance,
              emotion, emotion_intensity, physical_state, mental_state,
              environment, relationship_status, action_tag,
              related_keys, summary_ref, equipped_items,
              access_count, last_accessed, privacy_level, source_context)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(key) DO UPDATE SET
+                content = excluded.content,
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                tags = excluded.tags,
+                importance = excluded.importance,
+                emotion = excluded.emotion,
+                emotion_intensity = excluded.emotion_intensity,
+                physical_state = excluded.physical_state,
+                mental_state = excluded.mental_state,
+                environment = excluded.environment,
+                relationship_status = excluded.relationship_status,
+                action_tag = excluded.action_tag,
+                related_keys = excluded.related_keys,
+                summary_ref = excluded.summary_ref,
+                equipped_items = excluded.equipped_items,
+                access_count = excluded.access_count,
+                last_accessed = excluded.last_accessed,
+                privacy_level = excluded.privacy_level,
+                source_context = excluded.source_context
             """,
             (
                 data.get("key", f"import_{now}"),
@@ -108,7 +140,6 @@ class JSONLImporter:
                 data.get("source_context", "jsonl_import"),
             ),
         )
-        db.commit()
 
     @staticmethod
     def _import_state(data: dict, conn: SQLiteConnection, persona: str) -> None:
@@ -128,7 +159,6 @@ class JSONLImporter:
                 data.get("change_source", "jsonl_import"),
             ),
         )
-        db.commit()
 
     @staticmethod
     def _import_item(data: dict, conn: SQLiteConnection, persona: str) -> None:  # noqa: ARG004
@@ -150,7 +180,6 @@ class JSONLImporter:
                 data.get("updated_at", now),
             ),
         )
-        db.commit()
 
     @staticmethod
     def _import_emotion(data: dict, conn: SQLiteConnection) -> None:
@@ -170,4 +199,3 @@ class JSONLImporter:
                 data.get("context"),
             ),
         )
-        db.commit()

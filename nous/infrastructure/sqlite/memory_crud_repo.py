@@ -76,17 +76,50 @@ class MemoryCrudMixin:
             self._db.execute("BEGIN IMMEDIATE")
             self._db.execute(
                 """
-                INSERT OR REPLACE INTO memories (
+                INSERT INTO memories (
                     key, content, created_at, updated_at, tags, importance,
                     emotion, emotion_intensity, physical_state, mental_state,
                     environment, relationship_status, source_context,
                     related_keys, summary_ref, equipped_items, access_count,
                     last_accessed, privacy_level, body_state, state_snapped_at,
-                    lifecycle_status,
+                    lifecycle_status, last_consumed_at,
                     kind, episodic_time, episodic_place, episodic_people,
                     source_type, confidence, derived_from,
                     valid_from, valid_until, superseded_by
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    content = excluded.content,
+                    created_at = excluded.created_at,
+                    updated_at = excluded.updated_at,
+                    tags = excluded.tags,
+                    importance = excluded.importance,
+                    emotion = excluded.emotion,
+                    emotion_intensity = excluded.emotion_intensity,
+                    physical_state = excluded.physical_state,
+                    mental_state = excluded.mental_state,
+                    environment = excluded.environment,
+                    relationship_status = excluded.relationship_status,
+                    source_context = excluded.source_context,
+                    related_keys = excluded.related_keys,
+                    summary_ref = excluded.summary_ref,
+                    equipped_items = excluded.equipped_items,
+                    access_count = excluded.access_count,
+                    last_accessed = excluded.last_accessed,
+                    privacy_level = excluded.privacy_level,
+                    body_state = excluded.body_state,
+                    state_snapped_at = excluded.state_snapped_at,
+                    lifecycle_status = excluded.lifecycle_status,
+                    last_consumed_at = excluded.last_consumed_at,
+                    kind = excluded.kind,
+                    episodic_time = excluded.episodic_time,
+                    episodic_place = excluded.episodic_place,
+                    episodic_people = excluded.episodic_people,
+                    source_type = excluded.source_type,
+                    confidence = excluded.confidence,
+                    derived_from = excluded.derived_from,
+                    valid_from = excluded.valid_from,
+                    valid_until = excluded.valid_until,
+                    superseded_by = excluded.superseded_by
                 """,
                 (
                     memory.key,
@@ -111,6 +144,7 @@ class MemoryCrudMixin:
                     json.dumps(memory.body_state, ensure_ascii=False) if memory.body_state else None,
                     format_iso(memory.state_snapped_at) if memory.state_snapped_at else None,
                     memory.lifecycle_status,
+                    format_iso(memory.last_consumed_at) if memory.last_consumed_at else None,
                     memory.kind,
                     memory.episodic_time,
                     memory.episodic_place,

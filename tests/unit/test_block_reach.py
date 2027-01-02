@@ -171,7 +171,7 @@ def test_vector_stack_event_handlers_wire_blocks():
     from nous.application.context.vector_stack import VectorStackMixin
 
     class FakeParentStore(FakeVectorStore):
-        async def upsert(self, persona, key, content):
+        async def upsert(self, persona, key, content, lifecycle_status="active"):
             self.calls.append(("upsert", persona, key))
             return Success(None)
 

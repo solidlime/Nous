@@ -34,8 +34,9 @@ class TestServerInfo:
 
     def test_production_app_reports_package_version(self):
         import nous
-        from nous.main import mcp
+        from nous.main import create_app
 
+        mcp = create_app()
         assert getattr(mcp, "version", None) == nous.__version__
         assert nous.__version__  # never empty
 
@@ -45,7 +46,7 @@ class TestRunnerCompat:
         """Runner kwargs must not TypeError, and override middleware must apply."""
         import nous.main as main_mod
 
-        settings = Settings(cors=CorsConfig(allowed_origins=["*"]))
+        settings = Settings(cors=CorsConfig(allowed_origins=["http://localhost:3000"]))
         original_getter = main_mod.get_settings
         main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
         try:
@@ -64,7 +65,7 @@ class TestRunnerCompat:
         """Runner kwargs must not TypeError, and override middleware must apply."""
         import nous.main as main_mod
 
-        settings = Settings(cors=CorsConfig(allowed_origins=["*"]))
+        settings = Settings(cors=CorsConfig(allowed_origins=["http://localhost:3000"]))
         original_getter = main_mod.get_settings
         main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
         try:
@@ -90,7 +91,7 @@ class TestTransportSecurityAllowlist:
     def _app(self) -> Starlette:
         import nous.main as main_mod
 
-        settings = Settings(cors=CorsConfig(allowed_origins=["*"]))
+        settings = Settings(cors=CorsConfig(allowed_origins=["http://localhost:3000"]))
         original_getter = main_mod.get_settings
         main_mod.get_settings = lambda: settings  # type: ignore[method-assign]
         try:
